@@ -303,14 +303,15 @@ describe("X-AB-5 table copy: a TABLE stage's held abandon speaks of the winner, 
     expect(inTableStage(null), "no stage").toBe(true);
   });
 
-  it("only the abandoned cause changes in a table; a bracket keeps every sentence it had", () => {
+  it("the abandoned cause and the owed tie-break change in a table; a bracket keeps every sentence it had", () => {
     for (const cause of CAUSES) {
       expect(heldBodyKey(cause, false), `bracket body ${cause}`).toBe(cause === "abandoned" ? "score.needsDecision.body.abandoned" : cause === "level" ? "score.needsDecision.body" : "score.needsDecision.body.tiebreak");
       expect(heldWaitingKey(cause, false), `bracket waiting ${cause}`).toBe(cause === "tiebreak" ? "score.needsDecision.waiting.tiebreak" : "score.needsDecision.waiting");
     }
     expect(heldBodyKey("abandoned", true)).toBe("score.needsDecision.body.abandoned.table");
     expect(heldWaitingKey("abandoned", true)).toBe("score.needsDecision.waiting.table");
-    // The causes a table never reaches fall back to the bracket sentence rather than to a missing key.
+    expect(heldBodyKey("tiebreak", true), "a ladder's tie-break").toBe("score.needsDecision.body.tiebreak.table");
+    // What a table never says of its own falls back to the bracket sentence rather than to a missing key.
     expect(heldBodyKey("level", true)).toBe("score.needsDecision.body");
     expect(heldWaitingKey("tiebreak", true)).toBe("score.needsDecision.waiting.tiebreak");
   });

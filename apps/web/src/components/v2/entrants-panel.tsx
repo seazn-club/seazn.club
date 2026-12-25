@@ -51,6 +51,7 @@ import {
 import { requiresDob, requiresGender, type EligibilityIssue } from "@/lib/registration-rules";
 import { EligibilityOverrideDialog } from "@/components/v2/eligibility-override-dialog";
 import { disqualifyConfirmBody, type ConsequenceState } from "@/components/v2/withdrawal-consequence";
+import { reinstateQuestion } from "@/components/v2/reinstate-question";
 import { WithdrawalEffect } from "@/components/v2/withdrawal-effect";
 import type { WithdrawalPreview } from "@/lib/withdrawal-consequence";
 import { swissDoorRefusalText } from "@/lib/swiss-door-refusal";
@@ -1103,12 +1104,7 @@ export function EntrantsPanel({
                     onRename={(display_name, allowDuplicate) => saveName(e.id, display_name, allowDuplicate)}
                     onPatch={(patch) => patchRow(e.id, patch)}
                     onReinstate={async () => {
-                      // P2 #256: a Reinstate moves matches and results back, so it says what it does before it fires.
-                      const ok = await confirmDialog({
-                        title: msg("confirm.reinstateEntrant.title", { name: e.display_name }),
-                        body: msg("confirm.reinstateEntrant.body"),
-                        confirmLabel: msg("confirm.reinstateEntrant.label"),
-                      });
+                      const ok = await confirmDialog(reinstateQuestion(msg, e.display_name));
                       if (ok) await patchRow(e.id, { status: "registered" });
                     }}
                     onWithdraw={async () => {

@@ -30,6 +30,8 @@ import { pagedScheduleData, publicScheduleContext } from "@/server/public-site/s
 import { PagedSchedule } from "@/components/public-site/paged-schedule";
 import { pagesByRound } from "@/lib/round-paging";
 import { StandingsTable } from "@/components/public-site/standings-table";
+import { LadderView } from "@/components/public-site/ladder-view";
+import { getPublicLadder } from "@/server/public-site/ladder";
 import { colourSteps, primaryColour } from "@/components/ui/namesake-colours";
 import { loadRrLateJoins, rowFactsFor } from "@/server/public-site/table-row-facts";
 import { loadTableWithdrawals } from "@/server/public-site/table-withdrawals";
@@ -300,9 +302,33 @@ export default async function DivisionHomePage({ params }: Props) {
     );
   };
 
+  // W7b T7 (RB7-D27): a ladder stage is drawn as its rungs, from its own read; its stored table (places alone, every count 0) never is. Only the
+  // document that draws it reads it. A division that plays nothing else calls the tab "Ladder"; beside another stage's table or bracket the tab
+  // keeps the name that covers both.
+  const ladderOnly = stages.length > 0 && stages.every((s) => s.kind === "ladder");
+  const ladders = new Map(
+    await Promise.all(
+      (tab === "standings" ? stages : []).filter((s) => s.kind === "ladder").map(async (s) => [s.id, await getPublicLadder(division, s.id)] as const),
+    ),
+  );
+
   const standingsPanel = (
     <div className="space-y-8">
       {stagesByRelevance.map((stage) => {
+        if (stage.kind === "ladder") {
+          const ladder = ladders.get(stage.id);
+          return (
+            <section key={stage.id}>
+              {stages.length > 1 ? <h3 className="mb-3 font-display text-lg font-semibold text-ink">{stage.name}</h3> : null}
+              {ladder == null ? (
+                // It went away between the two reads (the division was archived): the panel says so, never stands empty.
+                <p className="rounded-xl border border-dashed border-zinc-300 bg-surface p-6 text-center text-sm text-ink-muted">{t(dict, "division.standingsEmpty")}</p>
+              ) : (
+                <LadderView ladder={ladder} noun={entrantNounOf(Object.values(entrantKinds))} dict={dict} locale={orgLocale} tz={tz} />
+              )}
+            </section>
+          );
+        }
         if (BRACKET_KINDS.has(stage.kind)) {
           // The bracket resolves a seat's label ITSELF (it owns its own
           // `bracket.tbd`, a different word from the namer's `schedule.tbd`
@@ -427,7 +453,7 @@ export default async function DivisionHomePage({ params }: Props) {
           </section>
         );
       })}
-      {standings.length === 0 && !stages.some((s) => BRACKET_KINDS.has(s.kind)) ? (
+      {standings.length === 0 && !stages.some((s) => BRACKET_KINDS.has(s.kind) || s.kind === "ladder") ? (
         <p className="rounded-xl border border-dashed border-zinc-300 bg-surface p-6 text-center text-sm text-ink-muted">
           {t(dict, "division.standingsEmpty")}
         </p>
@@ -607,7 +633,7 @@ export default async function DivisionHomePage({ params }: Props) {
           ids={[...DIVISION_TABS]}
           labels={[
             t(dict, "division.tab.schedule"),
-            t(dict, "division.tab.standings"),
+            t(dict, ladderOnly ? "division.tab.ladder" : "division.tab.standings"),
             t(dict, "division.tab.entrants"),
           ]}
           label={t(dict, "division.tabsLabel")}

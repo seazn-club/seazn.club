@@ -88,10 +88,13 @@ const WAITING_KEY: Record<HeldCause, MessageKey> = {
   tiebreak: "score.needsDecision.waiting.tiebreak",
 };
 
-/** X-AB-5 - a TABLE stage's abandoned match has nobody to ADVANCE: the settle names the winner of a match the table
- *  does not count yet. Only the abandoned cause reaches a table (a level result there is a result, and chess's
- *  tie-break is a knockout's, or a ladder's whose organiser asked for one), so it is the one sentence each key map overrides. */
-const TABLE_BODY_KEY: Partial<Record<HeldCause, MessageKey>> = { abandoned: "score.needsDecision.body.abandoned.table" };
+/** X-AB-5 - a TABLE stage's match has nobody to ADVANCE: the settle names the winner of a match the table does not count
+ *  yet. Two causes reach one, and each has its own sentence: an abandoned match, and a drawn chess game on a ladder whose
+ *  organiser asked for a tie-break (W7b T6). A level result there is a result. */
+const TABLE_BODY_KEY: Partial<Record<HeldCause, MessageKey>> = {
+  abandoned: "score.needsDecision.body.abandoned.table",
+  tiebreak: "score.needsDecision.body.tiebreak.table",
+};
 const TABLE_WAITING_KEY: Partial<Record<HeldCause, MessageKey>> = { abandoned: "score.needsDecision.waiting.table" };
 
 /** Is the fixture's stage a TABLE kind (a ladder with them, or no stage at all) - the vocabulary the held sentences speak in: nobody

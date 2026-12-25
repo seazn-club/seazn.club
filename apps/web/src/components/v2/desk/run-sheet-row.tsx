@@ -422,8 +422,8 @@ export function RunSheetRow({
     ? (entrantNames[awayId] ?? "?")
     : resolveSlotLabel(seatLabel(fixture.away_slot_label, feed, "away"), msg, "schedule.tbd");
   // Design audit 4.1: the side named in that empty seat WITHDREW, and the result alone ("X won (w/o)") cannot say so —
-  // withdrew shares the walkover tag. Marked as a departed entrant is in the ladder (`ladder-panel.tsx`): her name
-  // muted, then the entrant status's own word in a chip (slate-600, not the ladder's slate-500: 4.3:1 on slate-100).
+  // withdrew shares the walkover tag. Marked as departed: her name muted, then the entrant status's own word in a chip
+  // (slate-600: slate-500 is only 4.3:1 on slate-100).
   // Such a row's names line is the device pad's scan-confirm composition (`device-score-pad.tsx`; loop H F1): each name
   // a `min-w-0 truncate` span, the chip and "vs" `shrink-0`, so at 320 the names shorten and the chip stays whole
   // beside the opponent — one truncating string cut the chip to "With…" and pushed the opponent off the line. The chip

@@ -13,6 +13,7 @@ import {
 } from "./helpers";
 import { openFormatDialog } from "./helpers/rules-strip";
 import { uiEn } from "./entrant-rename-kit";
+import { challengeInPanel, ladderNames } from "./ladder-kit";
 import { scoreGenericCourt } from "./support/w7-americano-kit";
 
 // PROMPT-28 formats: the new stage presets are reachable from the division
@@ -470,20 +471,16 @@ test("ladder division renders the challenge panel", async ({ page, request }) =>
   });
 
   await page.goto(await divisionPath(page.request, divisionId, "?tab=fixtures"));
-  // the ladder panel: challenge form + ranked entrants
-  await expect(page.getByRole("button", { name: /issue challenge/i })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Alpha" })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Charlie" })).toBeVisible();
+  // the ladder panel: the challenge form beside the rungs
+  await expect(page.getByTestId("ladder-challenge-form")).toBeVisible();
+  expect(await ladderNames(page, 4)).toEqual(["Alpha", "Bravo", "Charlie", "Delta"]);
 
-  // issue a challenge: #3 (Charlie) challenges #1 (Alpha), within range 2
-  await page.getByLabel("Challenger").selectOption({ label: "Charlie" });
-  await page.getByLabel(/challenges \(must be above\)/i).selectOption({ label: "Alpha" });
-  await page.getByRole("button", { name: /issue challenge/i }).click();
+  // a challenge: #3 (Charlie) challenges #1 (Alpha), within range 2
+  await challengeInPanel(page, "Charlie", "Alpha");
 
-  // success clears the form (the challenge fixture was created) and no red
-  // error banner appears
-  await expect(page.getByLabel("Challenger")).toHaveValue("", { timeout: 20_000 });
-  await expect(page.locator(".bg-red-50")).toHaveCount(0);
+  // it went through: the form empties and the challenge is among the open ones
+  await expect(page.getByTestId("ladder-challenger")).toHaveValue("", { timeout: 20_000 });
+  await expect(page.getByTestId("ladder-challenge")).toContainText(/Alpha.*Charlie/);
 });
 
 test("americano renders the rotation grid", async ({ page, request }) => {

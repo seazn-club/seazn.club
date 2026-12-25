@@ -1,14 +1,14 @@
-// Two seams this workspace cannot drive, guarded at the source.
+// A seam this workspace cannot drive, guarded at the source.
 //
 // `apps/web` vitest is `environment: "node"`: there is no jsdom, no
-// @testing-library, and `renderToStaticMarkup` runs no handlers — so the
-// ladder panel's catch block and an RSC page's own derivation are both
-// unreachable from a unit test. Both were found UNTESTED by the re-review's
-// mutation campaign (N21, N22), and both have real behaviour tests in
-// Playwright (`e2e/ladder-withdrawn-challenge.spec.ts`,
-// `e2e/withdrawn-entrant-seeding.spec.ts`) — but e2e triggers on push to
-// `main` only, so on a pull request these scans are the only thing standing
-// between a deleted seam and a green gate.
+// @testing-library, and `renderToStaticMarkup` runs no handlers — so an RSC
+// page's own derivation is unreachable from a unit test. It was found
+// UNTESTED by the re-review's mutation campaign (N22), and has a real
+// behaviour test in Playwright (`e2e/withdrawn-entrant-seeding.spec.ts`) —
+// but e2e triggers on push to `main` only, so on a pull request this scan is
+// the only thing standing between a deleted seam and a green gate. (N21, the
+// ladder panel's refusal in the organiser's language, is driven for real in
+// `ladder-panel-w7b-ladder.test.tsx`.)
 //
 // What a scan can and cannot do: it kills "the call was removed" and "the
 // argument was hardcoded". It cannot tell you the result reaches a screen.
@@ -79,26 +79,6 @@ function statusProblems(mount: string, kind: "sheet" | "row" | "wrapper"): strin
   return problems;
 }
 
-describe("the ladder panel localises a challenge refusal (N21)", () => {
-  const source = read("components/v2/ladder-panel.tsx");
-
-  it("routes an ApiV1Error through ladderErrorMessage rather than err.message", () => {
-    expect(source).toContain('import { ladderErrorMessage } from "@/lib/ladder-error"');
-    // The call, with the component's `locale` prop as the locale — not a
-    // literal. A hardcoded "en" renders English copy to a French organiser
-    // and passes every English assertion there is.
-    expect(source).toMatch(/setError\(\s*ladderErrorMessage\(\s*locale\s*,/);
-    // The negative pair: no branch sets the raw server prose as the error for
-    // an ApiV1Error. `err.message` survives only as the FALLBACK argument to
-    // the resolver above, and in the non-ApiV1Error branch.
-    expect(source).not.toMatch(/setError\(\s*err\.message\s*\)/);
-  });
-
-  it("takes its locale as a prop, because it renders outside a DictProvider", () => {
-    expect(source).toMatch(/locale:\s*Locale;/);
-  });
-});
-
 describe("the division page treats a disqualification as a departure (N22)", () => {
   const source = read("app/o/[orgSlug]/c/[compSlug]/d/[divSlug]/page.tsx");
 
@@ -129,11 +109,11 @@ describe("the division page treats a disqualification as a departure (N22)", () 
   });
 
   it("hands that list to every panel whose pickers must not offer her", () => {
-    // LadderPanel and ProgressionPanel both receive it; a new panel that
-    // renders an entrant picker and does not is the next instance of this
-    // defect.
+    // ProgressionPanel receives it; a new panel that renders an entrant picker
+    // and does not is the next instance of this defect. (LadderPanel's pickers
+    // come from the server's own rungs, which hold nobody who has left.)
     const passes = [...source.matchAll(/departedEntrantIds=\{departedEntrantIds\}/g)];
-    expect(passes.length).toBeGreaterThanOrEqual(2);
+    expect(passes.length).toBeGreaterThanOrEqual(1);
   });
 });
 

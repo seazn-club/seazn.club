@@ -53,6 +53,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, scoreFixture } from "../helpers";
+import { ladderNames, offeredChallengers, pickChallenger } from "../ladder-kit";
 
 /** The product's own words, from the dictionaries it renders — never retyped
  *  here, so a copy change reds this file instead of leaving it asserting
@@ -89,9 +90,9 @@ const CUP_NAVIGATIONS = [
   "?tab=fixtures — her line walked over, the bye untouched",
 ] as const;
 const LADDER_NAVIGATIONS = [
-  "?tab=fixtures — both pickers offer her",
+  "?tab=fixtures — the challenge form offers her on both sides",
   "?tab=entrants — where the organiser withdraws her",
-  "?tab=fixtures — neither picker offers her",
+  "?tab=fixtures — the form offers her on neither",
 ] as const;
 /** Every navigation in this file goes through here, so the number each test
  *  checks its list against is MEASURED rather than declared. Reset at the top
@@ -500,33 +501,21 @@ test("the same organiser withdraws a rung from the club ladder, and the challeng
 
   const fixturesUrl = await divisionPath(request, divisionId, "?tab=fixtures");
   await visit(page, fixturesUrl);
-  // BEFORE: both pickers offer her.
-  await expect(
-    page.locator("select").filter({ hasText: quitter }),
-    "she was never offered — the refusal below would prove nothing",
-  ).toHaveCount(2);
+  // BEFORE: she is offered on both sides, or her absence below would prove nothing.
+  const bottom = nameOf.get(order[3]!)!;
+  expect(await offeredChallengers(page)).toContain(quitter);
+  expect(await pickChallenger(page, bottom)).toContain(quitter);
 
   await visit(page, await divisionPath(request, divisionId, "?tab=entrants"));
   await withdrawThroughTheScreen(page, quitter);
 
-  // §1 — gone from both pickers…
+  // §1 — off the ladder, which closes up over her (RB7-D24)…
   await visit(page, fixturesUrl);
-  await expect(
-    page.locator("select").filter({ hasText: quitter }),
-    "the challenge picker still offers the player who left",
-  ).toHaveCount(0);
-  // …and off the ladder, which closes up over her (RB7-D24).
-  await expect(page.locator("table tbody tr"), "the ladder closed up over her").toHaveText(
-    order.filter((x) => x !== quitterId).map((id, i) => new RegExp(`${i + 1}\\s*${nameOf.get(id)!}`)),
-    { timeout: STEP_MS },
-  );
-  // Everyone else is still offered — one player removed, not the list.
-  for (const id of order.filter((x) => x !== quitterId)) {
-    await expect(
-      page.locator("select").filter({ hasText: nameOf.get(id)! }).first(),
-      `${nameOf.get(id)} disappeared from the picker too`,
-    ).toBeAttached();
-  }
+  const staying = order.filter((x) => x !== quitterId).map((id) => nameOf.get(id)!);
+  await expect.poll(() => ladderNames(page, staying.length), { message: "the ladder closed up over her", timeout: STEP_MS }).toEqual(staying);
+  // …and offered on neither side, with everyone else still there (the top rung has nobody above it to challenge).
+  expect(await offeredChallengers(page), "the form still offers the player who left").toEqual(staying.slice(1));
+  expect(await pickChallenger(page, bottom)).toEqual(staying.slice(0, 2));
 
   for (const width of [1280, 768, 320]) {
     await page.setViewportSize({ width, height: 900 });

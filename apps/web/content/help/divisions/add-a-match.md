@@ -24,7 +24,7 @@ You can add a match while the stage is running. It is a real fixture, so it coun
 
 - **Knockout.** The app refuses with "can't add a loose fixture to a bracket — it has no slot in the tree".
 - **Swiss.** The app refuses with "Swiss rounds are paired by the system. Add friendlies in another stage."
-- **Ladder.** The app refuses with "ladder matches are created with challenges, not ad-hoc fixtures".
+- **Ladder.** The app refuses with "ladder matches are created with challenges, not ad-hoc fixtures". See [make a challenge](/help/divisions/ladder#make-a-challenge).
 - **Americano and Mexicano.** The app refuses with "Every round of an americano is drawn when you generate it, so a single match can't be added." A Mexicano says "Mexicano rounds are drawn with Draw next round, once every court of the round has finished." Rounds are drawn, not added. See [Americano and Mexicano](/help/divisions/americano-and-mexicano).
 - **Group, different pools.** The app refuses with "both entrants must be in the same pool of this stage".
 - **Completed stage.** The app refuses with "this stage is complete — a completed table doesn't take new matches".

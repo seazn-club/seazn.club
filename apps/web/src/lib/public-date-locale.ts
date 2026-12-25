@@ -45,3 +45,10 @@ export function formatPublicInstant(
     return new Intl.DateTimeFormat(intlLocaleFor(locale), { timeZone: "UTC", ...opts }).format(ms);
   }
 }
+
+/** The day of an instant, with its year when that is not this one: "15 Dec", "15 Dec 2025". Null as above. */
+export function formatPublicDay(locale: string, tz: string, iso: string | null): string | null {
+  const yearOf = (at: string | null) => formatPublicInstant("en", tz, at, { year: "numeric" });
+  const thisYear = yearOf(iso) === yearOf(new Date().toISOString());
+  return formatPublicInstant(locale, tz, iso, { day: "numeric", month: "short", ...(thisYear ? {} : { year: "numeric" }) });
+}

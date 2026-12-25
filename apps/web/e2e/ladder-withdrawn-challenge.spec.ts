@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { apiJson, TAG, divisionPath, expectNoHorizontalScroll, screenshotAtWidths } from "./helpers";
+import { challengeInPanel, ladderNames, offeredChallengers, opponentChoice, pickChallenger } from "./ladder-kit";
 
 // The ladder console, with a player who has left.
 //
@@ -29,6 +30,7 @@ const GENERIC_CONFIG = {
 
 interface Rig {
   divisionId: string;
+  stageId: string;
   order: string[];
   nameOf: Map<string, string>;
 }
@@ -90,6 +92,7 @@ async function seedLadder(
 
   return {
     divisionId,
+    stageId,
     order: seated.data!.ladder_order,
     nameOf: new Map(entrants.data!.map((e) => [e.id, e.display_name])),
   };
@@ -108,35 +111,30 @@ test("the ladder console does not offer a withdrawn player, and says so in dicti
   // BEFORE: everyone is offered. Without this half the assertion below cannot
   // tell a working filter from a picker that was always empty.
   await page.goto(url);
-  const pickers = page.locator("select").filter({ hasText: departingName });
-  await expect(pickers).toHaveCount(2);
+  expect(await offeredChallengers(page)).toContain(departingName);
+  expect(await pickChallenger(page, "Rung 4")).toContain(departingName);
 
   const withdrawn = await apiJson(request, `/api/v1/entrants/${departing}/withdraw`, "POST");
   expect(withdrawn.status, JSON.stringify(withdrawn.error)).toBeLessThan(300);
 
   await page.goto(url);
   // AFTER: gone from both pickers…
-  await expect(page.locator("select").filter({ hasText: departingName })).toHaveCount(0);
-  // …and off the ladder: rung 4 has moved up to 3.
-  await expect(page.locator("table tbody tr")).toHaveText([/1\s*Rung 1/, /2\s*Rung 2/, /3\s*Rung 4/]);
-  // Everyone else IS still offered — the filter removed one player, not the
-  // list.
-  for (const id of rig.order.filter((x) => x !== departing)) {
-    await expect(
-      page.locator("select").filter({ hasText: rig.nameOf.get(id)! }).first(),
-    ).toBeAttached();
-  }
+  // …with everyone else still offered (the top rung has nobody above it), and
+  // off the ladder: rung 4 has moved up to 3.
+  expect(await offeredChallengers(page)).toEqual(["Rung 2", "Rung 4"]);
+  expect(await pickChallenger(page, "Rung 4")).toEqual(["Rung 1", "Rung 2"]);
+  expect(await ladderNames(page, 3)).toEqual(["Rung 1", "Rung 2", "Rung 4"]);
 
-  // The refusal an organiser CAN still reach: a challenge aimed downward. The
-  // server's own message is "you can only challenge upward"; the dictionary
-  // copy is a different sentence, so this distinguishes the two.
-  const selects = page.locator("select");
-  await selects.nth(0).selectOption(rig.order[0]!);
-  await selects.nth(1).selectOption(rig.order[3]!);
-  await page.getByRole("button", { name: /issue challenge/i }).click();
-  const banner = page.locator("p.text-red-600");
-  await expect(banner).toHaveText("You can only challenge someone ranked above you.");
-  expect(await banner.textContent()).not.toContain("challenge upward");
+  // The refusal an organiser CAN still reach: the ladder changed after the page
+  // was drawn. The server's own message is "…so they cannot be challenged" after
+  // "the player being challenged is away"; the panel says the dictionary's
+  // sentence, then shows the ladder as it is now.
+  await opponentChoice(page, "Rung 2").getByRole("radio").check();
+  const away = await apiJson(request, `/api/v1/stages/${rig.stageId}/ladder/away`, "POST", { entrant_id: rig.order[1]!, away: true });
+  expect(away.status, JSON.stringify(away.error)).toBe(200);
+  await page.getByTestId("ladder-create-challenge").click();
+  await expect(page.getByTestId("ladder-challenge-form").getByRole("alert")).toHaveText("The player being challenged is away, so they cannot be challenged.");
+  await expect(opponentChoice(page, "Rung 2").getByRole("radio")).toBeDisabled();
 
   await screenshotAtWidths(page, testInfo, "ladder-withdrawn", [1280, 768, 320]);
   for (const width of [1280, 768, 320]) {
@@ -146,7 +144,7 @@ test("the ladder console does not offer a withdrawn player, and says so in dicti
 });
 
 
-test("a challenge is legal once the rungs between have left, and the refusal says what counts", async ({
+test("a challenge is legal once the rungs between have left, and the form offers just what is in reach", async ({
   page,
   request,
 }, testInfo) => {
@@ -156,8 +154,8 @@ test("a challenge is legal once the rungs between have left, and the refusal say
   // Rung 2's own open challenge on rung 1 is cancelled with her, or rung 1 would
   // still be at the one challenge a player may have received.
   //
-  // This is the half no unit test can reach: the pickers, the button, and the
-  // sentence the organiser is handed when the reach does run out.
+  // This is the half no unit test can reach: the form, from the real field to
+  // the match it makes.
   const rig = await seedLadder(request, `${TAG}-reach`, { rungs: 7, range: 2 });
   const url = await divisionPath(request, rig.divisionId, "?tab=fixtures");
 
@@ -167,24 +165,12 @@ test("a challenge is legal once the rungs between have left, and the refusal say
   }
 
   await page.goto(url);
-  await expect(page.locator("table tbody tr")).toHaveText([/1\s*Rung 1/, /2\s*Rung 4/, /3\s*Rung 5/, /4\s*Rung 6/, /5\s*Rung 7/]);
+  expect(await ladderNames(page, 5)).toEqual(["Rung 1", "Rung 4", "Rung 5", "Rung 6", "Rung 7"]);
 
-  const selects = page.locator("select");
-  const banner = page.locator("p.text-red-600");
+  // THREE live places up is still out of reach: rung 6 is offered the two above it, and not the top.
+  expect(await pickChallenger(page, "Rung 6")).toEqual(["Rung 4", "Rung 5"]);
 
-  // THREE live places up: still out of reach. Asserted first, because a
-  // challenge that succeeds re-renders the panel underneath us.
-  await selects.nth(0).selectOption(rig.order[5]!);
-  await selects.nth(1).selectOption(rig.order[0]!);
-  await page.getByRole("button", { name: /issue challenge/i }).click();
-  await expect(banner).toHaveText(
-    "Challenges reach at most 2 places up the ladder, counting only players who are still in the field.",
-  );
-  // Dictionary copy, not the server's own prose: the two sentences differ by
-  // more than the number, so seeing this one proves the resolver is wired.
-  expect(await banner.textContent()).not.toContain("counting only players still in the field");
-
-  await screenshotAtWidths(page, testInfo, "ladder-reach-refusal", [1280, 768, 320]);
+  await screenshotAtWidths(page, testInfo, "ladder-reach", [1280, 768, 320]);
   for (const width of [1280, 768, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expectNoHorizontalScroll(page);
@@ -192,16 +178,9 @@ test("a challenge is legal once the rungs between have left, and the refusal say
   await page.setViewportSize({ width: 1280, height: 900 });
 
   // TWO live places up, four when they were drawn: allowed under the ruling, refused before
-  // it. The fixture is the witness — a banner that merely went away would
-  // also be produced by a form that cleared itself.
-  await selects.nth(0).selectOption(rig.order[4]!);
-  await selects.nth(1).selectOption(rig.order[0]!);
-  await page.getByRole("button", { name: /issue challenge/i }).click();
-  await expect(banner).toHaveCount(0);
-
-  // Poll, don't read once: the old refusal banner clears as soon as the click
-  // lands, so `toHaveCount(0)` can pass while the challenge POST is still in
-  // flight — a single read then races the insert (seen on CI, run 36093472811).
+  // it. The fixture is the witness. Poll, don't read once: the POST is still in
+  // flight when the click returns (seen on CI, run 36093472811).
+  await challengeInPanel(page, "Rung 5", "Rung 1");
   await expect
     .poll(
       async () => {

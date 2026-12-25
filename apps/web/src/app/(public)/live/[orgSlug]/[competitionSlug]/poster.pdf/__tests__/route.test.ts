@@ -494,6 +494,28 @@ describe("GET .../poster.pdf — a pool heading is printed in the org's own loca
   });
 });
 
+describe("GET .../poster.pdf — a ladder's matches are challenges, not rounds (W7b T7)", () => {
+  it("heads them all 'Challenges' in the org's own locale", async () => {
+    getPublicCompetition.mockResolvedValue({ org: ORG("es"), competition: COMPETITION, divisions: [DIVISION()], liveNow: [] });
+    getPublicDivision.mockResolvedValue({
+      org: ORG("es"),
+      competition: COMPETITION,
+      division: DIVISION(),
+      stages: [{ id: "s1", division_id: "d1", seq: 1, kind: "ladder" as const, name: "Club", status: "active" }],
+      pools: [],
+      fixtures: [1, 2].map((n) => F({ id: `c${n}`, round_no: n, home_entrant_id: "e1", away_entrant_id: "e2" })),
+      standings: [],
+      entrants: [E({ id: "e1", display_name: "Lions" }), E({ id: "e2", display_name: "Tigers", seed: 2 })],
+      tz: "UTC",
+    });
+    const { status, buf } = await get();
+    expect(status).toBe(200);
+    const text = decodePdfText(buf);
+    expect(text.match(/RETOS/g), "one heading over both matches").toHaveLength(1);
+    expect(text.match(/Lions/g), "premise: both are printed").toHaveLength(2);
+  });
+});
+
 describe("GET .../poster.pdf — a sibling-fed seat is NAMED, not left blank", () => {
   // The poster resolved seats with `resolveSlotLabel` alone, so a seat with no
   // STORED label printed "TBD" while the bracket, the hub, the match centre

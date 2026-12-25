@@ -129,7 +129,11 @@ const LadderSeat = z.object({
 /** `GET /stages/{id}/ladder` (W7b): mirrors `OrganiserLadder` (usecases/ladder/view.ts), which the ladder tests parse strictly against it. */
 export const OrganiserLadder = z.object({
   stage_id: Uuid,
+  started: z.boolean().meta({
+    description: "It has had its first challenge, or somebody was placed by hand. Until then a player who comes back returns to the place their seed gives; from then on they join on the bottom rung.",
+  }),
   finished: z.boolean(),
+  schedule_locked: z.boolean().meta({ description: "The division's schedule is locked: a challenge, a cancel, a placement and an Away change are refused until it is unlocked." }),
   settings: LadderSettingsInForce,
   settings_locked: z.boolean().meta({ description: "The ladder has had its first challenge, so its settings no longer change." }),
   rungs: z.array(
@@ -138,6 +142,7 @@ export const OrganiserLadder = z.object({
       name: z.string(),
       rung: z.number().int(),
       away: z.boolean(),
+      newcomer: z.boolean().meta({ description: "They joined after the ladder started, or came back to it, and have had no result since." }),
       place_blocked: LadderBlock.nullable().meta({ description: "Null when the organiser may put them on another rung now." }),
       reach: z.array(z.object({ entrant_id: Uuid, blocked: LadderBlock.nullable() })).meta({
         description: "Everybody within reach above them, nearest first; `blocked` is null for one they may challenge now.",
@@ -151,11 +156,12 @@ export const OrganiserLadder = z.object({
       opponent: LadderSeat,
       status: z.enum(["open", "accepted"]),
       match_status: z.string().meta({ description: "The match's own status: `scheduled`, `in_play`, `needs_decision` or `abandoned`." }),
+      live_stale: z.boolean().meta({ description: "In play, but nothing has been scored for 24 hours: it is not being played now." }),
       issued_at: z.string().nullable(),
       reply_due_at: z.string().nullable(),
       reply_overdue: z.boolean().meta({ description: "The reply date has passed and nobody has accepted, or begun to play." }),
     }),
-  ).meta({ description: "Every challenge with no result yet, oldest first." }),
+  ).meta({ description: "Every challenge with no result yet: the late replies first, then by the date a reply is due." }),
   left: z.array(z.object({ entrant_id: Uuid, name: z.string(), status: z.string(), left_at: z.string().nullable() })).meta({
     description: "The players who have left, the latest first; `left_at` is null for one who left before the ladder started.",
   }),

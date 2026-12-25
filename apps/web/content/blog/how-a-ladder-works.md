@@ -2,7 +2,7 @@
 title: How does a ladder competition work?
 description: On a ladder you climb by challenging players above you. Win and you take their place, lose and nothing changes, and you can only reach so far up.
 date: 2026-11-23
-updated: 2026-12-24
+updated: 2026-12-25
 author: Seazn
 topic: ladder
 sports: all
@@ -41,6 +41,6 @@ Capping reach stops bottom players leaping to 1st off one upset and ensures top 
 
 - **Seeds:** Initial challenges set the ladder by seed (**{{fact:ladder-challenge.top}}** at #1 down to **{{fact:ladder-challenge.bottom}}** at the bottom).
 - **Late arrivals:** Join at the bottom and can challenge immediately.
-- **Withdrawals:** Cannot challenge or be challenged and stop counting toward reach distance — so empty gaps do not shorten anyone's climb.
+- **Withdrawals:** They leave the ladder and everyone below moves up one rung. Their open challenges are cancelled with no walkover, and the results they have played stand.
 
 Available across all **{{fact:ladder-challenge.offeredIn}} sports**.

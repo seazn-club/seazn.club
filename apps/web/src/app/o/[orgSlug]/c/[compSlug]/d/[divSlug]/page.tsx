@@ -27,6 +27,8 @@ import { listSwissRoundControls } from "@/server/usecases/swiss-rounds-admin";
 import { getSwissCutDrift } from "@/server/usecases/swiss-cut-drift";
 import { listCrossPoolDraws, listKnockoutWaiting, listResetLockedStageIds, listStageDrawSeeds, listStartedKnockoutStageIds, listThirdPlaceDropped } from "@/server/usecases/knockout-desk";
 import { listTableWaiting, readTableLatePools } from "@/server/usecases/table-desk";
+import { organiserLadder, type OrganiserLadder } from "@/server/usecases/ladder";
+import { canEndLevel } from "@/server/public-site/ladder";
 import { readAmericanoLateJoin } from "@/server/usecases/americano-roster";
 import { swissCutDriftStageIds } from "@/lib/swiss-cut-drift";
 import { listNamedPools } from "@/server/usecases/stage-table-snapshot";
@@ -62,6 +64,7 @@ import { getScheduleSettings } from "@/server/usecases/schedule";
 // picker excludes archived courts either way via `courtGroups`).
 import { listVenues } from "@/server/usecases/venues";
 import { omit } from "@/lib/omit";
+import { pickDictPrefixes } from "@/lib/i18n-subset";
 import { openStreamStates } from "@/server/usecases/stream-sessions";
 import { resolveVenueTz } from "@/lib/tz";
 import { divisionScoringClosed } from "@/lib/division-phase";
@@ -129,6 +132,7 @@ import { resultsGridData } from "@/components/public-site/results-matrix";
 import { ResultsGridDisclosure } from "@/components/public-site/results-grid";
 import { StatsPanel } from "@/components/v2/stats-panel";
 import { LadderPanel } from "@/components/v2/ladder-panel";
+import { RungList } from "@/components/v2/ladder/rung-list";
 import { AmericanoPanel } from "@/components/v2/americano-panel";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import { RulesEditor } from "@/components/discipline/rules-editor";
@@ -324,10 +328,10 @@ async function DivisionBody({
   // W5 app PR B T4 (X-UP-3): the unequal-pool basis under each group stage whose best-Nth seats were compared across pools.
   const bestNthBases = await loadBestNthBases(division.id);
   // Entrants who have left the field. A withdrawal is a STATUS FLIP, not a
-  // delete, so these ids are still in `entrantNames` and in a ladder's
-  // persisted order — which is exactly how a <select> came to offer a choice
-  // the server 422s on. Derived here, beside the roster read, because the
-  // panels below only ever receive id -> NAME and cannot tell the two apart.
+  // delete, so these ids are still in `entrantNames` — which is exactly how a
+  // <select> came to offer a choice the server 422s on. Derived here, beside
+  // the roster read, because ProgressionPanel below only ever receives
+  // id -> NAME and cannot tell the two apart.
   // The pair is NOT spelled here. `standings-withdrawn-wiring` reds on a page
   // that restates it, because a page that names one status will miss the next
   // one added — read it from the server's single source instead.
@@ -546,6 +550,26 @@ async function DivisionBody({
   // #346: the brackets that can carry a Final places card (the reader's own rule), for the Standings tab's section per bracket: the card once a place is final,
   // "Places appear as matches finish" until then.
   const placeStageIds = tab === "standings" ? finalPlaceStageIds(stages) : new Set<string>();
+  // W7b T6: each ladder as its organiser reads it (GET /stages/{id}/ladder answers the same), for the Fixtures tab's panel and the Standings
+  // tab's rungs. One that cannot be read says so in its own place; the page stands.
+  const ladders = new Map<string, OrganiserLadder | null>();
+  if (tab === "fixtures" || tab === "standings") {
+    for (const { id: stageId } of stages.filter((s) => s.kind === "ladder")) {
+      const ladder = await organiserLadder(auth, stageId).catch((err: unknown) => {
+        log.error({ divisionId: id, stageId, err }, "ladder: the read failed; its panel says so");
+        return null;
+      });
+      ladders.set(stageId, ladder);
+    }
+  }
+  const ladderMatchHref = Object.fromEntries(
+    [...ladders.values()]
+      .flatMap((ladder) => ladder?.challenges ?? [])
+      .flatMap(({ fixture_id }) => {
+        const no = fixtureNoById.get(fixture_id);
+        return no === undefined ? [] : [[fixture_id, routes.fixture(orgSlug, compSlug, divSlug, no)] as const];
+      }),
+  );
   // W2d final review I1: the points each PINNED table stage pays - its pin's, which a division points save after generate
   // never reaches (`rule-locks.ts` lets that save through). The stage points card says these, never `division.config`.
   // Read for the stages the card is mounted on (`stageTakesPoints`), for an organiser and a viewer alike (both see it).
@@ -1077,17 +1101,19 @@ async function DivisionBody({
             {stages
               .filter((st) => st.kind === "ladder")
               .map((st) => (
-                <div key={st.id} className="mb-6">
-                  <h2 className="mb-2 text-lg font-semibold text-slate-900">{st.name}</h2>
-                  <LadderPanel
-                    stageId={st.id}
-                    order={(st.config.ladder_order as string[] | undefined) ?? []}
-                    entrants={entrantNames}
-                    departedEntrantIds={departedEntrantIds}
-                    locale={locale}
-                    canEdit={editable}
-                  />
-                </div>
+                <LadderPanel
+                  key={st.id}
+                  stageId={st.id}
+                  stageName={st.name}
+                  view={ladders.get(st.id) ?? null}
+                  matchHref={ladderMatchHref}
+                  publicWords={pickDictPrefixes(fixturesPublicDict ?? {}, ["ladder.how."])}
+                  draws={canEndLevel({ kind: st.kind, rules: st.config.rules, config: division.config, sport_key: division.sport_key, module_version: division.module_version })}
+                  locale={locale}
+                  tz={scheduleSettings.tz}
+                  canEdit={editable}
+                  viewerPlan={viewerPlan}
+                />
               ))}
             {/* P6/D4b task B — one proposal panel per propose/confirm-at-setup
                 stage, above StagesPanel: propose/edit/confirm who fills the
@@ -1229,7 +1255,7 @@ async function DivisionBody({
 
         {tab === "standings" && (
           <div className="space-y-8">
-            {standings.length === 0 && placeStageIds.size === 0 && (
+            {standings.length === 0 && placeStageIds.size === 0 && ladders.size === 0 && (
               <p className="text-sm text-slate-500">
                 {t(dict, "div.detail.standings.empty")}
               </p>
@@ -1378,6 +1404,33 @@ async function DivisionBody({
                   )}
                 </section>
               ))}
+            {/* W7b T6: a ladder has no table either; its standing is the rungs. The Fixtures tab has the challenges and every action. */}
+            {stages
+              .filter((st) => ladders.has(st.id))
+              .map((st) => {
+                const ladder = ladders.get(st.id) ?? null;
+                return (
+                  <section key={st.id} className="min-w-0 space-y-3" data-testid={`standings-ladder-${st.id}`}>
+                    <h3 className="font-display text-lg font-semibold text-ink [overflow-wrap:anywhere]">{st.name}</h3>
+                    {ladder === null ? (
+                      <p className="card p-4 text-sm text-slate-700">{t(dict, "ladder.unreadable")}</p>
+                    ) : ladder.rungs.length === 0 ? (
+                      <p className="card p-4 text-sm text-slate-700">{t(dict, "ladder.empty")}</p>
+                    ) : (
+                      <div className="card min-w-0 py-1">
+                        <RungList view={ladder} label={st.name} />
+                      </div>
+                    )}
+                    {ladder?.finished ? (
+                      <p className="text-sm text-slate-600">{t(dict, "ladder.finished")}</p>
+                    ) : (
+                      <Link href={routes.division(orgSlug, compSlug, divSlug, "fixtures")} className="inline-flex min-h-11 items-center text-sm font-medium text-purple-700 underline">
+                        {t(dict, "ladder.standings.link")}
+                      </Link>
+                    )}
+                  </section>
+                );
+              })}
           </div>
         )}
 

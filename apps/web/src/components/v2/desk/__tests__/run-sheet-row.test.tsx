@@ -437,8 +437,8 @@ describe("R116-3: ruling 116's walkover reads as a walkover naming her, never a 
       expect(html, `${dead}: and the winner`).toContain("Alpha");
       expect(textOf(html), `${dead}: the walkover's result`).toContain(outcomeText(msg, outcome, NAMES, "league")!);
       expect(rowAction(html), `${dead}: the ordinary walkover's action`).toBe(rowAction(ordinary));
-      // Design audit 4.1: and marks her as gone — the departed-entrant chip right after her name (ladder-panel's
-      // pattern), the entrant status's own word; the ordinary walkover (her seated) has none.
+      // Design audit 4.1: and marks her as gone — the departed-entrant chip right after her name,
+      // the entrant status's own word; the ordinary walkover (her seated) has none.
       const chip = new RegExp(`Charlie</span><span class="shrink-0"><span data-testid="run-sheet-withdrawn" class="([^"]*)">${msg("entrants.status.withdrawn")}</span></span>`);
       expect(html, `${dead}: her name, then the Withdrawn chip`).toMatch(chip);
       // Whole beside the opponent at 320, and not struck with the names: an inline-block in a shrink-0 item of a flex

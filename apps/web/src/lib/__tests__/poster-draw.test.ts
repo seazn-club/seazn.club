@@ -406,3 +406,21 @@ describe("buildDrawModel — a group of ONE pool reads as a league (W5 T3 X-BD-7
     expect(two[0]!.pools.map((p) => p.poolName), "two pools: the pool's own letter").toEqual([enPublic["table.poolLabel"].replace("{key}", "A")]);
   });
 });
+
+describe("buildDrawModel — a heading the caller names (W7b T7: a ladder's challenges)", () => {
+  it("puts every round of that name under it once, and leaves the other stages their rounds", () => {
+    const out = buildDrawModel(
+      baseInput({
+        stages: [{ id: "s1", seq: 1, name: "Club ladder" }, { id: "s2", seq: 2, name: "League" }],
+        fixtures: ["s1", "s2"].flatMap((stage_id) => [1, 2].map((n) => F({ id: `${stage_id}-${n}`, stage_id, round_no: n, home_entrant_id: "a", away_entrant_id: "b" }))),
+        entrantNames: { a: "Zed", b: "Mia" },
+        roundText: (f) => (f.stage_id === "s1" ? "Challenges" : null),
+      }),
+      en,
+    );
+    expect(out.map((s) => s.pools[0]!.rounds.map((r) => [r.label, r.fixtures.map((f) => f.id)]))).toEqual([
+      [["Challenges", ["s1-1", "s1-2"]]],
+      [["Round 1", ["s2-1"]], ["Round 2", ["s2-2"]]],
+    ]);
+  });
+});

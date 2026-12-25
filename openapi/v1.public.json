@@ -103959,8 +103959,16 @@
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
+                        "started": {
+                          "type": "boolean",
+                          "description": "It has had its first challenge, or somebody was placed by hand. Until then a player who comes back returns to the place their seed gives; from then on they join on the bottom rung."
+                        },
                         "finished": {
                           "type": "boolean"
+                        },
+                        "schedule_locked": {
+                          "type": "boolean",
+                          "description": "The division's schedule is locked: a challenge, a cancel, a placement and an Away change are refused until it is unlocked."
                         },
                         "settings": {
                           "type": "object",
@@ -104030,6 +104038,10 @@
                               },
                               "away": {
                                 "type": "boolean"
+                              },
+                              "newcomer": {
+                                "type": "boolean",
+                                "description": "They joined after the ladder started, or came back to it, and have had no result since."
                               },
                               "place_blocked": {
                                 "anyOf": [
@@ -104161,6 +104173,7 @@
                               "name",
                               "rung",
                               "away",
+                              "newcomer",
                               "place_blocked",
                               "reach"
                             ],
@@ -104280,6 +104293,10 @@
                                 "type": "string",
                                 "description": "The match's own status: `scheduled`, `in_play`, `needs_decision` or `abandoned`."
                               },
+                              "live_stale": {
+                                "type": "boolean",
+                                "description": "In play, but nothing has been scored for 24 hours: it is not being played now."
+                              },
                               "issued_at": {
                                 "anyOf": [
                                   {
@@ -104311,13 +104328,14 @@
                               "opponent",
                               "status",
                               "match_status",
+                              "live_stale",
                               "issued_at",
                               "reply_due_at",
                               "reply_overdue"
                             ],
                             "additionalProperties": false
                           },
-                          "description": "Every challenge with no result yet, oldest first."
+                          "description": "Every challenge with no result yet: the late replies first, then by the date a reply is due."
                         },
                         "left": {
                           "type": "array",
@@ -104359,7 +104377,9 @@
                       },
                       "required": [
                         "stage_id",
+                        "started",
                         "finished",
+                        "schedule_locked",
                         "settings",
                         "settings_locked",
                         "rungs",
@@ -104378,7 +104398,9 @@
                   "ok": true,
                   "data": {
                     "stage_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "started": true,
                     "finished": true,
+                    "schedule_locked": true,
                     "settings": {
                       "challengeRange": -9007199254740991,
                       "maxOpenSent": -9007199254740991,
@@ -104394,6 +104416,7 @@
                         "name": "example",
                         "rung": -9007199254740991,
                         "away": true,
+                        "newcomer": true,
                         "place_blocked": {
                           "code": "example",
                           "extra": {},
@@ -104426,6 +104449,7 @@
                         },
                         "status": "open",
                         "match_status": "example",
+                        "live_stale": true,
                         "issued_at": "example",
                         "reply_due_at": "example",
                         "reply_overdue": true

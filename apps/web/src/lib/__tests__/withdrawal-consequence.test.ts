@@ -113,7 +113,7 @@ describe("X-WDT-10 the Disqualify copy (ruling 289): the fixtures withdrawn, the
     const want = [
       "Their open challenge is cancelled, and nobody wins it: against Bea.",
       `${NAME} leaves the ladder, and everyone below moves up one rung. Results they have played stand.`,
-      "The organiser can undo this with Reinstate while the ladder is running: they come back on the bottom rung.",
+      "The organiser can undo this with Reinstate while the ladder is running. Once a challenge has been made, they come back on the bottom rung.",
     ];
     expect(en(previewConsequence(preview([ladder])))).toEqual(want);
     expect(en(previewConsequence(preview([ladder], { started: false })))).toEqual(want);

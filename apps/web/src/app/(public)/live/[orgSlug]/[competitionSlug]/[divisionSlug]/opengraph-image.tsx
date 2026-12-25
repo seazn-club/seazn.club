@@ -47,7 +47,7 @@ export default async function Image({ params }: Props) {
   const title = data && finalStage && BRACKET_KINDS.has(finalStage.kind) ? divisionTitle(data.stages, data.fixtures, data.standings, data.pools) : null;
   const rows = (table?.rows ?? []) as StandingsSnapshotRow[];
   // W2d T17: the table's own stage's rules — how its points print (RB2B-17).
-  const rules = data?.stages.find((s) => s.id === table?.stage_id)?.table_rules ?? null;
+  const tableStage = stages.find((s) => s.id === table?.stage_id);
   // The crest reaches satori as BYTES. Handed the URL, satori would make the
   // request itself — server-side, on a public route, to whatever host the
   // org's logo points at — and would draw an uploaded `.webp` as an empty box.
@@ -68,7 +68,8 @@ export default async function Image({ params }: Props) {
       ...(r.level === true ? { level: true } : {}),
     })),
     names: Object.fromEntries((data?.entrants ?? []).map((e) => [e.id, e.display_name])),
-    rules,
+    rules: tableStage?.table_rules ?? null,
+    ...(tableStage ? { stageKind: tableStage.kind } : {}),
     title,
     joinNames: (a, b) => t(dict, "title.jointNames", { a, b }),
   });
@@ -152,12 +153,14 @@ export default async function Image({ params }: Props) {
                   </div>
                   <div style={{ display: "flex", fontWeight: 700 }}>{row.name}</div>
                 </div>
-                <div style={{ display: "flex", gap: 36, color: theme.muted }}>
-                  <div style={{ display: "flex" }}>{`P ${row.played}`}</div>
-                  <div style={{ display: "flex", color: theme.ink, fontWeight: 700 }}>
-                    {`Pts ${row.points}`}
+                {row.points === null ? null : (
+                  <div style={{ display: "flex", gap: 36, color: theme.muted }}>
+                    <div style={{ display: "flex" }}>{`P ${row.played}`}</div>
+                    <div style={{ display: "flex", color: theme.ink, fontWeight: 700 }}>
+                      {`Pts ${row.points}`}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             ))
           )}

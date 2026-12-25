@@ -223,7 +223,7 @@
 | RB7-R4 | Every refusal names its reason and what to do instead. Never a raw error code | anti-goal | OWNER 321 (designer's call) |
 | RB7-R5 | `formats.advanced` gates americano (mexicano included) and ladder (V471 left them paid) | V471:12-15 | OWNER 321 (REC applied) |
 | RB7-R6 | Denied-state case: an org without `formats.advanced` is refused with guidance at the builder and the server, one case for americano and one for ladder, observed as ⛔ | brief "Done when" | OWNER 321 (REC applied) |
-| RB7-R7 | A ladder in an org that lost the entitlement keeps today's gated `issueChallenge` | — | OWNER 321 (designer's call) (open item) |
+| RB7-R7 | A ladder in an org that lost the entitlement **carries on**: `issueChallenge` is not gated, nor is any other action on a ladder that exists. Only creating a ladder is (RB7-R5, R6). *Corrected 2026-12-25. As signed on 2026-12-03 the row said the org "keeps today's gated `issueChallenge`"* | "nothing stops mid-event when a pass ends" | OWNER 2026-12-08 (replaces the designer's call signed under 321; closes the open item) |
 | RB7-R8 | The CI evidence for the refused cells is re-recorded (expect-77, w2a-local-selection, judge ids) | brief trap 3 | OWNER C9 |
 
 ## 12. Edge-case table
@@ -280,4 +280,24 @@
 | Q14 | A level ladder result | A draw; the defender holds | 320 |
 | — | Open-ended mexicano door; live public ladder; gate stays paid; per-cell "build" lines; blog hand-off; non-goals | "apply rec" | OWNER 321 (REC applied), not a ruling |
 
-**Signed:** **ruling 321** (2026-12-03), the batch sign-off of every row. **Still owed:** the open item in RB7-R7 (verify at re-pin).
+**Signed:** **ruling 321** (2026-12-03), the batch sign-off of every row. **Still owed:** nothing. The open item in RB7-R7 was closed by the owner's ruling of 2026-12-08 (see the row).
+
+## 14. W7b PR 1, the ladder's rules and screens — 2026-12-24
+
+**OWNER PICK, 2026-12-24 ("apply rec").** The owner was shown screens (R24) and took the recommended option on each. The mockups set the layout; the build uses the house theme. They are in `~/seazn-artifacts/2026-12-24_ladder-screens_w7b01/`.
+
+| Screen | Pick |
+|---|---|
+| The organiser's ladder panel | Option **B**: the open challenges and New challenge beside a plain ladder. On a phone, two tabs, Challenges first |
+| The public ladder page | Option **A**, the climb: one ladder with a line for each open challenge, and each row's last result and movement |
+
+**Designer's calls, 2026-12-24.** Told to the owner, who made no objection. They are the designer's calls, not owner rulings.
+
+| Row | Call |
+|---|---|
+| RB7-D12, D17 | The organiser can cancel an open challenge: no result, no rematch wait, and it counts against neither player's limit |
+| RB7-D21 | A first challenge that is then cancelled still locks the settings |
+| RB7-D25 with D23 | A returning player can be placed until their next match after returning |
+| RB7-D14 | An Away player keeps their rung and still counts as one of the rungs in reach. Only players who have left are skipped |
+
+**Left to PR 2:** the reply and play deadlines (RB7-D16, D17) are stored, and only the reply date is shown; nothing acts on either. Players' own actions (RB7-D7 to D11) are PR 2 too. Until then the organiser does every step (RB7-D12).

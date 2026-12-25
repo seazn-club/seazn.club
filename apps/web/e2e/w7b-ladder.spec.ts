@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { test, expect, type APIRequestContext, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { apiJson, TAG, activeOrg, competitionPath, divisionPath, pickBuilderSport, scoreFixture, showAllFormats, withDb } from "./helpers";
+import { challengeInPanel, ladderNames, ladderRung, opponentChoice, pickChallenger, rungAction } from "./ladder-kit";
 import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "../src/lib/consent";
 
 // W7b T1: what the ladder of TODAY does, driven through the running product, before it is rebuilt. Every test RECORDS (one `T1|` line per
@@ -11,7 +12,7 @@ import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "../src/
 //
 // W7b T4 rewrote what it changed: B, C, E, G and H now expect the RULEBOOK (rulebook-W7 §10: RB7-D1 leapfrog, D4 correction, D5, D28
 // standings = rungs), written by hand. W7b T5 did the same for D (RB7-D15, D18: the limits), and T6 for E (RB7-D24 to D26: a player leaves and comes back). W7b T7 did it for F (RB7-D27: the public page draws the rungs). A and I still
-// record the ladder as T1 found it.
+// record the ladder as T1 found it. J is the organiser's own panel (T6), pressed from the first challenge to the last cancel.
 //
 // Names are deliberately in neither seed order, creation order nor alphabetical order in step: the order printed is the list of SEEDS from
 // the top rung down, so "1,2,3,4,5,6" can only come from the seeds.
@@ -97,10 +98,7 @@ const snapshotRows = (rig: Rig): Promise<{ rows: { entrantId?: string; rank?: nu
 /** The order the organiser's console shows, as seeds, top rung first. Reloads the page: what is read is what a fresh visit draws. */
 async function shownOrder(page: Page, rig: Rig, players: number = PLAYERS.length): Promise<string> {
   await page.goto(await divisionPath(page.request, rig.divisionId, "?tab=fixtures"));
-  const rows = page.locator("table tbody tr").filter({ has: page.locator("td:first-child", { hasText: /^\s*\d+\s*$/ }) });
-  await expect(rows).toHaveCount(players);
-  const names = await rows.locator("td:nth-child(2) > span:first-child").allTextContents();
-  return names.map((n) => rig.seedOfName.get(n.trim()) ?? "?").join(",");
+  return (await ladderNames(page, players)).map((n) => rig.seedOfName.get(n) ?? "?").join(",");
 }
 
 async function eventsOf(request: APIRequestContext, fixtureId: string): Promise<{ id: string; type: string; seq: number }[]> {
@@ -151,11 +149,8 @@ test.describe("W7b T1 truth run", () => {
     await expect(startButton).toHaveCount(0);
     note("A", `the division starts from the console with no match: fixture rows=${(await fixturesOf(request, rig.divisionId)).length} stored=${await storedOrder(rig)}`);
 
-    // B, issued from the console's own pickers and button.
-    const selects = page.locator("select");
-    await selects.nth(0).selectOption(rig.bySeed.get(5)!);
-    await selects.nth(1).selectOption(rig.bySeed.get(2)!);
-    await page.getByRole("button", { name: /issue challenge/i }).click();
+    // B, sent from the console's own form.
+    await challengeInPanel(page, "Bea", "Zed");
     await expect.poll(async () => (await fixturesOf(request, rig.divisionId)).length).toBe(1);
     const [fixture] = await fixturesOf(request, rig.divisionId);
     expect(fixture!.home_entrant_id, "the challenger is the home side").toBe(rig.bySeed.get(5));
@@ -271,10 +266,11 @@ test.describe("W7b T1 truth run", () => {
       }
       // H, the organiser's tab.
       await page.goto(await divisionPath(request, rig.divisionId, "?tab=standings"));
-      const empty = page.getByText("No table stages in this division", { exact: false });
-      await expect(empty).toBeVisible();
+      const shown = (await ladderNames(page, 6)).map((n) => rig.seedOfName.get(n)).join(",");
+      expect(shown, "the organiser's Standings tab is the rungs").toBe(rungs);
+      await expect(page.getByRole("link", { name: "Challenges are on the Fixtures tab" })).toBeVisible();
       const snaps = (await snapshotRows(rig)).length;
-      note("H", `${label}: standings_snapshots rows=${snaps}; organiser Standings tab: tables=${await page.locator("main table").count()}, "${(await empty.innerText()).trim()}"`);
+      note("H", `${label}: standings_snapshots rows=${snaps}; organiser Standings tab: tables=${await page.locator("main table").count()}, rungs (seeds)=${shown}`);
       expect(snaps).toBe(1);
 
       // F, the public page.
@@ -355,6 +351,98 @@ test.describe("W7b T1 truth run", () => {
       expect({ status: next.status, score, stored: await storedOrder(rig), stage: await stageStatus(rig) }).toEqual({ status: 201, score: "accepted", stored: "2,1,4,3,6,5", stage: "active" });
       expect(snap?.rows.map((x) => rig.seedOf.get(x.entrantId ?? "")), "the standings follow the rungs").toEqual([2, 1, 4, 3, 6, 5]);
     }
+  });
+
+  test("J: the organiser runs the ladder from its panel", async ({ page, request }) => {
+    const rig = await seed(request, "W7b panel");
+    await start(request, rig);
+    const url = await divisionPath(request, rig.divisionId, "?tab=fixtures");
+    await page.goto(url);
+    const cards = page.getByTestId("ladder-challenge");
+
+    // The settings, open until the first challenge: a save is kept, and the rules above say it.
+    const toggle = page.getByTestId("ladder-settings-toggle");
+    await expect(async () => {
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      await expect(page.getByTestId("ladder-settings")).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+    await expect(page.getByTestId("ladder-rules")).toContainText("7 days before a rematch.");
+    const wait = page.getByTestId("ladder-setting-rematchCooldownDays");
+    await wait.fill("0");
+    await page.getByTestId("ladder-settings-save").click();
+    await expect(page.getByTestId("ladder-settings").getByRole("status")).toHaveText("Settings saved.");
+    await expect(page.getByTestId("ladder-rules")).toContainText("No wait before a rematch.");
+    await expect(wait).toHaveValue("0");
+    await toggle.click();
+    await expect(page.getByTestId("ladder-settings")).toHaveCount(0);
+
+    // A challenge: who is in reach, what a win does, then the card and the rungs say it.
+    expect(await pickChallenger(page, "Bea"), "Bea is on rung 5, the reach is 3").toEqual(["Zed", "Ana", "Tom"]);
+    await opponentChoice(page, "Zed").getByRole("radio").check();
+    await expect(page.getByTestId("ladder-if-they-win")).toHaveText("If they win, they take rung 2. Zed and everyone between drop one rung.");
+    await page.getByTestId("ladder-create-challenge").click();
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText(/Open.*Reply by \d+ \w+.*Zed.*Bea/);
+    await expect(ladderRung(page, "Bea")).toContainText("Challenging rung 2");
+    await expect(ladderRung(page, "Zed")).toContainText("Challenged by rung 5");
+
+    // Its match is one press away; the result moves the rungs.
+    await cards.getByRole("link", { name: "Enter score: Bea against Zed" }).click();
+    await expect(page).toHaveURL(/\/f\/\d+$/);
+    const [match] = await fixturesOf(request, rig.divisionId);
+    await scoreFixture(request, match!.id, 2, 1);
+    await page.goto(url);
+    expect(await ladderNames(page, 6), "Bea takes rung 2").toEqual(["Mia", "Bea", "Zed", "Ana", "Tom", "Kai"]);
+    await expect(cards).toHaveCount(0);
+
+    // Away: the row says so, and nobody can pick her.
+    await rungAction(page, "Ana", "away");
+    await expect(ladderRung(page, "Ana")).toContainText("Away");
+    await pickChallenger(page, "Tom");
+    await expect(opponentChoice(page, "Ana").getByRole("radio")).toBeDisabled();
+    await expect(opponentChoice(page, "Ana")).toContainText("Away");
+    await rungAction(page, "Ana", "back");
+    await expect(ladderRung(page, "Ana")).not.toContainText("Away");
+    await expect(opponentChoice(page, "Ana").getByRole("radio"), "back, so she can be picked again").toBeEnabled();
+
+    // A newcomer joins at the bottom and is put on rung 3 before their first match.
+    const added = await apiJson(request, `/api/v1/divisions/${rig.divisionId}/entrants`, "POST", [{ kind: "individual", display_name: "Nia", seed: 7 }]);
+    expect(added.status, JSON.stringify(added.error)).toBe(201);
+    await page.goto(url);
+    await expect(ladderRung(page, "Nia")).toContainText("New");
+    await rungAction(page, "Nia", "move");
+    const dialog = page.getByRole("dialog", { name: "Move Nia" });
+    await dialog.getByTestId("ladder-move-rung").fill("3");
+    await expect(dialog.getByTestId("ladder-move-after").locator("li")).toHaveText([/2\s*Bea\s*No change/, /3\s*Nia\s*From 7/, /4\s*Zed\s*Was 3/, /5\s*Ana\s*Was 4/, /6\s*Tom\s*Was 5/, /7\s*Kai\s*Was 6/]);
+    await dialog.getByRole("button", { name: "Move to rung 3" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => ladderNames(page, 7)).toEqual(["Mia", "Bea", "Nia", "Zed", "Ana", "Tom", "Kai"]);
+
+    // A challenge started from a rung's own menu, then cancelled: it asks first, and nobody moves.
+    await rungAction(page, "Kai", "challenge");
+    await expect(page.getByTestId("ladder-challenger")).toBeFocused();
+    await opponentChoice(page, "Tom").getByRole("radio").check();
+    await page.getByTestId("ladder-create-challenge").click();
+    await expect(cards).toHaveCount(1);
+    await cards.getByRole("button", { name: "Cancel challenge: Kai against Tom" }).click();
+    await page.getByRole("alertdialog", { name: "Cancel this challenge?" }).getByRole("button", { name: "Cancel challenge", exact: true }).click();
+    await expect(page.getByText("No open challenges.")).toBeVisible();
+    expect(await ladderNames(page, 7)).toEqual(["Mia", "Bea", "Nia", "Zed", "Ana", "Tom", "Kai"]);
+    expect((await fixturesOf(request, rig.divisionId)).filter((f) => f.status === "cancelled"), "the cancelled match").toHaveLength(1);
+
+    // Off the ladder: everyone below moves up. Put back: the bottom rung, and new on it again.
+    await rungAction(page, "Zed", "leave");
+    await page.getByRole("alertdialog", { name: "Withdraw Zed?" }).getByRole("button", { name: "Withdraw entrant", exact: true }).click();
+    await expect.poll(() => ladderNames(page, 6)).toEqual(["Mia", "Bea", "Nia", "Ana", "Tom", "Kai"]);
+    const left = page.getByTestId("ladder-left");
+    await expect(left).toContainText(/Zed\s*Withdrawn/);
+    await left.getByRole("button", { name: "Put back on the bottom rung" }).click();
+    const back = page.getByRole("alertdialog", { name: "Reinstate Zed?" });
+    await expect(back).toContainText("On a ladder they join on the bottom rung");
+    await back.getByRole("button", { name: "Reinstate", exact: true }).click();
+    await expect.poll(() => ladderNames(page, 7)).toEqual(["Mia", "Bea", "Nia", "Ana", "Tom", "Kai", "Zed"]);
+    await expect(ladderRung(page, "Zed")).toContainText("New");
+    await expect(left).toHaveCount(0);
   });
 });
 

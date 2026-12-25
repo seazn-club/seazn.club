@@ -65,6 +65,8 @@ describe("fixture console - a chess ladder with the organiser's tie-break to pla
     expect(html).toContain('data-testid="needs-decision"');
     expect(html).toContain('data-cause="tiebreak"');
     expect(html).toContain('data-testid="tiebreak-open"');
+    // Nobody advances from a ladder's match: the settle names its winner.
+    expect(html).toContain("or choose the winner.");
     expect(html).not.toContain(en["score.abandon"]);
   });
 

@@ -319,15 +319,15 @@ describe("ST-G26 the share card reads the first TABLE snapshot", () => {
     expect(html).not.toContain(TROPHY);
   });
 
-  it("every table kind alone: its snapshot is drawn as the table it always was (no trophy)", async () => {
+  it("every table kind alone: its snapshot is drawn as the table it always was (no trophy); a ladder's is places and names alone", async () => {
     const kinds = StageKind.options.filter((k) => !BRACKET_STAGE_KINDS.has(k));
     let checked = 0;
     for (const kind of kinds) {
       Object.assign(state, { stages: [stage("s1", 1, kind)], fixtures: [], standings: [table("s1", null, ["e2", "e1"])] });
       const html = await draw();
       expect(html, kind).toContain(`>${esc("Leo Ng")}<`);
-      expect(html, kind).toContain(">P 3<");
-      expect(html, kind).toContain(">Pts 9<");
+      // W7b T7 (S9): a ladder's stored counts say nothing (they are all 0 in the product), so its card prints neither.
+      expect([">P 3<", ">Pts 9<"].map((cell) => html.includes(cell)), kind).toEqual(kind === "ladder" ? [false, false] : [true, true]);
       expect(html, kind).not.toContain(TROPHY);
       checked++;
     }

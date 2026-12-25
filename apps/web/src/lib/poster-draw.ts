@@ -101,6 +101,9 @@ export interface BuildDrawModelInput {
    *
    *  This module stays pure: the resolver is supplied, never imported. */
   seatText?: (fixtureId: string, seat: "home" | "away", label: PublicFixture["home_slot_label"]) => string;
+  /** A round's own heading where "Round N" would mislead: a ladder's matches are challenges, and their number says nothing (W7b T7). Null, or no
+   *  resolver, keeps the round's number. Matches of one heading print under it once, whatever their rounds. */
+  roundText?: (fixture: Pick<PublicFixture, "id" | "stage_id" | "round_no">) => string | null;
   /** A pool's printed label, from its key, in the poster's locale — the
    *  `public` dictionary's `table.poolLabel` (`lib/pool-label.ts`). Supplied,
    *  never imported, for the same reason as `seatText`: the word belongs to the
@@ -153,11 +156,13 @@ const toRow = (r: BucketRow): DrawFixtureRow => ({ id: r.id, home: r.home, away:
 interface RoundBucket {
   roundNo: number;
   lane: Lane | null;
+  /** The caller's own heading (`roundText`), or null for "Round N". */
+  heading: string | null;
   rows: BucketRow[];
 }
 
 export function buildDrawModel(input: BuildDrawModelInput, lookup: SlotLabelLookup): DrawStageGroup[] {
-  const { stages, pools, fixtures, entrantNames, seatText, poolText } = input;
+  const { stages, pools, fixtures, entrantNames, seatText, roundText, poolText } = input;
   const stageById = new Map(stages.map((s) => [s.id, s]));
   // Only a pool of a stage with SEVERAL pools is named: a one-pool group reads as a league (X-BD-7; `poolNaming`).
   const poolById = new Map(pools.map((p) => [p.id, p]));
@@ -189,9 +194,10 @@ export function buildDrawModel(input: BuildDrawModelInput, lookup: SlotLabelLook
     }
     const buckets = stageBucket.byPool.get(poolKey)!;
     const lane = f.lane ?? null;
-    let bucket = buckets.find((b) => b.roundNo === f.round_no && b.lane === lane);
+    const heading = roundText?.(f) ?? null;
+    let bucket = buckets.find((b) => b.lane === lane && b.heading === heading && (heading !== null || b.roundNo === f.round_no));
     if (!bucket) {
-      bucket = { roundNo: f.round_no, lane, rows: [] };
+      bucket = { roundNo: f.round_no, lane, heading, rows: [] };
       buckets.push(bucket);
     }
     // W6 app PR B Task 11 fix round 1 (I1): the grand-final reset nobody owes yet prints its word alone - never the two slot labels ("Winner of R9·1" / "Loser of R9·1") of a match that
@@ -249,7 +255,7 @@ export function buildDrawModel(input: BuildDrawModelInput, lookup: SlotLabelLook
           label = gfSeen ? lookup("bracket.round.grandFinalReset") : lookup("bracket.grandFinal");
           gfSeen = true;
         } else {
-          label = lookup("schedule.round", { n: b.roundNo });
+          label = b.heading ?? lookup("schedule.round", { n: b.roundNo });
         }
 
         // See the file header comment: split a final/third-place collision

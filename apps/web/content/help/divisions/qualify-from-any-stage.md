@@ -25,7 +25,7 @@ When a knockout completes, its finishing order is recorded: the winner, the runn
 
 ## From a ladder
 
-A ladder only completes when no challenge is still open. While a challenge is live, asking to complete it returns "not completed".
+A ladder completes when you press **Complete stage**. The button waits until no challenge is open and at least one match has been played. The order on the rungs is then the finishing order, and a following stage can take a range of it. See [finish the ladder](/help/divisions/ladder#finish-the-ladder).
 
 ## Through the API
 

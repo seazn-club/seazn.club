@@ -545,7 +545,7 @@ describe("W7b T6: what the screens read", () => {
     const r = await ladder({ config: { replyDays: 5 } });
     const before = await organiserLadder(r.auth, r.stageId);
     expect(digits(r, before.rungs.map((x) => x.entrant_id)), "nobody has challenged yet: the seeds").toBe("123456");
-    expect([before.settings_locked, before.finished, before.challenges, before.left]).toEqual([false, false, [], []]);
+    expect([before.started, before.settings_locked, before.finished, before.schedule_locked, before.challenges, before.left]).toEqual([false, false, false, false, [], []]);
 
     const open = await issue(r, 5, 3);
     await play(r, await issue(r, 6, 4), "challenger"); // 1 2 3 6 4 5
@@ -555,10 +555,10 @@ describe("W7b T6: what the screens read", () => {
     expect(OrganiserLadder.strict().parse(view), "the API's own shape").toEqual(view);
     expect(digits(r, view.rungs.map((x) => x.entrant_id))).toBe("13645");
     expect(view.settings).toEqual({ challengeRange: 3, maxOpenSent: 1, maxOpenReceived: 1, replyDays: 5, playDays: 14, rematchCooldownDays: 7 });
-    expect(view.settings_locked).toBe(true);
+    expect([view.started, view.settings_locked]).toEqual([true, true]);
     expect(view.challenges).toEqual([
       {
-        fixture_id: open, status: "open", match_status: "scheduled", reply_overdue: true,
+        fixture_id: open, status: "open", match_status: "scheduled", live_stale: false, reply_overdue: true,
         challenger: { entrant_id: id(r, 5), name: "P5", rung: 5 }, opponent: { entrant_id: id(r, 3), name: "P3", rung: 2 },
         issued_at: expect.any(String), reply_due_at: expect.any(String),
       },
@@ -567,6 +567,43 @@ describe("W7b T6: what the screens read", () => {
     expect(view.rungs.map((x) => x.place_blocked?.code ?? null), "1 may be placed; 3 and 5 hold a challenge, 6 and 4 have played").toEqual([
       null, "LADDER_PLACE_OPEN_CHALLENGE", "LADDER_PLACE_PLAYED", "LADDER_PLACE_PLAYED", "LADDER_PLACE_OPEN_CHALLENGE",
     ]);
+  });
+
+  it.skipIf(!HAS_DB)("the organiser's ladder: who is new on it, and whether it has started", async () => {
+    const r = await ladder();
+    const read = async () => {
+      const { started, rungs } = await organiserLadder(r.auth, r.stageId);
+      return { started, order: digits(r, rungs.map((x) => x.entrant_id)), newcomers: digits(r, rungs.filter((x) => x.newcomer).map((x) => x.entrant_id)) };
+    };
+    // Before the first challenge a player put back stands where their seed says, and nobody is newer than the rest.
+    await withdraw(r, 1);
+    await reinstate(r, 1);
+    expect(await read()).toEqual({ started: false, order: "123456", newcomers: "" });
+    await play(r, await issue(r, 5, 4), "defender");
+    await join(r);
+    await withdraw(r, 4);
+    await reinstate(r, 4);
+    expect(await read(), "4 has played, and has come back since").toEqual({ started: true, order: "1235674", newcomers: "74" });
+    await play(r, await issue(r, 7, 6), "defender");
+    expect(await read(), "one result, and they are new no more").toEqual({ started: true, order: "1235674", newcomers: "4" });
+  });
+
+  it.skipIf(!HAS_DB)("the organiser's ladder: late replies first, then by reply date; a match left open for a day; a locked schedule", async () => {
+    const r = await ladder({ n: 8 });
+    const due = async (fixtureId: string, days: number) => sql`update ladder_challenges set reply_due_at = now() + make_interval(days => ${days}) where fixture_id = ${fixtureId}`;
+    const [far, near, late] = [await issue(r, 2, 1), await issue(r, 4, 3), await issue(r, 6, 5)];
+    await due(far, 9);
+    await due(near, 2);
+    await due(late, -1);
+    expect((await organiserLadder(r.auth, r.stageId)).challenges.map((c) => c.fixture_id)).toEqual([late, near, far]);
+    await post(r, near, "core.start");
+    const playing = async () => (await organiserLadder(r.auth, r.stageId)).challenges.filter((c) => c.match_status === "in_play").map((c) => c.live_stale);
+    expect(await playing()).toEqual([false]);
+    await sql`update match_states set updated_at = now() - interval '30 hours' where fixture_id = ${near}`;
+    expect(await playing()).toEqual([true]);
+    await sql`update divisions set schedule_locked = true where id = ${r.divisionId}`;
+    expect((await organiserLadder(r.auth, r.stageId)).schedule_locked).toBe(true);
+    expect(await refusal(issue(r, 8, 7)), "what the lock then refuses").toMatchObject({ status: 422, code: "SCHEDULE_LOCKED" });
   });
 
   it.skipIf(!HAS_DB)("the public ladder: last results from each player's side, the rungs they moved, masked names, and nothing private", async () => {
