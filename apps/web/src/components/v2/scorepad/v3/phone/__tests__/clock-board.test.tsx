@@ -285,7 +285,7 @@ describe("the columns", () => {
 
 // ------------------------------------------------------------------------------------------------------------------------------- the correction, alone
 
-const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneNotice", "PhoneCard"];
+const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneNotice", "PhoneCard", "FollowUpSheet", "QuestionTitle"];
 const deep = (node: ReactNode): ReactElement[] => walk(node).flatMap((e) => (typeof e.type === "function" && DEEP.includes(e.type.name) && e.type !== ClockSheet ? [e, ...deep((e.type as (props: unknown) => ReactNode)(e.props))] : [e]));
 
 describe("correct the clock", () => {
@@ -493,6 +493,11 @@ async function mount(match: Match = {}) {
       await pass(400);
       await tap("data-role", "sheet-confirm");
     },
+    /** A tap beside the open sheet. */
+    async outside() {
+      (propsOf(found(PhoneSheet)!).onDismiss as () => void)();
+      await pass(400);
+    },
     has: (attribute: string, value: string) => button(attribute, value) !== undefined,
     off: (attribute: string, value: string) => propsOf(button(attribute, value)!).disabled === true,
     /** The open sheet's title, and whose it is. */
@@ -558,16 +563,31 @@ describe("the clock on the pad: a whole match", () => {
     await pad.clock(65);
     expect([state(), pad.off("data-key", "period-end")]).toEqual([["1:05", "First half", "Pause"], false]);
     await pad.key("goal-home");
-    await pass(20_000); // it waits for its details, and goes out without them
+    expect([pad.sheet(), scores(), pad.server.standing().length], "it counts, and waits for its details").toEqual(["Who scored?", ["1", "0"], 1]);
+    await pass(5_000);
+    await pad.tap("data-answer", "H-p9");
+    expect(pad.sheet()).toBe("Who assisted?");
+    await pass(400);
+    await pad.tap("data-answer", "H-p10");
+    await pass(400);
+    expect([pad.sheet(), pad.server.standing().at(-1)!.payload], "the last answer sends it at once").toEqual([null, { by: "H", scorer: "H-p9", assist: "H-p10", at: { period: "H1", elapsed: 65 } }]);
+    await pass(14_200);
     await pad.key("yellow-away");
     expect(pad.sheet()).toBe(`Yellow card, ${NAMES.away}`);
     await pass(5_000);
     await pad.tap("data-candidate-id", "A-p5");
-    await pass(15_000);
+    expect([pad.sheet(), pad.server.standing().length], "the name records it, and it waits for the offence").toEqual(["What was the offence?", 2]);
+    await pass(400);
+    await pad.tap("data-answer", "dissent");
+    await pass(400);
+    expect([pad.sheet(), pad.server.standing().length]).toEqual([null, 3]);
+    await pass(14_200);
     await pad.key("yellow-away");
     await pass(400);
     await pad.tap("data-role", "v3-person-none");
-    await pass(15_000);
+    await pass(400);
+    await pad.tap("data-role", "phone-follow-up-skip");
+    await pass(14_600);
     await pad.key("period-end");
     expect(pad.sheet()).toBe("Half-time");
     await pad.confirm();
@@ -575,7 +595,7 @@ describe("the clock on the pad: a whole match", () => {
     expect(state()).toEqual(["45:00", "Half-time", "Start"]);
 
     await pad.key("goal-away");
-    await pass(400);
+    await pad.outside();
     expect([state(), scores()], "a goal, and nobody has started the clock").toEqual([["45:00", "Second half", "Start"], ["1", "1"]]);
     await pad.key("undo");
     await pass(400);
@@ -592,13 +612,49 @@ describe("the clock on the pad: a whole match", () => {
     const at = (period: string, elapsed: number) => ({ period, elapsed });
     expect(pad.server.standing()).toEqual([
       clockEntry("H1", 0, true),
-      { type: "football.goal", payload: { by: "H", at: at("H1", 65) } },
-      { type: "football.card", payload: { by: "A", color: "yellow", person: "A-p5", at: at("H1", 85) } },
+      { type: "football.goal", payload: { by: "H", scorer: "H-p9", assist: "H-p10", at: at("H1", 65) } },
+      { type: "football.card", payload: { by: "A", color: "yellow", person: "A-p5", reason: "dissent", at: at("H1", 85) } },
       { type: "football.card", payload: { by: "A", color: "yellow", at: at("H1", 105) } },
       { type: "football.period", payload: { phase: "HT", at: at("H1", 120) } },
       clockEntry("H2", 0, true),
       { type: "football.period", payload: { phase: "FT", at: at("H2", 10) } },
     ]);
+  });
+
+  it("on football's own board: a second goal within ten seconds sends the first one before it, and the question about the first is closed for good", async () => {
+    const pad = await mount({ skin: resolvePad("football", en) });
+    const goals = () => pad.server.standing().map(({ payload }) => payload);
+    await pad.key("goal-home");
+    await pad.outside();
+    expect([goals(), pad.has("data-role", "phone-add-detail")], "held, and its question can be opened again").toEqual([[], true]);
+    await pad.key("goal-away");
+    await pass(400);
+    expect([pad.sheet(), goals()], "the second one waits for its own answer").toEqual(["Who scored?", [{ by: "H" }]]);
+    expect(all(pad.html(), "data-role", "phone-score").map(({ text }) => text)).toEqual(["1", "1"]);
+    await pad.tap("data-answer", "own-goal");
+    await pass(400);
+    expect(pad.sheet()).toBe("Who put it in?");
+    await pad.tap("data-answer", "H-p6");
+    await pass(400);
+    expect([pad.sheet(), goals()]).toEqual([null, [{ by: "H" }, { by: "H", ownGoal: true, scorer: "H-p6" }]]);
+    expect(all(pad.html(), "data-role", "phone-score").map(({ text }) => text)).toEqual(["1", "1"]);
+  });
+
+  it("on football's own board: another scorer ends the half while its confirm is open; it closes, Full-time does not take its place, nothing is sent and the held goal is kept", async () => {
+    const pad = await mount({ skin: resolvePad("football", en) });
+    await pad.key("goal-home");
+    await pad.outside();
+    await pad.key("period-end");
+    expect([pad.sheet(), pad.has("data-role", "sheet-confirm")]).toEqual(["Half-time", true]);
+    pad.server.theirs("football.period", { phase: "HT" });
+    await pad.refresh();
+    await pass(400);
+    expect([pad.sheet(), pad.has("data-role", "sheet-confirm")]).toEqual([null, false]);
+    await pass(20_000);
+    expect(one(pad.html(), "data-role", "phone-clock-words").text, "the goal stands, so the second half is on").toBe("Second half");
+    expect(pad.server.standing()).toEqual([{ type: "football.period", payload: { phase: "HT" } }, { type: "football.goal", payload: { by: "H" } }]);
+    await pad.key("period-end");
+    expect(pad.sheet(), "and its key opens the next one").toBe("Full-time");
   });
 
   it("the second half of a double tap on its key does not stop it again", async () => {

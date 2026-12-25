@@ -31,6 +31,14 @@ describe("the parts the phone pad borrows", () => {
     }
   });
 
+  // "Second yellow, sent off" took so much of the row in Spanish that a name beside it had room for three letters at 320.
+  it("words beside a name take half of the row at most", () => {
+    const html = renderToStaticMarkup(renderCandidateRow(["a"], { a: "Silva" }, (key) => key, () => {}, "", {}, { a: { lead: "9", tag: "Second yellow, sent off" } }));
+    expect(html).toContain('data-candidate-tag="Second yellow, sent off"');
+    const rules = parseCss(readGlobalsCss()).filter(({ selector }) => selector === ".phone-borrowed [data-candidate-tag]");
+    expect(rules.map(({ declarations }) => declarations).join(";")).toContain("max-width: 50%");
+  });
+
   it("the ways past a dock without an answer are quiet: they do not look like one", () => {
     const spec = { title: "Who won it?", chips: [{ id: "a", label: "Ada", mutate: (payload: unknown) => payload }] } as unknown as DockSpec;
     const t = (key: string) => key;

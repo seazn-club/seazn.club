@@ -711,6 +711,10 @@ describe("football's pad on a phone", () => {
       expect(off(key), "it can be tapped").toBe(false);
       onPress(key);
       await settle();
+      // Who scored? Nobody knows.
+      pad.props().followUp!.onSkip();
+      await vi.advanceTimersByTimeAsync(400); // a second answer at the same moment would be a double press
+      await settle();
     };
     await tap(0);
     await tap(1);

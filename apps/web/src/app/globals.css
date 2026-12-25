@@ -2319,6 +2319,10 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   flex: 1;
   min-width: 0;
 }
+/* Words that say more than the name does, "Second yellow, sent off", wrap before the name has to. */
+.phone-borrowed [data-candidate-tag] {
+  max-width: 50%;
+}
 .phone-borrowed [data-role="v3-person-none"] {
   width: 100%;
 }

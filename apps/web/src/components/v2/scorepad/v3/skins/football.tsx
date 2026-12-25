@@ -71,7 +71,7 @@ import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import type { SportTone } from "../sport-theme";
 import { gameTimeOf, stampStillGood, type GameTimeStamp, type PadClockSpec } from "../clock";
 import { addedMinutesAt, clockPeriodsOf, matchClock, matchMinute } from "./football-match-time";
-import { footballPhoneBoard } from "./football-phone";
+import { footballFollowUp, footballPhoneBoard } from "./football-phone";
 import { subCapsOf, subStampOf } from "./football-subs";
 import { matchTimeCfgOf } from "./football-match-time-cfg";
 import { ownGoalPayload } from "./own-goal";
@@ -221,7 +221,7 @@ export function readPhase(state: unknown): string {
   return typeof phase === "string" && phase.length > 0 ? phase : "pre";
 }
 
-function squadOf(state: FootballStateShape, side: Side): Required<Pick<FootballSquadShape, "onPitch" | "bench" | "offUsed" | "sentOff">> & { subWindows: GameTimeShape[]; exemptUsed: Readonly<Record<string, number>> } {
+export function squadOf(state: FootballStateShape, side: Side): Required<Pick<FootballSquadShape, "onPitch" | "bench" | "offUsed" | "sentOff">> & { subWindows: GameTimeShape[]; exemptUsed: Readonly<Record<string, number>> } {
   const squad = state.squads?.[side] ?? {};
   return {
     onPitch: squad.onPitch ?? [],
@@ -411,7 +411,7 @@ export function phaseLabel(phase: string, cfg: unknown, t: TFn): string {
 // one enum value has one label across both lanes and every sport.
 // ---------------------------------------------------------------------------
 
-function vocabKey(field: string, value: string): MessageKey | null {
+export function vocabKey(field: string, value: string): MessageKey | null {
   for (const map of ENUM_VOCAB[field] ?? []) {
     const key = map[value];
     if (key) return key;
@@ -1704,6 +1704,7 @@ export function footballSkinV3(t: TFn): SkinDefV3<PadHostView> {
     // 2026-09-13 — mounts PadClockBar; Pause/Start/Correct publish football.clock.
     clock: buildFootballClock,
     phoneBoard: (view) => footballPhoneBoard(view, t),
+    phoneFollowUp: (eventType, view, payload) => footballFollowUp(eventType, view, payload, t),
     // No `context`/`contextSelect` — see this file's header.
   };
 }

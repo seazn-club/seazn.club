@@ -1,121 +1,25 @@
 // Football on the phone pad: what its clock, its two teams and its keys say. Every state is a strict fold of the entries beside it, and the times,
 // the periods and the counts are worked out by hand from those entries and the Laws. Only football: the shared board has its own tests.
-import { foldMatch, initSquads, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
-import type { FidelityBand, ModuleEvent } from "@seazn/engine/sport";
+import type { LineupPair } from "@seazn/engine/core";
 import { football, type FootballCfg, type FootballState } from "@seazn/engine/sports/football";
-import { makeEnvelope } from "@seazn/engine/testkit";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { minContentWidth, openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
 import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
 import uiFr from "@/dictionaries/fr/ui.json";
 import uiNl from "@/dictionaries/nl/ui.json";
-import type { Dict } from "@/lib/i18n-constants";
-import { t as tRuntime } from "@/lib/i18n-runtime";
-import type { MessageKey } from "@/lib/messages";
 import { join } from "node:path";
 import { footballCfg, lineupsFor, shippedVariantCfgs } from "../../__tests__/_football-fold";
 import type { GameTimeStamp } from "../../clock";
-import { answerStep, initialSheetState } from "../../guided-sheet";
 import { claimPadClockDedicated, dedicatedEventTypes, filterTilesByBand, moreActions } from "../../pad-host";
-import { ClockBoard } from "../../phone/clock-board";
 import { columnMin, columnParts, fitClockBoard, GOAL_MIN, roomForGoal } from "../../phone/fit-clock-board";
 import { boardKeys, coveredBy, placeKeys } from "../../phone/place-keys";
-import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard } from "../../phone/types";
+import type { PhoneClockBoard } from "../../phone/types";
 import { tilesForPhase } from "../../tile-grid";
-import { MORE_SHEET_KEY, type GuidedSheetSpec, type PadHostView } from "../../types";
-import { buildRetirementSlots, buildScorebug, buildSheets, buildSwap, buildTiles, footballSkinV3, refusedEventTypes, resolvePhase, type TFn } from "../football";
+import { MORE_SHEET_KEY, type PadHostView } from "../../types";
+import { buildRetirementSlots, buildScorebug, buildSheets, buildSwap, buildTiles, footballSkinV3, refusedEventTypes, resolvePhase } from "../football";
 import { footballPhoneBoard } from "../football-phone";
-
-const say = (dict: unknown): TFn => (key, vars) => tRuntime(dict as Dict, key as MessageKey, vars);
-const t = say(uiEn);
-const SIDES = ["home", "away"] as const;
-const BANDS: readonly FidelityBand[] = [0, 1, 2, 3];
-const LEAGUE = footballCfg();
-const QUARTERS = footballCfg({ halves: 4, halfMinutes: 15 });
-const KNOCKOUT = footballCfg({ extraTime: { enabled: true, halfMinutes: 15 }, shootout: true });
-
-/** Shirt 8 is `H-p8`, as on a team sheet that counts from 1. */
-const numbered = (pair: LineupPair): LineupPair => {
-  const shirts = (team: LineupPair["home"]) => ({ ...team, slots: team.slots.map((slot, i) => ({ ...slot, squadNumber: i + 1 })) });
-  return { home: shirts(pair.home), away: shirts(pair.away) };
-};
-const NO_LINEUP: LineupPair = { home: { entrantId: "H", slots: [] }, away: { entrantId: "A", slots: [] } };
-
-type Entry = readonly [type: string, payload?: Record<string, unknown>, voids?: string];
-const at = (period: string, elapsed: number): GameTimeStamp => ({ period, elapsed });
-const clock = (period: string, elapsed: number, running: boolean): Entry => ["football.clock", { at: at(period, elapsed), running }];
-const whistle = (phase: string): Entry => ["football.period", { phase }];
-const goal = (by: "H" | "A", more: Record<string, unknown> = {}): Entry => ["football.goal", { by, ...more }];
-const card = (person: string, color: string): Entry => ["football.card", { by: person.slice(0, 1), color, person }];
-const sub = (off: string, on: string): Entry => ["football.sub", { by: off.slice(0, 1), off, on }];
-/** Takes back the nth entry of the list. */
-const undo = (nth: number): Entry => ["core.void", {}, `e-${nth}`];
-
-type Over = Partial<PadHostView> & { cfg?: FootballCfg; lineups?: LineupPair };
-/** The pad after the start and these entries, each of which the engine took as a new one. Null: before the start. */
-function viewOf(entries: readonly Entry[] | null, { cfg = LEAGUE, lineups = numbered(lineupsFor(cfg)), ...over }: Over = {}): PadHostView {
-  const all: Entry[] = entries === null ? [] : [["core.start"], ...entries];
-  const events: EventEnvelope[] = all.map(([type, payload = {}, voids], seq) => makeEnvelope(seq, { type, payload } as ModuleEvent, voids));
-  return {
-    cfg,
-    state: foldMatch(football, cfg, lineups, events, { strictFromSeq: 0 }),
-    summary: {},
-    phase: "live",
-    band: 3,
-    entitlements: {},
-    personNames: { "H-p8": "Novak" },
-    squads: initSquads(lineups),
-    events,
-    contextOverrides: {},
-    stageKind: null,
-    canOrganise: true,
-    entrantNames: { home: "Westbrook FC", away: "Harbour Town" },
-    ...over,
-  };
-}
-const phaseOf = (view: PadHostView) => (view.state as FootballState).phase;
-const specOf = (view: PadHostView, tell: TFn = t): PhoneBoardSpec => {
-  const built = footballPhoneBoard(view, tell);
-  expect(built, "a board to draw").not.toBeNull();
-  return built!;
-};
-const boardOf = (view: PadHostView, tell: TFn = t) => specOf(view, tell).board as PhoneClockBoard;
-const column = (view: PadHostView, side: "home" | "away") => boardOf(view).columns[side === "home" ? 0 : 1];
-/** What the place under the digits says, whether this period's clock was started, what stands in for the time, and what the key says while it stands. */
-const clockSays = (view: PadHostView) => {
-  const { words, started, shown, button } = boardOf(view).clock;
-  return [words, started, shown, button?.stopped];
-};
-/** The board as a phone this high draws it. */
-const drawnAt = (view: PadHostView, height: number, tell: TFn = t): string =>
-  renderToStaticMarkup(createElement(ClockBoard, { board: boardOf(view, tell), fit: fitClockBoard(height), clock: null, covered: false, off: ({ press }: PhoneBoardKey) => press === null, onPress: () => {}, result: null, t: tell }));
-const smallIds = (view: PadHostView, side: "home" | "away") => column(view, side).small.map((key) => key?.id ?? null);
-const keyOf = (view: PadHostView, id: string): PhoneBoardKey => {
-  const key = boardKeys(specOf(view)).find((one) => one.id === id);
-  expect(key, `${id} is on the board`).toBeDefined();
-  return key!;
-};
-/** The sheet a key opens, pressed at this time. */
-const sheetOf = (view: PadHostView, id: string, pressed?: GameTimeStamp): GuidedSheetSpec => {
-  const { press } = keyOf(view, id);
-  const sheet = press !== null && "sheet" in press ? specOf(view).sheets!(pressed)[press.sheet] : undefined;
-  expect(sheet, `${id} opens a sheet the board has`).toBeDefined();
-  return sheet!;
-};
-/** Answers it step by step, as the sheet does, and gives the entry. */
-const answered = (sheet: GuidedSheetSpec, ...answers: string[]): Entry => {
-  let state = initialSheetState();
-  for (const [i, answer] of answers.entries()) {
-    const next = answerStep(sheet, state, answer);
-    expect(next.done, `${sheet.event} is answered after ${answers.length}`).toBe(i === answers.length - 1);
-    if (next.done) return [next.event.type, next.event.payload as Record<string, unknown>];
-    state = next.state;
-  }
-  throw new Error("no answer was given");
-};
+import { answered, at, BANDS, boardOf, card, clock, clockSays, column, drawnAt, goal, keyOf, KNOCKOUT, LEAGUE, NO_LINEUP, numbered, phaseOf, QUARTERS, say, sheetOf, SIDES, smallIds, specOf, sub, t, undo, viewOf, whistle, type Entry, type Over } from "./_football-phone";
 
 describe("the clock", () => {
   it("after the start: the first half, not started, both teams on 0, and Start; Pause while it runs, Resume after a pause", () => {
@@ -524,7 +428,7 @@ describe("a card", () => {
     const sheet = sheetOf(viewOf(booked), "yellow-home");
     const step = sheet.steps[0]!;
     if (step.kind !== "person") throw new Error("not a list of people");
-    expect([step.candidateMeta!["H-p2"]!.tag, step.candidateMeta!["H-p3"]!.tag]).toEqual(["Second yellow", undefined]);
+    expect([step.candidateMeta!["H-p2"]!.tag, step.candidateMeta!["H-p3"]!.tag]).toEqual(["Second yellow, sent off", undefined]);
     expect(step.groups!.flatMap(({ ids }) => ids)).not.toContain("H-p4");
     const [fresh, second] = [answered(sheet, "H-p3"), answered(sheet, "H-p2")];
     expect([fresh[1]!.color, second[1]!.color]).toEqual(["yellow", "second_yellow"]);
@@ -544,12 +448,6 @@ describe("a card", () => {
       expect([cards.length, cards[1]!.color, cards[1]!.person, squads.home.sentOff]).toEqual([2, color, undefined, []]);
       expect(column(after, "home").marks.find((mark) => mark.look === look)!.text).toBe(color === "yellow" ? "2" : "1");
     }
-  });
-
-  it("with everybody sent off there is nobody to ask for, so no sheet; the other team has its own", () => {
-    const { home, away } = numbered(lineupsFor(LEAGUE));
-    const alone = viewOf([card("H-p1", "red")], { lineups: { home: { ...home, slots: home.slots.slice(0, 1) }, away } });
-    expect(Object.keys(specOf(alone).sheets!(undefined)).filter((key) => key.startsWith("card:"))).toEqual(["card:away:yellow", "card:away:red"]);
   });
 });
 
