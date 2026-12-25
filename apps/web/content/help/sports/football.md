@@ -31,13 +31,14 @@ For an own goal, tap **Goal** for the side that gets the goal, then **Own goal**
 
 ## Cards and substitutions
 
-- **Card** asks **Which card?**: **Yellow card**, **Red card** or **Second yellow**. Second yellow is greyed out with "Nobody is on a yellow" until a player has a yellow. The pad then asks **What was the offence?**
+- **Card** asks **Which card?**: **Yellow card**, **Red card** or **Second yellow**. Second yellow is greyed out with "Nobody is on a yellow" until a player has a yellow. The pad then asks **What was the offence?**, and a **Card detail** panel lists the players on the pitch, then those on the bench with **Bench** after the name. Pick who got the card.
+- For a team that gave no lineup, a yellow or a red card is recorded for the team, with no name.
 - **Substitution** asks **Who comes off?** and lists the starters.
 - **Injured, no sub** records a player who cannot continue and is not replaced.
 
 ## Penalties
 
-**Missed penalty** records a penalty kick that did not produce a goal. It asks **What happened?** with **Saved**, **Missed** or **Hit the post**. A penalty that scores is a **Goal** with **Penalty** chosen in the detail panel.
+**Missed penalty** records a penalty kick that did not produce a goal. It asks which team was awarded it, **Who took it?**, who the **Goalkeeper** was, and **What happened?** with **Saved**, **Missed** or **Hit the post**. Choose **Don't know** for a player you cannot name. For a team that gave no lineup the pad does not ask. A penalty that scores is a **Goal** with **Penalty** chosen in the detail panel.
 
 ## What the pad says it recorded
 

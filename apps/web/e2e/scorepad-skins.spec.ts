@@ -614,7 +614,7 @@ test("football skin: a penalty awarded and its outcome, through the v3 guided sh
   // rendered through the GENERIC ActionForm, which drew every field `padSpec`
   // declares — `outcome`, `offence` (the IFAB Law 12 direct-free-kick
   // taxonomy) and the `...stamp` pair. The v3 skin gives the penalty a
-  // dedicated two-step guided sheet ("Who was awarded it?" / "What
+  // dedicated guided sheet (the team, the taker, the goalkeeper, "What
   // happened?", football.tsx's `penaltySheet`) and, because a dedicated sheet
   // removes its event from the More sheet (`dedicatedEventTypes`), the
   // generic form is no longer a second route to it. `offence` is therefore
@@ -623,8 +623,9 @@ test("football skin: a penalty awarded and its outcome, through the v3 guided sh
   // and it is not asserted either way here, because asserting its absence
   // would enshrine it.
   //
-  // What this test still owns end to end: the awarded SIDE and the required
-  // `outcome`, both on the real ledger, driven through the real sheet.
+  // What this test still owns end to end: the awarded SIDE, the taker, a
+  // goalkeeper nobody knows, and the required `outcome`, all on the real
+  // ledger, driven through the real sheet.
   const fx = await seedRosteredFixture(request, {
     label: `Skins FB Penalty ${TAG}`,
     sportKey: "football",
@@ -641,7 +642,13 @@ test("football skin: a penalty awarded and its outcome, through the v3 guided sh
   // shared `scorepad.attribution.*` copy, so this clicks the ID and the label
   // is what the assertion below proves reached the payload.
   await sheet.locator(`[data-choice-option-id="${fx.homeEntrantId}"]`).click();
-  // Step 2 — `outcome`, REQUIRED on `FootballPenalty` (it is what keeps the
+  // Steps 2 and 3 — who took it, from that team's pitch, and the other team's goalkeeper, whom this scorer does not know.
+  const taker = fx.personIds[`Skins FB Taker ${TAG}`]!;
+  await expect(sheet).toContainText("Who took it?");
+  await sheet.locator(`[data-candidate-id="${taker}"]`).click();
+  await expect(sheet).toContainText("Goalkeeper");
+  await sheet.getByRole("button", { name: "Don't know", exact: true }).click();
+  // Step 4 — `outcome`, REQUIRED on `FootballPenalty` (it is what keeps the
   // branch structurally distinct in the event union) and deliberately WITHOUT
   // "scored": a converted penalty is a `football.goal {penalty: true}`.
   await expect(
@@ -658,7 +665,8 @@ test("football skin: a penalty awarded and its outcome, through the v3 guided sh
     .toBe(1);
 
   const penalty = (await ledger(request, fx.fixtureId)).find((e) => e.type === "football.penalty")!;
-  expect(penalty.payload).toMatchObject({ by: fx.homeEntrantId, outcome: "saved" });
+  expect(penalty.payload).toMatchObject({ by: fx.homeEntrantId, taker, outcome: "saved" });
+  expect(penalty.payload, "a goalkeeper nobody named is not in the entry").not.toHaveProperty("goalkeeper");
   await expectNoHorizontalScroll(page);
 });
 

@@ -35,7 +35,7 @@
 // real folded states against the record and the fold).
 //
 // STILL MIRRORED, and pinned against the fold where they are driven:
-// second-yellow eligibility (`cardCandidates`, football.ts `applyCard`), the
+// second-yellow eligibility (`cardPool`, football.ts `applyCard`), the
 // count of ordinary substitutions (`subPolicy`, football's `liftSide`). The two
 // caps themselves are the engine's, in force in the current phase (engine
 // 7.0.0's extra-time allowance, `subCapsOf` in ./football-subs.ts). The "decided"
@@ -161,6 +161,7 @@ interface FootballSquadShape {
   bench?: string[];
   offUsed?: string[];
   sentOff?: string[];
+  sinBin?: { person?: string }[];
   subWindows?: GameTimeShape[];
   /** Per exemption key (`{concussion: 1}`) — football's own mirror of
    *  `SideSquad.exemptUsed` (football.ts:527), written by the kernel's
@@ -170,7 +171,7 @@ interface FootballSquadShape {
   exemptUsed?: Readonly<Record<string, number>>;
 }
 
-interface FootballStateShape {
+export interface FootballStateShape {
   phase?: string;
   entrants?: { home?: string; away?: string };
   goals?: { home?: number; away?: number };
@@ -245,6 +246,7 @@ const SIDE_LABEL: Record<Side, MessageKey> = {
 };
 
 const SIDES: readonly Side[] = ["home", "away"];
+const otherSide = (side: Side): Side => (side === "home" ? "away" : "home");
 
 /**
  * The fold's `asOf` in MATCH time (S2-5 ruling 108, `matchClock`), only when
@@ -835,45 +837,36 @@ export function refusedEventTypes(view: PadHostView): string[] {
 // ---------------------------------------------------------------------------
 
 /**
- * Who on `side` may receive a card of `colour` RIGHT NOW — `applyCard`'s own
- * two person rules (football.ts:1113-1122) applied to the LIST rather than
- * caught afterwards: a yellow to someone already on one must be recorded as
- * `second_yellow`, and a `second_yellow` without a prior yellow is refused
- * outright. Already-sent-off players are out entirely.
+ * Who on `side` can get this card RIGHT NOW, the pitch first, then the bench: `applyCard`'s own person rules applied to the LIST
+ * rather than caught afterwards. A yellow for somebody already on one must be a `second_yellow`, a `second_yellow` needs a yellow
+ * before it, and nobody who was sent off gets another card.
  *
- * ONE implementation, read by the dock's person chips AND by the card sheet's
- * colour step. It has to be one, because they were the two halves of a real
- * defect: `applyCard` applies the prior-yellow rules ONLY when `person` is
- * given, so a person-less second yellow COMMITS — and the dock then filtered
- * its chips down to prior-yellow holders and produced NONE. An unattributable
- * card and an empty dock, from a colour the sheet offered unconditionally.
+ * ONE implementation, read by the dock's names AND by the card sheet's colour step. They were the two halves of a real defect:
+ * `applyCard` applies the yellow rules ONLY when `person` is given, so a second yellow with nobody named was recorded, and the dock
+ * that opened after it had no names to offer.
  *
- * NARROWER THAN `applyCard` ON PURPOSE, and this is the deliberate part: the
- * fold would also accept a card for a benched, already-substituted, sin-binned
- * or non-playing squad member, while this list is `onPitch` only. That is the
- * DOCK's pre-existing scope (its chips have always been the on-pitch eleven),
- * and the sheet now agrees with the dock rather than with a wider set it has
- * no way to offer. Widening both is a real improvement and a separate one.
+ * `noLineup`: the team gave no line-up, so there is nobody to name and a card needs no name. It is not the same as a team with nobody
+ * left, whose card would be nobody's.
+ *
+ * NARROWER THAN `applyCard`, which would also take a card for a player taken off, one in the sin bin, and a team official.
  */
-function cardCandidates(state: FootballStateShape, side: Side, colour: unknown): string[] {
+export function cardPool(state: FootballStateShape, side: Side, colour: CardColor): { pitch: string[]; bench: string[]; noLineup: boolean } {
   const squad = squadOf(state, side);
-  const sentOff = new Set(squad.sentOff);
-  const priorYellow = new Set(
-    (state.cards ?? [])
-      .filter((card) => card.color === "yellow" && typeof card.person === "string")
-      .map((card) => card.person as string),
-  );
-  return squad.onPitch
-    .filter((id) => !sentOff.has(id))
-    .filter((id) =>
-      colour === "yellow" ? !priorYellow.has(id) : colour === "second_yellow" ? priorYellow.has(id) : true,
-    );
+  const onYellow = new Set((state.cards ?? []).filter((card) => card.color === "yellow").map((card) => card.person));
+  const allowed = (id: string): boolean =>
+    !squad.sentOff.includes(id) && (colour === "red" || onYellow.has(id) === (colour === "second_yellow"));
+  const inBin = state.squads?.[side]?.sinBin ?? [];
+  return {
+    pitch: squad.onPitch.filter(allowed),
+    bench: squad.bench.filter(allowed),
+    noLineup: [squad.onPitch, squad.bench, squad.offUsed, squad.sentOff, inBin].every((list) => list.length === 0),
+  };
 }
 
 /**
  * The card sheet for one side. `Which card?` then `Offence?`, the second gated
  * at band ≥2 (R3-1); the PERSON is not asked here at all — the dock offers the
- * on-pitch chips after the card commits, which is what keeps one field to one
+ * names after the card commits, which is what keeps one field to one
  * entry point.
  *
  * The colour step is B3's: it was six TILES until the rendered board showed
@@ -898,32 +891,25 @@ function cardSheet(view: PadHostView, side: Side, t: TFn): GuidedSheetSpec {
   const state = asState(view.state);
   const by = entrantOf(state, side);
   const asksOffence = view.band >= 2;
-  // R3 review round: a card with nobody to carry it cannot be attributed to
-  // anyone, and the dock that opens after it commits would render zero chips.
-  // BLOCKED with its reason, never dropped — the colour list is three long and
-  // a scorer notices when it is two.
+  // R3 review round: a colour nobody can get is BLOCKED with its reason, never dropped: the list is three long and a scorer notices when
+  // it is two. Each colour has its OWN people (`cardPool`), so each runs out for its own reason. Red's are everybody there is, so it is
+  // read first: with nobody at all, "everyone is already booked" would be a false sentence.
   //
-  // Round 2 widened this from `second_yellow` alone. Each colour has its OWN
-  // candidate set (`cardCandidates`), so each empties for its own reason: a
-  // second yellow needs somebody already booked, a first yellow needs somebody
-  // NOT yet booked, and a red needs only an unsent player on the pitch. Every
-  // side booked to a man is the reachable one — guarding one arm of a
-  // three-way split left the same defect open in the other two.
-  // `red` IS the eligibility universe — on the pitch and not sent off, with no
-  // caution condition either way — so the other two are subsets of it. Reading
-  // it first is what keeps the reason honest: with an empty pitch all three
-  // sets are empty, and "everyone is already booked" would be a false sentence
-  // about a side that has nobody to book.
-  const eligible = cardCandidates(state, side, "red");
+  // A team that gave no line-up has nobody to name, and its cards are recorded without a name. Nobody is on a yellow there.
+  const people = (colour: CardColor): number => {
+    const { pitch, bench } = cardPool(state, side, colour);
+    return pitch.length + bench.length;
+  };
+  const { noLineup } = cardPool(state, side, "red");
+  const nobodyLeft = !noLineup && people("red") === 0;
   const blockedColours: Record<string, string> = {};
-  for (const colour of footballPadRules.cardColors) {
-    if (cardCandidates(state, side, colour).length > 0) continue;
-    blockedColours[colour] =
-      eligible.length === 0
-        ? t("pad.football.context.card.blocked.nobodyOnPitch")
-        : colour === "yellow"
-          ? t("pad.football.context.card.blocked.allBooked")
-          : t("pad.football.context.card.blocked.noPriorYellow");
+  for (const colour of footballPadRules.cardColors as readonly CardColor[]) {
+    if (people(colour) > 0 || (noLineup && colour !== "second_yellow")) continue;
+    blockedColours[colour] = nobodyLeft
+      ? t("pad.football.context.card.blocked.nobodyOnPitch")
+      : colour === "yellow"
+        ? t("pad.football.context.card.blocked.allBooked")
+        : t("pad.football.context.card.blocked.noPriorYellow");
   }
   const steps: GuidedSheetStep[] = [
     {
@@ -1010,11 +996,6 @@ function periodSheet(view: PadHostView, t: TFn): GuidedSheetSpec {
   };
 }
 
-/** Which side was awarded it, then what happened. `outcome` is REQUIRED on
- *  `FootballPenalty` (it is what keeps the branch structurally distinct inside
- *  the event union), so unlike the card's offence it can never be skipped —
- *  and "scored" is deliberately absent: a converted penalty is a
- *  `football.goal {penalty: true}`, not this event. */
 /**
  * The two-outcome sheet a kick tile opens (R3.5/Task J). A SHEET, not a
  * direct-emit tile like Goal: a mis-tap here decides a knockout match, so
@@ -1049,17 +1030,49 @@ function kickSheet(view: PadHostView, side: Side): GuidedSheetSpec {
   };
 }
 
-function penaltySheet(view: PadHostView): GuidedSheetSpec {
+/**
+ * A penalty that was not scored: which team was awarded it, who took it, the goalkeeper who faced it, then what happened. With `by` the
+ * team is known and is not asked.
+ *
+ * `outcome` is REQUIRED on `FootballPenalty`, so it can never be skipped, and "scored" is deliberately absent: a converted penalty is a
+ * `football.goal {penalty: true}`, not this event. The two people are not required. Each can be *Don't know*, and is asked for only where
+ * the engine would take somebody: from the pitch of the team that takes it, and from the pitch of the team that defends.
+ */
+export function penaltySheet(view: PadHostView, t: TFn, by?: Side): GuidedSheetSpec {
   const state = asState(view.state);
+  // A person step belongs to one team, so before the team is known there is one for each, and only the right one is asked.
+  const ask = (role: "taker" | "goalkeeper", title: MessageKey): GuidedSheetStep[] =>
+    (by === undefined ? SIDES : [by]).flatMap((awarded): GuidedSheetStep[] => {
+      const side = role === "taker" ? awarded : otherSide(awarded);
+      const candidates = squadOf(state, side).onPitch;
+      if (candidates.length === 0) return [];
+      return [
+        {
+          id: `${role}-${awarded}`,
+          kind: "person",
+          title,
+          pool: "onfield",
+          side,
+          candidates,
+          candidateMeta: footballCandidateMeta(view.squads, side, t),
+          optional: true,
+          noneLabel: "pad.phone.ask.dontKnow",
+          ...(by === undefined ? { when: (answers) => answers.by === entrantOf(state, awarded) } : {}),
+        },
+      ];
+    });
+  const team: GuidedSheetStep = {
+    id: "by",
+    kind: "choice",
+    title: "pad.football.sheet.penalty.by.title",
+    options: SIDES.map((side) => ({ id: entrantOf(state, side), label: SIDE_LABEL[side] })),
+  };
   return {
     event: "football.penalty",
     steps: [
-      {
-        id: "by",
-        kind: "choice",
-        title: "pad.football.sheet.penalty.by.title",
-        options: SIDES.map((side) => ({ id: entrantOf(state, side), label: SIDE_LABEL[side] })),
-      },
+      ...(by === undefined ? [team] : []),
+      ...ask("taker", "pad.phone.ask.whoTookIt"),
+      ...ask("goalkeeper", "pad.phone.ask.goalkeeper"),
       {
         id: "outcome",
         kind: "choice",
@@ -1067,14 +1080,23 @@ function penaltySheet(view: PadHostView): GuidedSheetSpec {
         options: footballPadRules.penaltyOutcomes.map((outcome) => ({ id: outcome, label: vocabKey("outcome", outcome) ?? outcome })),
       },
     ],
-    buildPayload: (answers) => ({ by: answers.by, outcome: answers.outcome }),
+    buildPayload: (answers) => {
+      const awarded = by ?? sideOfEntrant(state, answers.by);
+      const { [`taker-${awarded}`]: taker, [`goalkeeper-${awarded}`]: goalkeeper } = answers;
+      return {
+        by: by === undefined ? answers.by : entrantOf(state, by),
+        ...(taker ? { taker } : {}),
+        ...(goalkeeper ? { goalkeeper } : {}),
+        outcome: answers.outcome,
+      };
+    },
   };
 }
 
 export function buildSheets(view: PadHostView, t: TFn): Record<string, GuidedSheetSpec> {
   const sheets: Record<string, GuidedSheetSpec> = {
     period: periodSheet(view, t),
-    penalty: penaltySheet(view),
+    penalty: penaltySheet(view, t),
   };
   for (const side of SIDES) sheets[cardSheetKey(side)] = cardSheet(view, side, t);
   // R3.5/Task J — ALWAYS declared, same convention period/penalty/card take
@@ -1484,11 +1506,13 @@ export function buildDock(
 
   if (eventType === "football.card") {
     if (side === null) return null;
-    // `cardCandidates` is the SAME list the card sheet blocks its colour step
+    // `cardPool` is the SAME list the card sheet blocks its colour step
     // against — see its doc for why one implementation rather than two.
-    const chips = cardCandidates(state, side, payload?.color).map((id) =>
-      personChip(`person:${id}`, "person", id, nameOf(view, id, t)),
-    );
+    const { pitch, bench } = cardPool(state, side, payload?.color as CardColor);
+    const chips = [
+      ...pitch.map((id) => personChip(`person:${id}`, "person", id, nameOf(view, id, t))),
+      ...bench.map((id) => personChip(`person:${id}`, "person", id, `${nameOf(view, id, t)} · ${t("pad.phone.bench")}`)),
+    ];
     if (chips.length === 0) return null;
     return { title: t("pad.football.dock.card.title"), chips };
   }
@@ -1559,7 +1583,7 @@ export function footballDetail(ctx: ActivityDetailContext): string | undefined {
     case "football.goal": {
       // P2 #195: the side the goal counts for comes first ("Goal recorded — Red Lions · …"); an own goal counts for the
       // other side (the engine credits `opponent(by)`). Unresolvable: no side, never a raw id (as the shoot-out kick).
-      const scoredFor = by === null ? null : payload.ownGoal === true ? (by === "home" ? "away" : "home") : by;
+      const scoredFor = by === null ? null : payload.ownGoal === true ? otherSide(by) : by;
       return join([
         timed(team(scoredFor), named(payload.scorer)),
         payload.assist === undefined ? undefined : t("pad.football.ribbon.goal.assist", { name: named(payload.assist) ?? "" }),

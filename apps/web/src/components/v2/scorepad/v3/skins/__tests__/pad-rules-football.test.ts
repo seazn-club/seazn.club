@@ -307,10 +307,10 @@ describe("FB-CD-1: second-yellow eligibility: the card colours the skin offers, 
       const v = viewFor(cfg, state, { band: 2 });
       const blocked = choiceStep(buildSheets(v, t)["card-home"]!, "color").blocked?.({}) ?? {};
       for (const colour of rules.cardColors) {
-        // the people the REAL fold would accept this card for, among those on the pitch (the pad's scope, which is narrower than the fold's)
-        const accepted = state.squads.home.onPitch.filter((person) => engineAccepts(state, "football.card", { by: "H", person, color: colour }));
-        const chips = (buildDock("football.card", v, t, { by: "H", color: colour })?.chips ?? []).map((chip) => chip.id).sort();
-        expect(chips, `${label}: dock chips for a ${colour}`).toEqual(accepted.map((person) => `person:${person}`).sort());
+        // the people the REAL fold would accept this card for, on the pitch and then on the bench (the pad's scope, which is narrower than the fold's)
+        const accepted = [...state.squads.home.onPitch, ...state.squads.home.bench].filter((person) => engineAccepts(state, "football.card", { by: "H", person, color: colour }));
+        const chips = (buildDock("football.card", v, t, { by: "H", color: colour })?.chips ?? []).map((chip) => chip.id);
+        expect(chips, `${label}: dock chips for a ${colour}`).toEqual(accepted.map((person) => `person:${person}`));
         expect(Object.hasOwn(blocked, colour), `${label}: ${colour} is blocked iff nobody can be shown it`).toBe(accepted.length === 0);
         if (accepted.length === 0) withheld++;
         else offered++;

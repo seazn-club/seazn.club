@@ -33,7 +33,7 @@ import { foldClient } from "../../../module-client";
 import { buildTopRibbon, dedicatedEventTypes, squadStateOf, stampFor } from "../../pad-host";
 import { shirtNumbersOf } from "../../shirt-numbers";
 import { initClock, startClock } from "../../clock";
-import { answerStep, currentStep, initialSheetState } from "../../guided-sheet";
+import { answerStep, backStep, currentStep, initialSheetState } from "../../guided-sheet";
 import type { GuidedSheetSpec, PadHostView, TileSpec } from "../../types";
 import { sideWordsFrom, withSideWords } from "../../side-words";
 import { cricketSkinV3, buildScorebug as buildCricketScorebug } from "../cricket";
@@ -50,10 +50,12 @@ import {
   buildSheets,
   buildSwap,
   buildTiles,
+  cardPool,
   footballDetail,
   footballSkinV3,
   kickerCue,
   legalPeriodMarkers,
+  penaltySheet,
   periodMarkersOf,
   phaseAllows,
   refusedEventTypes,
@@ -1113,8 +1115,9 @@ describe("buildSheets — period and penalty", () => {
 
   it("asks which side was awarded the penalty, then what happened — outcome is REQUIRED in the engine", () => {
     const spec = buildSheets(view(), t)["penalty"]!;
-    expect(spec.steps.map((s) => s.id)).toEqual(["by", "outcome"]);
-    expect(drive(spec, ["away-1", "saved"])).toEqual({
+    expect(spec.steps[0]!.id).toBe("by");
+    expect(spec.steps.at(-1)!.id).toBe("outcome");
+    expect(drive(spec, ["away-1", "", "", "saved"])).toEqual({
       type: "football.penalty",
       payload: { by: "away-1", outcome: "saved" },
     });
@@ -1626,11 +1629,11 @@ describe("buildDock", () => {
     const carded = state({ cards: [{ side: "home", person: "h2", color: "yellow" }] });
     const v = view({ state: carded });
     const yellow = buildDock("football.card", v, t, { by: "home-1", color: "yellow" })!;
-    expect(yellow.chips.map((c) => c.id)).toEqual(["person:h1", "person:h3"]);
+    expect(yellow.chips.map((c) => c.id)).toEqual(["person:h1", "person:h3", "person:h4", "person:h5"]);
     const second = buildDock("football.card", v, t, { by: "home-1", color: "second_yellow" })!;
     expect(second.chips.map((c) => c.id)).toEqual(["person:h2"]);
     const red = buildDock("football.card", v, t, { by: "home-1", color: "red" })!;
-    expect(red.chips.map((c) => c.id)).toEqual(["person:h1", "person:h2", "person:h3"]);
+    expect(red.chips.map((c) => c.id)).toEqual(["person:h1", "person:h2", "person:h3", "person:h4", "person:h5"]);
   });
 
   // R3.5/Task J — the kick tile's own doc states the reason this exists:
@@ -2310,17 +2313,17 @@ describe("second_yellow needs someone on a caution (R3 review, the unattributabl
   });
 
   // R3 review round 2. The guard above was written for `second_yellow` alone,
-  // but `cardCandidates` splits three ways and each arm empties for its own
+  // but `cardPool` splits three ways and each arm empties for its own
   // reason. A side booked to a man is the REACHABLE one: every player on the
-  // pitch already holds a yellow, so the first-yellow set is empty while the
+  // pitch and the bench already holds a yellow, so the first-yellow set is empty while the
   // second-yellow set is full — the sheet offered "Yellow", and the dock that
   // opens after it commits had zero chips to show. Same defect, other arm.
   const allBooked = () =>
     state({
-      cards: ["h1", "h2", "h3"].map((person) => ({ side: "home", person, color: "yellow" })),
+      cards: ["h1", "h2", "h3", "h4", "h5"].map((person) => ({ side: "home", person, color: "yellow" })),
     });
 
-  it("blocks a FIRST yellow when every player on that pitch is already booked", () => {
+  it("blocks a FIRST yellow when every player on that pitch and bench is already booked", () => {
     expect(colourStep(view({ state: allBooked() })).blocked!({}).yellow).toBe(
       "pad.football.context.card.blocked.allBooked",
     );
@@ -2341,7 +2344,7 @@ describe("second_yellow needs someone on a caution (R3 review, the unattributabl
   // collapse to one honest reason rather than three confident wrong ones.
   it("says nobody is on the pitch — not that everyone is booked — when the side has no eligible player", () => {
     const empty = state({
-      squads: { home: footballSquad({ onPitch: [] }), away: footballSquad({ onPitch: ["a1"] }) },
+      squads: { home: footballSquad({ onPitch: [], bench: [], sentOff: ["h1"] }), away: footballSquad({ onPitch: ["a1"] }) },
     });
     expect(colourStep(view({ state: empty })).blocked!({})).toEqual({
       yellow: "pad.football.context.card.blocked.nobodyOnPitch",
@@ -2420,9 +2423,170 @@ describe("the penalty's offence is askable again (R3 review, the v2 regression)"
     expect(dockFor(1)).toBeNull();
   });
 
-  it("the sheet still asks only `by` and `outcome` — a required event is never held hostage to an optional field", () => {
+  it("the sheet does not ask it, and nobody has to be named there — a required event is never held hostage to an optional field", () => {
     const spec = buildSheets(view({ band: 3 }), t)["penalty"]!;
-    expect(spec.steps.map((step) => step.id)).toEqual(["by", "outcome"]);
+    expect(spec.steps.map((step) => step.id)).not.toContain("offence");
+    const people = spec.steps.filter((step) => step.kind === "person");
+    expect(people).toHaveLength(4);
+    for (const step of people) expect(step.optional, step.id).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Who a card and a missed penalty can name. Every state here is the engine's own strict fold, and every entry a test builds goes back into it.
+// ---------------------------------------------------------------------------
+
+type PadEntry = readonly [type: string, payload?: Record<string, unknown>];
+const NO_LINEUP = (entrantId: string): LineupPair["home"] => ({ entrantId, slots: [] });
+
+/** The pad over a match, and what the engine makes of one entry more. It throws if it refuses one. */
+function padAfter(entries: readonly PadEntry[], over: { cfg?: Record<string, unknown>; lineups?: Partial<LineupPair>; band?: PadHostView["band"] } = {}) {
+  const rules = footballCfg(over.cfg);
+  const lineups = { ...lineupsFor(rules), ...over.lineups };
+  const fold = (more: readonly PadEntry[]) =>
+    foldMatch(football, rules, lineups, [["core.start"] as PadEntry, ...entries, ...more].map(([type, payload], i) => makeEnvelope(i, { type, payload: payload ?? {} })), { strictFromSeq: 0 });
+  const v = view({ cfg: rules, state: fold([]), squads: initSquads(lineups), band: over.band ?? 3, personNames: { "H-p9": "Silva", "H-b1": "Kaya", "H-b2": "Ito" } });
+  return { v, state: fold([]), after: (entry: { type: string; payload: Record<string, unknown> }) => fold([[entry.type, entry.payload]]) };
+}
+const card = (person: string, color: string): PadEntry => ["football.card", { by: "H", color, person }];
+const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `H-p${from + i}`);
+
+describe("who can be booked", () => {
+  const blockedOn = (v: PadHostView) => {
+    const step = buildSheets(v, t)["card-home"]!.steps[0]!;
+    if (step.kind !== "choice") throw new Error("the card sheet's first step is not a choice step");
+    return step.blocked!({});
+  };
+
+  it("a team without a line-up gets a yellow and a red with nobody named; nobody is on a yellow, so there is no second one", () => {
+    const pad = padAfter([], { lineups: { home: NO_LINEUP("H") } });
+    expect(cardPool(pad.state, "home", "red")).toEqual({ pitch: [], bench: [], noLineup: true });
+    expect(blockedOn(pad.v)).toEqual({ second_yellow: "pad.football.context.card.blocked.noPriorYellow" });
+    const yellow = drive(buildSheets(pad.v, t)["card-home"]!, ["yellow", "dissent"])!;
+    expect(yellow).toEqual({ type: "football.card", payload: { by: "H", color: "yellow", reason: "dissent" } });
+    expect(pad.after(yellow).cards).toEqual([{ side: "home", color: "yellow", reason: "dissent" }]);
+    expect(buildDock("football.card", pad.v, t, yellow.payload), "there is nobody to ask for").toBeNull();
+
+    // The one before named nobody, so it puts nobody on a yellow. Below band 2 no offence is asked.
+    const next = padAfter([["football.card", yellow.payload]], { lineups: { home: NO_LINEUP("H") }, band: 1 });
+    expect(blockedOn(next.v)).toEqual({ second_yellow: "pad.football.context.card.blocked.noPriorYellow" });
+    const red = drive(buildSheets(next.v, t)["card-home"]!, ["red"])!;
+    expect(red.payload).toEqual({ by: "H", color: "red" });
+    expect(next.after(red).cards).toHaveLength(2);
+
+    expect(cardPool(pad.state, "away", "red").noLineup, "the other team gave one").toBe(false);
+  });
+
+  it("a player on the bench gets a yellow, then a second yellow: the bench is after the pitch, and says so", () => {
+    const start = padAfter([]);
+    expect(cardPool(start.state, "home", "yellow")).toEqual({ pitch: ids(1, 11), bench: ["H-b1", "H-b2"], noLineup: false });
+    const first = buildDock("football.card", start.v, t, { by: "H", color: "yellow" })!.chips;
+    expect(first.map((chip) => chip.id)).toEqual([...ids(1, 11), "H-b1", "H-b2"].map((id) => `person:${id}`));
+    expect(first.slice(-2).map((chip) => chip.labelText)).toEqual(["Kaya · pad.phone.bench", "Ito · pad.phone.bench"]);
+    expect(first.find((chip) => chip.id === "person:H-p9")!.labelText).toBe("Silva");
+    const yellow = { type: "football.card", payload: first.at(-2)!.mutate({ by: "H", color: "yellow" }) };
+    expect(yellow.payload).toEqual({ by: "H", color: "yellow", person: "H-b1" });
+    expect(start.after(yellow).cards).toHaveLength(1);
+
+    const booked = padAfter([["football.card", yellow.payload]]);
+    expect(blockedOn(booked.v)).toEqual({});
+    expect(cardPool(booked.state, "home", "yellow").bench, "he is on one already").toEqual(["H-b2"]);
+    const second = buildDock("football.card", booked.v, t, { by: "H", color: "second_yellow" })!.chips;
+    expect(second.map((chip) => chip.labelText)).toEqual(["Kaya · pad.phone.bench"]);
+    const sent = { type: "football.card", payload: second[0]!.mutate({ by: "H", color: "second_yellow" }) };
+    expect(booked.after(sent).squads.home.sentOff).toEqual(["H-b1"]);
+
+    const gone = padAfter([["football.card", yellow.payload], ["football.card", sent.payload]]);
+    expect(cardPool(gone.state, "home", "red").bench, "the engine leaves him on the bench, sent off").toEqual(["H-b2"]);
+  });
+
+  it("a player taken off, sent off or injured is not in the list, and who came on is", () => {
+    const off: PadEntry[] = [["football.sub", { by: "H", off: "H-p2", on: "H-b1" }], card("H-p3", "red"), ["core.lineup.retirement", { side: "H", personId: "H-p4" }]];
+    expect(cardPool(padAfter(off).state, "home", "red")).toEqual({ pitch: ["H-p1", ...ids(5, 11), "H-b1"], bench: ["H-b2"], noLineup: false });
+    // With rolling substitutions the engine puts both back on the bench, from where they may come on again.
+    const rolling = cardPool(padAfter(off, { cfg: { rollingSubs: true } }).state, "home", "red");
+    expect(rolling).toEqual({ pitch: ["H-p1", ...ids(5, 11), "H-b1"], bench: ["H-b2", "H-p2", "H-p4"], noLineup: false });
+  });
+
+  it("with everybody sent off nobody is left to book, which is not a team without a line-up", () => {
+    const pad = padAfter([...ids(1, 11), "H-b1", "H-b2"].map((id) => card(id, "red")));
+    expect(cardPool(pad.state, "home", "red")).toEqual({ pitch: [], bench: [], noLineup: false });
+    const nobody = "pad.football.context.card.blocked.nobodyOnPitch";
+    expect(blockedOn(pad.v)).toEqual({ yellow: nobody, red: nobody, second_yellow: nobody });
+    // Nor is one whose only player is in the sin bin.
+    const one: LineupPair["home"] = { entrantId: "H", slots: [{ personId: "H-p1", slot: "starting", orderNo: 1 }] };
+    const binned = padAfter([["football.sinbin.start", { by: "H", person: "H-p1" }]], { cfg: { sinBinMinutes: 10 }, lineups: { home: one } });
+    expect(cardPool(binned.state, "home", "red")).toEqual({ pitch: [], bench: [], noLineup: false });
+  });
+});
+
+describe("a missed penalty names its taker and the goalkeeper", () => {
+  const TITLES = ["pad.football.sheet.penalty.by.title", "pad.phone.ask.whoTookIt", "pad.phone.ask.goalkeeper", "pad.football.sheet.penalty.outcome.title"];
+  /** The questions as they are asked, one after another, and the entry at the end. */
+  const ask = (spec: GuidedSheetSpec, answers: readonly string[]) => {
+    let at = initialSheetState();
+    const steps = [];
+    for (const answer of answers) {
+      const step = currentStep(spec, at)!;
+      steps.push(step);
+      const next = answerStep(spec, at, answer);
+      if (next.done) return { steps, titles: steps.map((s) => s.title), entry: next.event };
+      at = next.state;
+    }
+    throw new Error("the sheet has more questions");
+  };
+  const people = (steps: readonly GuidedSheetSpec["steps"][number][]) =>
+    steps.flatMap((step) => (step.kind === "person" ? [{ side: step.side, who: step.candidates, none: step.optional === true ? step.noneLabel : null }] : []));
+
+  it("the team, its taker, the other team's goalkeeper, what happened", () => {
+    const pad = padAfter([["football.sub", { by: "H", off: "H-p2", on: "H-b1" }]]);
+    const { titles, steps, entry } = ask(buildSheets(pad.v, t)["penalty"]!, ["H", "H-b1", "A-p1", "saved"]);
+    expect(titles).toEqual(TITLES);
+    expect(people(steps)).toEqual([
+      { side: "home", who: ["H-p1", ...ids(3, 11), "H-b1"], none: "pad.phone.ask.dontKnow" },
+      { side: "away", who: ids(1, 11).map((id) => id.replace("H", "A")), none: "pad.phone.ask.dontKnow" },
+    ]);
+    expect(entry).toEqual({ type: "football.penalty", payload: { by: "H", taker: "H-b1", goalkeeper: "A-p1", outcome: "saved" } });
+    expect(pad.after(entry).penalties).toEqual([{ side: "home", outcome: "saved", taker: "H-b1", goalkeeper: "A-p1" }]);
+  });
+
+  it("either can be not known, and is then not in the entry", () => {
+    const pad = padAfter([]);
+    const away = (...answers: string[]) => ask(buildSheets(pad.v, t)["penalty"]!, ["A", ...answers]).entry;
+    expect(away("", "", "post").payload).toEqual({ by: "A", outcome: "post" });
+    expect(away("A-p9", "", "missed").payload).toEqual({ by: "A", taker: "A-p9", outcome: "missed" });
+    const keeper = away("", "H-p1", "saved");
+    expect(keeper.payload).toEqual({ by: "A", goalkeeper: "H-p1", outcome: "saved" });
+    expect(pad.after(keeper).penalties).toHaveLength(1);
+  });
+
+  it("another team chosen after going back: the people of the first are not in the entry", () => {
+    const pad = padAfter([]);
+    const spec = buildSheets(pad.v, t)["penalty"]!;
+    let at = initialSheetState();
+    for (const answer of ["H", "H-p9", "A-p1"]) at = (answerStep(spec, at, answer) as { state: typeof at }).state;
+    for (let i = 0; i < 3; i += 1) at = backStep(spec, at);
+    for (const answer of ["A", "", ""]) at = (answerStep(spec, at, answer) as { state: typeof at }).state;
+    const done = answerStep(spec, at, "saved");
+    expect(done.done && done.event.payload).toEqual({ by: "A", outcome: "saved" });
+  });
+
+  it("with the team given, that question is not asked", () => {
+    const pad = padAfter([]);
+    const { titles, entry } = ask(penaltySheet(pad.v, t, "away"), ["A-p9", "H-p1", "saved"]);
+    expect(titles).toEqual(TITLES.slice(1));
+    expect(entry.payload).toEqual({ by: "A", taker: "A-p9", goalkeeper: "H-p1", outcome: "saved" });
+    expect(pad.after(entry).penalties).toHaveLength(1);
+  });
+
+  it("a team without a line-up is not asked for anybody", () => {
+    const none = padAfter([], { lineups: { home: NO_LINEUP("H"), away: NO_LINEUP("A") } });
+    const both = ask(buildSheets(none.v, t)["penalty"]!, ["H", "saved"]);
+    expect(both.titles).toEqual([TITLES[0], TITLES[3]]);
+    expect(none.after(both.entry).penalties).toEqual([{ side: "home", outcome: "saved" }]);
+    const one = padAfter([], { lineups: { away: NO_LINEUP("A") } });
+    expect(ask(penaltySheet(one.v, t, "home"), ["H-p9", "saved"]).titles).toEqual([TITLES[1], TITLES[3]]);
+    expect(ask(penaltySheet(one.v, t, "away"), ["H-p1", "saved"]).entry.payload).toEqual({ by: "A", goalkeeper: "H-p1", outcome: "saved" });
   });
 });
 
