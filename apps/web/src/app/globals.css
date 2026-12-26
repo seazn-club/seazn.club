@@ -426,6 +426,32 @@ body {
     line-height: 1.3;
     color: #242424;
   }
+  /* Medium-style desktop breakout for blog posts only (help articles keep the flat READING_COLUMN).
+     Body prose stays at 704px (~66-72 chars/line); the header breathes to 768px and wide media
+     (tables, figures, diagrams, art) break out to 896px centred over the prose column. */
+  @media (min-width: 960px) {
+    [data-testid="blog-post"] > header {
+      width: 48rem;
+      margin-inline: -2rem;
+    }
+    [data-testid="blog-post"] .help-prose.blog-prose .help-scroll,
+    [data-testid="blog-post"] [data-testid="blog-example"],
+    [data-testid="blog-post"] [data-testid="blog-diagram"],
+    [data-testid="blog-post"] [data-testid="blog-art"] {
+      width: 56rem;
+      margin-inline: -6rem;
+    }
+    [data-testid="blog-post"] .help-prose.blog-prose figure {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 56rem;
+      margin-inline: -6rem;
+    }
+    [data-testid="blog-post"] .help-prose.blog-prose figure figcaption {
+      text-align: center;
+    }
+  }
   @media (max-width: 599.98px) {
     .competition-prose.reading-prose :is(p, li):not(.help-callout *) {
       font-size: 18px;
