@@ -90,9 +90,9 @@ export function Previous({ label, total, chips, on = "board" }: NonNullable<Phon
 
 export function Facts({ facts, on = "board" }: { facts: readonly PhoneFact[]; on?: Surface }): ReactNode {
   return (
-    <dl data-role="phone-facts" className="flex min-w-0 shrink-0 gap-2">
+    <dl data-role="phone-facts" className="flex min-w-0 shrink-0 gap-1.5">
       {facts.map(({ label, who, value, share }) => (
-        <div key={label} data-role="phone-fact" className={`h-[54px] min-w-0 rounded-[10px] px-2.5 py-2 ${BOX_GROUND[on]}`} style={{ flex: `${share} 1 0` }}>
+        <div key={label} data-role="phone-fact" className={`h-[54px] min-w-0 rounded-[10px] px-2 py-2 ${BOX_GROUND[on]}`} style={{ flex: `${share} 1 0` }}>
           <dt className="truncate text-[13px] leading-4 text-phone-line">{label}</dt>
           <dd className="flex min-w-0 gap-1.5 font-phone text-lg font-semibold leading-[22px]" style={FIGURES}>
             {who !== undefined && <span className="min-w-0 truncate">{who}</span>}
