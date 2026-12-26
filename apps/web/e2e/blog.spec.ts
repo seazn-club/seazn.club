@@ -161,11 +161,16 @@ test.describe("signed out", () => {
   });
 });
 
-// The reading layout: one centred 704px column at every width and no table of contents.
-// Everything in a post's column is the SAME width and starts at the same left edge. A screenshot is the one exception to
-// the width: it is never scaled up past its own pixels. Measured in the page, element by element; a kind with no element
-// found fails (anti-vacuity), so a renamed test id cannot pass by checking nothing.
+// The reading layout: prose stays in one centred 704px column with no table of contents; from 960px (Medium-style
+// desktop breakout in globals.css), the header widens to 768px and tables/examples/diagrams/art/figures break out to
+// 896px centred over it. A screenshot is never scaled up past its own pixels. Measured in the page, element by element;
+// a kind with no element found fails (anti-vacuity), so a renamed test id cannot pass by checking nothing.
 const COLUMN = 704;
+const HEADER_WIDE = 768;
+const MEDIA_WIDE = 896;
+const BREAKOUT_MIN = 960;
+const HEADER_KINDS = new Set(["header", "lede", "byline"]);
+const MEDIA_KINDS = new Set(["example", "diagram", "picture", "art"]);
 const COLUMN_PARTS: Record<string, string> = {
   header: '[data-testid="blog-post"] > header',
   lede: '[data-testid="blog-post"] > header > p:first-of-type',
@@ -199,9 +204,9 @@ test.describe("the reading column", () => {
         await expect(page.getByTestId("help-toc")).toHaveCount(0);
         await expect(page.getByText("On this page", { exact: true })).toHaveCount(0);
         const column = Math.min(COLUMN, width - 2 * 16);
-        const left = (await page.locator(COLUMN_PARTS.header!).boundingBox())!.x;
+        const wide = width >= BREAKOUT_MIN;
         const inner = await page.evaluate(() => document.documentElement.clientWidth);
-        expect(Math.abs(left - (inner - column) / 2), `centred: x=${left} in ${inner}px`).toBeLessThanOrEqual(1);
+        const targetWidth = (kind: string) => (wide ? (HEADER_KINDS.has(kind) ? HEADER_WIDE : MEDIA_KINDS.has(kind) ? MEDIA_WIDE : COLUMN) : column);
         let checked = 0;
         const wrong: string[] = [];
         for (const kind of kinds) {
@@ -209,10 +214,12 @@ test.describe("the reading column", () => {
           const n = await found.count();
           expect(n, `${path}: anti-vacuity, no '${kind}' found`).toBeGreaterThan(0);
           for (let i = 0; i < n; i++) {
-            const want = kind === "picture" ? Math.min(column, await naturalWidth(found.nth(i))) : column;
+            const track = targetWidth(kind);
+            const want = kind === "picture" ? Math.min(track, await naturalWidth(found.nth(i))) : track;
+            const wantX = (inner - want) / 2;
             const box = (await found.nth(i).boundingBox())!;
-            if (Math.abs(box.width - want) > 1 || Math.abs(box.x - left) > 1) {
-              wrong.push(`${kind}[${i}] x=${Math.round(box.x)} w=${Math.round(box.width)} (column x=${Math.round(left)}, want w=${want})`);
+            if (Math.abs(box.width - want) > 1 || Math.abs(box.x - wantX) > 1) {
+              wrong.push(`${kind}[${i}] x=${Math.round(box.x)} w=${Math.round(box.width)} (want x=${Math.round(wantX)}, w=${want})`);
             }
             checked++;
           }

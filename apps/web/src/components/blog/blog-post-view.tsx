@@ -1,12 +1,12 @@
 // One post, drawn. Presentational: the page (app/blog/[slug]/page.tsx) loads and resolves everything, so what this
 // draws is exactly its props and a test can hand it any shape.
 //
-// The reading layout (owner pick "A", 2026-11-25, replacing the side-rail layout): ONE centred 680px column at every
-// width and no table of contents. Title, a grey subtitle (the answer), the byline between two hairlines, then the body.
-// The header, prose, headings, examples, pictures, "How Seazn handles it" and Related all share that column. The body's
-// serif is the page's (it loads the face) and globals.css `.reading-prose`'s (it asks for it; help articles share both, and
-// the title's type: components/reading/); headings, tables, captions
-// and everything else stay in the house sans. Help articles share the column (components/reading/reading-column.ts).
+// The reading layout (owner pick "A", 2026-11-25, plus Medium-style desktop breakout): prose stays in ONE centred
+// 704px column at every width with no table of contents; from 960px, the header widens to 768px and tables, figures,
+// diagrams and art break out to 896px centred over it (globals.css). Title, subtitle (the answer), byline between
+// two hairlines, then the body. The body's serif is the page's (it loads the face) and globals.css `.reading-prose`'s
+// (it asks for it; help articles share both, and the title's type: components/reading/); headings, tables, captions
+// and everything else stay in the house sans. Help articles keep the flat column (components/reading/reading-column.ts).
 // e2e/blog.spec.ts "the reading column" measures every part in a browser.
 import Link from "next/link";
 import { CompetitionProse } from "@/components/public-site/competition-prose";
