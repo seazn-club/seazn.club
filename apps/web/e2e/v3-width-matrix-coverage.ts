@@ -39,6 +39,7 @@ export const WIDTH_MATRIX_PAD_SWEEPS: readonly string[] = [
   "boardgame",
   "carrom",
   "cricket",
+  "football",
   "hockey",
   "icehockey",
   "tabletennis",
@@ -48,16 +49,9 @@ export const WIDTH_MATRIX_PAD_SWEEPS: readonly string[] = [
 
 /** Sports whose pad is proved to RENDER at every width, but whose controls are
  *  not swept for hit-target size here. Weaker than the list above, and
- *  deliberately a separate list so "covered" never quietly means two things. */
-export const WIDTH_MATRIX_PAD_RENDER_ONLY: readonly { key: string; where: string }[] = [
-  {
-    key: "football",
-    where:
-      "the 'decider consoles' test — `auditRoute(..., { requireScorePad: true })` on a shootout " +
-      "console, so the pad is proved present and the page proved free of horizontal scroll, but no " +
-      "tile is measured.",
-  },
-];
+ *  deliberately a separate list so "covered" never quietly means two things.
+ *  None today: football was the last, until `phone-pad-football.spec.ts`. */
+export const WIDTH_MATRIX_PAD_RENDER_ONLY: readonly { key: string; where: string }[] = [];
 
 /** Sports with NO width coverage at all. Every entry is a known gap owed to a
  *  later wave, never a sport someone forgot: adding a skin without listing it
@@ -75,7 +69,7 @@ export const WIDTH_MATRIX_PAD_UNCOVERED: readonly { key: string; why: string }[]
 /** Period-kernel clock skins driven by the parameterised 44px width test in
  *  `e2e/mobile/pads-core.spec.ts` (suspension sheet + goal tiles). Football also declares
  *  `SkinDefV3.clock()` — pinned in pad-host "clock sports inventory" — but is
- *  not in this loop (render-only width tier; different tile vocabulary). */
+ *  not in this loop: `phone-pad-football.spec.ts` sweeps it (different tile vocabulary). */
 export const WIDTH_MATRIX_CLOCK_SPORTS: readonly (readonly [key: string, short: string])[] = [
   ["hockey", "HK"],
   ["icehockey", "IH"],
