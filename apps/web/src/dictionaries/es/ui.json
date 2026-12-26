@@ -7212,6 +7212,7 @@
   "pad.football.phase.abandoned": "Partido suspendido",
   "pad.football.phone.sub": "Cambio",
   "pad.football.phone.noSubs": "No quedan cambios",
+  "pad.football.phone.binBack": "Vuelve de la expulsión temporal",
   "pad.football.phone.binOver": "cumplida",
   "pad.football.phone.secondYellow": "Segunda amarilla, expulsado",
   "pad.football.phone.normalTimeOver": "Final del tiempo reglamentario",

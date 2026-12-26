@@ -40,6 +40,7 @@ import { PhonePad, type PhonePadProps } from "../phone-pad";
 import { PhoneSheet } from "../phone-sheet";
 import { TapGuard } from "../tap-guard";
 import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn } from "../types";
+import { numbered } from "../../skins/__tests__/_football-phone";
 import { envelopeOf, ledger, type Payload, type Spec } from "./_ledger";
 
 /** The height the screen has. `mode`: which pad it has room for. `takesOffTheResult`: the pad asked for a height less the line that says who won. */
@@ -502,6 +503,8 @@ async function mount(match: Match = {}) {
       (propsOf(found(PhoneSheet)!).onDismiss as () => void)();
       await pass(400);
     },
+    /** Who the open sheet offers, from the top. */
+    people: () => elements().flatMap((e) => (typeof propsOf(e)["data-candidate-id"] === "string" ? [propsOf(e)["data-candidate-id"] as string] : [])),
     has: (attribute: string, value: string) => button(attribute, value) !== undefined,
     off: (attribute: string, value: string) => propsOf(button(attribute, value)!).disabled === true,
     /** The open sheet's title, and whose it is. */
@@ -589,9 +592,16 @@ describe("the clock on the pad: a whole match", () => {
     await pad.key("yellow-away");
     await pass(400);
     await pad.tap("data-role", "v3-person-none");
+    expect(pad.sheet(), "without a name the offence is asked before it is recorded").toBe(`Yellow card, ${NAMES.away}`);
     await pass(400);
-    await pad.tap("data-role", "phone-follow-up-skip");
-    await pass(14_600);
+    await pad.tap("data-choice-option-id", "none");
+    expect([pad.sheet(), pad.server.standing().length], "and nothing after it").toEqual([null, 3]);
+    await pass(400);
+    await pad.tap("data-role", "phone-add-detail");
+    expect(pad.fromHost().detail, "Add detail has the names").not.toBeNull();
+    expect(renderToStaticMarkup(pad.fromHost().detail as ReactElement)).toContain("pad-dock-chip-person");
+    await pad.outside();
+    await pass(13_800);
     await pad.key("period-end");
     expect(pad.sheet()).toBe("Half-time");
     await pad.confirm();
@@ -662,7 +672,7 @@ describe("the clock on the pad: a whole match", () => {
   });
 
   it("on football's own board, More: its rows and nothing under them but the correction once the clock was started; a sin bin in it, and one tap to come back, each at its time", async () => {
-    const pad = await mount({ skin: resolvePad("football", en), cfg: footballCfg({ sinBinMinutes: 10 }) });
+    const pad = await mount({ skin: resolvePad("football", en), cfg: footballCfg({ sinBinMinutes: 10 }), lineups: numbered(lineupsFor(CFG)) });
     const ROWS = ["penalty-home", "penalty-away", "bin-home", "bin-away", "shot-home", "shot-away", "retire-home", "retire-away"];
     const open = async () => {
       await pass(400);
@@ -703,6 +713,7 @@ describe("the clock on the pad: a whole match", () => {
     expect(sent[2]).toMatchObject(["core.lineup.retirement", { side: "H", personId: "H-p9" }]);
     await pad.key("sub-away");
     expect(pad.sheet()).toBe(`Substitution, ${NAMES.away}`);
+    expect(pad.people(), "6 is back from the bin, and the engine has him last").toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => `A-p${n}`));
   });
 
   it("the second half of a double tap on its key does not stop it again", async () => {

@@ -444,7 +444,7 @@ describe("a card", () => {
     for (const [id, color, look] of [["yellow-home", "yellow", "caution"], ["red-home", "red", "dismissal"]] as const) {
       const sheet = sheetOf(viewOf(booked), id, at("H1", 65));
       expect(sheet.steps[0]).toMatchObject({ kind: "person", optional: true, noneLabel: "pad.phone.ask.dontKnow" });
-      const entry = answered(sheet, "");
+      const entry = answered(sheet, "", "none");
       expect(entry).toEqual(["football.card", { by: "H", color, at: at("H1", 65) }]);
       const after = viewOf([...booked, entry]);
       const { cards, squads } = after.state as FootballState;

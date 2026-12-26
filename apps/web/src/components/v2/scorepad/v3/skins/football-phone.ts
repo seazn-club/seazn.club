@@ -8,7 +8,7 @@ import type { MessageKey } from "@/lib/messages";
 import { gameTimeOf, type GameTimeStamp } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
 import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneMark } from "../phone/types";
-import { numberedName, shirtNumbersOf } from "../shirt-numbers";
+import { byShirt, numberedName, shirtNumbersOf, type ShirtNumbers } from "../shirt-numbers";
 import type { CandidateMeta, GuidedSheetSpec, GuidedSheetStep, PadHostView, SwapSlot } from "../types";
 import {
   asState,
@@ -136,24 +136,30 @@ const teamOf = (view: PadHostView, side: Side, t: TFn): string => view.entrantNa
 
 /** The answer that leaves the offence out. */
 const NO_REASON = "none";
-const offenceStep = (): GuidedSheetStep => ({
+const offenceStep = (when?: (answers: Readonly<Record<string, string>>) => boolean): GuidedSheetStep => ({
   id: "reason",
+  when,
   kind: "choice",
   title: "pad.football.sheet.card.reason.title",
   options: [{ id: NO_REASON, label: "pad.phone.ask.noReason" }, ...footballPadRules.cardReasons.map((reason) => ({ id: reason, label: vocabKey("reason", reason) ?? reason }))],
 });
 const offenceOf = (reason: string | undefined) => (reason === undefined || reason === NO_REASON ? {} : { reason });
 
-/** A sheet's entry with the time of the press that opened it. */
-const stamped = ({ buildPayload, ...sheet }: GuidedSheetSpec, at: GameTimeStamp | undefined): GuidedSheetSpec => ({
+/** A sheet as the phone draws it: its people by shirt number, and its entry with the time of the press that opened it. */
+const forPhone = ({ buildPayload, steps, ...sheet }: GuidedSheetSpec, at: GameTimeStamp | undefined, shirts: ShirtNumbers): GuidedSheetSpec => ({
   ...sheet,
+  steps: steps.map((step) => {
+    if (step.kind !== "person") return step;
+    const { candidates, groups } = step;
+    return { ...step, candidates: candidates && byShirt(candidates, shirts), groups: groups?.map(({ ids, ...group }) => ({ ...group, ids: byShirt(ids, shirts) })) };
+  }),
   buildPayload: (answers) => ({ ...buildPayload(answers), ...(at === undefined ? {} : { at }) }),
 });
 
 const sheetKey = (side: Side, colour: Shown): string => `card:${side}:${colour}`;
 
 /**
- * Who the card is for. Where there is nobody to name because the team gave no line-up, what it was for; a named card is asked that after it is
+ * Who the card is for, and what it was for where there is no name: the team gave no line-up, or nobody knows. A named card is asked that after it is
  * recorded (`offenceQuestion`). *Don't know* is for a number nobody saw and for a coach, who is not in the list: that entry has no name, and a yellow
  * without one is nobody's second.
  */
@@ -180,7 +186,7 @@ function cardSheet(view: PadHostView, state: FootballStateShape, side: Side, col
   const nobody: GuidedSheetStep = { id: "nobody", kind: "choice", title, options: [], hintKey: "pad.football.context.card.blocked.nobodyOnPitch" };
   return {
     event: "football.card",
-    steps: [noLineup ? offenceStep() : pitch.length + bench.length + sinBin.length === 0 ? nobody : who],
+    steps: noLineup ? [offenceStep()] : pitch.length + bench.length + sinBin.length === 0 ? [nobody] : [who, offenceStep(({ person }) => person === "")],
     buildPayload: ({ person, reason }) => ({
       by: entrantOf(state, side),
       color: person !== undefined && second.has(person) ? "second_yellow" : colour,
@@ -213,14 +219,16 @@ function moreOf(view: PadHostView, state: FootballStateShape, t: TFn): { rows: P
     sheets[`${kind}:${side}`] = sheet;
     add(kind, side, what, { press: { sheet: `${kind}:${side}` }, covers });
   };
-  const fromPitch = (side: Side, title: MessageKey): GuidedSheetStep => ({
-    id: "person",
+  const fromPitch = (side: Side, title: MessageKey, id: string): GuidedSheetStep => ({
+    id,
     kind: "person",
     title,
     pool: "onfield",
     side,
     candidates: squadOf(state, side).onPitch,
     candidateMeta: footballCandidateMeta(view.squads, side, t),
+    optional: true,
+    noneLabel: "pad.phone.ask.dontKnow",
   });
 
   if (offered("football.penalty")) {
@@ -232,7 +240,7 @@ function moreOf(view: PadHostView, state: FootballStateShape, t: TFn): { rows: P
       if (!noLineup && squadOf(state, side).onPitch.length === 0) continue;
       const sheet: GuidedSheetSpec = {
         event: "football.sinbin.start",
-        steps: [...(noLineup ? [] : [fromPitch(side, "pad.football.dock.person")]), offenceStep()],
+        steps: [...(noLineup ? [] : [fromPitch(side, "pad.football.dock.person", "person")]), offenceStep()],
         buildPayload: ({ person, reason }) => ({ by: entrantOf(state, side), ...(person ? { person } : {}), ...offenceOf(reason) }),
       };
       ask("bin", side, t("pad.football.action.sinbinStart"), sheet, ["football.sinbin.start"]);
@@ -243,7 +251,7 @@ function moreOf(view: PadHostView, state: FootballStateShape, t: TFn): { rows: P
       for (const [i, { person }] of (state.squads?.[side]?.sinBin ?? []).entries()) {
         const event = { type: "football.sinbin.end", payload: { by: entrantOf(state, side), ...(person === undefined ? {} : { person }) } };
         const who = person === undefined ? undefined : numberedName(nameOf(view, person, t), person, shirts);
-        add(`back-${person ?? i}`, side, t("pad.football.ribbon.sinbin.end"), { press: { event }, covers: ["football.sinbin.end"] }, who);
+        add(`back-${person ?? i}`, side, t("pad.football.phone.binBack"), { press: { event }, covers: ["football.sinbin.end"] }, who);
       }
     }
   }
@@ -253,14 +261,13 @@ function moreOf(view: PadHostView, state: FootballStateShape, t: TFn): { rows: P
     // A goal has its own key. This is for the few who count it as a shot as well.
     const goalLast = [...outcomes.filter((outcome) => outcome !== "scored"), "scored"];
     for (const side of SIDES) {
-      const taker = { ...fromPitch(side, "pad.phone.ask.whoTookIt"), optional: true, noneLabel: "pad.phone.ask.dontKnow" } as GuidedSheetStep;
       const sheet: GuidedSheetSpec = {
         event: "football.shot",
         steps: [
-          ...(squadOf(state, side).onPitch.length === 0 ? [] : [taker]),
+          ...(squadOf(state, side).onPitch.length === 0 ? [] : [fromPitch(side, "pad.phone.ask.whoTookIt", "taker")]),
           { id: "outcome", kind: "choice", title: "pad.football.sheet.penalty.outcome.title", options: goalLast.map((id) => ({ id, label: vocabKey("outcome", id) ?? id })) },
         ],
-        buildPayload: ({ person, outcome }) => ({ by: entrantOf(state, side), ...(person ? { taker: person } : {}), outcome }),
+        buildPayload: ({ taker, outcome }) => ({ by: entrantOf(state, side), ...(taker ? { taker } : {}), outcome }),
       };
       ask("shot", side, t("pad.football.action.shot"), sheet, ["football.shot"]);
     }
@@ -350,11 +357,12 @@ export function footballPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | 
     // The engine has its sin-bin entries in every match, also where the rules have none.
     hidden: [...home.hidden, ...away.hidden, ...["football.sinbin.start", "football.sinbin.end"].filter((type) => !covered.has(type))],
     sheets: (at) => {
+      const shirts = shirtNumbersOf(view.squads);
       const sheets: Record<string, GuidedSheetSpec> = marker === undefined ? {} : { [`period-end:${marker}`]: periodEndSheet(view, t, marker, at) };
       for (const side of SIDES) {
-        for (const colour of ["yellow", "red"] as const) sheets[sheetKey(side, colour)] = stamped(cardSheet(view, state, side, colour, t), at);
+        for (const colour of ["yellow", "red"] as const) sheets[sheetKey(side, colour)] = forPhone(cardSheet(view, state, side, colour, t), at, shirts);
       }
-      for (const [key, sheet] of Object.entries(more.sheets)) sheets[key] = stamped(sheet, at);
+      for (const [key, sheet] of Object.entries(more.sheets)) sheets[key] = forPhone(sheet, at, shirts);
       return sheets;
     },
   };
@@ -365,7 +373,7 @@ function goalQuestion(view: PadHostView, state: FootballStateShape, side: Side, 
   const { scorer, assist, ownGoal, penalty } = payload;
   const other = side === "home" ? "away" : "home";
   // The engine takes a scorer from the pitch only. Nobody there: nothing to ask.
-  const people = squadOf(state, side).onPitch.filter((id) => id !== scorer);
+  const people = byShirt(squadOf(state, side).onPitch, shirtNumbersOf(view.squads)).filter((id) => id !== scorer);
   if (people.length === 0) return null;
   const meta = footballCandidateMeta(view.squads, side, t);
   const rowsFor = (field: "scorer" | "assist") =>
@@ -397,12 +405,14 @@ function goalQuestion(view: PadHostView, state: FootballStateShape, side: Side, 
   };
 }
 
-/** What a card was for, once it is recorded. A team without a line-up was asked before that (`cardSheet`). */
-function offenceQuestion(view: PadHostView, state: FootballStateShape, side: Side, payload: Record<string, unknown>, t: TFn): PhoneFollowUp | null {
-  if (payload.reason !== undefined || cardPool(state, side, "red").noLineup) return null;
-  const who = typeof payload.person === "string" ? nameOf(view, payload.person, t) : teamOf(view, side, t);
+/**
+ * What a card was for, once it is recorded. A card without a name was asked that before (`cardSheet`), and has no question here: what it lacks is the
+ * name, and the names are behind *Add detail*.
+ */
+function offenceQuestion(view: PadHostView, payload: Record<string, unknown>, t: TFn): PhoneFollowUp | null {
+  if (typeof payload.person !== "string" || payload.reason !== undefined) return null;
   const rows = footballPadRules.cardReasons.map((reason): PhoneFollowUpRow => ({ id: reason, label: vocabText("reason", reason, t) ?? reason, answer: (given) => ({ ...given, reason }) }));
-  const card = t("pad.phone.forTeam", { what: vocabText("color", payload.color, t) ?? "", team: who });
+  const card = t("pad.phone.forTeam", { what: vocabText("color", payload.color, t) ?? "", team: nameOf(view, payload.person, t) });
   return { id: "offence", title: t("pad.football.sheet.card.reason.title"), note: `${card}. ${t("pad.phone.note.cardRecorded")}`, switches: [], groups: [{ rows }], skip: t("pad.phone.ask.noReason") };
 }
 
@@ -413,6 +423,6 @@ export function footballFollowUp(eventType: string, view: PadHostView, payload: 
   // Below the level that records players there are no names to ask for.
   if (side === undefined || view.band < 2) return null;
   if (eventType === "football.goal") return goalQuestion(view, state, side, payload, t);
-  if (eventType === "football.card") return offenceQuestion(view, state, side, payload, t);
+  if (eventType === "football.card") return offenceQuestion(view, payload, t);
   return null;
 }

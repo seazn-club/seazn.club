@@ -7858,6 +7858,7 @@ export type DictionaryKey =
   | "pad.football.phase.done"
   | "pad.football.phase.final"
   | "pad.football.phase.pre"
+  | "pad.football.phone.binBack"
   | "pad.football.phone.binOver"
   | "pad.football.phone.noSubs"
   | "pad.football.phone.normalTimeOver"

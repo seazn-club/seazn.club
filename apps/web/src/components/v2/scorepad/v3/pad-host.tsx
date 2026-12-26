@@ -72,7 +72,7 @@ import { buildPadView, summaryHeadline, type PadActionView, type PadViewCtx } fr
 // exactly where the legacy and v3 lanes would start to disagree about which
 // squad a football pad is reading.
 import { isSquadState } from "../attribution-picker";
-import { shirtNumbersOf } from "./shirt-numbers";
+import { byShirt, shirtNumbersOf } from "./shirt-numbers";
 import { createSkinDispatch } from "./skin-dispatch";
 import { ActionFormList } from "./action-form";
 import { Scorebug } from "./scorebug";
@@ -3540,7 +3540,7 @@ export function PadHostV3(props: PadHostV3Props) {
   const detailBody = held && (
     <DetailDock spec={dockSpec} heldId={held.id} store={dockStore} heldUntil={held.until} t={t} claimAnswer={claimAnswer} />
   );
-  const swapBody = (onStep: () => void, showBlocked?: boolean) => openSwapSlot && adaptedSwap && (
+  const swapBody = (onStep: () => void, onPhone = false) => openSwapSlot && adaptedSwap && (
     <SwapSheet
       key={openSwapSlot.id}
       spec={adaptedSwap.spec}
@@ -3564,7 +3564,8 @@ export function PadHostV3(props: PadHostV3Props) {
       }}
       onCancel={() => setOpenSwapId(null)}
       onStep={onStep}
-      showBlocked={showBlocked}
+      showBlocked={onPhone}
+      order={onPhone ? (ids) => byShirt(ids, shirtNumbers) : undefined}
     />
   );
   const guidedBody = (onStep: () => void) => openSpec !== null && (

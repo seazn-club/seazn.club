@@ -7212,6 +7212,7 @@
   "pad.football.phase.abandoned": "Match abandonné",
   "pad.football.phone.sub": "Rempl.",
   "pad.football.phone.noSubs": "Plus de remplacement",
+  "pad.football.phone.binBack": "Retour de l'exclusion temporaire",
   "pad.football.phone.binOver": "terminée",
   "pad.football.phone.secondYellow": "Second jaune, expulsé",
   "pad.football.phone.normalTimeOver": "Fin du temps réglementaire",

@@ -300,6 +300,8 @@ export interface SwapSheetProps {
   onStep?: () => void;
   /** Draw the `blockedCandidates`, grey and with their reason. The phone passes true; without it they are not in the list. */
   showBlocked?: boolean;
+  /** The order both questions list the people in. Absent: as the skin gives them. Who may not come on is then listed after those who may. */
+  order?: (ids: readonly string[]) => readonly string[];
 }
 
 /** Who the ON list draws, and who of them may not be picked. A blocked name keeps the place the skin's list gives it, or comes last. Never the one who
@@ -342,9 +344,12 @@ export function SwapSheet({
   onCancel,
   onStep,
   showBlocked = false,
+  order,
 }: SwapSheetProps) {
   const [offId, setOffId] = useState<string | null>(null);
   const emptyText = t("scorepad.attribution.noRoster");
+  const inOrder = (ids: readonly string[], blocked: Blocked = {}) =>
+    order === undefined ? ids : [...order(ids.filter((id) => blocked[id] === undefined)), ...order(ids.filter((id) => blocked[id] !== undefined))];
   // Defect fix (walkthrough 2026-08-17): reset local state back to the
   // start FIRST, then notify the caller — mirrors GuidedSheet's own
   // handleCancel (guided-sheet.tsx) exactly, so a half-made off pick can
@@ -383,7 +388,7 @@ export function SwapSheet({
             </p>
           ) : (
             renderCandidateRow(
-              spec.offCandidates ?? resolvePool({ pool: "onfield" }, view),
+              inOrder(spec.offCandidates ?? resolvePool({ pool: "onfield" }, view)),
               personNames,
               t,
               // M12b: a retirement has no ON step, so the pick IS the answer (`onSwap(off, "")`; `SwapSlot.offOnly`).
@@ -463,7 +468,7 @@ export function SwapSheet({
           // strip's picker uses, so a blocked ON candidate is a real disabled
           // button showing its reason beside the name — never removed, and
           // never a control that merely looks dimmed.
-          renderCandidateRow(on.ids, personNames, t, (id) => onSwap(offId, id), emptyText, on.blocked, spec.candidateMeta)
+          renderCandidateRow(inOrder(on.ids, on.blocked), personNames, t, (id) => onSwap(offId, id), emptyText, on.blocked, spec.candidateMeta)
         )}
       </div>
       <div data-role="sheet-foot" className="flex justify-end px-4 pb-3">

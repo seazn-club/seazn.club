@@ -1181,6 +1181,15 @@ describe("SwapSheet: a list for a thumb", () => {
     expect([sheet.rows(), sheet.island.text().includes("scorepad.attribution.noRoster")]).toEqual([["Hughes Sent off"], false]);
   });
 
+  it("in the order it is given, who comes off, and who comes on with the blocked ones last", () => {
+    const meta = { a: { lead: "9" }, b: { lead: "21" }, c: { lead: "14" }, d: { lead: "7" } };
+    const byNumber = (ids: readonly string[]) => [...ids].sort((x, y) => Number(meta[x as "a"].lead) - Number(meta[y as "a"].lead));
+    const sheet = open({ offCandidates: ["b", "a"], candidates: ["b", "c"], blockedCandidates: { d: "Sent off" }, candidateMeta: meta }, { showBlocked: true, order: byNumber });
+    expect(sheet.rows()).toEqual(["9 Silva", "21 Hughes"]);
+    click(sheet.row("a"));
+    expect(sheet.rows()).toEqual(["14 Silva", "21 Hughes", "7 Kaya Sent off"]);
+  });
+
   it("two players of one name are two rows with their numbers", () => {
     const sheet = open({ candidates: ["c", "b"], blockedCandidates: { d: "Sent off" }, candidateMeta: { a: { lead: "9" }, c: { lead: "14" }, d: { lead: "7" } } }, { showBlocked: true });
     expect(sheet.rows()).toEqual(["9 Silva"]);

@@ -15,6 +15,12 @@ export function shirtNumbersOf(squads: SquadState): ShirtNumbers {
   return numbers;
 }
 
+/** People in the order of their shirts. Who has none comes after them, in the order given. */
+export function byShirt(ids: readonly string[], numbers: ShirtNumbers): string[] {
+  const shirt = (id: string) => Number(numbers[id] ?? Infinity);
+  return [...ids].sort((a, b) => (shirt(a) === shirt(b) ? 0 : shirt(a) - shirt(b)));
+}
+
 /** "#9 Silva", or the name alone for a player without a number. */
 export function numberedName(name: string, personId: string, numbers: ShirtNumbers | undefined): string {
   const number = numbers?.[personId];
