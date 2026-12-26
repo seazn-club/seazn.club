@@ -124,6 +124,13 @@ describe("coveredBy", () => {
     expect([...covered].sort()).toEqual(["a.type", "b.type", "c.type", "gone", "main", "row", "small", "whistle"]);
   });
 
+  it("in a shoot-out: what its two big keys and the key of who takes it stand for", () => {
+    const row = (side: "home" | "away") => ({ side, name: "", marks: [], score: "", says: "" });
+    const board = { kind: "kicks", title: "", count: null, rows: [row("home"), row("away")], ask: "", taker: key("who", { covers: ["who.type"] }), keys: [key("in", { covers: ["shot"] }), key("out", { press: { tile: "wide" } })], rest: true } satisfies PhoneBoardSpec["board"];
+    expect([...coveredBy(spec({ board }))].sort()).toEqual(["shot", "who.type", "wide"]);
+    expect([...coveredBy(spec({ board: { ...board, taker: null, keys: null }, hidden: ["gone"] }))]).toEqual(["gone"]);
+  });
+
   it("a board without any of them covers nothing", () => {
     expect(coveredBy(spec({ rows: ROWS })).size).toBe(0);
     expect(coveredBy(null).size).toBe(0);

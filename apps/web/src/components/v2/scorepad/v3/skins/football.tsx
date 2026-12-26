@@ -71,7 +71,7 @@ import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import type { SportTone } from "../sport-theme";
 import { gameTimeOf, stampStillGood, type GameTimeStamp, type PadClockSpec } from "../clock";
 import { addedMinutesAt, clockPeriodsOf, matchClock, matchMinute } from "./football-match-time";
-import { footballFollowUp, footballPhoneBoard } from "./football-phone";
+import { footballFollowUp, footballPhoneBoard, pickedToTake } from "./football-phone";
 import { subCapsOf, subStampOf } from "./football-subs";
 import { matchTimeCfgOf } from "./football-match-time-cfg";
 import { ownGoalPayload } from "./own-goal";
@@ -1574,9 +1574,9 @@ export function buildDock(
   // attribution stays reachable" true rather than a claim this task quietly
   // broke. Band-gated like the penalty's own offence chips (`view.band < 2`
   // returns `null`, no empty panel) — `by` needs no chip of its own here,
-  // the TILE already fixed the side.
+  // the TILE already fixed the side. The phone asks for the taker before the kick: with him nothing is left to ask, so the kick goes at once.
   if (eventType === "football.shootout.kick") {
-    if (side === null || view.band < 2) return null;
+    if (side === null || view.band < 2 || pickedToTake(view, state, payload?.person)) return null;
     const chips = squadOf(state, side).onPitch.map((id) => personChip(`person:${id}`, "person", id, nameOf(view, id, t)));
     if (chips.length === 0) return null;
     return { title: t("pad.football.dock.shootoutKick.title"), chips };
@@ -1705,6 +1705,8 @@ export function footballSkinV3(t: TFn): SkinDefV3<PadHostView> {
     clock: buildFootballClock,
     phoneBoard: (view) => footballPhoneBoard(view, t),
     phoneFollowUp: (eventType, view, payload) => footballFollowUp(eventType, view, payload, t),
+    // The phone's picks in the shoot-out: each says for which kick it is. Also over its end, so an Undo of the last kick gives back who took it.
+    contextOverridesSurvive: (prev, next) => [prev, next].every((state) => (asState(state).shootout ?? null) !== null),
     // No `context`/`contextSelect` — see this file's header.
   };
 }

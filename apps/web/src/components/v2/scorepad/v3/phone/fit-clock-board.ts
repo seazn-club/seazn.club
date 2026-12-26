@@ -11,16 +11,13 @@ export interface ClockBoardFit {
   bottom: 52 | 48;
   /** Between the clock, the columns, the last-tap line and the bottom row. */
   gap: 8 | 6;
-  /** The height of two big keys side by side, on a board that has those in place of the columns. */
-  kick: 92 | 60;
 }
 
 /** `height` is the pad's, from the top of the bar to the bottom of the keys (`useUsableHeight`). A name gives up its second line only under 550 px,
  *  where the tall key would pay for it. */
 export function fitClockBoard(height: number): ClockBoardFit {
-  const kick = height > 520 ? 92 : 60;
-  if (height <= 600) return { digits: 58, buttonBeside: true, nameLines: height >= 550 ? 2 : 1, bottom: 48, gap: 6, kick };
-  return { digits: height >= 740 ? 132 : 88, buttonBeside: false, nameLines: 2, bottom: 52, gap: 8, kick };
+  if (height <= 600) return { digits: 58, buttonBeside: true, nameLines: height >= 550 ? 2 : 1, bottom: 48, gap: 6 };
+  return { digits: height >= 740 ? 132 : 88, buttonBeside: false, nameLines: 2, bottom: 52, gap: 8 };
 }
 
 /** Height in px of the board's fixed parts. */
@@ -74,6 +71,57 @@ export function roomForGoal(height: number): number {
   const clock = CLOCK_TOP + (buttonBeside ? Math.max(face, bottom) : face + gap + bottom);
   const column = columnMin(columnParts({ nameLines, gap }), { small: true, note: true }) - GOAL_MIN;
   return height - BAR - clock - gap - column - gap - LAST - gap - bottom - KEYS_BOTTOM;
+}
+
+/** What the board of a shoot-out looks like at a height: two rows over two big keys, on the same frame as the clock's. The keys have a fixed place and the
+ *  rows take what is left. */
+export interface KicksBoardFit {
+  /** The height of the two big keys, and the size of their words: what happened, or a team's name. */
+  keys: 132 | 104 | 92 | 60;
+  words: 27 | 23;
+  team: 22 | 20 | 17;
+  /** The size of a row's score, when the row is high enough for it. */
+  score: 112 | 84 | 64 | 40;
+  mark: 30 | 24 | 22 | 16;
+  /** The name's letters and the height of a line of them. */
+  name: { size: 22 | 18; line: 24 | 20 };
+  /** Lines for whose turn it is, and for a long name in a row. */
+  lines: 2 | 1;
+  /** Whose turn it is: its letters, and a line of them. */
+  ask: { size: 23 | 20; line: 26 | 22 };
+  /** Over the first line of a row and under its last. */
+  pad: 8 | 4 | 0;
+  /** Between the name and the marks. */
+  apart: 9 | 6 | 2;
+}
+
+export function fitKicksBoard(height: number): KicksBoardFit {
+  const large = { words: 27, name: { size: 22, line: 24 }, ask: { size: 23, line: 26 } } as const;
+  if (height >= 740) return { ...large, keys: 132, team: 22, score: 112, mark: 30, lines: 2, pad: 8, apart: 9 };
+  if (height > 600) return { ...large, keys: 104, team: 22, score: 84, mark: 24, lines: 2, pad: 4, apart: 6 };
+  if (height > 520) return { ...large, keys: 92, team: 20, score: 64, mark: 22, lines: height >= 560 ? 2 : 1, pad: 4, apart: 6 };
+  return { keys: 60, words: 23, team: 17, score: 40, mark: 16, name: { size: 18, line: 20 }, lines: 1, ask: { size: 20, line: 22 }, pad: 0, apart: 2 };
+}
+
+/** The line over the rows. */
+export const KICKS_TITLE = 18;
+/** What says how long the keys are off, under them. Its place is there when it is not. */
+export const KICKS_REST = 4;
+/** The letters of a name too long for one line of its own size. */
+export const KICKS_LONG_NAME = { size: 16, line: 17 } as const;
+
+/** The least a row can be, with a long name in it. A screen too short for two of these scrolls. */
+export function kicksRowMin({ name, lines, mark, pad, apart }: Pick<KicksBoardFit, "name" | "lines" | "mark" | "pad" | "apart">): number {
+  return 2 * pad + (lines === 2 ? 2 * KICKS_LONG_NAME.line : name.line) + apart + mark;
+}
+
+/** What a row has at this height, in px, with everything else there: the taker's key, and whose turn it is on all its lines. */
+export function roomForRow(height: number): number {
+  const { bottom, gap } = fitClockBoard(height);
+  const { keys, lines, ask } = fitKicksBoard(height);
+  const under = lines * ask.line + gap + bottom + gap + keys + gap + KICKS_REST;
+  const frame = BAR + CLOCK_TOP + KICKS_TITLE + gap + gap + LAST + gap + bottom + KEYS_BOTTOM;
+  return (height - frame - under - 2 * gap) / 2;
 }
 
 /** Width in em, never less than what the display face makes of it: a digit (they are all as wide as the widest, `tabular-nums`), a colon, and the

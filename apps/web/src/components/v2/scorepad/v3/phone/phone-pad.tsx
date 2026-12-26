@@ -15,10 +15,11 @@ import { MORE_SHEET_KEY, type ContextSlot, type ContextStripSpec, type PadPhase,
 import { CLOCK_BOARD_EDGE, ClockBoard } from "./clock-board";
 import { ClockSheet } from "./clock-sheet";
 import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, type BoardFit } from "./fit-board";
-import { fitClockBoard, type ClockBoardFit } from "./fit-clock-board";
+import { fitClockBoard, fitKicksBoard, type ClockBoardFit, type KicksBoardFit } from "./fit-clock-board";
 import { FOLLOW_UP_NOTE, FollowUpSheet } from "./follow-up-sheet";
 import { HalvesBoard } from "./halves-board";
 import { InningsBoard } from "./innings-board";
+import { KicksBoard } from "./kicks-board";
 import { NOTICE_ON_LINE, PhoneNotice } from "./phone-notice";
 import { PhoneSheet } from "./phone-sheet";
 import { ACTIVITY_KEY, BACK_KEY, DETAILS_KEY, PhoneShell } from "./phone-shell";
@@ -113,8 +114,9 @@ const LOOK_CLASS: Record<PhoneKeyLook | "control", string> = {
   plain: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   control: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
 };
-/** Where a long notice lies on a board whose keys it may not move. With a clock: over the time. With two halves: over the last-tap line and the row
- *  of keys under it, as high as the two at least; once the match is over, over the halves, which take no tap then, so Undo and Back stay free. */
+/** Where a long notice lies on a board whose keys it may not move. With a clock: over the time. In a shoot-out: over its two rows. With two halves:
+ *  over the last-tap line and the row of keys under it, as high as the two at least; once the match is over, over the halves, which take no tap then,
+ *  so Undo and Back stay free. */
 const NOTICE_OVER = {
   time: "inset-x-0 top-0 min-h-full",
   keys: "inset-x-1.5 top-0 min-h-[104px] [@media(max-height:500px)]:min-h-[92px]",
@@ -165,7 +167,8 @@ interface BoardFrame {
   result: ReactNode;
   clock: PhoneClockControls | null;
   clockFit: ClockBoardFit;
-  /** What the board with a clock has over its time. */
+  kicksFit: KicksBoardFit;
+  /** What the board with a clock has over its time, and that of a shoot-out over its rows. */
   notice: ReactNode;
   off: (key: PhoneBoardKey) => boolean;
   onPress: (key: PhoneBoardKey) => void;
@@ -173,7 +176,7 @@ interface BoardFrame {
 }
 
 /** The seam for the boards. */
-function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAction, result, clock, clockFit, notice, off, onPress, t }: BoardFrame): ReactNode {
+function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAction, result, clock, clockFit, kicksFit, notice, off, onPress, t }: BoardFrame): ReactNode {
   switch (board.kind) {
     case "innings":
       return <InningsBoard board={board} fit={fit} players={players} covered={covered} />;
@@ -181,6 +184,8 @@ function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAc
       return <HalvesBoard board={board} result={result} covered={covered} onTap={(event) => onAction({ event })} />;
     case "clock":
       return <ClockBoard board={board} fit={clockFit} clock={clock} result={result} notice={notice} covered={covered} off={off} onPress={onPress} t={t} />;
+    case "kicks":
+      return <KicksBoard board={board} fit={kicksFit} frame={clockFit} result={result} notice={notice} covered={covered} off={off} onPress={onPress} />;
     default: {
       const unknown: never = board;
       return unknown;
@@ -216,7 +221,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   /** Counts the steps of what is in a sheet. Every step is under the same title, so the title cannot tell the guard of a new one. */
   const [steps, setSteps] = useState(0);
   const nextStep = () => setSteps((count) => count + 1);
-  /** The question a row of More opened, by its id. The skin offers it for as long as an answer still counts. */
+  /** The question a key or a row of More opened, by its id. The skin offers it for as long as an answer still counts. */
   const [askingFor, setAskingFor] = useState<string | null>(null);
   /** The correction of the clock is open, for the period of these words. */
   const [correcting, setCorrecting] = useState<string | null>(null);
@@ -237,9 +242,12 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const undoOnLine = spec !== null && (spec.undo === "line" || !hasControl("undo"));
   const hasResult = spec !== null && spec.result !== null;
   const clockFace = spec?.board.kind === "clock" ? spec.board.clock : null;
-  // The clock board has room for its result where its small keys were, so its sizes stay as they are when the match ends.
-  const { height, beyond, probe, above, result, last } = useUsableHeight({ above: props.above !== null, result: hasResult && clockFace === null, refusal: props.refusal?.text ?? null });
+  /** The board with a clock, and that of a shoot-out: they fit themselves to the screen, on one frame. The result has its place on them, so their sizes
+   *  stay as they are when the match ends, and no notice may move a key. */
+  const framed = clockFace !== null || spec?.board.kind === "kicks";
+  const { height, beyond, probe, above, result, last } = useUsableHeight({ above: props.above !== null, result: hasResult && !framed, refusal: props.refusal?.text ?? null });
   const clockFit = fitClockBoard(height ?? DESIGN_HEIGHT);
+  const kicksFit = fitKicksBoard(height ?? DESIGN_HEIGHT);
   /** The innings board and the keys under it are cut to the screen (fit-board.ts). The halves are not: they take what is left. */
   const fitted = spec?.board.kind === "innings";
   const halves = spec?.board.kind === "halves";
@@ -271,17 +279,19 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   // The skin has no More key once the match is over, but cricket still takes a player's scorecard there.
   const rows = spec !== null && hasMore && !hasControl("more") ? [...skinRows, MORE_ROW] : skinRows;
   const fit = fitBoard((height ?? DESIGN_HEIGHT) + missingKeys(rows), beyond);
-  /** The one the scorer opened from More. Another device can bowl meanwhile, and then it is gone for good. */
-  const asking = extraActions.flatMap((extra) => ("question" in extra ? [extra.question] : [])).find(({ id }) => id === askingFor);
+  /** The one the scorer opened. Another device can answer it meanwhile, or bowl, and then it is gone for good. */
+  const onKeys = spec === null ? [] : boardKeys(spec).flatMap(({ press }) => (press !== null && "question" in press ? [press.question] : []));
+  const asking = [...extraActions.flatMap((extra) => ("question" in extra ? [extra.question] : [])), ...onKeys].find(({ id }) => id === askingFor);
   if (askingFor !== null && asking === undefined) setAskingFor(null);
   const changing = asking === undefined ? null : answerable(asking);
 
   /** Routed by the action's shape, as the desktop grid does (tile-grid.tsx). */
   const tapTile = ({ action }: TileSpec) => ("sheet" in action ? props.onOpenSheet(action.sheet) : props.onAction(action));
-  /** Off for now: it has no press, its tile is off or not there, or there is no such sheet. */
+  /** Off for now: it has no press, its tile is off or not there, there is no such sheet, or its question has nobody to pick. */
   const isOff = ({ press }: PhoneBoardKey) => {
     if (press === null) return true;
     if ("sheet" in press) return !props.hasSheet(press.sheet);
+    if ("question" in press) return answerable(press.question) === null;
     const tile = "tile" in press ? tileOf(press.tile) : undefined;
     return "tile" in press && (tile === undefined || tile.disabled === true || tile.offForLong === true);
   };
@@ -290,6 +300,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     if ("sheet" in press) return props.onOpenSheet(press.sheet);
     if ("event" in press) return props.onAction(press);
     if ("select" in press) return props.onSelect(press.select.slotId, press.select.value);
+    if ("question" in press) return setAskingFor(press.question.id);
     const tile = tileOf(press.tile);
     if (tile !== undefined) tapTile(tile);
   };
@@ -449,6 +460,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       const figures = new Map((players ?? []).flatMap(({ people }) => people.map((person) => [person.id, person.figures] as const)));
       return {
         title: question.title,
+        of: question.of,
         onDismiss: onClose,
         body: <QuestionSheet key={question.id} question={question} slots={slots} pool={pool} personNames={props.personNames} figures={figures} t={t} onSelect={onSelect} onUndo={props.onUndo} onMore={hasMore ? openMore : null} onClose={onClose} />,
       };
@@ -500,8 +512,10 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return null;
   })();
   const covered = sheet !== null;
+  /** The big keys of a shoot-out take each other's place. */
+  const inPlace = spec?.board.kind === "kicks" ? (spec.board.keys ?? []).map(({ id }) => id).join(" ") : "";
   /** What is over the keys, for the guards: a new value is a new screen under the thumb. */
-  const shown = `${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""} ${sheet?.asks ?? ""}`;
+  const shown = `${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""} ${sheet?.asks ?? ""} ${inPlace}`;
   /** The keys are new under the thumb too, once a sheet has closed over them. */
   const guard = useFreshGuard(shown);
   const tapBar = (name: "details" | "activity") => {
@@ -523,8 +537,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       </button>
     </div>
   );
-  // On the board with a clock and on the two halves a notice may not move a key.
-  const notice = (clockFace === null && !halves) || covered ? null : props.refusal;
+  // On those boards and on the two halves a notice may not move a key.
+  const notice = (!framed && !halves) || covered ? null : props.refusal;
   const overBoard = notice !== null && (hasResult || notice.text.length > NOTICE_ON_LINE);
   const place = NOTICE_OVER[!halves ? "time" : hasResult ? "halves" : "keys"];
   const boardNotice = notice !== null && <PhoneNotice {...notice} over={overBoard ? place : null} t={t} />;
@@ -582,8 +596,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     );
   };
 
-  const edge = clockFace === null ? "px-3" : CLOCK_BOARD_EDGE;
-  const keysStyle = clockFace !== null
+  const edge = framed ? CLOCK_BOARD_EDGE : "px-3";
+  const keysStyle = framed
     ? ({ "--phone-key-action": `${clockFit.bottom}px`, "--phone-key-gap": `${clockFit.gap}px`, paddingTop: clockFit.gap } as CSSProperties)
     : fitted ? keyVariables(fit) : undefined;
 
@@ -601,7 +615,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         <div role="group" aria-label={t("pad.scorebug.strip.label")} tabIndex={0} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phone-led">
           {props.above !== null && <div ref={above} className="flex flex-col gap-2 p-2">{props.above}</div>}
           {spec !== null && (
-            <div data-role="phone-board" className={`flex flex-1 flex-col${clockFace === null ? "" : " min-h-0"}`}>
+            <div data-role="phone-board" className={`flex flex-1 flex-col${framed ? " min-h-0" : ""}`}>
               {drawBoard(spec.board, {
                 covered,
                 fit,
@@ -610,6 +624,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
                 result: resultLine("rounded-xl bg-phone-led px-3.5 py-2.5 font-phone text-[21px] font-bold leading-[1.15] text-phone-ground [@media(max-height:500px)]:px-3 [@media(max-height:500px)]:py-1.5 [@media(max-height:500px)]:text-[17px]"),
                 clock: props.clock,
                 clockFit,
+                kicksFit,
                 notice: !halves && overBoard && boardNotice,
                 off: isOff,
                 onPress: pressKey,
@@ -618,21 +633,21 @@ export function PhonePad(props: PhonePadProps): ReactNode {
             </div>
           )}
         </div>
-        {!halves && clockFace === null && resultLine("bg-phone-raised px-3 py-2 text-center text-sm leading-6 text-phone-ink-2 first-line:font-phone first-line:text-xl first-line:font-semibold first-line:text-phone-ink")}
+        {!halves && !framed && resultLine("bg-phone-raised px-3 py-2 text-center text-sm leading-6 text-phone-ink-2 first-line:font-phone first-line:text-xl first-line:font-semibold first-line:text-phone-ink")}
         <div
           ref={last}
           data-role="phone-last"
-          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 ${edge} text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine && clockFace === null && !halves ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "relative mt-1.5 h-12 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:h-11" : clockFace !== null ? "h-12" : ""}` : "sr-only"}
-          style={clockFace === null ? undefined : { marginTop: clockFit.gap }}
+          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 ${edge} text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine && !framed && !halves ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "relative mt-1.5 h-12 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:h-11" : framed ? "h-12" : ""}` : "sr-only"}
+          style={framed ? { marginTop: clockFit.gap } : undefined}
         >
           {lineRefusal || (
             <>
-              {/* With a clock: three lines of 16 px, as high as the Undo beside them, because the end of the sentence says when and how. */}
-              <p aria-live="polite" className={`${clockFace === null ? "line-clamp-2" : "line-clamp-3 leading-4 [@media(max-width:359px)]:text-[13px]"} min-w-0 flex-1 break-words`}>
+              {/* On the clock's frame: three lines of 16 px, as high as the Undo beside them, because the end of the sentence says when and how. */}
+              <p aria-live="polite" className={`${framed ? "line-clamp-3 leading-4 [@media(max-width:359px)]:text-[13px]" : "line-clamp-2"} min-w-0 flex-1 break-words`}>
                 {props.last}
               </p>
               {canAddDetail && (
-                <button type="button" data-role="phone-add-detail" onClick={props.onAsk ?? (() => setDetailFor(held.id))} className={`min-h-11 shrink-0 rounded-lg ${clockFace === null ? "max-w-24 px-1" : "min-w-min max-w-13 px-0"} font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press`}>
+                <button type="button" data-role="phone-add-detail" onClick={props.onAsk ?? (() => setDetailFor(held.id))} className={`min-h-11 shrink-0 rounded-lg ${framed ? "min-w-min max-w-13 px-0" : "max-w-24 px-1"} font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press`}>
                   {t("pad.phone.addDetail")}
                 </button>
               )}
@@ -644,7 +659,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
               {t(BACK_KEY)}
             </button>
           )}
-          {undoOnLine && undoKey(halves ? "h-12 w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : clockFace !== null ? "h-12 w-21 shrink-0 [@media(max-width:359px)]:w-19" : "h-11 shrink-0 px-3")}
+          {undoOnLine && undoKey(halves ? "h-12 w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : framed ? "h-12 w-21 shrink-0 [@media(max-width:359px)]:w-19" : "h-11 shrink-0 px-3")}
           {halves && overBoard && boardNotice}
         </div>
         {rows.length > 0 && (

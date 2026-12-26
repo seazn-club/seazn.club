@@ -109,4 +109,11 @@ describe("the fields a pad fills in by itself", () => {
     const end = (phase: string, addedMinutes: number) => pressedFields("football.period", { phase, addedMinutes, at: { period: "H1", elapsed: 2700 + 60 * addedMinutes } });
     expect(end("HT", 2)).toEqual(end("FT", 3));
   });
+
+  // Two keys on the phone pad, which are the other team's after each kick, with that team's player.
+  it("football: Scored, pressed twice in the shoot-out, reads the same for the other team and its player; Missed does not", () => {
+    const kick = (payload: Record<string, unknown>) => pressedFields("football.shootout.kick", payload);
+    expect(kick({ by: "H", scored: true, person: "H-p9" })).toEqual(kick({ by: "A", scored: true }));
+    expect(kick({ by: "H", scored: true })).not.toEqual(kick({ by: "A", scored: false }));
+  });
 });

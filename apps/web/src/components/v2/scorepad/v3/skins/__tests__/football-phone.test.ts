@@ -458,6 +458,8 @@ describe("nothing is lost and nothing is twice", () => {
   /** The tile and the entry that a key with a sheet of its own takes the place of. From the design, not from what the key says it `covers`. */
   const standsFor = (id: string): string[] => {
     if (/^(yellow|red)-/.test(id)) return [id.replace(/^\w+/, "card"), "football.card"];
+    // Of the two keys each is for whichever team is next. Before the first kick the names of the teams are in their place.
+    if (/^(scored|missed|first-\w+)$/.test(id)) return ["kick-home", "kick-away", "football.shootout.kick"];
     const kinds: Record<string, string[]> = { period: ["period", "football.period"], penalty: ["penalty", "football.penalty"], bin: ["football.sinbin.start"], back: ["football.sinbin.end"], shot: ["football.shot"] };
     return kinds[id.split("-")[0]!] ?? [];
   };
@@ -475,7 +477,10 @@ describe("nothing is lost and nothing is twice", () => {
       if (end === undefined) break;
       played.push(answered(sheetOf(view, "period-end"), "yes"));
     }
-    if (phaseOf(views.at(-1)!) === "SHOOTOUT") views.push(viewOf([...played, ["football.shootout.kick", { by: "H", scored: true }]], { cfg, lineups }));
+    if (phaseOf(views.at(-1)!) === "SHOOTOUT") {
+      views.push(viewOf(played, { cfg, lineups, contextOverrides: { firstKicker: "away" } }));
+      views.push(viewOf([...played, ["football.shootout.kick", { by: "H", scored: true }]], { cfg, lineups }));
+    }
     return views;
   }
 
@@ -543,6 +548,8 @@ describe("nothing is lost and nothing is twice", () => {
               if ("tile" in key.press) expect(drawn.map(({ id }) => id), `${where}: ${key.id}`).toContain(key.press.tile);
               else if ("sheet" in key.press) expect(standsFor(key.id), `${where}: ${key.id}`).toContain(spec.sheets!(undefined)[key.press.sheet]?.event);
               else if ("event" in key.press) expect(standsFor(key.id), `${where}: ${key.id}`).toContain(key.press.event.type);
+              else if ("select" in key.press) expect(key.press.select.slotId, `${where}: ${key.id}`).toBe("firstKicker");
+              else if ("question" in key.press) expect(spec.context!.slots.map(({ id }) => id), `${where}: ${key.id}`).toEqual(key.press.question.slots);
               else throw new Error(`${key.id} presses something this test does not know`);
             }
             seen.views++;

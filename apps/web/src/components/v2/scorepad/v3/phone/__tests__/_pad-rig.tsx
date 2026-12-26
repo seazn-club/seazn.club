@@ -9,13 +9,16 @@ import { builtinModules } from "@seazn/engine/sports";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { resolveModuleClient } from "../../../module-client";
 import { deviceLinkTransport } from "../../../transport";
+import { DetailDock } from "../../detail-dock";
 import { GuidedSheet } from "../../guided-sheet";
 import { PadHostV3, type PadHostV3Props } from "../../pad-host";
 import { SwapSheet } from "../../swap-sheet";
 import type { SkinDefV3 } from "../../types";
 import { ClockSheet } from "../clock-sheet";
+import { KicksBoard } from "../kicks-board";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
 import { PhoneSheet } from "../phone-sheet";
+import { QuestionSheet } from "../question-sheet";
 import { TapGuard } from "../tap-guard";
 import { envelopeOf, ledger, type Spec } from "./_ledger";
 
@@ -34,13 +37,15 @@ export const keyIn = (html: string, id: string) => {
 };
 export const classes = (tag: string) => tag.match(/class="([^"]*)"/)![1]!.split(" ");
 
-const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneNotice", "PhoneCard", "FollowUpSheet", "QuestionTitle"];
+const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneNotice", "PhoneCard", "FollowUpSheet", "QuestionTitle", "KickRow"];
 export const deep = (node: ReactNode): ReactElement[] => walk(node).flatMap((e) => (typeof e.type === "function" && DEEP.includes(e.type.name) && e.type !== ClockSheet ? [e, ...deep((e.type as (props: unknown) => ReactNode)(e.props))] : [e]));
 
 /** What a test has to take down after itself, last first (`takeDown`). */
 export const undo: (() => void)[] = [];
-export const takeDown = (): void => {
+/** A pad that is taken down sends what it still holds, and needs its page until that is answered. */
+export const takeDown = async (): Promise<void> => {
   for (const f of undo.splice(0).reverse()) f();
+  if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(1_000);
 };
 
 const redraw = new Set<() => void>();
@@ -66,6 +71,8 @@ export async function mountHost({ sport = "football", skin, cfg, lineups, names,
   vi.useFakeTimers();
   vi.stubGlobal("window", Object.assign(new EventTarget(), { event: undefined }));
   vi.stubGlobal("document", Object.assign(new EventTarget(), { activeElement: null, visibilityState: "visible", querySelectorAll: () => [] }));
+  vi.stubGlobal("requestAnimationFrame", (draw: (now: number) => void) => setTimeout(() => draw(performance.now()), 16));
+  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
   await vi.advanceTimersByTimeAsync(10_000);
   const engine = resolveModuleClient(sport, builtinModules.find((m) => m.key === sport)!.version);
   const server = ledger(engine, cfg, lineups, opened);
@@ -93,7 +100,11 @@ export async function mount(match: Match) {
   const found = (type: unknown) => pad.tree().find((e) => e.type === type);
   const pane = () => renderIsland(TapGuard as (p: object) => ReactNode, {});
   let glass = { key: found(TapGuard)!.key, over: pane() };
-  let inner: { name: string; island: ReturnType<typeof renderIsland<Record<string, unknown>>> } | null = null;
+  type Island = ReturnType<typeof renderIsland<Record<string, unknown>>>;
+  const islandOf = (el: ReactElement): Island => renderIsland(el.type as (p: Record<string, unknown>) => ReactNode, propsOf(el));
+  let inner: { name: string; island: Island } | null = null;
+  /** The board that holds something between presses: how long its keys rest. */
+  let kicks: Island | null = null;
   const cover = () => {
     pad.rerender(fromHost());
     const { key } = found(TapGuard)!;
@@ -101,19 +112,23 @@ export async function mount(match: Match) {
       glass.over.unmount();
       glass = { key, over: pane() };
     }
-    const el = found(ClockSheet) ?? found(GuidedSheet) ?? found(SwapSheet);
+    const board = found(KicksBoard);
+    if (board === undefined) kicks = (kicks?.unmount(), null);
+    else if (kicks === null) kicks = islandOf(board);
+    else kicks.rerender(propsOf(board));
+    const el = found(ClockSheet) ?? found(GuidedSheet) ?? found(SwapSheet) ?? found(QuestionSheet) ?? found(DetailDock);
     // The next step of a sheet has a new glass and is the same sheet.
     const { title, of } = (found(PhoneSheet)?.props ?? {}) as { title?: string; of?: string };
-    const name = `${title} ${of}`;
+    const name = `${title} ${of} ${el?.type === QuestionSheet ? el.key : ""}`;
     if (el !== undefined && inner?.name === name) return inner.island.rerender(propsOf(el));
     inner?.island.unmount();
-    inner = el === undefined ? null : { name, island: renderIsland(el.type as (p: Record<string, unknown>) => ReactNode, propsOf(el)) };
+    inner = el === undefined ? null : { name, island: islandOf(el) };
   };
   cover();
   redraw.add(cover);
-  undo.push(() => (redraw.delete(cover), pad.unmount(), glass.over.unmount(), inner?.island.unmount()));
+  undo.push(() => (redraw.delete(cover), pad.unmount(), glass.over.unmount(), inner?.island.unmount(), kicks?.unmount()));
   await pass(400);
-  const elements = () => [...deep(pad.tree()[0]), ...(inner?.island.tree() ?? [])];
+  const elements = () => [...deep(pad.tree()[0]), ...deep(kicks?.tree()[0]), ...(inner?.island.tree() ?? [])];
   const button = (attribute: string, value: string) => elements().find((e) => e.type === "button" && String(propsOf(e)[attribute]) === value);
   /** A finger on this button. */
   const tap = async (attribute: string, value: string) => {
@@ -146,6 +161,8 @@ export async function mount(match: Match) {
     people: () => elements().flatMap((e) => (typeof propsOf(e)["data-candidate-id"] === "string" ? [propsOf(e)["data-candidate-id"] as string] : [])),
     has: (attribute: string, value: string) => button(attribute, value) !== undefined,
     off: (attribute: string, value: string) => propsOf(button(attribute, value)!).disabled === true,
+    /** The elements of the board of a shoot-out as they are now, and not as they are first drawn. */
+    kicks: () => deep(kicks?.tree()[0]),
     /** The open sheet's title, and whose it is. */
     sheet: () => {
       const open = found(PhoneSheet);

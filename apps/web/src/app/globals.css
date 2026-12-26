@@ -2189,6 +2189,8 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   --color-amber-700: var(--phone-caution);
   --color-amber-900: var(--phone-ink);
 }
+/* How long the two keys of a shoot-out still rest (`KICK_REST_MS`). */
+@keyframes phone-kick-rest { to { transform: scaleX(0); } }
 [data-sport-theme] .phone-night {
   --phone-raised: color-mix(in srgb, var(--sport-ink) 5%, var(--sport-board-2));
   --phone-dim: color-mix(in srgb, color-mix(in srgb, var(--sport-board) 50%, black) 70%, transparent);

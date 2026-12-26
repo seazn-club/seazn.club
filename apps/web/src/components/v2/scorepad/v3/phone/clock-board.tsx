@@ -13,17 +13,17 @@ import type { PhoneBoardKey, PhoneClockBoard, PhoneClockControls, PhoneClockFace
 /** The space at the sides of this board, of the last-tap line and of the keys under it. Smaller where the small keys would be under 44 px wide. */
 export const CLOCK_BOARD_EDGE = "px-3 [@media(max-width:359px)]:px-2 [@media(max-height:600px)]:px-2";
 
-const FIGURES = { fontVariantNumeric: "tabular-nums" } as const;
+export const FIGURES = { fontVariantNumeric: "tabular-nums" } as const;
 /** `opacity-40` is for a key that is off, and not for one that is only under a sheet. */
-const KEY = "relative flex min-w-0 items-center justify-center text-center font-phone transition-colors disabled:cursor-not-allowed";
+export const KEY = "relative flex min-w-0 items-center justify-center text-center font-phone transition-colors disabled:cursor-not-allowed";
 /** Room for the tail of a "g" under the last line, which the clamp would cut off. It takes none in the layout. */
-const TAIL = "-mb-0.5 box-content pb-0.5";
-const faded = (off: boolean) => (off ? "opacity-40" : "");
+export const TAIL = "-mb-0.5 box-content pb-0.5";
+export const faded = (off: boolean) => (off ? "opacity-40" : "");
 /** The coloured edge that tells the two teams apart. */
 const EDGE: Record<PhoneColumn["side"], string> = { home: "border-phone-home", away: "border-phone-away" };
 
 /** Drawn one way and read out another. The parent is `relative`: the hidden words are placed in it. */
-function Said({ text, says, className }: { text: ReactNode; says: string; className?: string }): ReactNode {
+export function Said({ text, says, className }: { text: ReactNode; says: string; className?: string }): ReactNode {
   return (
     <>
       <span aria-hidden className={className}>{text}</span>

@@ -2,13 +2,14 @@
 // tiles are keys and where, and the question it is asking, if any. Every string is already in the reader's language and already
 // formatted. The spec chooses place and size only: what a key does comes from the skin's `TileSpec`, or from the key's own `PhonePress`.
 import type { GameTimeStamp } from "../clock";
-import type { GuidedSheetSpec, TapEvent } from "../types";
+import type { ContextStripSpec, GuidedSheetSpec, TapEvent } from "../types";
 
 export type PhoneKeyLook = "run" | "boundary" | "extra" | "out" | "plain";
 
 /** What a `PhoneBoardKey` does. `tile` is a TileSpec id: as if that tile were tapped, and off while it is. `sheet` names one in
- *  `PhoneBoardSpec.sheets`, or in the skin's own `sheets()`. `select` is a pick for a context slot, as `SkinDefV3.contextSelect` hears it. */
-export type PhonePress = { tile: string } | { sheet: string } | { event: TapEvent } | { select: { slotId: string; value: string } };
+ *  `PhoneBoardSpec.sheets`, or in the skin's own `sheets()`. `select` is a pick for a context slot, as `SkinDefV3.contextSelect` hears it. `question`
+ *  opens one, which can be left without an answer; it closes when the key no longer asks it (its `id`), and the key is off while a slot is missing. */
+export type PhonePress = { tile: string } | { sheet: string } | { event: TapEvent } | { select: { slotId: string; value: string } } | { question: PhoneQuestion };
 
 /** A key that is not a tile of the desktop pad: in a column, in the bottom row, or a row of More. */
 export interface PhoneBoardKey {
@@ -18,8 +19,10 @@ export interface PhoneBoardKey {
   /** The whole of it, with the team, for a screen reader. Also the title of the sheet the key opens, unless there is a `note`. Never a running time in
    *  either: a new title is a new sheet, which takes no tap at first. */
   says: string;
-  /** A second line: the team, in More and in the title of the sheet the row opens. */
+  /** A second line: the team, in More and in the title of the sheet the row opens. On a taker's key, what a tap on it does. */
   note?: string;
+  /** Before the label, in a colour of its own: a shirt number. Drawn on a taker's key only. */
+  lead?: string;
   /** Null: drawn in its place, and off for a moment. A key that is off for good is left out. */
   press: PhonePress | null;
   /** Tile ids and engine event types this key stands for, so More does not list them again. The tile of a `{ tile }` press need not be named. */
@@ -171,11 +174,48 @@ export interface PhoneClockBoard {
   columns: readonly [PhoneColumn, PhoneColumn];
 }
 
-/** A question the pad opens by itself, answered through existing context slots. */
+/** One attempt at goal. `next` is the one to come, `open` one after that; `gap` is the line between the regular ones and those of sudden death. */
+export type PhoneKickMark = "scored" | "missed" | "next" | "open" | "gap";
+
+/** One team's attempts. The team with a `next` is the one whose turn it is. */
+export interface PhoneKickRow {
+  side: "home" | "away";
+  name: string;
+  marks: readonly PhoneKickMark[];
+  /** How many went in. */
+  score: string;
+  /** The marks and the score, for somebody who cannot see them. */
+  says: string;
+}
+
+/**
+ * A shoot-out: a row for each team, home first, over whose turn it is and the keys that answer. The keys stay where they are from the first question
+ * to the last attempt, while a row gives way for the taker's key and for a name of two lines.
+ */
+export interface PhoneKicksBoard {
+  kind: "kicks";
+  title: string;
+  /** Which one it is, at the other end of the title's line. In the led where a row has a `gap`. */
+  count: string | null;
+  rows: readonly [PhoneKickRow, PhoneKickRow];
+  /** Over the keys: whose turn it is, or which team begins. `""` once it is over. */
+  ask: string;
+  /** Who takes it. Its press is a `question` on a slot of `PhoneBoardSpec.context`. Null: nobody to ask for. */
+  taker: PhoneBoardKey | null;
+  /** The two teams, before anybody knows who begins. Then in and not in, in that order. Null once it is over. Other ids are other keys: the pad takes no
+   *  tap for a moment. Keep them from one attempt to the next, or that moment would hold up Undo as well. */
+  keys: readonly [PhoneBoardKey, PhoneBoardKey] | null;
+  /** The keys record an attempt, and mean the other team after it: a press turns them and the taker off for `KICK_REST_MS`. */
+  rest: boolean;
+}
+
+/** A question answered through context slots: the pad opens it by itself (`PhoneBoardSpec.question`), or the scorer does. */
 export interface PhoneQuestion {
   /** A new id is a new question: the picks marked so far are for this one only. */
   id: string;
   title: string;
+  /** Whose it is, under the title of one the scorer opened. */
+  of?: string;
   slots: readonly string[];
   /** Who is marked when it opens, by slot. Marked is not picked: the scorer still confirms. */
   preselect: Readonly<Record<string, string>>;
@@ -214,11 +254,14 @@ export interface PhoneFollowUp {
 }
 
 export interface PhoneBoardSpec {
-  board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard;
+  board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard | PhoneKicksBoard;
   rows: readonly PhoneRow[];
   /** Where Undo sits: a key in `rows`, or beside the last-tap line. */
   undo: "key" | "line";
   question: PhoneQuestion | null;
+  /** Slots only the phone asks about, beside the skin's `context()`: one of those is a strip over the desktop pad. A pick for one is in
+   *  `view.contextOverrides` like any other, for as long as the skin's `contextOverridesSurvive` says. */
+  context?: ContextStripSpec;
   /** By slot id: the only people a context slot may offer here, where the slot's own list has names the next entry would be refused for. */
   candidates?: Readonly<Record<string, readonly string[]>>;
   /** Ids of tiles that wait for the question's answer although the desktop pad lets them through. */

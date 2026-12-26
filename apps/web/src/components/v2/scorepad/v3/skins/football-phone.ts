@@ -3,13 +3,13 @@
 // the engine's. This file only words them and puts them in place; it scores nothing.
 import { compareGameTime } from "@seazn/engine/core";
 import { footballPadRules } from "@seazn/engine/pad";
-import { football as footballModule } from "@seazn/engine/sports/football";
+import { football as footballModule, footballNextKicker, shootoutTally } from "@seazn/engine/sports/football";
 import type { MessageKey } from "@/lib/messages";
 import { gameTimeOf, type GameTimeStamp } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
-import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneMark } from "../phone/types";
+import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneKickMark, PhoneKickRow, PhoneKicksBoard, PhoneMark, PhoneQuestion } from "../phone/types";
 import { byShirt, numberedName, shirtNumbersOf, type ShirtNumbers } from "../shirt-numbers";
-import type { CandidateMeta, GuidedSheetSpec, GuidedSheetStep, PadHostView, SwapSlot } from "../types";
+import type { CandidateMeta, ContextSlot, GuidedSheetSpec, GuidedSheetStep, PadHostView, SwapSlot } from "../types";
 import {
   asState,
   buildFootballClock,
@@ -21,6 +21,7 @@ import {
   entrantOf,
   footballCandidateMeta,
   inPlay,
+  kickSheetKey,
   legalPeriodMarkers,
   nameOf,
   penaltySheet,
@@ -46,7 +47,9 @@ import { matchTimeCfgOf } from "./football-match-time-cfg";
 import { subCapsOf } from "./football-subs";
 import { ownGoalPayload } from "./own-goal";
 
-type Shown = "yellow" | "red";
+/** The cards a referee shows. */
+const SHOWN = ["yellow", "red"] as const;
+type Shown = (typeof SHOWN)[number];
 type Entry = PadHostView["events"][number];
 
 /** What was recorded and not taken back, with what is still held on this pad. */
@@ -108,7 +111,7 @@ function clockFace(view: PadHostView, state: FootballStateShape, entries: readon
 /** How many cards of each colour, then who is in the sin bin. A second yellow counts as the red it is; the yellow before it stays one. */
 function marksOf(view: PadHostView, state: FootballStateShape, side: Side, t: TFn): PhoneMark[] {
   const cards = (state.cards ?? []).filter((card) => card.side === side);
-  const counted = (["yellow", "red"] as const).flatMap((colour): PhoneMark[] => {
+  const counted = SHOWN.flatMap((colour): PhoneMark[] => {
     const look = CARD_TONES[colour].at(-1) as "caution" | "dismissal";
     const count = cards.filter(({ color }) => CARD_TONES[color as CardColor].at(-1) === look).length;
     return count === 0 ? [] : [{ look, text: String(count), says: `${vocabText("color", colour, t)}, ${count}` }];
@@ -157,6 +160,7 @@ const forPhone = ({ buildPayload, steps, ...sheet }: GuidedSheetSpec, at: GameTi
 });
 
 const sheetKey = (side: Side, colour: Shown): string => `card:${side}:${colour}`;
+const cardKey = (side: Side, colour: Shown): Pick<PhoneBoardKey, "press" | "covers"> => ({ press: { sheet: sheetKey(side, colour) }, covers: [cardSheetKey(side), "football.card"] });
 
 /**
  * Who the card is for, and what it was for where there is no name: the team gave no line-up, or nobody knows. A named card is asked that after it is
@@ -196,6 +200,15 @@ function cardSheet(view: PadHostView, state: FootballStateShape, side: Side, col
   };
 }
 
+/** Both cards of both teams, by the key that opens each. */
+function cardSheets(view: PadHostView, state: FootballStateShape, at: GameTimeStamp | undefined, t: TFn): Record<string, GuidedSheetSpec> {
+  const shirts = shirtNumbersOf(view.squads);
+  return Object.fromEntries(SIDES.flatMap((side) => SHOWN.map((colour) => [sheetKey(side, colour), forPhone(cardSheet(view, state, side, colour, t), at, shirts)])));
+}
+
+/** The engine has these in every match, also where the rules have no sin bin. */
+const SIN_BIN = ["football.sinbin.start", "football.sinbin.end"];
+
 /** Whether the engine takes this entry now, at this level of detail. */
 const isOffered = (view: PadHostView, phase: string) => (type: string) => phaseAllows(type, phase, view.cfg) && withinBand(type, view.band);
 
@@ -231,6 +244,12 @@ function moreOf(view: PadHostView, state: FootballStateShape, t: TFn): { rows: P
     noneLabel: "pad.phone.ask.dontKnow",
   });
 
+  // The board of the kicks has no place for the cards, and they are all that the engine still takes there.
+  if (state.shootout && offered("football.card")) {
+    for (const side of SIDES) {
+      for (const colour of SHOWN) add(colour, side, vocabText("color", colour, t)!, cardKey(side, colour));
+    }
+  }
   if (offered("football.penalty")) {
     for (const side of SIDES) ask("penalty", side, t("pad.football.action.penalty"), penaltySheet(view, t, side), ["penalty", "football.penalty"]);
   }
@@ -293,15 +312,14 @@ function columnOf(view: PadHostView, state: FootballStateShape, side: Side, swap
     main: offered("football.goal") ? { id: `goal-${side}`, label: goal, says: says(goal), press: { tile: `goal-${side}` } } : null,
   };
 
-  const cards = (offered("football.card") ? (["yellow", "red"] as const) : []).map((colour): PhoneBoardKey => {
+  const cards = (offered("football.card") ? SHOWN : []).map((colour): PhoneBoardKey => {
     const label = vocabText("color", colour, t)!;
     return {
       id: `${colour}-${side}`,
       label,
       says: says(label),
-      press: { sheet: sheetKey(side, colour) },
       mark: CARD_TONES[colour].at(-1) as "caution" | "dismissal",
-      covers: [cardSheetKey(side), "football.card"],
+      ...cardKey(side, colour),
     };
   });
   if (!offered("football.sub")) return { column: { ...column, small: cards, note: null }, hidden: [] };
@@ -322,17 +340,164 @@ function columnOf(view: PadHostView, state: FootballStateShape, side: Side, swap
   };
 }
 
+/** The phone's own picks in the shoot-out (`PadHostView.contextOverrides`). The first is a side, or `""` once it was cleared, and counts until a kick
+ *  says it. The second has the number of kicks before it: an Undo gives a kick its taker back, and the next kick begins without one. */
+const FIRST_KICKER = "firstKicker";
+const takerSlot = (taken: number): string => `taker:${taken}`;
+
+/** Whether this player was picked for a kick before it was recorded: the one that is about to be, or the last one there is. */
+export function pickedToTake(view: PadHostView, state: FootballStateShape, person: unknown): boolean {
+  const taken = state.shootout?.kicks.length ?? 0;
+  return person !== undefined && [taken, taken - 1].some((before) => view.contextOverrides[takerSlot(before)] === person);
+}
+
+/**
+ * Who of this team has kicked already, from the entries: the engine's state has the kicks without their takers. Once each has kicked they are all equal
+ * again (Law 10), so only the kicks since then count. One without a name still counts as somebody's.
+ */
+export function kickersGone(view: PadHostView, state: FootballStateShape, side: Side): ReadonlySet<string> {
+  const eligible = squadOf(state, side).onPitch;
+  const takers = standingEntries(view)
+    .filter(({ type, payload }) => type === "football.shootout.kick" && (payload as { by?: string }).by === entrantOf(state, side))
+    .map(({ payload }) => (payload as { person?: string }).person)
+    .filter((person) => person === undefined || eligible.includes(person));
+  const rounds = eligible.length === 0 ? 0 : Math.floor(takers.length / eligible.length);
+  return new Set(takers.slice(rounds * eligible.length).filter((person) => person !== undefined));
+}
+
+/** Everybody on the pitch by shirt number, those who have kicked last. */
+function takerSlotOf(view: PadHostView, state: FootballStateShape, side: Side, taken: number, t: TFn): ContextSlot {
+  const people = byShirt(squadOf(state, side).onPitch, shirtNumbersOf(view.squads));
+  const gone = kickersGone(view, state, side);
+  const meta = footballCandidateMeta(view.squads, side, t);
+  const picked = view.contextOverrides[takerSlot(taken)];
+  return {
+    id: takerSlot(taken),
+    label: "pad.phone.shootout.whoTakes",
+    // One of the other team was picked before *Other team first*. One of this team can have been sent off since.
+    ...(picked !== undefined && people.includes(picked) ? { personId: picked } : {}),
+    pool: "onfield",
+    required: false,
+    candidates: [...people.filter((id) => !gone.has(id)), ...people.filter((id) => gone.has(id))],
+    candidateMeta: Object.fromEntries(people.map((id) => [id, { lead: meta[id]?.lead, ...(gone.has(id) ? { tag: t("pad.football.phone.hasKicked") } : {}) }])),
+  };
+}
+
+/** The regular kicks, and after them a line with the last two of sudden death, on both sides at once. */
+function kickMarks(kicks: readonly boolean[], next: boolean, sudden: boolean, attempts: number): PhoneKickMark[] {
+  const drawn = (some: readonly boolean[]) => some.map((scored): PhoneKickMark => (scored ? "scored" : "missed"));
+  const regular = drawn(kicks.slice(0, attempts));
+  if (sudden) return [...regular, "gap", ...drawn(kicks.slice(attempts).slice(-2)), ...(next ? (["next"] as const) : [])];
+  const open = Array.from({ length: attempts - regular.length }, (_, i): PhoneKickMark => (next && i === 0 ? "next" : "open"));
+  return [...regular, ...open];
+}
+
+/** The shoot-out: the two rows, whose kick it is, and its keys. */
+function kicksBoard(view: PadHostView, state: FootballStateShape, kicks: NonNullable<FootballStateShape["shootout"]>["kicks"], over: boolean, t: TFn): Pick<PhoneBoardSpec, "context"> & { board: PhoneKicksBoard; bottom: PhoneBoardKey[] } {
+  const cfg = matchTimeCfgOf(view.cfg);
+  // What the engine plays where the rules have no number of their own.
+  const attempts = cfg.shootoutAttempts ?? footballModule.ruleKeys!.shootoutAttempts!.whenAbsent!;
+  const picked = SIDES.find((side) => side === view.contextOverrides[FIRST_KICKER]) ?? null;
+  const next = over ? null : (footballNextKicker(kicks) ?? picked);
+  const of = (side: Side) => kicks.filter((kick) => kick.side === side).map(({ scored }) => scored);
+  const sudden = next === null ? SIDES.some((side) => of(side).length > attempts) : of(next).length >= attempts;
+  const tally = shootoutTally(kicks);
+  const row = (side: Side): PhoneKickRow => ({
+    side,
+    name: teamOf(view, side, t),
+    marks: kickMarks(of(side), side === next, sudden, attempts),
+    score: String(tally[side]),
+    says: t("pad.phone.shootout.scoredOf", { scored: tally[side], taken: of(side).length }),
+  });
+  const shared = {
+    kind: "kicks",
+    title: `${t("pad.football.panel.shootout")} · ${t("pad.phone.shootout.score", { home: state.goals?.home ?? 0, away: state.goals?.away ?? 0 })}`,
+    rows: [row("home"), row("away")],
+  } as const;
+  if (over) return { board: { ...shared, count: null, ask: "", taker: null, keys: null, rest: false }, bottom: [] };
+
+  const count = sudden ? t("pad.phone.shootout.suddenDeath") : t("pad.football.phone.kickOf", { n: (next === null ? 0 : of(next).length) + 1, m: attempts });
+  const covers = [...SIDES.map(kickSheetKey), "football.shootout.kick"];
+  if (next === null) {
+    const first = (side: Side): PhoneBoardKey => {
+      const team = teamOf(view, side, t);
+      return { id: `first-${side}`, label: team, says: team, press: { select: { slotId: FIRST_KICKER, value: side } }, covers };
+    };
+    return { board: { ...shared, count, ask: t("pad.football.phone.whoKicksFirst"), taker: null, keys: [first("home"), first("away")], rest: false }, bottom: [] };
+  }
+
+  const team = teamOf(view, next, t);
+  // Below the level that records players there are no names to ask for.
+  const slot = view.band >= 2 && squadOf(state, next).onPitch.length > 0 ? takerSlotOf(view, state, next, kicks.length, t) : null;
+  const person = slot?.personId;
+  const kick = (id: string, scored: boolean): PhoneBoardKey => {
+    const label = vocabText("outcome", id, t) ?? id;
+    const payload = { by: entrantOf(state, next), scored, ...(person === undefined ? {} : { person }) };
+    return { id, label, says: t("pad.phone.forTeam", { what: label, team }), press: { event: { type: "football.shootout.kick", payload } }, covers };
+  };
+  const board: PhoneKicksBoard = {
+    ...shared,
+    count,
+    ask: t("pad.football.phone.nextKicker", { team }),
+    taker: slot === null ? null : takerKey(view, slot, person, team, t),
+    keys: [kick("scored", true), kick("missed", false)],
+    rest: true,
+  };
+  const other = t("pad.phone.shootout.otherFirst");
+  const bottom: PhoneBoardKey[] = kicks.length > 0 ? [] : [{ id: "other-first", label: other, says: other, press: { select: { slotId: FIRST_KICKER, value: "" } } }];
+  return { board, bottom, ...(slot === null ? {} : { context: { slots: [slot] } }) };
+}
+
+function takerKey(view: PadHostView, slot: ContextSlot, person: string | undefined, team: string, t: TFn): PhoneBoardKey {
+  const title = t("pad.phone.shootout.whoTakes");
+  // The slot's name has the kick's number: another scorer's kick closes the question about this one.
+  const press: { question: PhoneQuestion } = { question: { id: slot.id, title, of: team, slots: [slot.id], preselect: {} } };
+  const note = t(person === undefined ? "pad.phone.shootout.optional" : "pad.phone.shootout.change");
+  if (person === undefined) return { id: "taker", label: title, note, says: `${title} ${note}`, press };
+  const name = nameOf(view, person, t);
+  return { id: "taker", label: name, lead: slot.candidateMeta?.[person]?.lead, note, says: `${title} ${numberedName(name, person, shirtNumbersOf(view.squads))}. ${note}`, press };
+}
+
+/** How the match ended. A shoot-out says its own kicks, the winner's first: the score of the match is level. */
+function resultLine(view: PadHostView, state: FootballStateShape & { outcome?: unknown }, t: TFn): string | null {
+  const { kind, method, winner } = (state.outcome ?? {}) as { kind?: string; method?: string; winner?: string };
+  const side = SIDES.find((one) => entrantOf(state, one) === winner);
+  if (kind !== "win" || method !== "shootout" || side === undefined) return outcomeLine(view, state, t);
+  const name = teamOf(view, side, t);
+  if (!state.shootout) return t("fixture.decidedBy.shootoutPlain", { winner: name });
+  const tally = shootoutTally(state.shootout.kicks);
+  const [own, other] = side === "home" ? [tally.home, tally.away] : [tally.away, tally.home];
+  return t("fixture.decidedBy.shootout", { winner: name, score: `${own}–${other}` });
+}
+
 export function footballPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | null {
   const padPhase = resolvePhase(view);
   if (padPhase === "pre") return null;
   const state = asState(view.state);
+  const over = padPhase === "post";
+  const shared = { undo: "line", question: null, extraActions: [], players: null } as const;
+  if (state.shootout) {
+    const { board, bottom, context } = kicksBoard(view, state, state.shootout.kicks, over, t);
+    if (over) return { ...shared, board, rows: [], result: resultLine(view, state, t) };
+    const more = moreOf(view, state, t);
+    return {
+      ...shared,
+      board,
+      context,
+      // The row stays when nothing is in it: the big keys over it must not move with the first kick.
+      rows: [{ height: "action", keys: [...bottom.map((board) => ({ board })), ...(more.rows.length > 0 ? [{ control: "more" } as const] : [])], stays: true }],
+      result: null,
+      more: more.rows,
+      hidden: SIN_BIN,
+      sheets: (at) => cardSheets(view, state, at, t),
+    };
+  }
   const entries = standingEntries(view);
   const swaps = buildSwap(view, t);
   const [home, away] = [columnOf(view, state, "home", swaps, t), columnOf(view, state, "away", swaps, t)];
-  const shared = { undo: "line", question: null, extraActions: [], players: null } as const;
   const clock = clockFace(view, state, entries, t);
   const board: PhoneClockBoard = { kind: "clock", clock, columns: [home.column, away.column] };
-  if (padPhase === "post") return { ...shared, board, rows: [], result: outcomeLine(view, state, t) };
+  if (over) return { ...shared, board, rows: [], result: resultLine(view, state, t) };
 
   const [marker] = legalPeriodMarkers(readPhase(state), view.cfg);
   const markerName = vocabText("phase", marker, t) ?? "";
@@ -354,14 +519,11 @@ export function footballPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | 
     rows: [{ height: "action", keys: [...end.map((board) => ({ board })), { control: "more" }] }],
     result: null,
     more: more.rows,
-    // The engine has its sin-bin entries in every match, also where the rules have none.
-    hidden: [...home.hidden, ...away.hidden, ...["football.sinbin.start", "football.sinbin.end"].filter((type) => !covered.has(type))],
+    hidden: [...home.hidden, ...away.hidden, ...SIN_BIN.filter((type) => !covered.has(type))],
     sheets: (at) => {
       const shirts = shirtNumbersOf(view.squads);
-      const sheets: Record<string, GuidedSheetSpec> = marker === undefined ? {} : { [`period-end:${marker}`]: periodEndSheet(view, t, marker, at) };
-      for (const side of SIDES) {
-        for (const colour of ["yellow", "red"] as const) sheets[sheetKey(side, colour)] = forPhone(cardSheet(view, state, side, colour, t), at, shirts);
-      }
+      const sheets = cardSheets(view, state, at, t);
+      if (marker !== undefined) sheets[`period-end:${marker}`] = periodEndSheet(view, t, marker, at);
       for (const [key, sheet] of Object.entries(more.sheets)) sheets[key] = forPhone(sheet, at, shirts);
       return sheets;
     },

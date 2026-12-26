@@ -155,6 +155,13 @@ describe("the question sheet", () => {
     expect(sheet.picked).toEqual([["striker", "c"], ["nonStriker", "b"]]);
   });
 
+  it("a number stands before its name and a word of the slot's own beside it, but for what the board knows of him; a slot without them has neither", () => {
+    const sheet = mountQuestion([slot("bowler", { candidateMeta: { a: { lead: "7", tag: "Second go" }, c: { lead: "10", tag: "Second go" } }, blocked: { b: "Not now" } })]);
+    const texts = (from: typeof sheet) => ["a", "b", "c"].map((id) => textOf(from.row(id)!).replace(/\s+/g, " ").trim());
+    expect(texts(sheet)).toEqual(["7 Ada Second go", "Bea Not now", "10 Cid 1.0-4-0"]);
+    expect(texts(mountQuestion([slot("bowler")]))).toEqual(["Ada", "Bea", "Cid 1.0-4-0"]);
+  });
+
   it("Undo is on it, and is disabled when there is nothing of this scorer's to take back", () => {
     const back = vi.fn();
     press(mountQuestion([slot("bowler")], {}, back).control("phone-question-undo"));

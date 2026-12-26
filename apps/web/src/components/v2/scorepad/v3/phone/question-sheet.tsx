@@ -105,7 +105,8 @@ export function QuestionSheet({
             const place = slots.find((slot) => picks[slot.id] === id);
             const here = place?.id === active.id;
             const now = !confirms && reason === undefined && id === active.personId;
-            const note = reason ?? (place === undefined ? figures.get(id) : t(place.label));
+            const { lead, tag } = active.candidateMeta?.[id] ?? {};
+            const note = reason ?? (place === undefined ? (figures.get(id) ?? tag) : t(place.label));
             return (
               <li key={id}>
                 <button
@@ -118,7 +119,11 @@ export function QuestionSheet({
                   onClick={reason !== undefined ? undefined : () => pick(id)}
                   className={`phone-option flex w-full min-w-0 items-center justify-between gap-2.5 text-left transition-colors ${here || now ? "phone-chosen" : ""}`}
                 >
-                  <span className="min-w-0 break-words">{nameOf(id)}</span>
+                  <span className={lead === undefined ? "min-w-0 break-words" : "flex min-w-0 gap-2.5"}>
+                    {/* The space is for a screen reader. */}
+                    {lead !== undefined && <><span className={`min-w-[25px] shrink-0 tabular-nums ${here || now || reason !== undefined ? "" : "text-phone-led"}`}>{lead}</span>{" "}</>}
+                    {lead === undefined ? nameOf(id) : <span className="min-w-0 break-words">{nameOf(id)}</span>}
+                  </span>
                   {note !== undefined && note !== "" && <small className="shrink-0 break-words tabular-nums">{note}</small>}
                 </button>
               </li>

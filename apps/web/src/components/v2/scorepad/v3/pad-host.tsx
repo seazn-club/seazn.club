@@ -3669,6 +3669,8 @@ export function PadHostV3(props: PadHostV3Props) {
       pipeline.dismissRejection();
       setDispatchRefusal(null);
     };
+    // What only the phone asks about is answered like the skin's own slots.
+    const slots = [...(contextSpec?.slots ?? []), ...(phoneSpec?.context?.slots ?? [])];
     // A board with a clock draws it itself.
     const barAbove = phoneSpec?.board.kind === "clock" ? null : clockBar;
     // Not `ribbonUndoTarget`'s question, and only of entries this scorer recorded: never `voidableIds`, which has a court screen's too.
@@ -3696,7 +3698,7 @@ export function PadHostV3(props: PadHostV3Props) {
           onAction={handleTileAction}
           onOpenSheet={handleOpenSheet}
           onSelect={selectContext}
-          context={contextSpec === null ? null : { spec: contextSpec, pool: combinedPool(squads) }}
+          context={slots.length === 0 ? null : { spec: { slots }, pool: combinedPool(squads) }}
           personNames={personNames}
           above={rulesBanner || barAbove ? <>{rulesBanner}{barAbove}</> : null}
           clock={clock === null ? null : { running: clock.runningSince !== null, onToggle: toggleClockNow, read: () => ({ elapsed: elapsedOf(clock, nowMs), floor: clockSpec?.seed ?? 0 }), onCorrect: adjustClockNow }}

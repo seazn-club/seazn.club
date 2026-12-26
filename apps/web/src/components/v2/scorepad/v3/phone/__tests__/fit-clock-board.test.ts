@@ -1,22 +1,20 @@
 // What the clock board gives up as the screen gets shorter, and what it leaves for the tall key. The heights and sizes expected here are the
 // design's (football-design.md, "Heights"), typed out and not read from the code. A name has two lines from 550 px up (the review of the board).
 import { describe, expect, it } from "vitest";
-import { columnParts, faceFontSize, fitClockBoard, nameLetters, roomForGoal, type ClockBoardFit } from "../fit-clock-board";
+import { columnParts, faceFontSize, fitClockBoard, fitKicksBoard, kicksRowMin, nameLetters, roomForGoal, roomForRow, type ClockBoardFit } from "../fit-clock-board";
 
 describe("fitClockBoard", () => {
   const fits: readonly (readonly [height: number, fit: Partial<ClockBoardFit>])[] = [
-    [844, { digits: 132, buttonBeside: false, nameLines: 2, bottom: 52, gap: 8, kick: 92 }],
+    [844, { digits: 132, buttonBeside: false, nameLines: 2, bottom: 52, gap: 8 }],
     [740, { digits: 132, buttonBeside: false }],
     [739, { digits: 88, buttonBeside: false }],
-    [664, { digits: 88, buttonBeside: false, nameLines: 2, bottom: 52, gap: 8, kick: 92 }],
+    [664, { digits: 88, buttonBeside: false, nameLines: 2, bottom: 52, gap: 8 }],
     [601, { digits: 88, buttonBeside: false, nameLines: 2, bottom: 52, gap: 8 }],
     [600, { digits: 58, buttonBeside: true, nameLines: 2, bottom: 48, gap: 6 }],
-    [568, { digits: 58, buttonBeside: true, nameLines: 2, bottom: 48, gap: 6, kick: 92 }],
+    [568, { digits: 58, buttonBeside: true, nameLines: 2, bottom: 48, gap: 6 }],
     [550, { digits: 58, buttonBeside: true, nameLines: 2, bottom: 48, gap: 6 }],
     [549, { digits: 58, buttonBeside: true, nameLines: 1, bottom: 48, gap: 6 }],
-    [521, { kick: 92 }],
-    [520, { kick: 60 }],
-    [440, { digits: 58, buttonBeside: true, nameLines: 1, bottom: 48, gap: 6, kick: 60 }],
+    [440, { digits: 58, buttonBeside: true, nameLines: 1, bottom: 48, gap: 6 }],
   ];
   it.each(fits)("at %i px", (height, fit) => expect(fitClockBoard(height)).toMatchObject(fit));
 });
@@ -36,6 +34,22 @@ describe("roomForGoal", () => {
   it.each([320, 360, 375, 390])("the second line of a name takes nothing from a tall key of full size at 550 px, on a phone %i px wide without a note", (width) =>
     expect(roomForGoal(550) + 21).toBeGreaterThanOrEqual(0.41 * width));
   it("nor with one on the narrowest", () => expect(roomForGoal(550)).toBeGreaterThanOrEqual(0.41 * 320));
+});
+
+describe("the board of a shoot-out", () => {
+  // The mockup's sizes: 740 and more, 601 to 739, 521 to 600, and less (pad.html, `--big`, `--sc`, `--mkb`).
+  it.each([
+    [844, 132, 112, 30], [740, 132, 112, 30], [739, 104, 84, 24], [664, 104, 84, 24], [601, 104, 84, 24], [600, 92, 64, 22], [568, 92, 64, 22], [521, 92, 64, 22], [520, 60, 40, 16], [440, 60, 40, 16],
+  ])("at %i px its keys are %i px high, a score %i px and a mark %i", (height, keys, score, mark) => expect(fitKicksBoard(height)).toMatchObject({ keys, score, mark }));
+
+  it("two rows have their name, on two lines where a long one has them, and their marks, at every height the pad opens at", () => {
+    let checked = 0;
+    for (let height = 440; height <= 932; height++) {
+      expect(roomForRow(height), `${height}`).toBeGreaterThanOrEqual(kicksRowMin(fitKicksBoard(height)));
+      checked++;
+    }
+    expect(checked).toBe(493);
+  });
 });
 
 describe("the letters of a name", () => {

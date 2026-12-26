@@ -87,8 +87,8 @@ vi.mock("../../../module-client", async (importOriginal) => {
 });
 
 const en: TFn = (key, params) => tRuntime(messages, key as MessageKey, params);
-afterEach(() => {
-  takeDown();
+afterEach(async () => {
+  await takeDown();
   screen.height = 664;
   screen.mode = "phone";
   vi.unstubAllGlobals();

@@ -268,10 +268,10 @@ describe("More", () => {
     ]);
   });
 
-  it("nothing of it in the shoot-out, where the ball is not in play", () => {
+  it("only the cards in the shoot-out, where the ball is not in play and the board has no key for them", () => {
     const level = ["HT", "FT", "ET_HT", "ET_FT"].map(whistle);
     expect(stateOf(level, { cfg: KNOCKOUT }).phase).toBe("SHOOTOUT");
-    expect(rows(level, { cfg: KNOCKOUT })).toEqual([]);
+    expect(rows(level, { cfg: KNOCKOUT })).toEqual([["Yellow card", HOME], ["Red card", HOME], ["Yellow card", AWAY], ["Red card", AWAY]]);
   });
 
   it("no row is off, and the engine takes the entry of every one", () => {

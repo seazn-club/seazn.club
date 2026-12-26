@@ -15,11 +15,11 @@ function opensMore(tile: TileSpec): boolean {
   return "sheet" in tile.action && tile.action.sheet === MORE_SHEET_KEY;
 }
 
-/** Every key of the board that is not a tile: in its columns, in the bottom row, and in More. */
+/** Every key of the board that is not a tile: on it, in the bottom row, and in More. */
 export function boardKeys({ board, rows, more = [] }: PhoneBoardSpec): PhoneBoardKey[] {
-  const columns = board.kind === "clock" ? board.columns.flatMap(({ main, small }) => [main, ...small]) : [];
+  const own = board.kind === "clock" ? board.columns.flatMap(({ main, small }) => [main, ...small]) : board.kind === "kicks" ? [board.taker, ...(board.keys ?? [])] : [];
   const bottom = rows.flatMap(({ keys }) => keys.map((key) => ("board" in key ? key.board : null)));
-  return [...columns, ...bottom, ...more].filter((key) => key !== null);
+  return [...own, ...bottom, ...more].filter((key) => key !== null);
 }
 
 /** Tile ids and engine event types that need no key and no row of their own: what the board's keys and More's own rows stand for or press, and what
