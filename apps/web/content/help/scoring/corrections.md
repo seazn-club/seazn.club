@@ -22,6 +22,13 @@ Two shortcuts take back the latest entry without finding it in the feed. They ar
 
 A [device link](/help/scoring/device-links) shows **Void my last entry** on its pad.
 
+On a phone, the cricket and badminton pads have an **Undo** key instead of **Take back**. It takes back your own latest entry, and you can press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone, and when only the start of the match is left. Use one of the other two controls then:
+
+- On the match page, press the arrow at the top left of the pad twice. **⟲ Void last entry** is on the page behind it, and it takes back the latest entry, whoever made it.
+- On a device link, press the clock at the top right of the pad, then **Void my last entry**. It takes back the latest entry made through that link, on any phone, and also the start of the match. The button is not there when you made that entry on this phone and somebody else has added one after it. Press **Void** on the entry's own row in **Activity** instead.
+
+The clock opens the **Activity** feed on both.
+
 > **Example**
 > A badminton rally is recorded four times: Mira, Jonas, Mira, Mira, so 3-1. The second tap was a mistake. Void that entry and the score becomes 3-0 for Mira. The other three entries stand, and the pad works out the server and the court again from what is left.
 
@@ -35,7 +42,7 @@ A [device link](/help/scoring/device-links) shows **Void my last entry** on its 
 
 Nothing can change a finalized match, whoever you are. **Void** is no longer offered to the organiser, an official or a device link, the console shows no scoring controls for the match, and the app refuses every write to it, including from an owner or an API key. There is no way to reopen a finalized match.
 
-Check the result with both sides before you, or an official, press **Finalize**. Until then the result can be voided and entered again. A pad that was already open when the match was finalized and tries to score is refused on the match console with "This match already has a result. To score it again, void the entry that decided it (“⟲ Void last entry” in the match console). A finalised result can't be changed." and on a device link with "This match already has a result. If your last entry decided it, void it with “⟲ Void my last entry” to score again; if someone else's did, ask the organiser. A finalised result can't be changed." On a finalized match there is nothing to void or reopen, so the last sentence is the one that applies. The signed [audit trail](/help/scoring/match-audit-trail) keeps the whole record either way.
+Check the result with both sides before you, or an official, press **Finalize**. Until then the result can be voided and entered again. A pad that was already open when the match was finalized and tries to score is refused on the match console with "This match already has a result. To score it again, void the entry that decided it (“⟲ Void last entry” in the match console). A finalised result can't be changed." and on a device link with "This match already has a result. If your last entry decided it, void it with “⟲ Void my last entry” to score again; if someone else's did, ask the organiser. A finalised result can't be changed." On a phone, the pads for cricket and badminton name their own **Undo** button there, while it can be pressed. On a finalized match there is nothing to void or reopen, so the last sentence is the one that applies. The signed [audit trail](/help/scoring/match-audit-trail) keeps the whole record either way.
 
 ## Replays
 

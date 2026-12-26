@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 // localStorage.
 import { deviceLinkCopyFacts, resolveDeviceLinkToken, type ResolvedDeviceLink } from "@/server/usecases/device-links";
 import {
+  fixtureFormatLines,
   getFixtureState,
   getLineup,
   listEvents,
@@ -36,6 +37,7 @@ import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { askFreshLinkKey, deadLinkKey, fixtureTimeLabel, scanScreen } from "@/lib/scan-screen";
 import { resultCarriedForward } from "@/server/usecases/carried-forward";
 import { scanMatchNames } from "@/server/usecases/scan-match-names";
+import { matchPlaceOf } from "@/server/usecases/match-place";
 import { resolveVenueTz } from "@/lib/tz";
 import { entrantDisplayName, type EntrantNameSource } from "@/lib/entrant-name";
 import { intlLocaleFor } from "@/lib/public-date-locale";
@@ -50,7 +52,7 @@ import { findQuickMatchByCompetition } from "@/server/usecases/quick-match-home"
 import { withQuickMatchFinished } from "@/server/usecases/quick-match-skip";
 import { tryOpenHomeToken } from "@/server/usecases/quick-match-tokens";
 import { log } from "@/server/logger";
-import { QuickMatchBackLink } from "@/components/v2/quick-match-back-link";
+import { QuickMatchBackLink, QuickMatchExit } from "@/components/v2/quick-match-back-link";
 import { routes } from "@/lib/routes";
 import type { ReactNode } from "react";
 
@@ -253,10 +255,21 @@ export default async function ScorePadPage({
   const lineupCatalog = lineupCatalogFor(sportModule, fixture.config);
   // FR4 m2: a quick match's Not played match also says whether its league has finished (`/state`'s own addition), so
   // the pad's first paint already knows no Put back can come.
-  const [state, events] = await Promise.all([
+  const [state, events, formatLine, place] = await Promise.all([
     getFixtureState(read, fixture.id).then((s) => withQuickMatchFinished(link.org_id, s)),
     // As the link itself, not `read`: the ledger read marks the entries this link may void besides its own (link-void.ts).
     listEvents(deviceLinkActor(link), fixture.id, 0),
+    // The match's rules in the viewer's words, for the phone pad, which may be offline later. As on the organiser's page, a read that
+    // fails costs the line and never the pad.
+    getDictionary(locale, "public")
+      .then((dict) => fixtureFormatLines(read, [fixture.id], dict))
+      .then((lines) => lines.get(fixture.id) ?? null)
+      .catch(() => null),
+    // Where the match belongs, for the phone pad's start screen. A read that fails leaves the names this page has: the
+    // ones behind a quick match are not for its players.
+    getDictionary(locale, "public")
+      .then((dict) => matchPlaceOf(link.org_id, fixture.id, t, dict))
+      .catch(() => (link.org_id === QUICK_MATCH_SYSTEM_ORG_ID ? [t("quickMatch.home.title")] : [fixture.competition_name, fixture.division_name])),
   ]);
 
   const fixtureId = fixture.id; // a closure does not keep `fixture`'s null check
@@ -343,6 +356,12 @@ export default async function ScorePadPage({
           match_ref: ref,
           scheduled_label: scheduledLabel,
           round_label: names.roundLabel,
+          place,
+          // As on the organiser's page: a private competition has no page that strangers can open. A guest's quick match is private too.
+          public_href:
+            fixture.org_slug !== null && fixture.competition_visibility !== "private"
+              ? routes.publicFixture(fixture.org_slug, fixture.competition_slug, fixture.division_slug, fixture.id)
+              : null,
         }}
         sport={{
           key: fixture.sport_key,
@@ -378,6 +397,7 @@ export default async function ScorePadPage({
         initialViewOnly={screen.screen === "view_only" ? screen.reason : null}
         // W2c Task 15 (X-SR-7): the chrome's own writes send the version the pad was loaded with.
         rulesVersion={rulesVersion}
+        formatLine={formatLine}
         // Branch-fix A review Q1/Q2: a guest's pad (the system org, orphan or not) names no organiser. Copy only.
         quickMatch={link.org_id === QUICK_MATCH_SYSTEM_ORG_ID}
         // Task 10 re-review: a link scanned off a court screen. Its copy (a dead link, the decided line) and the pad's sanction
@@ -401,10 +421,13 @@ export default async function ScorePadPage({
 function scanColumn(backHref: string | null, backLabel: string, children: ReactNode) {
   if (backHref === null) return <div className="mx-auto max-w-2xl">{children}</div>;
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-3">
-      <QuickMatchBackLink href={backHref} label={backLabel} />
-      {children}
-    </div>
+    // The full-screen phone pad covers the link, so it has the same way back in its own bar.
+    <QuickMatchExit href={backHref}>
+      <div className="mx-auto flex max-w-2xl flex-col gap-3">
+        <QuickMatchBackLink href={backHref} label={backLabel} />
+        {children}
+      </div>
+    </QuickMatchExit>
   );
 }
 

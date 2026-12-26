@@ -4,9 +4,9 @@
 // Why at Start: the engine takes `cricket.toss` only before `core.start` (the fold's WRONG_PHASE "toss must precede
 // core.start"), and the remote pad (`device-score-pad.tsx`) mounts the live pad only once the match has started, so the
 // skin's Toss tile (phase "pre") is never on screen there. Without this a quick match's guest could never say who batted
-// first, and the fold's default (home bats) would decide it. Asked only on a quick match pad (`useStartWithToss`'s
-// `quickMatchToss`): the console mounts its pad before the Start and keeps the Toss tile, and an organiser's remote pad is
-// unchanged.
+// first, and the fold's default (home bats) would decide it. Asked on a quick match pad (`useStartWithToss`'s
+// `quickMatchToss`), and on a phone wherever the match is full screen (`cricketToss`), where it can be skipped. From 768 up the
+// console mounts its pad before the Start and keeps the Toss tile, and an organiser's remote pad starts plainly.
 //
 // Two required questions, each a `ChoiceDock` of its own: who won the toss (the two sides, named as typed), then what they
 // chose (the engine's own elections, `cricketPadRules.tossElections`, labelled through the shared vocabulary the skin's
@@ -47,6 +47,8 @@ function electedKey(value: string): MessageKey {
   throw new Error(`cricket toss: no vocabulary key for elected="${value}"`);
 }
 
+const PHONE_LABEL: Readonly<Record<string, MessageKey>> = { bat: "pad.phone.toss.bat", bowl: "pad.phone.toss.bowl" };
+
 /** "Bat or bowl?": the engine's own elections, in its order, each setting the toss's `elected`. */
 export function cricketTossElectedQuestion(t: TFn): DockSpec {
   return {
@@ -54,6 +56,7 @@ export function cricketTossElectedQuestion(t: TFn): DockSpec {
     chips: cricketPadRules.tossElections.map((id) => ({
       id,
       label: electedKey(id),
+      phoneLabel: PHONE_LABEL[id],
       mutate: (payload: Record<string, unknown>) => ({ ...payload, elected: id }),
     })),
     requires: "elected",

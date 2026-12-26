@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { apiJson, fixturePath, seedRosteredFixture, TAG } from "./helpers";
+import { isPhoneWidth, phonePad } from "./helpers/phone-pad";
 import { DOUBLE_SUBMIT_WINDOW_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
@@ -138,16 +139,19 @@ async function formatLineNow(request: APIRequestContext, fixtureId: string): Pro
   return rules.data!.format_line!;
 }
 
-/** The house widths (AGENTS.md: 320, 768 and desktop 1280). At each: no horizontal page scroll with `target` on screen —
+/** The house widths (AGENTS.md: 320, 768 and desktop 1280). At each: the correction's banner and no horizontal page scroll with
+ *  `target` on screen (at 320 the phone pad, which is the whole page there) —
  *  and, only for a per-screen visual verdict, a crop from `target`'s top to `below` px under its bottom into
  *  W2A_SHOTS_DIR (unset in CI, where no picture is taken). Restores the viewport it found; counts what it checked. */
-async function verdictAtWidths(page: Page, name: string, target: Locator, below = 16): Promise<void> {
+async function verdictAtWidths(page: Page, name: string, wideTarget: Locator, below = 16): Promise<void> {
   const found = page.viewportSize()!;
   const dir = process.env.W2A_SHOTS_DIR;
   let checked = 0;
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: found.height });
+    const target = isPhoneWidth(page) ? phonePad(page) : wideTarget;
     await expect(target, `${name} at ${width}: on screen`).toBeVisible();
+    await expect(page.getByTestId("pad-rules-changed"), `${name} at ${width}: the correction is said`).toBeInViewport();
     const { scroll, client } = await page.evaluate(() => ({
       scroll: document.documentElement.scrollWidth,
       client: document.documentElement.clientWidth,

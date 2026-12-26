@@ -209,7 +209,9 @@ export function renderIsland<P>(
    * the very FIRST render, with no server pass before it. A render-phase
    * adjustment keyed on a store (`useHydrated()` going true) runs in that first
    * pass — which `hydrate: true` can never reach, because it always renders the
-   * server snapshot first.
+   * server snapshot first. On its own it subscribes to nothing; with
+   * `hydrate: true` beside it the stores are live from the first render AND
+   * subscribed, for a test whose stores change afterwards.
    */
   options: { hydrate?: boolean; clientMount?: boolean; transitionPending?: boolean } = {},
 ) {
@@ -218,7 +220,7 @@ export function renderIsland<P>(
   // Hydrate mode only (see `options`): one cell per `useSyncExternalStore`
   // call, keyed by call order. `subscribedTo` is the `subscribe` function the
   // live subscription was made with, so a new one re-subscribes.
-  let hydrated = false;
+  let hydrated = options.clientMount === true;
   let storeCursor = 0;
   const stores: {
     subscribe: (onChange: () => void) => () => void;
@@ -388,7 +390,7 @@ export function renderIsland<P>(
     },
     useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot) {
       const serverRead = () => (getServerSnapshot ? getServerSnapshot() : getSnapshot());
-      if (options.clientMount) return getSnapshot();
+      if (options.clientMount && !options.hydrate) return getSnapshot();
       if (!options.hydrate) return serverRead();
       const index = storeCursor++;
       const value = hydrated ? getSnapshot() : serverRead();

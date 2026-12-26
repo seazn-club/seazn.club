@@ -11,7 +11,7 @@
 // refresh, and the refresh can change the court's state and unmount the panel that was refused (review M5).
 //
 // Court card, Option A (owner rulings 2026-12-22): the card keeps ONE filled button. A called match's is Start match - the match's
-// pad, opened to start it (`?start=match`: the console presses its own Start, so a tennis toss question, the division's own "Start
+// pad, opened to start it (`START_ON_OPEN`: the console presses its own Start, so a tennis toss question, the division's own "Start
 // this division?" confirmation and every refusal are the console's, never a copy here). The side jobs are in ONE "Court tools" menu
 // by the heading (court-tools.tsx): "Stream this court", "Scoring QR" (the scorer's QR - spec §2, §9 - in a sheet: the
 // console's own Remote scoring panel, ENSURE'd as it opens, so it never kills a printed sheet; the desk's "No scorer" mark rides on
@@ -50,6 +50,7 @@ import { closureText, courtScorerAttention, matchLabel, matchMeta, streamPreview
 import {
   COURT_SHEET_PAIR_POLL_MAX_MS, COURT_SHEET_PAIR_POLL_MS, canLinkCourt, canWriteCourtStream, courtAwaitsPhone, courtPairSeen, switchSpec,
 } from "@/lib/match-day/court-stream";
+import { START_ON_OPEN } from "@/lib/match-day/start-on-open";
 import { closeCodeOnPair, type PairSeen } from "@/lib/stream-pair";
 import { venueNoun } from "@/lib/venue";
 import { BlockerList } from "./blocker-list";
@@ -556,7 +557,7 @@ function CalledPanel({
       ) : offer !== undefined ? (
         <CalledStartMatch ctx={ctx} padHref={padHref} offer={offer} />
       ) : (
-        <Link href={`${padHref}?start=match`} data-testid="md-start-match" className="btn btn-primary mt-4 min-h-11 w-full justify-center">
+        <Link href={`${padHref}${START_ON_OPEN}`} data-testid="md-start-match" className="btn btn-primary mt-4 min-h-11 w-full justify-center">
           {t(dict, "matchDay.called.start")}
         </Link>
       )}

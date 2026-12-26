@@ -14,6 +14,24 @@ import {
   type HitTarget,
 } from "./scorepad-a11y-kit";
 import { V3_SKIN_CASES, type V3SkinCase } from "./v3-skin-catalog";
+import {
+  PHONE_PAD_BELOW,
+  PHONE_PAD_MARKER,
+  PHONE_PAD_SCOPE,
+  answerBowler,
+  answerOpeners,
+  dismissPhoneSheet,
+  openPhoneActivity,
+  openPhoneDetails,
+  openPhoneMore,
+  openPhonePad,
+  phoneGuardGone,
+  phoneKey,
+  phoneOption,
+  phonePad,
+  phoneStart,
+  phoneStartAnswers,
+} from "./helpers/phone-pad";
 
 /*
  * ScoringPad v3, R8/WS-H — the WCAG AA colour-contrast scan and the 44px
@@ -58,6 +76,10 @@ import { V3_SKIN_CASES, type V3SkinCase } from "./v3-skin-catalog";
  * `scorepad-skins.spec.ts` keeps its five post-interaction scans. What this
  * file adds is BREADTH the others cannot give: eleven skins, three widths,
  * both gates, one array.
+ *
+ * A skin marked `phonePad` has another pad at 320, on a screen of its own. There the page is held to the scroll gate with the
+ * pad shut, and the pad to all three once it is open. What it opens on is a question; its keys, its sheets and its start screen
+ * have their own test at the end of this file.
  *
  * WIDTHS: 1280 / 768 / 320 — the three AGENTS.md names for every UI change
  * ("desktop (1280), 320px, and 768px, with no horizontal page scroll at any of
@@ -195,7 +217,14 @@ for (const skin of V3_SKIN_CASES) {
     for (const { width, height } of SWEEP_WIDTHS) {
       await settleAtWidth(page, width, height);
       const where = `${skin.key} @ ${width}px`;
-      const padBox = await pad(page).boundingBox();
+      const onPhone = skin.phonePad === true && width < PHONE_PAD_BELOW;
+      if (onPhone) {
+        await expectNoHorizontalScroll(page);
+        await openPhonePad(page);
+        await phoneGuardGone(page);
+      }
+      const measured = onPhone ? phonePad(page) : pad(page);
+      const padBox = await measured.boundingBox();
 
       // --- no horizontal page scroll ---------------------------------------
       // Soft, via try/catch, for the same reason the evidence spec does it:
@@ -220,7 +249,7 @@ for (const skin of V3_SKIN_CASES) {
       // 200x30 control has a LARGER area than the binding 92.11x44 one, so a
       // min-area gate would never have looked at it. `smallest` survives as
       // the headline in the message, not as the thing being gated.
-      const targets = await measureHitTargets(pad(page));
+      const targets = await measureHitTargets(measured);
       const floor = hitTargetFloorReport(targets);
       const { operable, smallest } = floor;
       expect
@@ -238,7 +267,9 @@ for (const skin of V3_SKIN_CASES) {
       // contrast debt on the wider fixture-console chrome is a different
       // owner's, and letting it fail here would train the next session to
       // widen the tolerance rather than fix a skin.
-      const scan = await scanPadContrast(page, '[data-testid="score-pad"]');
+      const scan = onPhone
+        ? await scanPadContrast(page, PHONE_PAD_SCOPE, { padMarker: PHONE_PAD_MARKER })
+        : await scanPadContrast(page, '[data-testid="score-pad"]');
       expect
         .soft(scan.serious, `${where}: ${JSON.stringify(scan.serious, null, 2)}`)
         .toEqual([]);
@@ -280,3 +311,82 @@ for (const skin of V3_SKIN_CASES) {
     );
   });
 }
+
+// The phone pad beyond what it opens on. It is a dialog over the page and everything on it is a sheet or a key, so each state is
+// opened the way a scorer does and measured whole: contrast, the 44px floor, no sideways scroll.
+const PHONE_STATES = 14;
+test("the phone pad: its start, its keys and every sheet, WCAG AA contrast + 44px hit targets at 320px", async ({ page }) => {
+  test.setTimeout(45_000 + PHONE_STATES * 15_000);
+  await page.setViewportSize({ width: 320, height: 640 });
+  const fx = await seedRosteredFixture(page.request, {
+    label: `A11y phone pad ${TAG}`,
+    sportKey: "cricket",
+    variantKey: "t20",
+    home: ["One", "Two", "Three", "Four"].map((name) => ({ fullName: `A11y Bat ${name} ${TAG}` })),
+    away: ["One", "Two"].map((name) => ({ fullName: `A11y Bowl ${name} ${TAG}` })),
+  });
+  const person = (name: string) => fx.personIds[`A11y ${name} ${TAG}`]!;
+  await page.goto(await fixturePath(page.request, fx.fixtureId));
+  await dismissCookieBanner(page);
+  await openPhonePad(page);
+
+  const seen: string[] = [];
+  const measure = async (state: string, marker: string) => {
+    await phoneGuardGone(page);
+    const scan = await scanPadContrast(page, PHONE_PAD_SCOPE, { padMarker: marker });
+    expect.soft(scan.serious, `${state}: ${JSON.stringify(scan.serious, null, 2)}`).toEqual([]);
+    const floor = hitTargetFloorReport(await measureHitTargets(phonePad(page)));
+    expect.soft(floor.operable.length, `${state}: nothing to tap was measured`).toBeGreaterThan(0);
+    expect.soft(floorViolationLines(floor), `${state}: under the ${HIT_TARGET_FLOOR_PX}px floor`).toEqual([]);
+    await expectNoHorizontalScroll(page);
+    seen.push(`${state} (${floor.operable.length})`);
+  };
+  const SHEET = '[data-role="phone-sheet"]';
+  const START = '[data-role="phone-start-cancel"]';
+
+  await measure("start", '[data-role="phone-start-match"]');
+  await phoneStart(page).click();
+  await measure("who won the toss", START);
+  await phoneStartAnswers(page).first().click();
+  await expect(phonePad(page).locator('[data-role="phone-start-about"]')).toBeVisible();
+  await measure("bat or bowl", START);
+  await phoneStartAnswers(page).first().click();
+  await expect(phonePad(page).locator('[data-role="phone-question"]')).toBeVisible({ timeout: 30_000 });
+  await measure("the openers", SHEET);
+  await answerOpeners(page, person("Bat One"), person("Bat Two"));
+  await measure("the bowler", SHEET);
+  await answerBowler(page, person("Bowl One"));
+  await phoneKey(page, "run4").click();
+  await expect(phonePad(page).locator(PHONE_PAD_MARKER)).toContainText("4/0");
+  await measure("the keys", PHONE_PAD_MARKER);
+  await phoneKey(page, "wide").click();
+  await measure("a wide", SHEET);
+  await dismissPhoneSheet(page);
+  await phoneKey(page, "wicket").click();
+  await measure("how he was out", SHEET);
+  await phoneOption(page, "bowled").click();
+  await measure("who walks in", SHEET);
+  await dismissPhoneSheet(page);
+  await openPhoneMore(page);
+  await measure("More", SHEET);
+  await dismissPhoneSheet(page);
+  await phonePad(page).locator('[data-role="phone-open-players"]').first().click();
+  await measure("Players", SHEET);
+  await dismissPhoneSheet(page);
+  await openPhoneDetails(page);
+  await measure("Match details", SHEET);
+  await openPhoneActivity(page);
+  await measure("Activity", SHEET);
+  await dismissPhoneSheet(page);
+  await page.route("**/api/v1/fixtures/*/events", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 422, json: { ok: false, error: { code: "VALIDATION", message: "refused" } } })
+      : route.continue(),
+  );
+  await phoneKey(page, "run0").click();
+  await expect(phonePad(page).locator('[data-role="v3-rejection"]')).toBeVisible();
+  await measure("a refusal", '[data-role="v3-rejection"]');
+
+  console.log(`[phone-pad a11y] ${seen.length} states, targets measured: ${seen.join("; ")}`);
+  expect(seen).toHaveLength(PHONE_STATES);
+});

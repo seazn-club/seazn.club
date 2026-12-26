@@ -1122,7 +1122,15 @@ describe("the host's own wiring, audited at the source (a mirror — see the not
   });
 
   it("mounts the bar only when a clock exists, so every pre-R6 skin's DOM is unchanged", () => {
-    expect(/\{clock && \(\s*<PadClockBar/.test(src)).toBe(true);
+    // One element, drawn by today's tree and by the phone pad.
+    expect(src).toMatch(/const clockBar = clock && \(\s*<PadClockBar/);
+    expect(src.match(/<PadClockBar\s/g)).toHaveLength(1);
+    // And today's tree mounts it, under the ending prompt and above the ribbon.
+    const today = src.slice(src.indexOf('data-role="pad-v3"'));
+    const [ending, bar, ribbon] = ['data-role="v3-ending"', "{clockBar}", 'data-role="v3-ribbon"'].map((mark) => today.indexOf(mark)) as [number, number, number];
+    expect(ending).toBeGreaterThan(0);
+    expect(bar).toBeGreaterThan(ending);
+    expect(ribbon).toBeGreaterThan(bar);
   });
 
   it("wears the RIBBON's own container and button classes, so it inherits a width sign-off instead of claiming a new one", () => {

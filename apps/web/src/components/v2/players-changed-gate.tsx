@@ -8,6 +8,9 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { NoticeOverPad, OVER_PAD } from "@/components/v2/scorepad/v3/phone/cover-page";
+import { oweRefresh } from "@/components/v2/scorepad/v3/phone/held-refresh";
+import { padIsOpen } from "@/components/v2/scorepad/v3/phone/use-pad-place";
 import { sidesMoved, type RefusedEntry, type ShownSides } from "@/lib/players-changed";
 
 type Report = (
@@ -110,6 +113,11 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
     setNotice(null);
     setDropped([]);
   };
+  // New names cannot wait for the phone pad to be closed. Under its address the page is owed one more, for when it is back (`held-refresh.ts`).
+  const refresh = useCallback(() => {
+    if (padIsOpen()) oweRefresh(fixtureId);
+    router.refresh();
+  }, [fixtureId, router]);
   // One reload at a time: every tap of a queue is refused on its own, and the reload under way brings the names for all of them.
   const [loading, startLoading] = useTransition();
   const asked = useRef(false);
@@ -134,24 +142,26 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
       (gone && !replaced ? setHeld : setNotice)((w) => stronger(w, word));
       if (replaced || asked.current) return;
       asked.current = true;
-      const load = () => startLoading(() => router.refresh());
+      const load = () => startLoading(refresh);
       if (!gone) return load();
       void addressIsEmpty()
         .catch(() => false)
         .then((nothingThere) => (nothingThere ? setEmpty(true) : load()));
     },
-    [router, key, home, away],
+    [refresh, key, home, away],
   );
-  const reload = useCallback(() => router.refresh(), [router]);
   return (
     <ReportContext.Provider value={report}>
-      <ReloadContext.Provider value={reload}>
+      <ReloadContext.Provider value={refresh}>
         {notice !== null && (
           <div
+            {...{ [OVER_PAD]: "" }}
             data-testid="players-changed"
             data-lost={notice === "pad.playersChangedLost"}
             role="alert"
-            className="sticky top-2 z-20 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
+            // Over the full-screen phone pad when there is one: a scorer in there has to read it too. Under its 48px bar, so the way
+            // out and the bar's other buttons stay free, and fixed, because the page this stands on may be scrolled.
+            className="sticky top-2 z-20 [:root:has([data-role=phone-pad])_&]:fixed [:root:has([data-role=phone-pad])_&]:inset-x-2 [:root:has([data-role=phone-pad])_&]:top-[calc(env(safe-area-inset-top)+3.5rem)] [:root:has([data-role=phone-pad])_&]:z-60 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
           >
             <div className="min-w-0 flex-1 space-y-1 break-words">
               <p>{(notice === "pad.playersChangedByStart" ? undefined : words?.[notice]) ?? msg(notice)}</p>
@@ -162,22 +172,24 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
             <button
               type="button"
               onClick={dismiss}
-              className="min-h-9 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+              className="min-h-9 max-md:min-h-11 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
             >
               {words?.["pad.rulesChangedDismiss"] ?? msg("pad.rulesChangedDismiss")}
             </button>
           </div>
         )}
-        <DraftsContext.Provider value={kept}>
-          {empty ? (
-            <section data-testid="match-gone" role="alert" className="card border-dashed p-5 max-md:p-3">
-              <h1 className="text-lg font-semibold tracking-tight text-slate-700 max-md:text-base">{msg("pad.matchGone.title")}</h1>
-              <p className="mt-1 text-sm text-slate-600">{msg("pad.matchGone.body")}</p>
-            </section>
-          ) : (
-            <Fragment key={key}>{children}</Fragment>
-          )}
-        </DraftsContext.Provider>
+        <NoticeOverPad.Provider value={notice !== null}>
+          <DraftsContext.Provider value={kept}>
+            {empty ? (
+              <section data-testid="match-gone" role="alert" className="card border-dashed p-5 max-md:p-3">
+                <h1 className="text-lg font-semibold tracking-tight text-slate-700 max-md:text-base">{msg("pad.matchGone.title")}</h1>
+                <p className="mt-1 text-sm text-slate-600">{msg("pad.matchGone.body")}</p>
+              </section>
+            ) : (
+              <Fragment key={key}>{children}</Fragment>
+            )}
+          </DraftsContext.Provider>
+        </NoticeOverPad.Provider>
       </ReloadContext.Provider>
     </ReportContext.Provider>
   );

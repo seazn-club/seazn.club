@@ -98,6 +98,7 @@ import {
   type WhoLine,
 } from "../types";
 import type { SportTone } from "../sport-theme";
+import { badmintonPhoneBoard } from "./badminton-phone";
 import { SANCTION_LEVEL_STEP_ID, endsMatchStep } from "./sanction-ending";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
@@ -135,7 +136,7 @@ const SANCTION_LEVEL_TONE: Readonly<Partial<Record<string, readonly SportTone[]>
   warning: ["caution"],
   default: ["dismissal"],
 };
-function toneFor(level: string): readonly SportTone[] {
+export function toneFor(level: string): readonly SportTone[] {
   return SANCTION_LEVEL_TONE[level] ?? SANCTION_LEVEL_TONE.default!;
 }
 
@@ -184,12 +185,15 @@ interface BadmintonStateShape {
   sets?: BadmintonSetShape[];
   setsWon?: { home?: number; away?: number };
   squads?: SquadState;
+  /** The cards shown so far, in order, without the ones taken back. `by` is the side. */
+  sanctions?: { by: Side; level: string }[];
+  outcome?: unknown;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
-function asState(state: unknown): BadmintonStateShape {
+export function asState(state: unknown): BadmintonStateShape {
   return asRecord(state) as BadmintonStateShape;
 }
 function asCfg(cfg: unknown): BadmintonCfgShape {
@@ -199,7 +203,7 @@ function asCfg(cfg: unknown): BadmintonCfgShape {
 /** The fixture's resolved config. Prefers the FOLD'S OWN copy
  *  (`SetBasedState.cfg`, which is what `apply` actually ran against) and falls
  *  back to `PadHostView.cfg` only for a pad mounted before any fold exists. */
-function cfgOf(view: PadHostView): BadmintonCfgShape {
+export function cfgOf(view: PadHostView): BadmintonCfgShape {
   const folded = asState(view.state).cfg;
   return folded !== undefined ? folded : asCfg(view.cfg);
 }
@@ -225,7 +229,7 @@ function vocabKey(field: string, value: string): MessageKey | null {
   }
   return null;
 }
-function vocabText(field: string, value: unknown, t: TFn): string | undefined {
+export function vocabText(field: string, value: unknown, t: TFn): string | undefined {
   if (typeof value !== "string" || value.length === 0) return undefined;
   const key = vocabKey(field, value);
   return key ? t(key) : value;
@@ -265,7 +269,7 @@ interface OpenGame {
   index: number;
 }
 
-function openGame(state: BadmintonStateShape): OpenGame | null {
+export function openGame(state: BadmintonStateShape): OpenGame | null {
   const sets = state.sets ?? [];
   const index = sets.length - 1;
   const set = sets[index];
@@ -306,7 +310,7 @@ function pointsOf(state: BadmintonStateShape, side: Side): number {
  *  `buildTiles` (which withholds the Set score tile) and `refusedEventTypes`
  *  (which withholds the generic More form) — one predicate, so the two cannot
  *  be broken by halves. */
-function gameInProgress(state: BadmintonStateShape): boolean {
+export function gameInProgress(state: BadmintonStateShape): boolean {
   const open = openGame(state);
   return open !== null && (open.home > 0 || open.away > 0);
 }
@@ -531,35 +535,31 @@ function serveDrifted(view: PadHostView, state: BadmintonStateShape): boolean {
 // scorebug() — tapModel S, and D-11's fix: ONE score, rendered once.
 // ---------------------------------------------------------------------------
 
-/** "Best of 3 · Game 2", plus the endgame BWF actually has words for. WHEN
- *  each note shows is the engine's `deuceNote` (pad wave P3.1, read off the
- *  kernel's own `setWinner`): `golden point` where the next rally ends the game
- *  whoever wins it (29-all under the cap of 30, BWF Law 7.4), `setting` at
- *  every other level score from target-1 up (20-all to 28-all: win by two from
- *  there, Law 7.3). The wording is this file's. */
-function buildContext(state: BadmintonStateShape, cfg: BadmintonCfgShape, t: TFn): string {
-  const bestOf = badmintonPadRules.bestOf(cfg);
-  // CLAMPED to `bestOf`. `gameNumber` is "closed games plus one", which is what makes
-  // "Game 2" appear the instant game 1 banks — correct while a match is
-  // live, and wrong the moment it ends: every game is then closed, so a
-  // decided best-of-3 board announced "Game 4", a game nobody played.
-  // The scorebug renders its context line in EVERY phase (`scorebug.tsx`) and
-  // `pad-host.tsx` renders the scorebug in "post", so the decided board is a
-  // real screen a scorer reads, not a transient. Found in review of PR #678.
-  // Clamping to `bestOf` removed "Game 6" but not the class of defect: a
-  // best-of-3 won 2-0 has TWO games in the book and `gameNumber` (closed + 1)
-  // still says 3 — a game nobody played, and `Math.min` cannot see it because
-  // 3 <= bestOf. Once the match is over the board names the LAST game played;
-  // while it is live "closed + 1" is exactly right, and that is the case that
-  // makes "Game 2" appear the instant game 1 banks.
-  const played = (state.sets ?? []).length;
+/** The game the board is about. Once the match is over it is the LAST one played: `gameNumber` is closed games plus one, which is
+ *  what makes "Game 2" appear the instant game 1 banks, and would name a game nobody played on a decided board (review of PR #678:
+ *  "Game 4" of a best of 3, then "Game 3" of a 2-0). The board is drawn in every phase, so that is a screen a scorer reads. */
+export function shownGame(state: BadmintonStateShape, cfg: BadmintonCfgShape): number {
   const decided = POST_PHASES.has(readPhase(state));
-  const game = decided ? Math.max(played, 1) : Math.min(gameNumber(state), bestOf);
-  const base = t("pad.badminton.context.line", { bestOf, game });
+  return decided ? Math.max((state.sets ?? []).length, 1) : Math.min(gameNumber(state), badmintonPadRules.bestOf(cfg));
+}
+
+/** The endgame BWF actually has words for. WHEN each note shows is the engine's
+ *  `deuceNote` (pad wave P3.1, read off the kernel's own `setWinner`): `golden
+ *  point` where the next rally ends the game whoever wins it (29-all under the
+ *  cap of 30, BWF Law 7.4), `setting` at every other level score from target-1
+ *  up (20-all to 28-all: win by two from there, Law 7.3). The wording is this
+ *  file's. */
+export function endgameNote(state: BadmintonStateShape, cfg: BadmintonCfgShape, t: TFn): string | null {
   const note = badmintonPadRules.deuceNote(state, cfg);
-  if (note === "goldenPoint") return `${base} · ${t("pad.badminton.context.goldenPoint")}`;
-  if (note === "setting") return `${base} · ${t("pad.badminton.context.setting")}`;
-  return base;
+  if (note === "goldenPoint") return t("pad.badminton.context.goldenPoint");
+  return note === "setting" ? t("pad.badminton.context.setting") : null;
+}
+
+/** "Best of 3 · Game 2", plus the endgame note. */
+function buildContext(state: BadmintonStateShape, cfg: BadmintonCfgShape, t: TFn): string {
+  const base = t("pad.badminton.context.line", { bestOf: badmintonPadRules.bestOf(cfg), game: shownGame(state, cfg) });
+  const note = endgameNote(state, cfg, t);
+  return note === null ? base : `${base} · ${note}`;
 }
 
 function buildHalf(
@@ -665,7 +665,7 @@ function buildHalf(
  * broken chain). The second keeps the announcement, because an umpire missing a
  * 60-second interval is a worse outcome than one seeing it a rally late.
  */
-function intervalHint(
+export function intervalHint(
   view: PadHostView,
   state: BadmintonStateShape,
   cfg: BadmintonCfgShape,
@@ -1274,6 +1274,7 @@ export function badmintonSkinV3(t: TFn): SkinDefV3<PadHostView> {
     sheets: (view) => buildSheets(view, t),
     refusedEventTypes,
     activityDetail: badmintonDetail,
+    phoneBoard: badmintonPhoneBoard,
     // No swap()/contextSelect() — see this file's header.
   };
 }

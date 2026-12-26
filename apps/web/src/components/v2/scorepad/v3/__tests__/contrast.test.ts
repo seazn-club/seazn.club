@@ -423,6 +423,7 @@ import {
   sportCustomProperty,
 } from "../sport-theme";
 import { parseCss, readGlobalsCss } from "./_globals-css";
+import { V3_SKINS, hasPhoneBoard } from "../registry";
 
 /** Default + one entry per sport that overrides. Named so a failure message
  *  says WHICH sport is unreadable, not merely that something is. */
@@ -1143,5 +1144,117 @@ describe("the tones are NON-TEXT colours, and this is where that stops being a c
         }
       }
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The full-screen phone pad (globals.css `.phone-night`): the board, the keys and the sheets on one dark ground. The colours are
+// read out of the scope's own declarations and worked out over every sport's palette, so a changed mix is measured as it ships.
+// ---------------------------------------------------------------------------
+describe("the phone pad's dark colours meet WCAG AA", () => {
+  type Colour = { hex: string; alpha: number };
+  const rules = parseCss(readGlobalsCss());
+  const declared = (selector: string): Record<string, string> =>
+    Object.fromEntries(
+      rules
+        .filter((rule) => rule.selector === selector)
+        .flatMap((rule) => rule.declarations.split(";"))
+        .map((line) => [line.slice(0, line.indexOf(":")).trim(), line.slice(line.indexOf(":") + 1).trim()] as const)
+        .filter(([name]) => name.startsWith("--")),
+    );
+  const NIGHT = declared(".phone-night");
+  const THEMED = declared("[data-sport-theme] .phone-night");
+  const ROOT = declared(":root");
+
+  /** A hex, a `var()`, or a `color-mix(in srgb, A n%, B)` of those: all the scope uses. Anything else throws. */
+  function work(value: string, vars: Record<string, string>): Colour {
+    const named = /^var\((--[\w-]+)(?:,.*)?\)$/.exec(value);
+    if (named) {
+      const next = vars[named[1]!];
+      if (next === undefined) throw new Error(`${named[1]} is not declared`);
+      return work(next, vars);
+    }
+    if (value === "transparent") return { hex: "#000000", alpha: 0 };
+    if (value === "black") return { hex: "#000000", alpha: 1 };
+    if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value)) return { hex: value.slice(0, 7), alpha: value.length === 9 ? parseInt(value.slice(7), 16) / 255 : 1 };
+    const mixed = /^color-mix\(in srgb, (.+) (\d+)%, (.+)\)$/.exec(value);
+    if (mixed === null) throw new Error(`cannot work out "${value}"`);
+    const [first, second, share] = [work(mixed[1]!, vars), work(mixed[3]!, vars), Number(mixed[2]) / 100];
+    if (second.alpha === 0) return { hex: first.hex, alpha: first.alpha * share };
+    return { hex: compositeOver(first.hex, share, second.hex), alpha: 1 };
+  }
+
+  const TEXT = 4.5;
+  /** Outlines of keys and answers (WCAG 1.4.11), and the run figures, 38px bold at their smallest. */
+  const SHAPE = 3;
+  type Pair = readonly [what: string, on: string, under: string, floor: number];
+  /** What is drawn on what. A translucent ground lies over the one after it. */
+  const DRAWN: readonly Pair[] = [
+    ...["ink", "ink-2", "line", "led", "caution"].flatMap((what) => ["ground", "raised"].map((on): Pair => [what, on, "ground", TEXT])),
+    ["ink", "surface", "ground", TEXT],
+    ["ink-2", "surface", "ground", TEXT], // the hint on a half, and a finished game the side lost
+    ["led", "surface", "ground", TEXT], // a half's points, and a finished game it won
+    ["ground", "led", "ground", TEXT], // who serves, and the result over the halves
+    ["caution", "surface", "ground", TEXT],
+    ["raised", "led", "ground", TEXT], // the words of a chosen answer and of Confirm
+    ["ground", "ink", "ground", TEXT], // a wicket in the over strip
+    ["ink", "warn", "ground", TEXT], // a refusal on the last-tap line
+    ["ink", "warn", "raised", TEXT], // and at the top of a sheet
+    ["line", "surface", "ground", TEXT], // the outline of an extra's key, and the label of a figure under this over's balls
+    ["ink", "press", "ground", TEXT],
+    ["ink", "press", "raised", TEXT],
+    ["led", "press", "ground", SHAPE], // 4 and 6 while a finger is on them
+    ["caution", "press", "ground", SHAPE], // an extra or Wicket; held to more below
+  ];
+  /** What a sport owes only once it has a phone board. An extra or Wicket under a finger is 18px semi-bold, which WCAG does not
+   *  count as large; and the platform's colours as the desktop pad's sheets pair them (guided-sheet, swap-sheet, action-form,
+   *  context-strip and the prompts of pad-host), turned dark by the scope. */
+  const DRAWN_WITH_A_BOARD: readonly Pair[] = [
+    ["caution", "press", "ground", TEXT],
+    ...["slate-500", "slate-600", "slate-700", "slate-800", "slate-900", "red-600", "red-700", "amber-700", "violet-700"].map((what): Pair => [`color-${what}`, "color-white", "ground", TEXT]),
+    ...["slate-500", "slate-600", "slate-700", "slate-900"].map((what): Pair => [`color-${what}`, "color-slate-50", "raised", TEXT]),
+    ...["slate-600", "slate-700", "slate-900"].map((what): Pair => [`color-${what}`, "color-slate-100", "raised", TEXT]),
+    ["color-violet-700", "color-violet-50", "raised", TEXT],
+    ["color-white", "color-violet-600", "raised", TEXT],
+    ["color-red-700", "color-red-50", "raised", TEXT],
+    ["color-amber-900", "color-amber-50", "raised", TEXT],
+    ["color-emerald-700", "ground", "ground", TEXT], // the start screen: "the draw is updated", after a division that could not start
+  ];
+  /** The palettes a phone board is drawn in today. A sport without a palette of its own is on the default one. */
+  const WITH_A_BOARD = new Set(Object.keys(V3_SKINS).filter(hasPhoneBoard).map((key) => (key in SPORT_PALETTES ? key : PALETTES[0]![0])));
+
+  const WASH = /background-color:\s*([^;]+)/.exec(rules.find(({ selector }) => selector === ".phone-night .pad-tone-wash")!.declarations)![1]!.trim();
+
+  it("the pad's own in every sport, the borrowed sheets' in every sport with a phone board", () => {
+    let checked = 0;
+    let washes = 0;
+    const low: string[] = [];
+    for (const [name, palette] of PALETTES) {
+      const own = name in SPORT_PALETTES;
+      const sport = Object.fromEntries(Object.entries(palette).map(([token, value]) => [`--sport-${token}`, value]));
+      const vars = { ...ROOT, ...NIGHT, ...(own ? THEMED : {}), ...sport };
+      const colour = (token: string) => work(`var(--${token.startsWith("color-") ? token : `phone-${token}`})`, vars);
+      const solid = (token: string, under: string) => {
+        const { hex, alpha } = colour(token);
+        return alpha === 1 ? hex : compositeOver(hex, alpha, colour(under).hex);
+      };
+      for (const [what, on, under, floor] of [...DRAWN, ...(WITH_A_BOARD.has(name) ? DRAWN_WITH_A_BOARD : [])]) {
+        const ground = solid(on, under);
+        const { hex, alpha } = colour(what);
+        const ratio = contrastRatio(alpha === 1 ? hex : compositeOver(hex, alpha, ground), ground);
+        if (ratio < floor) low.push(`${name}: ${what} on ${on} is ${ratio.toFixed(2)}, not ${floor}`);
+        checked++;
+      }
+      for (const tone of WITH_A_BOARD.has(name) ? SPORT_TONES : []) {
+        const ratio = contrastRatio(colour("ink").hex, work(WASH, { ...vars, "--pad-tone": `var(--sport-${tone})` }).hex);
+        if (ratio < TEXT) low.push(`${name}: a ${tone} option is ${ratio.toFixed(2)}, not ${TEXT}`);
+        washes++;
+      }
+    }
+    expect(low).toEqual([]);
+    expect(washes, "a sanction's options, in every sport with a phone board").toBe(WITH_A_BOARD.size * SPORT_TONES.length);
+    expect(WITH_A_BOARD.size, "cricket has a phone board").toBeGreaterThan(0);
+    expect(checked).toBe(PALETTES.length * DRAWN.length + WITH_A_BOARD.size * DRAWN_WITH_A_BOARD.length);
+    expect(checked).toBeGreaterThan(100);
   });
 });

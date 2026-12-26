@@ -21,6 +21,12 @@ import type { PadField, PadPanel, PadSpec } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { carrom } from "@seazn/engine/sports/carrom";
 import { football } from "@seazn/engine/sports/football";
+import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
+import type { Dict } from "@/lib/i18n-constants";
+import { t as tRuntime } from "@/lib/i18n-runtime";
 import type { MsgFn } from "@/lib/scoring-vocab";
 import { createSkinDispatch } from "../skin-dispatch";
 import { buildPadView, type PadViewCtx } from "../../view-model";
@@ -40,6 +46,7 @@ import {
   moreActions,
   phasesWithTiles,
   queueStatusAttention,
+  queueStatusShort,
   queueStatusText,
   refusalSurfaceOf,
   rejectionText,
@@ -985,6 +992,36 @@ describe("queueStatusText", () => {
     expect(queueStatusText({ offline: true, resyncing: false, queueDepth: 4, throttled: true, slow: false }, identityMsg)).toBe(
       "scorepad.queue.offline",
     );
+  });
+});
+
+describe("queueStatusShort, the phone bar's words for the same state", () => {
+  const CALM = { offline: false, resyncing: false, queueDepth: 0, throttled: false, slow: false };
+  const UNSENT = [
+    ["one waiting", { ...CALM, queueDepth: 1 }],
+    ["twelve waiting", { ...CALM, queueDepth: 12 }],
+    ["offline, nothing waiting", { ...CALM, offline: true }],
+    ["offline, twelve waiting", { ...CALM, offline: true, queueDepth: 12 }],
+    ["the server is failing", { ...CALM, slow: true, queueDepth: 12 }],
+    ["catching up", { ...CALM, throttled: true, queueDepth: 12 }],
+    ["updating", { ...CALM, resyncing: true, queueDepth: 12 }],
+  ] as const;
+  /** How each language says "saved", in every word its long texts and its short one use for it. */
+  const LANGUAGES: readonly [name: string, dict: Dict, saved: RegExp][] = [["en", en, /saved/i], ["es", es, /guarda/i], ["fr", fr, /enregistr/i], ["nl", nl, /opgeslagen/i]];
+
+  it.each(LANGUAGES)("%s: says saved when everything is, and never in any other state; what waits is counted, offline too; no two states read the same", (_name, dict, saved) => {
+    const m: MsgFn = (key, vars) => tRuntime(dict, key, vars);
+    expect(queueStatusShort(CALM, m)).toMatch(saved);
+    for (const [name, state] of UNSENT) {
+      const short = queueStatusShort(state, m);
+      expect(short, name).not.toMatch(saved);
+      expect(short.length, `${name}: in fewer words than the whole of it`).toBeLessThanOrEqual(queueStatusText(state, m).length);
+    }
+    const counted = UNSENT.filter(([name]) => name.includes("twelve")).map(([, state]) => queueStatusShort(state, m));
+    expect(counted).toEqual([expect.stringContaining("12"), expect.stringContaining("12")]);
+    expect(counted[1], "and that there is no connection").toContain(queueStatusShort(UNSENT[2][1], m));
+    const words = [CALM, ...UNSENT.map(([, state]) => state)].map((state) => queueStatusShort(state, m));
+    expect(words.filter((word, i) => words.indexOf(word) !== i)).toEqual([]);
   });
 });
 

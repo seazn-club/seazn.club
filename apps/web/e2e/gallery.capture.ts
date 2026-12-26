@@ -23,6 +23,19 @@ import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import { officialLabelKey } from "../src/lib/official-label";
 import { gallerySportBudgetMs } from "./gallery-budget";
+import { V3_SKIN_CASES } from "./v3-skin-catalog";
+import {
+  closePhonePad,
+  dismissPhoneSheet,
+  openPhoneActivity,
+  openPhonePad,
+  PHONE_PAD_BELOW,
+  PHONE_PAD_MARKER,
+  phoneGuardGone,
+  phonePad,
+  phoneSheet,
+  phoneStart,
+} from "./helpers/phone-pad";
 
 /** en/ui.json, read as the page renders it — a JSON-backed `src` import would
  *  stop this file collecting (the run-sheet.spec.ts idiom). */
@@ -99,6 +112,15 @@ function parseActiveWidths(): readonly (typeof WIDTHS)[number][] {
   return parsed;
 }
 const ACTIVE_WIDTHS = parseActiveWidths();
+
+/** A skin with a phone pad has another pad below 768, on a screen of its own, and a resize across 768 swaps the two: a sheet or a
+ *  picker that is open is lost. So at 320 such a sport is captured on its phone pad, and only in the states with nothing open.
+ *  The `e2e/mobile/phone-pad-*.spec.ts` files have the phone pad's own sheets. */
+const PHONE_PAD_SPORTS: ReadonlySet<string> = new Set(V3_SKIN_CASES.filter((skin) => skin.phonePad === true).map((skin) => skin.key));
+const PHONE_PAD_STATES: ReadonlySet<string> = new Set(["01-pre", "02-live", "03-scored", "05-devicelink"]);
+const isAt320 = (slug: string, state: string): boolean => !PHONE_PAD_SPORTS.has(slug) || PHONE_PAD_STATES.has(state);
+const widthsOf = (slug: string, state: string): readonly (typeof WIDTHS)[number][] =>
+  ACTIVE_WIDTHS.filter((width) => width >= PHONE_PAD_BELOW || isAt320(slug, state));
 
 const STATES = ["01-pre", "02-live", "03-scored", "04-dock", "05-devicelink"] as const;
 type GalleryState = (typeof STATES)[number];
@@ -459,8 +481,29 @@ type StateProbe = () => Promise<void>;
  *
  * Still deliberately spanning both lanes, for the same reason as before.
  */
+const PAD_EVENT_ROWS = '[data-role="v3-activity-row"], [data-role="timeline"] [data-event-id]';
 function padEventRows(page: Page) {
-  return page.locator('[data-role="v3-activity-row"], [data-role="timeline"] [data-event-id]');
+  return page.locator(PAD_EVENT_ROWS);
+}
+
+/** The same state on the phone pad. Its proof is its own: its activity lists as many entries as the wide pad had, `rows`. */
+async function showOnPhonePad(page: Page, rows: number, what: string): Promise<void> {
+  await openPhonePad(page);
+  if (rows === 0) {
+    await expect(phoneStart(page), `${what}: the phone pad's start`).toBeVisible({ timeout: 20_000 });
+    return;
+  }
+  await expect(phonePad(page).locator(PHONE_PAD_MARKER), `${what}: the phone pad's board`).toBeVisible({ timeout: 20_000 });
+  await openPhoneActivity(page);
+  await expect(phoneSheet(page).locator(PAD_EVENT_ROWS), `${what}: the phone pad has the same entries`).toHaveCount(rows, { timeout: 20_000 });
+  await dismissPhoneSheet(page);
+  await phoneGuardGone(page);
+}
+
+/** Back to the page the wide pad is on. A courtside link has no page behind the phone pad: there the resize alone does it. */
+async function leavePhonePad(page: Page): Promise<void> {
+  if (!new URL(page.url()).pathname.startsWith("/score/")) await closePhonePad(page);
+  await page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });
 }
 
 /** The pad has caught up with the server: it renders at least `minEvents`
@@ -488,9 +531,10 @@ function visibleProbe(locator: Locator, what: string): StateProbe {
 
 interface Measurement320 {
   state: GalleryState | ExtraGalleryState;
-  scrollWidth: number;
-  clientWidth: number;
-  overflowPx: number;
+  /** `null`, never 0, where nothing was measured: a state of a phone-pad sport with a sheet open (`isAt320`). */
+  scrollWidth: number | null;
+  clientWidth: number | null;
+  overflowPx: number | null;
   /**
    * Rendered pad-event rows per captured width — the machine-readable record
    * the fold-race finding says was missing. The probe above already fails a
@@ -506,7 +550,8 @@ interface Measurement320 {
  * this wave, per the `GALLERY_WIDTHS` override above; 320/768/1280 by
  * default). The 320px scrollWidth/clientWidth overflow measurement (debt
  * Tasks 6 and 8 deferred here — see docs/runbooks/pad-gallery.md) runs
- * UNCONDITIONALLY, before and independent of the `ACTIVE_WIDTHS` loop — it
+ * before and independent of the `ACTIVE_WIDTHS` loop, for every state there
+ * is at 320 (all of them, except a phone-pad sport's open sheets) — it
  * is a correctness gate (a genuine overflow fails the test here rather
  * than silently shipping a screenshot of a broken layout), not a capture,
  * and de-scoping the 320 PNG from the sign-off sheet must never also
@@ -526,36 +571,56 @@ async function captureState(
   measurements: Measurement320[],
   probe: StateProbe,
 ): Promise<void> {
-  await page.setViewportSize({ width: 320, height: HEIGHTS[320] });
-  // BEFORE the measurement, not after: 320 is the width the overflow gate
-  // always runs on, so measuring a board that has not folded yet records a
-  // meaningless `0` and calls it clean (see `StateProbe`).
-  await probe();
-  const { scrollWidth, clientWidth } = await measureScroll(page);
-  const overflowPx = Math.max(0, scrollWidth - clientWidth);
   const padRowsByWidth: Record<string, number> = {};
-  measurements.push({ state, scrollWidth, clientWidth, overflowPx, padRowsByWidth });
-  // Deliberate console.log: the raw numbers are the whole point of this
-  // measurement, and the wave gate reads them straight from the run's own
-  // stdout as well as manifest.json.
-  console.log(
-    `[gallery] ${slug} ${state} @320: scrollWidth=${scrollWidth} clientWidth=${clientWidth} overflowPx=${overflowPx}`,
-  );
-  await expectNoHorizontalScroll(page);
-
-  for (const width of ACTIVE_WIDTHS) {
+  const measured: Measurement320 = { state, scrollWidth: null, clientWidth: null, overflowPx: null, padRowsByWidth };
+  measurements.push(measured);
+  const twoPads = PHONE_PAD_SPORTS.has(slug);
+  const onPhonePad = (width: number) => twoPads && width < PHONE_PAD_BELOW;
+  let wideRows = 0;
+  if (twoPads) {
+    // The harness drives and proves the wide pad. What it shows is what the phone pad is held to.
+    await page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });
+    await probe();
+    wideRows = await padEventRows(page).count();
+  }
+  const show = async (width: (typeof WIDTHS)[number]): Promise<void> => {
     await page.setViewportSize({ width, height: HEIGHTS[width] });
+    if (onPhonePad(width)) await showOnPhonePad(page, wideRows, `gallery(${slug}): ${state}`);
+    else await probe();
+  };
+
+  if (isAt320(slug, state)) {
+    // BEFORE the measurement, not after: 320 is the width the overflow gate
+    // always runs on, so measuring a board that has not folded yet records a
+    // meaningless `0` and calls it clean (see `StateProbe`).
+    await show(320);
+    const { scrollWidth, clientWidth } = await measureScroll(page);
+    const overflowPx = Math.max(0, scrollWidth - clientWidth);
+    Object.assign(measured, { scrollWidth, clientWidth, overflowPx });
+    // Deliberate console.log: the raw numbers are the whole point of this
+    // measurement, and the wave gate reads them straight from the run's own
+    // stdout as well as manifest.json.
+    console.log(
+      `[gallery] ${slug} ${state} @320: scrollWidth=${scrollWidth} clientWidth=${clientWidth} overflowPx=${overflowPx}`,
+    );
+    await expectNoHorizontalScroll(page);
+    if (twoPads) await leavePhonePad(page);
+  }
+
+  for (const width of widthsOf(slug, state)) {
     // A resize re-renders; the probe runs again so no width can write a PNG
     // of a board that is not the declared state. This is the whole fix for
     // the three-boards-from-one-state defect — assert per width, never sleep.
-    await probe();
-    padRowsByWidth[String(width)] = await padEventRows(page).count();
+    await show(width);
+    padRowsByWidth[String(width)] = onPhonePad(width) ? wideRows : await padEventRows(page).count();
     await page.screenshot({
       path: join(dir, `${state}-${width}.png`),
-      fullPage: true,
+      // The phone pad is the screen: a full-page picture would stretch it to the height of the page behind.
+      fullPage: !onPhonePad(width),
       animations: "disabled",
       timeout: 20_000,
     });
+    if (onPhonePad(width)) await leavePhonePad(page);
   }
 }
 
@@ -1455,6 +1520,8 @@ const SPORTS: GallerySport[] = [
       const sheet = pad(page).locator('[data-role="v3-sheet"]');
       await sheet.getByRole("button", { name: "Caught", exact: true }).click();
       await sheet.getByRole("button", { name: `Gallery Cricket Bowler ${tag}`, exact: true }).click();
+      // The wicket is not recorded until somebody is named to walk in (S2-4).
+      await sheet.getByRole("button", { name: `Gallery Cricket Incoming ${tag}`, exact: true }).click();
       // Waited out explicitly (not left to the driver's own post-`scoreOne`
       // poll): that poll only checks ledger count > beforeScore, which the
       // six over-1 balls above already satisfy — leaving it unwaited would
@@ -3092,7 +3159,7 @@ function buildIndexHtml(sports: SportManifestEntry[]): string {
             : "";
         // ACTIVE_WIDTHS, not WIDTHS: index.html must only link the widths
         // this run actually wrote a file for (GALLERY_WIDTHS override).
-        const figures = ACTIVE_WIDTHS.map(
+        const figures = widthsOf(s.slug, st).map(
           (w) =>
             `<figure><figcaption>${w}px</figcaption><img loading="lazy" src="${s.slug}/${st}-${w}.png" alt="${s.label} ${st} ${w}px"></figure>`,
         ).join("");
@@ -3133,9 +3200,10 @@ time mid-image — that is a capture artifact of <code>fullPage</code> screensho
 today" reuse the 03-scored image because that sport's legacy pad has no separate detail-entry
 surface to show today — not a missing capture. See <code>docs/runbooks/pad-gallery.md</code>
 for the sign-off gate this gallery feeds and <code>manifest.json</code> beside this file for
-the 320px scrollWidth/clientWidth measurements per state (recorded for every state regardless
-of which widths below actually have a screenshot file — see <code>GALLERY_WIDTHS</code> in
-<code>gallery.capture.ts</code>), plus <code>padRowsByWidth</code>: the rendered pad-event
+the 320px scrollWidth/clientWidth measurements per state (recorded regardless of which widths
+below actually have a screenshot file — see <code>GALLERY_WIDTHS</code> in
+<code>gallery.capture.ts</code>). Below 768 a sport with a phone pad is shown on it, and a state
+with a sheet or a picker open has no 320 picture and <code>null</code> for its measurement. Also <code>padRowsByWidth</code>: the rendered pad-event
 count at each captured width, which is what proves the widths below are three views of ONE
 state rather than three states.</p>
 <p class="note">This run captured widths: ${ACTIVE_WIDTHS.join(", ")}px.</p>

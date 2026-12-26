@@ -1,9 +1,11 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, fixturePath, pickCricketPeople, seedRosteredFixture, TAG } from "./helpers";
+import { answerBowler, answerOpeners, isPhoneWidth, openPhoneActivity, openPhonePad, phoneKey, phoneSheet, startWithToss } from "./helpers/phone-pad";
 
 // Activity "Void" is two-step: the first tap ARMS the row (Cancel + Confirm
 // void), only Confirm writes a core.void. Runs at three widths because the
-// armed row swaps one 44px button for two and must not overflow the row.
+// armed row swaps one 44px button for two and must not overflow the row. At 320 cricket has the phone pad, and the list is
+// behind the Activity button of its bar.
 const SHOTS = process.env.VOID_CONFIRM_SHOT_DIR ?? "/tmp/void-confirm-shots";
 
 const pad = (page: Page) => page.locator('[data-testid="score-pad"]');
@@ -31,16 +33,25 @@ for (const width of [320, 768, 1280]) {
       away: [{ fullName: `VC Bowler ${TAG}` }],
     });
     await page.goto(await fixturePath(page.request, fx.fixtureId));
-    await expect(pad(page)).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("button", { name: "Start match", exact: true }).click();
-    // S2-4 Task 3: nothing is picked for the scorer, so the run tiles stay disabled until the openers and the bowler are.
-    await pickCricketPeople(page, {
-      striker: `VC Striker ${TAG}`,
-      nonStriker: `VC NonStriker ${TAG}`,
-      bowler: `VC Bowler ${TAG}`,
-    });
-    for (const runs of ["1", "2"]) {
-      await pad(page).getByRole("button", { name: runs, exact: true }).click();
+    const onPhone = isPhoneWidth(page);
+    if (onPhone) {
+      await openPhonePad(page);
+      await startWithToss(page, "home", "bat");
+      await answerOpeners(page, fx.personIds[`VC Striker ${TAG}`]!, fx.personIds[`VC NonStriker ${TAG}`]!);
+      await answerBowler(page, fx.personIds[`VC Bowler ${TAG}`]!);
+      for (const runs of ["1", "2"]) await phoneKey(page, `run${runs}`).click();
+    } else {
+      await expect(pad(page)).toBeVisible({ timeout: 20_000 });
+      await page.getByRole("button", { name: "Start match", exact: true }).click();
+      // S2-4 Task 3: nothing is picked for the scorer, so the run tiles stay disabled until the openers and the bowler are.
+      await pickCricketPeople(page, {
+        striker: `VC Striker ${TAG}`,
+        nonStriker: `VC NonStriker ${TAG}`,
+        bowler: `VC Bowler ${TAG}`,
+      });
+      for (const runs of ["1", "2"]) {
+        await pad(page).getByRole("button", { name: runs, exact: true }).click();
+      }
     }
     await expect
       .poll(async () => (await ledger(page.request, fx.fixtureId)).filter((e) => e.type === "cricket.ball").length, {
@@ -48,9 +59,14 @@ for (const width of [320, 768, 1280]) {
       })
       .toBe(2);
     await page.reload();
-    await expect(pad(page)).toBeVisible({ timeout: 30_000 });
+    if (onPhone) {
+      await openPhonePad(page);
+      await openPhoneActivity(page);
+    } else {
+      await expect(pad(page)).toBeVisible({ timeout: 30_000 });
+    }
 
-    const panel = page.locator('[data-role="v3-activity"]');
+    const panel = (onPhone ? phoneSheet(page) : page).locator('[data-role="v3-activity"]');
     const expand = panel.locator('[data-role="v3-activity-toggle"]');
     if (await expand.isVisible()) await expand.click();
     // Pin the row by its event id: once armed, the row has no Void button, so a
@@ -76,8 +92,11 @@ for (const width of [320, 768, 1280]) {
     // no horizontal page scroll with the wider armed row
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-    // Cancel disarms and still voids nothing
-    await row.locator('[data-role="v3-activity-void-cancel"]').click();
+    // Cancel disarms and still voids nothing. The ledger read and the picture above can outlast the 4s on a busy machine: then it is armed afresh.
+    await expect(async () => {
+      if (await voidBtn.isVisible()) await voidBtn.click({ timeout: 2_000 });
+      await row.locator('[data-role="v3-activity-void-cancel"]').click({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
     await expect(voidBtn).toBeVisible();
     expect(await voids(page.request, fx.fixtureId)).toHaveLength(0);
 

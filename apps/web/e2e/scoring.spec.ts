@@ -14,6 +14,7 @@ import {
   fixturePath,
 } from "./helpers";
 import { openMatchActions } from "./helpers/match-actions";
+import { openPhonePad, phoneDoor } from "./helpers/phone-pad";
 
 // Scoring discoverability + sport-shaped pads (organiser feedback: the score
 // pad was hard to reach, and cricket should be over-by-over, not ball-by-ball).
@@ -1003,7 +1004,11 @@ test("cricket DLS scales a five-ball-over format onto the published table", asyn
   await expect(scorebug).toContainText("DLS par 84");
 
   // Every surface works at 375px with no horizontal page scroll (v3/02 §4).
+  // There cricket has the phone pad, so that is the page with the way to it, and then the pad.
   await page.setViewportSize({ width: 375, height: 800 });
-  await expect(scorebug).toBeVisible();
+  await expect(phoneDoor(page)).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await openPhonePad(page);
+  await expect(page.locator('[data-role="phone-board"]'), "the par is on the phone's board too").toContainText("DLS par 84");
   await expectNoHorizontalScroll(page);
 });

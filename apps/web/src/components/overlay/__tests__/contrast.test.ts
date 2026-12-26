@@ -83,11 +83,14 @@ const SHEET_PATH = join(REPO_ROOT, "docs/superpowers/specs/2026-09-05-stream-ove
  *  (the :root block declares each once; later media/theme blocks are not the
  *  default). `var(--x, fb)` resolves through the same map, falling back to
  *  `fb` when `--x` is undeclared (which is how `--sport-led` reaches #9ae600:
- *  `--color-lime-400` is Tailwind's, not globals.css's). */
+ *  `--color-lime-400` is Tailwind's, not globals.css's). The rules of `.phone-night` are left out: they turn Tailwind's own colours
+ *  round for the phone's scoring pad, and nothing outside it reads them. */
 let cssVarsCache: Map<string, string> | undefined;
 function cssVars(): Map<string, string> {
   if (cssVarsCache) return cssVarsCache;
-  const css = readFileSync(GLOBALS_CSS, "utf8");
+  const css = readFileSync(GLOBALS_CSS, "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/[^{};]*\.phone-night[^{}]*\{[^{}]*\}/g, "");
   const vars = new Map<string, string>();
   for (const m of css.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
     if (!vars.has(m[1]!)) vars.set(m[1]!, m[2]!.trim());

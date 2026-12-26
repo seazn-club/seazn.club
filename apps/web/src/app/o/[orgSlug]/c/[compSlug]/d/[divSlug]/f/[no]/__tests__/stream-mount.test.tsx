@@ -35,6 +35,8 @@ const spies = vi.hoisted(() => ({
   formatLines: vi.fn(async (_auth: unknown, ids: readonly string[]) => new Map(ids.map((i) => [i, `line of ${i}`]))),
   // Task 31b: the fixture's Seazn replays, read for an organiser the Stream panel is not mounted for.
   replays: vi.fn(),
+  /** Where the match belongs, in words. */
+  place: vi.fn(async (orgId: string, fixtureId: string) => [orgId, fixtureId]),
   // Task 33d: the member-seat freeze (entitlement-freeze.ts `frozenMemberIds`) — WHO it is read for, and what the page does with it.
   frozen: vi.fn(),
 }));
@@ -118,6 +120,7 @@ vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: vi.fn(async () => scene.
 vi.mock("@/components/v2/checkin-qr", () => ({ CheckinQr: () => null }));
 vi.mock("@/components/v2/fixture-officials-strip", () => ({ FixtureOfficialsStrip: () => null }));
 vi.mock("@/components/v2/fixture-console", () => ({ FixtureConsole: () => null }));
+vi.mock("@/server/usecases/match-place", () => ({ matchPlaceOf: spies.place }));
 vi.mock("@/server/stream-panel-context", () => ({ loadStreamPanelContext: spies.loader }));
 vi.mock("@/server/usecases/stream-sessions", () => ({ openStreamStates: spies.openStreams }));
 vi.mock("@/server/video/organiser-replays", () => ({ fixtureSeaznReplays: spies.replays }));
@@ -218,6 +221,17 @@ describe("the organiser fixture page mounts Stream (spec 2026-09-30 §2)", () =>
     expect(props.streamReturn, "an ordinary visit opens nothing").toBe(false);
     expect(spies.loader).toHaveBeenCalledTimes(1);
     expect(spies.loader.mock.calls[0][0]).toMatchObject({ competitionId: "comp-1", sportKey: "football", fixtureIds: ["fx-7"], locale: "en", offered: true });
+  });
+
+  it("the console gets where the match belongs, for the phone pad's start screen", async () => {
+    const { fixture } = (await consoleProps()) as { fixture: { place: string[] } };
+    expect(fixture.place).toEqual([expect.any(String), "fx-7"]);
+  });
+
+  it("when that cannot be read, the console gets the competition and the division, whose names the page has", async () => {
+    spies.place.mockRejectedValueOnce(new Error("no answer"));
+    const { fixture } = (await consoleProps()) as { fixture: { place: string[] } };
+    expect(fixture.place).toEqual([expect.stringMatching(/./), "Division One"]);
   });
 
   it("organisers only: a scorer without canEdit gets NO mount, offers the loader nothing, and reads no sessions — even with one on air", async () => {
@@ -345,6 +359,7 @@ describe("the organiser fixture page mounts the match rules block (W2c Task 19, 
     // Match Day C2: the block carries the format; the read-only line is not read twice.
     expect(spies.formatLines).not.toHaveBeenCalled();
     expect(props.matchFormatLine).toBeUndefined();
+    expect(props.rulesLine, "the phone pad says the line in force, whoever is reading").toBe(MATCH_RULES.effectiveLine);
   });
 
   it("organisers only: a scorer without canEdit is not offered the block, and its facts are not read", async () => {
@@ -356,6 +371,7 @@ describe("the organiser fixture page mounts the match rules block (W2c Task 19, 
     expect(spies.formatLines).toHaveBeenCalledTimes(1);
     expect(spies.formatLines.mock.calls[0]![1]).toEqual(["fx-7"]);
     expect(props.matchFormatLine).toBe("line of fx-7");
+    expect(props.rulesLine).toBe("line of fx-7");
   });
 
   it("a billing-frozen competition is offered no block, and nothing is read", async () => {
@@ -364,13 +380,15 @@ describe("the organiser fixture page mounts the match rules block (W2c Task 19, 
     expect(props.matchRules).toBeUndefined();
     expect(spies.matchRules).not.toHaveBeenCalled();
     expect(props.matchFormatLine, "the read-only format is still said").toBe("line of fx-7");
+    expect(props.rulesLine).toBe("line of fx-7");
   });
 
-  it("a sport with nothing to change for one match (the loader answers no fields) gets no block", async () => {
-    spies.matchRules.mockImplementation(async () => ({ ...MATCH_RULES, sportKey: "generic", fields: [] }));
+  it("a sport with nothing to change for one match (the loader answers no fields) gets no block, and the match's own line all the same", async () => {
+    spies.matchRules.mockImplementation(async () => ({ ...MATCH_RULES, sportKey: "generic", fields: [], stageLine: "First to 7", effectiveLine: "First to 5" }));
     const props = await consoleProps();
     expect(spies.matchRules).toHaveBeenCalledTimes(1);
     expect(props.matchRules).toBeUndefined();
+    expect(props.rulesLine, "this match's rules, not its stage's").toBe("First to 5");
   });
 });
 

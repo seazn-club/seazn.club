@@ -14,12 +14,15 @@
 // Start asks from the first question again. Carrom likewise asks "Who breaks first?" (whole review m6,
 // `skins/carrom-start-toss.ts`). Without the flag both sports' Start is the plain one, as before.
 //
+// The phone pad (2026-12-21) asks the cricket toss on an ordinary link too (`cricketToss`), where it can be skipped
+// (`skip`). It draws the same questions full screen (`phone/phone-start.tsx`), from the same `tossQuestion`.
+//
 // Double taps: the dock's own claim (`choiceController`) takes the first chip only, and the question stays up, its answer
 // marked, until the two writes have settled, so the button cannot come back mid-sequence and start the match twice. The
 // cricket questions are two docks, keyed apart, so each has its own single claim.
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { MessageKey } from "@/lib/messages";
 import { ChoiceDock } from "./detail-dock";
 import { carromTossEvent, carromTossOpen, carromTossQuestion } from "./skins/carrom-start-toss";
@@ -30,24 +33,59 @@ import {
   cricketTossWonQuestion,
 } from "./skins/cricket-start-toss";
 import { startNeedsToss, startTossQuestion, tossEventFor, type TossSide } from "./skins/tennis";
-import type { DockChip } from "./types";
+import type { DockChip, DockSpec } from "./types";
+
+export type { TossSide };
 
 export interface StartWithTossInput {
   sportKey: string;
   /** The server's stored fold (`/state`'s `state`): null until the ledger holds an event. */
   state: unknown;
-  /** The plain Start, as before. */
-  onStart: () => void;
+  /** The plain Start, as before. A promise it returns holds back a second one until it has settled. `seq`: the ledger's last,
+   *  when `catchUp` has just read it. */
+  onStart: (seq?: number) => unknown;
   /** The toss, then the Start; resolves once both writes have settled, whatever their answer. */
   onTossThenStart: (toss: { type: string; payload: Record<string, unknown> }) => Promise<unknown>;
   /** Quick match: a cricket Start (decision log 2026-11-13) and a carrom Start (whole review m6) ask the toss first, the
    *  toss the remote pad's Toss tile can never offer (it mounts after the Start). Only a quick match's remote pad sets it. */
   quickMatchToss?: boolean;
+  /** Phone mode: a cricket Start asks the toss on any match, because the engine refuses one after the Start. */
+  cricketToss?: boolean;
+  /** Set while the page may be behind its own ledger: something was saved, and the read after it was lost. A press then reads the
+   *  match again before it decides what to ask, so a toss that is in is not asked for twice. */
+  catchUp?: CatchUp | null;
+}
+
+export interface CatchUp {
+  /** The match as it is now, or null when there is nothing left to start. Rejects when it could not be read. */
+  read: () => Promise<{ state: unknown; seq: number } | null>;
+  /** It could not be read, and a question would be asked on an old state, so the press ends here. The page says so. */
+  failed: () => void;
+}
+
+/** A read that fails is tried again after these waits, as a Start that fails on its way is: a blip must not cost a press. */
+const READ_AGAIN_AFTER_MS = [800, 1_600, 2_400];
+/** A read that ran into its time limit has kept the scorer waiting long enough. */
+const READ_AGAIN_WITHIN_MS = 8_000;
+
+async function readInTime(read: CatchUp["read"]): ReturnType<CatchUp["read"]> {
+  const began = Date.now();
+  for (const wait of READ_AGAIN_AFTER_MS) {
+    try {
+      return await read();
+    } catch (err) {
+      if (Date.now() - began > READ_AGAIN_WITHIN_MS) throw err;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return read();
 }
 
 export interface StartWithToss {
   /** True while a toss question is on screen (and until the writes its answer started have settled). */
   asking: boolean;
+  /** True while a press or an answer is being carried out, reads included. A tap does nothing until then. */
+  sending: boolean;
   /** Which toss this Start asks: tennis's one question, cricket's two, carrom's one, or none. */
   kind: "tennis" | "cricket" | "carrom" | null;
   /** Cricket's first answer (the entrant who won the toss), null until given: the second question is then on screen. */
@@ -56,14 +94,17 @@ export interface StartWithToss {
   press: () => void;
   choose: (chip: DockChip) => void;
   cancel: () => void;
+  /** Start without the toss. `null` where it must be answered, and where none is owed. */
+  skip: (() => void) | null;
 }
 
-/** The toss a press owes, if any: tennis's whenever its toss is open; cricket's and carrom's only on a quick match pad. */
+/** The toss a press owes, if any: tennis's whenever its toss is open; cricket's and carrom's on a quick match pad, and
+ *  cricket's in phone mode (`cricketToss`). */
 function tossKindOf(input: StartWithTossInput): StartWithToss["kind"] {
   if (startNeedsToss(input.sportKey, input.state)) return "tennis";
-  if (input.quickMatchToss !== true) return null;
-  if (input.sportKey === "cricket" && cricketTossOpen(input.state)) return "cricket";
-  if (input.sportKey === "carrom" && carromTossOpen(input.state)) return "carrom";
+  const quickMatch = input.quickMatchToss === true;
+  if (input.sportKey === "cricket" && (quickMatch || input.cricketToss === true) && cricketTossOpen(input.state)) return "cricket";
+  if (input.sportKey === "carrom" && quickMatch && carromTossOpen(input.state)) return "carrom";
   return null;
 }
 
@@ -81,14 +122,47 @@ export function useStartWithToss(input: StartWithTossInput): StartWithToss {
     setWonBy(null);
     setAsked(null);
   };
+  const ask = (owed: StartWithToss["kind"]) => {
+    setAsked(owed);
+    setAsking(true);
+  };
+  // One request at a time: the second tap of a quick double can come before the page has drawn its buttons disabled.
+  const inFlight = useRef(false);
+  const [sending, setSending] = useState(false);
+  const once = (write: () => unknown, settled: () => void = () => {}) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    void Promise.resolve(write()).finally(() => {
+      inFlight.current = false;
+      setSending(false);
+      settled();
+    });
+  };
   return {
     asking,
+    sending,
     kind,
     wonBy,
     press: () => {
-      if (kind === null) return input.onStart();
-      setAsked(kind);
-      setAsking(true);
+      const { catchUp } = input;
+      if (catchUp) {
+        return once(async () => {
+          let now: Awaited<ReturnType<CatchUp["read"]>>;
+          try {
+            now = await readInTime(catchUp.read);
+          } catch {
+            // The server refuses a second Start by itself, so one that asks nothing goes out unread, as it does without a `catchUp`.
+            return kind === null ? input.onStart() : catchUp.failed();
+          }
+          if (now === null) return;
+          const owed = tossKindOf({ ...input, state: now.state });
+          if (owed === null) await input.onStart(now.seq);
+          else ask(owed);
+        });
+      }
+      if (kind === null) return once(() => input.onStart());
+      ask(kind);
     },
     choose: (chip) => {
       if (kind === "cricket" && wonBy === null) {
@@ -102,10 +176,32 @@ export function useStartWithToss(input: StartWithTossInput): StartWithToss {
           : kind === "carrom"
             ? carromTossEvent(chip)
             : tossEventFor(chip);
-      void input.onTossThenStart(toss).finally(done);
+      once(() => input.onTossThenStart(toss), done);
     },
     cancel: done,
+    skip: kind === "cricket" && input.quickMatchToss !== true ? () => once(() => input.onStart(), done) : null,
   };
+}
+
+export interface TossQuestion {
+  /** Tells one question from the next. */
+  step: "cricket-won" | "cricket-elected" | "carrom" | "tennis";
+  spec: DockSpec;
+  /** Whom the question is about, when an earlier answer named them: the team that won the toss. */
+  about: string | null;
+}
+
+type TFn = (key: string, vars?: Record<string, string | number>) => string;
+
+/** The question on screen while `start.asking`. */
+export function tossQuestion(start: Pick<StartWithToss, "kind" | "wonBy">, home: TossSide, away: TossSide, t: TFn): TossQuestion {
+  if (start.kind === "cricket") {
+    if (start.wonBy === null) return { step: "cricket-won", spec: cricketTossWonQuestion(home, away, t), about: null };
+    const winner = [home, away].find(({ id }) => id === start.wonBy);
+    return { step: "cricket-elected", spec: cricketTossElectedQuestion(t), about: winner?.name ?? null };
+  }
+  if (start.kind === "carrom") return { step: "carrom", spec: carromTossQuestion(home, away, t), about: null };
+  return { step: "tennis", spec: startTossQuestion(home, away, t), about: null };
 }
 
 export interface StartTossQuestionProps {
@@ -120,16 +216,7 @@ export interface StartTossQuestionProps {
  *  first?" — shown by the page in place of its Start button while `start.asking`. */
 export function StartTossQuestion({ home, away, msg, start }: StartTossQuestionProps) {
   const t = (key: string, vars?: Record<string, string | number>) => msg(key as MessageKey, vars);
-  const step =
-    start.kind === "cricket" ? (start.wonBy === null ? "cricket-won" : "cricket-elected") : start.kind === "carrom" ? "carrom" : "tennis";
-  const spec =
-    step === "cricket-won"
-      ? cricketTossWonQuestion(home, away, t)
-      : step === "cricket-elected"
-        ? cricketTossElectedQuestion(t)
-        : step === "carrom"
-          ? carromTossQuestion(home, away, t)
-          : startTossQuestion(home, away, t);
+  const { step, spec } = tossQuestion(start, home, away, t);
   return (
     <div data-testid="score-start-toss" className="w-full">
       <ChoiceDock key={step} spec={spec} t={t} onChoose={start.choose} onCancel={start.cancel} />

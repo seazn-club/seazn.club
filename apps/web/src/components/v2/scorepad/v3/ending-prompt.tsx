@@ -57,6 +57,7 @@ const voidButtonClass =
 export function EndingPrompt({ sideName, canRecord, canVoid, busy, onRecord, onVoid, t, consequence, screenScan = false }: EndingPromptProps) {
   return (
     <section
+      data-role="sheet-card"
       data-testid="pad-ending-pending"
       role="group"
       aria-labelledby="pad-ending-title"
@@ -78,6 +79,7 @@ export function EndingPrompt({ sideName, canRecord, canVoid, busy, onRecord, onV
           {canRecord && (
             <button
               type="button"
+              data-role="sheet-confirm"
               data-testid="pad-ending-record"
               disabled={busy}
               onClick={onRecord}

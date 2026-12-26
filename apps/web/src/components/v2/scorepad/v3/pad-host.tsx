@@ -109,7 +109,13 @@ import {
   type ActivityEvent,
 } from "./activity";
 import { MORE_SHEET_KEY, type ContextStripSpec, type DockChip, type DockSpec, type GuidedSheetSpec, type PadHostView, type PadPhase, type ScorebugSpec, type SkinDefV3, type StripItem, type SwapSlot, type TapEvent, type TileSpec } from "./types";
+import { usePadEvents } from "./pad-events";
 import { sportThemeAttr, sportThemeStyle } from "./sport-theme";
+import { ownEntriesKey, useOwnEntries } from "./phone/own-entries";
+import { PhonePad } from "./phone/phone-pad";
+import type { PhoneHostProps } from "./phone/phone-shell";
+import { phoneUndoTarget } from "./phone/undo-target";
+import { usePhonePad } from "./phone/use-phone-pad";
 import { isOrganiserOnlyEvent, ORGANISER_ONLY } from "@/lib/organiser-only-events";
 import { personAttributedEvents, quickMatchBandCeiling } from "@/lib/quick-match-pad";
 
@@ -740,8 +746,8 @@ export function resolveSheet(sheetKey: string, sheets: Record<string, GuidedShee
  * itself is untouched: the fixture console and the device pad still want its
  * raw-message behaviour, and neither is the pad chassis.
  */
-export function rejectionText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console"): string | null {
-  return refusalText(rejection, m, surface);
+export function rejectionText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console", control?: string): string | null {
+  return refusalText(rejection, m, surface, control);
 }
 
 /** Which surface this pad is read on, for the one refusal that names a control (`alreadyDecidedText`): a device link's
@@ -782,19 +788,34 @@ export function refusalSurfaceOf(auth: PadAuthMode, quickMatch: boolean | undefi
  * G4 (2026-12) adds `slow` directly under offline: a 5xx, or a write that got no answer in time, is the server failing and not the network,
  * and "Offline" told the scorer to fix a connection that was fine.
  */
-export function queueStatusText(
+function queueState(
   pipeline: Pick<UsePadPipelineResult, "offline" | "resyncing" | "queueDepth" | "throttled" | "slow">,
-  m: MsgFn,
-): string {
-  if (pipeline.offline) return m("scorepad.queue.offline");
+): "offline" | "slow" | "resyncing" | "throttled" | "pending" | "synced" {
+  if (pipeline.offline) return "offline";
   // G4 #266/#269: the server is failing, the network is not. Right under Offline (no connection, nothing learned) and above the rest:
   // a pad that cannot save always has a backlog, so a rung below the count would never be read.
-  if (pipeline.slow) return m("scorepad.queue.slow");
-  if (pipeline.resyncing) return m("scorepad.queue.resyncing");
-  if (pipeline.throttled) return m("scorepad.queue.throttled");
-  if (pipeline.queueDepth > 0) return m("scorepad.queue.pending", { count: pipeline.queueDepth });
-  return m("scorepad.queue.synced");
+  if (pipeline.slow) return "slow";
+  if (pipeline.resyncing) return "resyncing";
+  if (pipeline.throttled) return "throttled";
+  return pipeline.queueDepth > 0 ? "pending" : "synced";
 }
+
+export function queueStatusText(pipeline: Parameters<typeof queueState>[0], m: MsgFn): string {
+  const state = queueState(pipeline);
+  return state === "pending" ? m("scorepad.queue.pending", { count: pipeline.queueDepth }) : m(`scorepad.queue.${state}`);
+}
+
+/** The same state in the few words the phone pad's bar has room for beside its buttons and the games. What has not reached the
+ *  server is counted, offline too, and only `synced` may say "saved". */
+export function queueStatusShort(pipeline: Parameters<typeof queueState>[0], m: MsgFn): string {
+  const state = queueState(pipeline);
+  if (state === "pending") return m("pad.phone.sync.pending", { count: pipeline.queueDepth });
+  if (state === "offline" && pipeline.queueDepth > 0) return m("pad.phone.sync.offlinePending", { count: pipeline.queueDepth });
+  return m(`pad.phone.sync.${state}`);
+}
+
+/** Is everything this pad recorded on the server? Not the opposite of `queueStatusAttention`: a pad that is updating has nothing waiting. */
+export const queueIsSaved = (pipeline: Parameters<typeof queueState>[0]): boolean => queueState(pipeline) === "synced";
 
 /** Whether the status pill above needs the scorer's attention (amber, with a
  *  pulsing dot) rather than reading as steady-state clean (emerald). */
@@ -2095,9 +2116,10 @@ export interface PadHostV3Props {
    *  chrome can leave the pad. The pad still shows its own refusal banner. */
   onTerminalRefusal?: (rejection: RejectionInfo) => void;
   /** W2c Task 15 (X-SR-7) — fired once per correction this pad reloaded (`usePadPipeline`'s `rulesChanged`), with the
-   *  version it now scores to. The device chrome keeps its own writes ("Void my last entry") on the same version, or
-   *  its next write would be refused for a correction the pad already follows. */
-  onRulesChanged?: (rulesVersion: number) => void;
+   *  version it now scores to and the line that says the rules now (null: the server has no words for them). The device chrome
+   *  keeps its own writes ("Void my last entry") on the same version, or its next write would be refused for a correction the
+   *  pad already follows; both pages say the line in the phone's match details. */
+  onRulesChanged?: (rulesVersion: number, formatLine: string | null) => void;
   /** Load-bearing for REALTIME specifically, and for nothing else on this
    *  host. `transport` above is ALREADY built with the right credential by
    *  registry.tsx (`deviceLinkTransport` vs `sessionTransport`), so reads and
@@ -2120,6 +2142,8 @@ export interface PadHostV3Props {
    *  dropped forward should be a build error, not a silent downgrade to
    *  polling. */
   auth: PadAuthMode;
+  /** Runs the pad full screen on a phone, for a skin with a phone board (`SkinDefV3.phoneBoard`). Absent: never a phone pad. */
+  phone?: PhoneHostProps;
 }
 
 interface HeldTap {
@@ -2223,6 +2247,7 @@ export function PadHostV3(props: PadHostV3Props) {
     // A lineup saved on the console or on another pad reaches this one only by loading the page again.
     onLineupSaved: reloadMatch,
   });
+  const padEvents = usePadEvents(props, pipeline);
   // W2c Task 15 (X-SR-7): the format this pad scores under NOW — the loaded one, or the rules the pipeline reloaded
   // after a correction. Read below in place of `props.cfg`, so the board, the actions and the fold never disagree.
   const cfg = pipeline.cfg;
@@ -2242,9 +2267,10 @@ export function PadHostV3(props: PadHostV3Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pipeline.lastRejection]);
   // W2c Task 15: keyed on the VERSION (not the object, which a dismiss nulls): each correction is reported once.
-  const reloadedRulesVersion = pipeline.rulesChanged?.rulesVersion;
+  const reloadedRules = pipeline.rulesChanged;
+  const reloadedRulesVersion = reloadedRules?.rulesVersion;
   useEffect(() => {
-    if (reloadedRulesVersion !== undefined) props.onRulesChanged?.(reloadedRulesVersion);
+    if (reloadedRules) props.onRulesChanged?.(reloadedRules.rulesVersion, reloadedRules.formatLine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadedRulesVersion]);
 
@@ -2374,6 +2400,8 @@ export function PadHostV3(props: PadHostV3Props) {
       // building an over-dots strip needs the raw stream. The SAME list this
       // component's own ribbon reads (`pipeline.events`), never a second copy.
       events: pipeline.events,
+      foldedEvents: pipeline.foldedEvents,
+      lineups: props.lineups,
       // G5: pending context-strip picks not yet reflected by the fold — see
       // types.ts's own doc on PadHostView.contextOverrides and this file's
       // contextOverridesStale/render-phase-reset block above.
@@ -2384,7 +2412,7 @@ export function PadHostV3(props: PadHostV3Props) {
       // S2-4 (cricket) review I2: see PadHostView.sheetOpen (types.ts).
       sheetOpen: openSheet !== null && openSheet.kind !== "action",
     }),
-    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, pipeline.events, openSheet, contextOverrides, clockAt],
+    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, props.lineups, pipeline.events, pipeline.foldedEvents, openSheet, contextOverrides, clockAt],
   );
 
   // `sheets` is resolved BEFORE the tiles so the band filter below can read a
@@ -2566,14 +2594,19 @@ export function PadHostV3(props: PadHostV3Props) {
   // field now — see `runAmend`.
   const heldSubmit = useCallback(
     async (type: string, payload: unknown) => {
-      const result = await pipeline.submitHeld(type, payload, HOLD_MS, () => {
-        setHeld(null);
-        void pipeline.retryDrain();
-      });
-      if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
-      return result;
+      const taken = padEvents.tapped(type);
+      try {
+        const result = await pipeline.submitHeld(type, payload, HOLD_MS, () => {
+          setHeld(null);
+          void pipeline.retryDrain();
+        });
+        if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
+        return result;
+      } finally {
+        taken(); // also when it could not be stored: a tap left waiting there would hide every later one of its type
+      }
     },
-    [pipeline],
+    [pipeline, padEvents],
   );
   // R55 — `heldSubmit` for a Correct: the same hold, the same release, the same dock over the held replacement.
   const heldCorrection = useCallback(
@@ -2604,13 +2637,23 @@ export function PadHostV3(props: PadHostV3Props) {
         }
         setChoosing(null);
         if (plan === "send") {
-          await pipeline.submit(type, payload);
+          const taken = padEvents.tapped(type);
+          try {
+            await pipeline.submit(type, payload);
+          } finally {
+            taken();
+          }
           return;
         }
         await heldSubmit(type, payload);
       }),
-    [padView, heldSubmit, props.skin, view, pipeline],
+    [padView, heldSubmit, props.skin, view, pipeline, padEvents],
   );
+
+  const phone = padSkin.phoneBoard === undefined ? undefined : props.phone;
+  const phoneMode = usePhonePad();
+  /** Every entry this scorer recorded, with those from before a reload. With no phone pad, the pipeline's own set as it is. */
+  const ownEntries = useOwnEntries(phone !== undefined ? ownEntriesKey(props.fixtureId, props.identity) : null, pipeline.events, pipeline.ownEventIds);
 
   // The activity panel reads four fields; `voids` is what makes a row show
   // as cancelled (activity.tsx derives it by looking for some OTHER event
@@ -2622,12 +2665,14 @@ export function PadHostV3(props: PadHostV3Props) {
   // The rows this pad may void: its own taps, and those the chrome was told about (`screenEntryIds`, task 10b). ONE set for the
   // ledger, the ribbon, the amend and the ending prompt, so they never answer differently about a row. Not the shared clock's:
   // `latestClockAnchor` asks which rows carry THIS pad's clock, and reads `ownEventIds` alone.
+  // On the phone pad its own taps are also those it remembers from before a reload, as they are for its Undo.
+  const ownTapIds = phoneMode === "phone" ? ownEntries : pipeline.ownEventIds;
   const voidableIds = useMemo<ReadonlySet<string>>(
     () =>
       props.screenEntryIds === undefined || props.screenEntryIds.size === 0
-        ? pipeline.ownEventIds
-        : new Set([...pipeline.ownEventIds, ...props.screenEntryIds]),
-    [pipeline.ownEventIds, props.screenEntryIds],
+        ? ownTapIds
+        : new Set([...ownTapIds, ...props.screenEntryIds]),
+    [ownTapIds, props.screenEntryIds],
   );
   const activityEvents = useMemo<ActivityEvent[]>(
     () =>
@@ -3004,7 +3049,8 @@ export function PadHostV3(props: PadHostV3Props) {
   const choiceSpec = choosing !== null && softCommitPlanOrNull(choiceDock, choosing.payload) === "choose" ? choiceDock : null;
 
   // Blocker 1 — see rejectionText's own doc above.
-  const rejectionMsg = rejectionText(pipeline.lastRejection, msg, refusalSurfaceOf(props.auth, props.quickMatch));
+  const refusalSurface = refusalSurfaceOf(props.auth, props.quickMatch);
+  const rejectionMsg = rejectionText(pipeline.lastRejection, msg, refusalSurface);
   // See queueStatusText's own doc above — the durable queue's status, ported
   // from the legacy renderer and never rendered on v3 until now.
   const queueLabel = queueStatusText(pipeline, msg);
@@ -3168,14 +3214,14 @@ export function PadHostV3(props: PadHostV3Props) {
    * `runAmend` writes no void at all. A latch here would be a third answer to a question
    * two layers already answer; if one of them ever moves, this needs one.
    */
-  async function handleAmend(eventId: string) {
+  async function handleAmend(eventId: string): Promise<string | null> {
     // RE-DERIVED at the moment of action, never trusted from the render that
     // drew the badge — `decideUndo`'s own posture one function down. A tap can
     // land after the ledger moved under it (the scorer hits a tile, then the
     // badge that was amendable a frame ago), and the whole safety of this
     // feature is the tail-only rule `canAmendRow` enforces.
     const row = activityEvents.find((e) => e.id === eventId);
-    if (row === undefined) return;
+    if (row === undefined) return null;
     const stillAmendable = canAmendRow(
       row,
       activityEvents,
@@ -3185,14 +3231,14 @@ export function PadHostV3(props: PadHostV3Props) {
       true,
       isPartial(row.type, (row.payload ?? {}) as Record<string, unknown>),
     );
-    if (!stillAmendable) return;
+    if (!stillAmendable) return null;
     const plan = amendPlan(eventId, events);
-    if (plan === null) return;
+    if (plan === null) return null;
     // W2e T32 fix round 1 (review M1): an amend writes a void, so like `handleUndo` it clears the stale refusal banner.
     setDispatchRefusal(null);
     setAmendingId(eventId);
     try {
-      await runAmend(plan, { submitCorrection: heldCorrection });
+      return await runAmend(plan, { submitCorrection: heldCorrection });
     } finally {
       setAmendingId(null);
     }
@@ -3216,6 +3262,7 @@ export function PadHostV3(props: PadHostV3Props) {
     } finally {
       setVoidingId(null);
     }
+    padEvents.used("undo");
   }
 
   // W2e Task 30 — the ending prompt's two answers. Record sends the ending the PENDING sanction calls for (a scorer is
@@ -3252,6 +3299,236 @@ export function PadHostV3(props: PadHostV3Props) {
   const openSwapSlot = resolveSwapSlot(openSwapId, swapSlots);
   const adaptedSwap = openSwapSlot ? adaptSwapSlot(openSwapSlot, squads) : null;
 
+  // What today's tree and the phone pad both draw, built once. Only one of the two is on the screen.
+  const selectContext = (slotId: string, personId: string) => {
+    // G5: always record the pick as a pending override FIRST — the
+    // chip must reflect it and the next tap's payload must carry
+    // it even for a skin (like cricket) with no contextSelect at
+    // all. A skin whose engine CAN persist the pick as a real
+    // event (contextSelect present) still gets that event
+    // dispatched too — the override simply self-clears once the
+    // fold catches up (contextOverridesStale, above), so there is
+    // no conflict between the two mechanisms.
+    setContextOverrides((prev) => ({ ...prev, [slotId]: personId }));
+    const event = props.skin.contextSelect?.(slotId, personId, view);
+    if (event) send(event.type, event.payload);
+  };
+  const rulesBanner = pipeline.rulesChanged !== null && (
+    <RulesChangedBanner formatLine={pipeline.rulesChanged.formatLine} onDismiss={pipeline.dismissRulesChanged} />
+  );
+  const clockBar = clock && (
+    <PadClockBar
+      elapsed={elapsedOf(clock, nowMs)}
+      display={clockSpec?.display?.(elapsedOf(clock, nowMs))}
+      running={clock.runningSince !== null}
+      adjusting={adjusting}
+      onToggle={toggleClockNow}
+      onToggleAdjust={() => setAdjusting((open) => !open)}
+      onAdjust={adjustClockNow}
+      fixtureId={props.fixtureId}
+      t={t}
+    />
+  );
+  const endingBody = endingPrompt !== null && (
+    <EndingPrompt
+      sideName={sideNameOf(props.entrantNames, endingPrompt.side, t)}
+      canRecord={endingPrompt.canRecord}
+      canVoid={endingPrompt.canVoid}
+      screenScan={props.screenScan === true}
+      busy={endingActing}
+      onRecord={() => void recordEnding()}
+      onVoid={() => void voidSanction()}
+      t={t}
+      consequence={dqConsequenceOf(endingPrompt.by)}
+    />
+  );
+  const recordingChip = (
+    <RecordingChip
+      activeBand={band}
+      onBandChange={onBandChange}
+      bands={bandsUpTo(bandCeiling)}
+      actionCounts={bandActionCounts}
+      t={msg}
+      plural={pluralMsg}
+    />
+  );
+  const choiceBody = choiceSpec !== null && choosing !== null && (
+    <ChoiceDock key={choosing.key} spec={choiceSpec} t={t} onChoose={chooseDockChip} onCancel={cancelQuestion} />
+  );
+  const detailBody = held && (
+    <DetailDock spec={dockSpec} heldId={held.id} store={dockStore} heldUntil={held.until} t={t} />
+  );
+  const swapBody = openSwapSlot && adaptedSwap && (
+    <SwapSheet
+      key={openSwapSlot.id}
+      spec={adaptedSwap.spec}
+      view={adaptedSwap.view}
+      policyVerdict={adaptedSwap.policyVerdict}
+      // Owner ruling 2026-08-25: opt-in per-org "swap-sheet OFF-step
+      // enforcement" — `scoring.swap_off_step_enforcement`, resolved by
+      // fidelity.ts's resolveScorePadBootstrap into this SAME
+      // `view.entitlements` map every other gated affordance already
+      // reads. `=== true`, not a bare truthy check, so an absent key
+      // (every org that hasn't been granted the override) reads as
+      // `false` — BYTE-IDENTICAL to the sheet's default. See
+      // swap-sheet.tsx's own `enforceOffStep`/`shouldRefuseOffStep`.
+      enforceOffStep={view.entitlements["scoring.swap_off_step_enforcement"] === true}
+      personNames={personNames}
+      t={t}
+      onSwap={(off, on) => {
+        setOpenSwapId(null);
+        const event = openSwapSlot.buildEvent(off, on);
+        send(event.type, event.payload);
+      }}
+      onCancel={() => setOpenSwapId(null)}
+    />
+  );
+  const guidedBody = (onStep?: () => void) => openSpec !== null && (
+    <GuidedSheet
+      spec={openSpec}
+      views={{ home: sidePool("home", squads), away: sidePool("away", squads) }}
+      personNames={personNames}
+      t={t}
+      onComplete={(event) => {
+        setOpenSheet(null);
+        send(event.type, event.payload, { endsMatchOnConfirm: true, sideRetires: event.sideRetires === true });
+      }}
+      onCancel={() => setOpenSheet(null)}
+      confirmExtra={(payload) => dqConsequenceOf(payload.by)}
+      onStep={onStep}
+    />
+  );
+  /** Opens the sheet the skin has for an engine action. False when it has none now, and the action's own form is the way. */
+  const openActionSheet = (type: string): boolean => {
+    const spec = props.skin.moreSheet?.(type, view) ?? null;
+    if (spec !== null) setOpenSheet({ kind: "more", eventType: type });
+    return spec !== null;
+  };
+  const moreList = (
+    <ActionFormList
+      actions={moreActionsList}
+      t={t}
+      submittingType={null}
+      onSubmit={(type, payload) => {
+        // On a phone More covers the keys, so it closes on what it sent, as every other sheet does.
+        if (phone !== undefined && phoneMode === "phone") setOpenSheet(null);
+        send(type, payload);
+      }}
+      squads={squads}
+      lineups={props.lineups}
+      personNames={personNames}
+      // S2-4 (cricket) Task 8: an entry the skin answers with its own sheet (SkinDefV3.moreSheet, types.ts).
+      onOpenSheet={openActionSheet}
+    />
+  );
+  const activityPanel = (collapsible: boolean, onAmend: (eventId: string) => void, titled = true) => (
+    <ActivityPanel
+      titled={titled}
+      events={activityEvents}
+      ownEventIds={voidableIds}
+      deviceLinkId={props.identity.deviceLinkId}
+      personNames={personNames}
+      t={t}
+      // Review fix: spec §3.9 — "the device-link page passes the same so
+      // the one component has one rule". `fixture-console.tsx`'s own
+      // `ActivityPanel` mount already gets this; this is the most
+      // phone-like surface in the whole change and was rendering a
+      // full-height ledger because the prop defaults to false.
+      collapsible={collapsible}
+      onVoid={(eventId) => void handleUndo(eventId)}
+      voidingId={voidingId}
+      // Threads the skin's own per-event detail into the panel (D2). The
+      // helper and its tests landed without this line, which made the fix
+      // INERT in the product while green in CI — the exact shape of defect
+      // this wave already fixed three times.
+      //
+      // R3/F (F1): the SAME `resolveDetail` the top ribbon uses, built
+      // once above rather than inlined here. It was inlined, this was its
+      // only reader, and the ribbon spent four waves with no detail at all.
+      resolveDetail={resolveDetail}
+      // R7-42/F — "label the stat as partial wherever it surfaces"
+      // (ruling on P-5). Wired here, not just built above: an
+      // unwired helper is exactly the D2 defect this same comment
+      // already warns about, one line up.
+      isPartial={isPartial}
+      // R8/#675 (owner ruling) — the badge above becomes the repair, not
+      // just the diagnosis. Same "wire it, do not merely build it" warning
+      // as the two lines above: `handleAmend` with no call site would be a
+      // fourth inert seam in this same file.
+      onAmend={onAmend}
+      amendingId={amendingId}
+      // The SAME `held?.id` `ribbonUndoTarget` above is handed: a row whose
+      // hold window is still open already has its dock on screen, and its
+      // id is client-fabricated. See `canAmendRow`'s own note.
+      heldEventId={held?.id ?? null}
+    />
+  );
+
+  if (phone !== undefined && phoneMode === "phone") {
+    // Closed: this component stays, and the queue with it. The page has no other word on a tap that is still here, or was refused. A
+    // double press is neither, so it is not said here.
+    if (!phone.open) {
+      const unsent = lost ?? (pipeline.queueDepth > 0 ? queueLabel : null);
+      if (phone.closed !== undefined) return phone.closed(unsent);
+      return unsent === null ? null : (
+        <p data-role="phone-unsent" role="status" className="mt-3 break-words rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {unsent}
+        </p>
+      );
+    }
+    const dismissRefusal = () => {
+      pipeline.dismissRejection();
+      setDispatchRefusal(null);
+    };
+    // Not `ribbonUndoTarget`'s question, and only of entries this scorer recorded: never `voidableIds`, which has a court screen's too.
+    const undoId = phoneUndoTarget(activityEvents, held?.id ?? null, ownEntries, props.identity.deviceLinkId);
+    // The refusal that says which button scores again names this pad's own, whenever there is something for it to take back. Not the
+    // organiser's: that sentence is about the match console, the page behind the pad, and keeps the name of the button there.
+    const undoNamed = undoId !== null && refusalSurface !== "console";
+    const said = isDoublePress(pipeline.lastRejection)
+      ? (lost ?? rejectionMsg)
+      : ((undoNamed ? rejectionText(pipeline.lastRejection, msg, refusalSurface, t("history.undo")) : rejectionMsg) ?? dispatchRefusal);
+    return (
+      <div className="contents" style={sportThemeStyle(props.skin.key)} data-sport-theme={sportThemeAttr(props.skin.key)}>
+        <PhonePad
+          onBack={phone.onBack}
+          details={phone.details}
+          activityTop={phone.activityTop}
+          spec={padSkin.phoneBoard?.(view, t) ?? null}
+          tiles={visibleTiles}
+          phase={phase}
+          t={t}
+          sync={{ label: queueLabel, short: queueStatusShort(pipeline, msg), attention: queueAttention, saved: queueIsSaved(pipeline) }}
+          last={ribbon?.text ?? null}
+          refusal={said ? { text: said, onDismiss: dismissRefusal } : null}
+          onUndo={undoId === null || voidingId !== null ? null : () => void handleUndo(undoId)}
+          onAction={handleTileAction}
+          onOpenSheet={handleOpenSheet}
+          onSelect={selectContext}
+          context={contextSpec === null ? null : { spec: contextSpec, pool: combinedPool(squads) }}
+          personNames={personNames}
+          above={rulesBanner || clockBar ? <>{rulesBanner}{clockBar}</> : null}
+          ending={endingPrompt === null ? null : { title: t("pad.ending.title", { side: sideNameOf(props.entrantNames, endingPrompt.side, t) }), body: endingBody, answerable: endingPrompt.canRecord || endingPrompt.canVoid }}
+          choice={choiceSpec === null || !choiceBody ? null : { title: choiceSpec.title, body: choiceBody }}
+          openSwapId={openSwapId}
+          swap={swapBody || null}
+          onCloseSwap={() => setOpenSwapId(null)}
+          openSheet={openSheet}
+          guided={openSpec === null ? null : guidedBody}
+          onCloseSheet={() => setOpenSheet(null)}
+          moreActions={moreActionsList}
+          moreList={moreList}
+          held={held}
+          detail={dockSpec === null ? null : detailBody}
+          activity={(onAmend) => activityPanel(false, onAmend, false)}
+          onAmend={handleAmend}
+          recording={recordingChip}
+          events={padEvents}
+        />
+      </div>
+    );
+  }
+
   return (
     /* R3/task B4 (owner ruling R3-6, per-sport visual identity): the ONE place
      * a sport's `--sport-*` overrides enter the DOM. Custom properties
@@ -3266,7 +3543,8 @@ export function PadHostV3(props: PadHostV3Props) {
      * before the token layer existed. */
     <div
       data-role="pad-v3"
-      className="flex flex-col gap-3"
+      // The server cannot know the width, so a phone gets this tree first. It is kept out of sight until the width is known.
+      className={phone !== undefined && phoneMode === "unknown" ? "flex flex-col gap-3 max-md:invisible" : "flex flex-col gap-3"}
       style={sportThemeStyle(props.skin.key)}
       /* R3 review round — the ATTRIBUTE twin of the style above, emitted from
        * the same key on the same element. A CSS rule can read a `--sport-*`
@@ -3354,9 +3632,7 @@ export function PadHostV3(props: PadHostV3Props) {
       {/* W2c Task 15 (X-SR-7, owner P-1 "A"): the organiser corrected the format and this pad now scores to it. In the
        *  host's unordered band — after the scorebug, before the board on a phone (whose ordered rows are
        *  `max-md:order-1..4`) — so the scorer reads it before the next tap. */}
-      {pipeline.rulesChanged !== null && (
-        <RulesChangedBanner formatLine={pipeline.rulesChanged.formatLine} onDismiss={pipeline.dismissRulesChanged} />
-      )}
+      {rulesBanner}
 
       {/* The server's own 422-class refusal (`pipeline.lastRejection`) and a
        *  CLIENT-side dispatch fault (`dispatchRefusal`, see `send` above) share
@@ -3407,17 +3683,7 @@ export function PadHostV3(props: PadHostV3Props) {
        *  sheets are not rendered while it is open (the write path would refuse every tap on them). */}
       {endingPrompt !== null && (
         <div data-role="v3-ending">
-          <EndingPrompt
-            sideName={sideNameOf(props.entrantNames, endingPrompt.side, t)}
-            canRecord={endingPrompt.canRecord}
-            canVoid={endingPrompt.canVoid}
-            screenScan={props.screenScan === true}
-            busy={endingActing}
-            onRecord={() => void recordEnding()}
-            onVoid={() => void voidSanction()}
-            t={t}
-            consequence={dqConsequenceOf(endingPrompt.by)}
-          />
+          {endingBody}
         </div>
       )}
 
@@ -3427,19 +3693,7 @@ export function PadHostV3(props: PadHostV3Props) {
        *  scorer looks at without reading. Rendered only for a skin that
        *  declares `clock()`, so every pad written before this wave is
        *  unchanged down to the DOM. */}
-      {clock && (
-        <PadClockBar
-          elapsed={elapsedOf(clock, nowMs)}
-          display={clockSpec?.display?.(elapsedOf(clock, nowMs))}
-          running={clock.runningSince !== null}
-          adjusting={adjusting}
-          onToggle={toggleClockNow}
-          onToggleAdjust={() => setAdjusting((open) => !open)}
-          onAdjust={adjustClockNow}
-          fixtureId={props.fixtureId}
-          t={t}
-        />
-      )}
+      {clockBar}
 
       {/* Review fix: the phone order for these four (`max-md:order-N`) is now
        *  explicit rather than an accident of source order — ribbon(1) →
@@ -3473,14 +3727,7 @@ export function PadHostV3(props: PadHostV3Props) {
       )}
 
       <div data-role="v3-recording" className="max-md:order-3">
-        <RecordingChip
-          activeBand={band}
-          onBandChange={onBandChange}
-          bands={bandsUpTo(bandCeiling)}
-          actionCounts={bandActionCounts}
-          t={msg}
-          plural={pluralMsg}
-        />
+        {recordingChip}
       </div>
 
       {contextSpec && (
@@ -3490,19 +3737,7 @@ export function PadHostV3(props: PadHostV3Props) {
             view={combinedPool(squads)}
             personNames={personNames}
             t={t}
-            onSelect={(slotId, personId) => {
-              // G5: always record the pick as a pending override FIRST — the
-              // chip must reflect it and the next tap's payload must carry
-              // it even for a skin (like cricket) with no contextSelect at
-              // all. A skin whose engine CAN persist the pick as a real
-              // event (contextSelect present) still gets that event
-              // dispatched too — the override simply self-clears once the
-              // fold catches up (contextOverridesStale, above), so there is
-              // no conflict between the two mechanisms.
-              setContextOverrides((prev) => ({ ...prev, [slotId]: personId }));
-              const event = props.skin.contextSelect?.(slotId, personId, view);
-              if (event) send(event.type, event.payload);
-            }}
+            onSelect={selectContext}
           />
         </div>
       )}
@@ -3517,12 +3752,12 @@ export function PadHostV3(props: PadHostV3Props) {
        *  (an earlier tap) drains on its own timer whether or not its dock is on screen. */}
       {endingPrompt !== null ? null : choiceSpec !== null && choosing !== null ? (
         <div data-role="v3-dock">
-          <ChoiceDock key={choosing.key} spec={choiceSpec} t={t} onChoose={chooseDockChip} onCancel={cancelQuestion} />
+          {choiceBody}
         </div>
       ) : (
         held && (
           <div data-role="v3-dock">
-            <DetailDock spec={dockSpec} heldId={held.id} store={dockStore} heldUntil={held.until} t={t} />
+            {detailBody}
           </div>
         )
       )}
@@ -3543,48 +3778,13 @@ export function PadHostV3(props: PadHostV3Props) {
        *  sheet — a wrong-team swap with no visible tell. */}
       {endingPrompt === null && openSwapSlot && adaptedSwap && (
         <div data-role="v3-swap" data-swap-slot-id={openSwapSlot.id}>
-          <SwapSheet
-            key={openSwapSlot.id}
-            spec={adaptedSwap.spec}
-            view={adaptedSwap.view}
-            policyVerdict={adaptedSwap.policyVerdict}
-            // Owner ruling 2026-08-25: opt-in per-org "swap-sheet OFF-step
-            // enforcement" — `scoring.swap_off_step_enforcement`, resolved by
-            // fidelity.ts's resolveScorePadBootstrap into this SAME
-            // `view.entitlements` map every other gated affordance already
-            // reads. `=== true`, not a bare truthy check, so an absent key
-            // (every org that hasn't been granted the override) reads as
-            // `false` — BYTE-IDENTICAL to the sheet's default. See
-            // swap-sheet.tsx's own `enforceOffStep`/`shouldRefuseOffStep`.
-            enforceOffStep={view.entitlements["scoring.swap_off_step_enforcement"] === true}
-            personNames={personNames}
-            t={t}
-            onSwap={(off, on) => {
-              setOpenSwapId(null);
-              const event = openSwapSlot.buildEvent(off, on);
-              send(event.type, event.payload);
-            }}
-            onCancel={() => setOpenSwapId(null)}
-          />
+          {swapBody}
         </div>
       )}
 
       {endingPrompt === null && openSheet && (
         <div data-role="v3-sheet">
-          {openSpec !== null ? (
-            <GuidedSheet
-              spec={openSpec}
-              views={{ home: sidePool("home", squads), away: sidePool("away", squads) }}
-              personNames={personNames}
-              t={t}
-              onComplete={(event) => {
-                setOpenSheet(null);
-                send(event.type, event.payload, { endsMatchOnConfirm: true, sideRetires: event.sideRetires === true });
-              }}
-              onCancel={() => setOpenSheet(null)}
-              confirmExtra={(payload) => dqConsequenceOf(payload.by)}
-            />
-          ) : (
+          {guidedBody() || (
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center justify-between gap-2 px-4 pt-3">
                 <p className="mk-eyebrow text-slate-600">{t("pad.host.moreTitle")}</p>
@@ -3598,21 +3798,7 @@ export function PadHostV3(props: PadHostV3Props) {
                 </button>
               </div>
               <div className="px-4 pb-3 pt-2">
-                <ActionFormList
-                  actions={moreActionsList}
-                  t={t}
-                  submittingType={null}
-                  onSubmit={(type, payload) => send(type, payload)}
-                  squads={squads}
-                  lineups={props.lineups}
-                  personNames={personNames}
-                  // S2-4 (cricket) Task 8: an entry the skin answers with its own sheet (SkinDefV3.moreSheet, types.ts).
-                  onOpenSheet={(type) => {
-                    const spec = props.skin.moreSheet?.(type, view) ?? null;
-                    if (spec !== null) setOpenSheet({ kind: "more", eventType: type });
-                    return spec !== null;
-                  }}
-                />
+                {moreList}
               </div>
             </div>
           )}
@@ -3628,45 +3814,7 @@ export function PadHostV3(props: PadHostV3Props) {
        *  window elapsed. Restored on the CHASSIS so R3-R6 inherit it. */}
       {(props.showActivity ?? true) && (
       <div data-role="v3-activity-slot" className="max-md:order-4">
-        <ActivityPanel
-          events={activityEvents}
-          ownEventIds={voidableIds}
-          deviceLinkId={props.identity.deviceLinkId}
-          personNames={personNames}
-          t={t}
-          // Review fix: spec §3.9 — "the device-link page passes the same so
-          // the one component has one rule". `fixture-console.tsx`'s own
-          // `ActivityPanel` mount already gets this; this is the most
-          // phone-like surface in the whole change and was rendering a
-          // full-height ledger because the prop defaults to false.
-          collapsible
-          onVoid={(eventId) => void handleUndo(eventId)}
-          voidingId={voidingId}
-          // Threads the skin's own per-event detail into the panel (D2). The
-          // helper and its tests landed without this line, which made the fix
-          // INERT in the product while green in CI — the exact shape of defect
-          // this wave already fixed three times.
-          //
-          // R3/F (F1): the SAME `resolveDetail` the top ribbon uses, built
-          // once above rather than inlined here. It was inlined, this was its
-          // only reader, and the ribbon spent four waves with no detail at all.
-          resolveDetail={resolveDetail}
-          // R7-42/F — "label the stat as partial wherever it surfaces"
-          // (ruling on P-5). Wired here, not just built above: an
-          // unwired helper is exactly the D2 defect this same comment
-          // already warns about, one line up.
-          isPartial={isPartial}
-          // R8/#675 (owner ruling) — the badge above becomes the repair, not
-          // just the diagnosis. Same "wire it, do not merely build it" warning
-          // as the two lines above: `handleAmend` with no call site would be a
-          // fourth inert seam in this same file.
-          onAmend={(eventId) => void handleAmend(eventId)}
-          amendingId={amendingId}
-          // The SAME `held?.id` `ribbonUndoTarget` above is handed: a row whose
-          // hold window is still open already has its dock on screen, and its
-          // id is client-fabricated. See `canAmendRow`'s own note.
-          heldEventId={held?.id ?? null}
-        />
+        {activityPanel(true, (eventId) => void handleAmend(eventId))}
       </div>
       )}
     </div>

@@ -21,7 +21,7 @@
 // poisoned a naive code-literal scan once, and a scan that silently matches
 // nothing reports the same green as a scan that matched everything.
 import { describe, expect, it } from "vitest";
-import { V3_SKINS } from "../registry";
+import { V3_SKINS, hasPhoneBoard } from "../registry";
 import { V3_SKIN_CASES, V3_SKIN_CASE_KEYS } from "../../../../../../e2e/v3-skin-catalog";
 
 describe("R8/WS-H — the a11y sweep covers every v3 skin", () => {
@@ -43,6 +43,12 @@ describe("R8/WS-H — the a11y sweep covers every v3 skin", () => {
       expect(c.away.length, `${c.key}: away roster`).toBeGreaterThan(0);
       expect(c.note.length, `${c.key}: note`).toBeGreaterThan(0);
     }
+  });
+
+  it("marks exactly the skins that have a phone pad, so the sweep opens it at a phone width", () => {
+    const marked = V3_SKIN_CASES.filter((c) => c.phonePad === true).map((c) => c.key);
+    expect(marked.length).toBeGreaterThan(0);
+    expect(marked.sort()).toEqual(Object.keys(V3_SKINS).filter(hasPhoneBoard).sort());
   });
 
   it("declares each sport exactly once", () => {

@@ -38,7 +38,7 @@ export function RulesChangedBanner({
       <button
         type="button"
         onClick={onDismiss}
-        className="min-h-9 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+        className="min-h-9 max-md:min-h-11 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
       >
         {msg("pad.rulesChangedDismiss")}
       </button>

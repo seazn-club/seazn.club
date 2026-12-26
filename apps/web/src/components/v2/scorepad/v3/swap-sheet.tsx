@@ -342,7 +342,7 @@ export function SwapSheet({
 
   if (offId === null) {
     return (
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div data-role="sheet-card" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <p className="mk-eyebrow px-4 pt-3 text-slate-600">{t(spec.offLabel)}</p>
         <div className="px-4 py-3">
           {/* Opt-in "swap-sheet OFF-step enforcement" (owner ruling
@@ -371,8 +371,8 @@ export function SwapSheet({
             )
           )}
         </div>
-        <div className="flex justify-end px-4 pb-3">
-          <button type="button" onClick={handleCancel} style={{ minHeight: 44 }} className={cancelButtonClass}>
+        <div data-role="sheet-foot" className="flex justify-end px-4 pb-3">
+          <button type="button" data-role="sheet-quiet" onClick={handleCancel} style={{ minHeight: 44 }} className={cancelButtonClass}>
             {t("pad.sheet.cancel")}
           </button>
         </div>
@@ -384,11 +384,12 @@ export function SwapSheet({
   const offName = personNames[offId] ?? t("eventCopy.unknownPerson");
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
+    <div data-role="sheet-card" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div data-role="sheet-head" className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
         <p className="mk-eyebrow text-slate-600">{t(spec.onLabel)}</p>
         <button
           type="button"
+          data-role="sheet-picked"
           onClick={() => setOffId(null)}
           aria-label={`${t(spec.offLabel)}: ${offName}`}
           style={{ minHeight: 44 }}
@@ -441,8 +442,8 @@ export function SwapSheet({
           renderCandidateRow(candidates, personNames, t, (id) => onSwap(offId, id), emptyText, spec.blocked, spec.candidateMeta)
         )}
       </div>
-      <div className="flex justify-end px-4 pb-3">
-        <button type="button" onClick={handleCancel} style={{ minHeight: 44 }} className={cancelButtonClass}>
+      <div data-role="sheet-foot" className="flex justify-end px-4 pb-3">
+        <button type="button" data-role="sheet-quiet" onClick={handleCancel} style={{ minHeight: 44 }} className={cancelButtonClass}>
           {t("pad.sheet.cancel")}
         </button>
       </div>

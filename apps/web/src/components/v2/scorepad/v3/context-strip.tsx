@@ -110,7 +110,7 @@ export function renderCandidateRow(
     );
   }
   return (
-    <div className="flex flex-wrap gap-2">
+    <div data-role="sheet-options" className="flex flex-wrap gap-2">
       {ids.map((id) => {
         // R2c: a blocked candidate stays VISIBLE and states its reason
         // (types.ts's `Blocked`) — a real native `disabled` button, never a
@@ -434,7 +434,7 @@ export function ContextStrip({ spec, view, personNames, t, onSelect }: ContextSt
 
   return (
     <div data-role="context-strip" className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-2 max-md:flex-col">
+      <div data-role="sheet-options" className="flex flex-wrap gap-2 max-md:flex-col">
         {/* WS-M round 2: mode statements are NOT chips and never enter this
             row — see `renderModeStatement` above. */}
         {spec.slots.filter((slot) => slot.kind !== "mode").map((slot) => {
@@ -480,6 +480,7 @@ export function ContextStrip({ spec, view, personNames, t, onSelect }: ContextSt
               type="button"
               data-role="context-chip"
               data-readonly="false"
+              data-unset={(unset && !active) || undefined}
               data-slot-kind={slot.kind ?? "person"}
               aria-pressed={active}
               onClick={() => setActiveSlotId(active ? null : slot.id)}

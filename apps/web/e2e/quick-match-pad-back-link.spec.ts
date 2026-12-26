@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { addEntrantsViaApi, apiJson, createStageAndGenerate, expectNoHorizontalScroll, TAG, withDb } from "./helpers";
+import { isPhoneWidth, phoneBack } from "./helpers/phone-pad";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
 import { QUICK_MATCH_SYSTEM_ORG_ID, QUICK_MATCH_SYSTEM_USER_ID } from "../src/lib/quick-match-constants";
 
@@ -8,8 +9,7 @@ import { QUICK_MATCH_SYSTEM_ORG_ID, QUICK_MATCH_SYSTEM_USER_ID } from "../src/li
 // pad's way back to its quick match's home, in a real browser at 320, 768 and 1280. What a server render cannot see:
 //  - the link is VISIBLE, holds the 44px tap floor and is what a tap at its center lands on (hit-test, not paint);
 //  - the page never scrolls sideways (mobile first);
-//  - one element, ordered by width (AGENTS.md phone composition): ABOVE the pad from md up, UNDER it on a phone, so the
-//    board keeps its first-screen headroom on a 568px-tall phone.
+//  - ABOVE the pad from md up. On a phone badminton's pad fills the screen, and the way back is the button on its bar.
 //
 // The seam itself (the real `createQuickMatch`, the real system-user mint, the real page) is proven in
 // src/app/score/[token]/__tests__/page.quick-match.test.tsx. Plan 1 has no route that creates a quick match (plan 2 adds
@@ -62,7 +62,7 @@ async function boxOf(page: Page, el: Locator, what: string) {
   return box!;
 }
 
-test("quick match pad (C12): the way back is visible, hit-testable and 44px tall, above the pad from md up and under it on a phone, no horizontal scroll", async ({
+test("quick match pad (C12): the way back is visible, hit-testable and 44px tall, above the pad from md up and in the bar of the phone pad, no horizontal scroll", async ({
   browser,
   request,
 }) => {
@@ -132,6 +132,20 @@ test("quick match pad (C12): the way back is visible, hit-testable and 44px tall
     ]) {
       await page.setViewportSize(viewport);
       await page.goto(`/score/${secret}`, { waitUntil: "load" });
+      if (isPhoneWidth(page)) {
+        // The phone pad is the whole page, so the way back is a button on the bar of its start screen. The home's address, a capability, is not in it.
+        const back = phoneBack(page);
+        await expect(back, `the way back at ${viewport.width}`).toBeVisible({ timeout: 20_000 });
+        await expect(back).toHaveAccessibleName("Back");
+        expect((await boxOf(page, back, "the way back")).height, `the 44px tap floor at ${viewport.width}`).toBeGreaterThanOrEqual(44);
+        expect(await hitTestable(back), `a tap at its center lands on it at ${viewport.width}`).toBe(true);
+        expect(await back.evaluate((el) => el.outerHTML), "no capability in what an analytics tool may capture").not.toContain(homeToken);
+        await expectNoHorizontalScroll(page);
+        await back.click();
+        await page.waitForURL((url) => url.pathname === `/q/${homeToken}`, { timeout: 15_000 });
+        checked++;
+        continue;
+      }
       // The accessible name is the label alone: the arrow is aria-hidden.
       const link = page.getByRole("link", { name: "Back to the quick match", exact: true });
       await expect(link, `the way back at ${viewport.width}`).toBeVisible({ timeout: 20_000 });
@@ -144,11 +158,7 @@ test("quick match pad (C12): the way back is visible, hit-testable and 44px tall
       const [l, p] = [await boxOf(page, link, "the link"), await boxOf(page, pad, "the pad")];
       expect(l.height, `the 44px tap floor at ${viewport.width}`).toBeGreaterThanOrEqual(44);
       expect(await hitTestable(link), `a tap at the link's center lands on it at ${viewport.width}`).toBe(true);
-      if (viewport.width < 768) {
-        expect(l.y, `under the pad on a ${viewport.width}px phone: the board keeps its headroom`).toBeGreaterThanOrEqual(p.y + p.height);
-      } else {
-        expect(l.y + l.height, `above the pad at ${viewport.width}`).toBeLessThanOrEqual(p.y);
-      }
+      expect(l.y + l.height, `above the pad at ${viewport.width}`).toBeLessThanOrEqual(p.y);
       await expectNoHorizontalScroll(page);
       checked++;
     }

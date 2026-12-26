@@ -25,10 +25,12 @@
 // the same reason: clock.ts imports nothing at all (not even React), it owns
 // the clock vocabulary, and restating `PadClockSpec` here would fork the shape
 // the chassis reads from the shape the skin writes.
-import type { EventEnvelope, SquadState } from "@seazn/engine/core";
+import type { EventEnvelope, LineupPair, SquadState } from "@seazn/engine/core";
 import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
 import type { GameTimeStamp, PadClockSpec } from "./clock";
+import type { TFn } from "./context-strip";
+import type { PhoneBoardSpec } from "./phone/types";
 import type { SportTone } from "./sport-theme";
 
 export type TapModel = "S" | "T";
@@ -339,6 +341,9 @@ export interface TileSpec {
    * fix it (the bowler chip a scorer taps to pick someone eligible).
    */
   disabled?: boolean;
+  /** With `disabled`: off for as long as this part of the match lasts, whatever the scorer taps. The phone pad leaves such a tile out
+   *  (owner, 2026-12-23: hide what is disabled); the grid greys it like any other. */
+  offForLong?: true;
 }
 
 export interface DockChip {
@@ -369,6 +374,8 @@ export interface DockChip {
    * chips) renders identically with zero change.
    */
   labelText?: string;
+  /** A shorter key for the phone's own screen, where the question stands right above the answer. Everywhere else `label` is read. */
+  phoneLabel?: string;
   /**
    * R3/football — what KIND of answer this chip gives, which the chassis
    * renders as a shape rather than a colour.
@@ -1566,7 +1573,19 @@ export interface SkinDefV3<View = unknown> {
    * It reads two raw states the way every other method reads `view.state`, and is called only when they differ.
    */
   contextOverridesSurvive?(prev: unknown, next: unknown): boolean;
+  /**
+   * The app-style pad on a phone: the board, and which of this skin's `tiles` are keys and where (`./phone/types.ts`).
+   *
+   * HAVING this method is what says the sport supports the phone pad. Without it the skin renders as today at every width.
+   * `null` does not mean "not supported": it means there is no board at this moment, because the match has not started.
+   */
+  phoneBoard?(view: View, t: TFn): PhoneBoardSpec | null;
+  /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
+  phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }
+
+/** The names `phoneCounts` can give. */
+export type PadNamedAction = "bowler_picked" | "bowler_changed";
 
 /**
  * R2/task B — the single data bag `pad-host.tsx` builds ONCE per render and
@@ -1628,6 +1647,12 @@ export interface PadHostView {
   readonly personNames: Readonly<Record<string, string>>;
   readonly squads: SquadState;
   readonly events: readonly EventEnvelope[];
+  /** The entries `state` was folded from: `events`, unless the pad's own fold has refused one of them that the server has not answered
+   *  yet. For a skin that draws entries beside the score. Absent in a view built without it, and then they are `events`. */
+  readonly foldedEvents?: readonly EventEnvelope[];
+  /** The lineups the ledger was folded against: what an engine helper that reads `events` again needs beside them. Absent in a view
+   *  built without them, and then a skin leaves out what it would have read. */
+  readonly lineups?: LineupPair;
   readonly contextOverrides: Readonly<Record<string, string>>;
   /**
    * W2a Task 12 (spec §5.5; addendum 4) — the fixture's stage kind, or null for a fixture with no stage (a pre-W2a

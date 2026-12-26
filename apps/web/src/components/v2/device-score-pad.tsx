@@ -40,7 +40,15 @@ import { TimeCallControl } from "@/components/v2/time-call-control";
 import { timeCallOffer, type TimeCallOffer } from "@/lib/time-call-offer";
 import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
 import { RulesChangedBanner } from "@/components/v2/scorepad/v3/rules-changed-banner";
-import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
+import { StartTossQuestion, useStartWithToss, type CatchUp } from "@/components/v2/scorepad/v3/start-match-control";
+import { isVoidableEventType } from "@/components/v2/scorepad/v3/activity";
+import { ownEntriesKey, useRememberedEntries } from "@/components/v2/scorepad/v3/phone/own-entries";
+import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
+import { matchFacts, matchPlace, useRulesLine } from "@/components/v2/scorepad/v3/phone/match-facts";
+import { useEnterOnStart, usePadPlace } from "@/components/v2/scorepad/v3/phone/use-pad-place";
+import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
+import { hasPhoneBoard } from "@/components/v2/scorepad/v3/registry";
+import { useQuickMatchExit } from "@/components/v2/quick-match-back-link";
 import { runTossThenStart } from "@/lib/start-with-toss";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
 import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
@@ -61,6 +69,7 @@ import { officialLabelKey } from "@/lib/official-label";
 import { useTabReturn } from "@/components/v2/use-tab-return";
 import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
 import { scoreStatusLabel } from "@/lib/score-status-label";
+import { outcomeText } from "@/lib/outcome-text";
 import { headlineRuns } from "@/lib/score-headline";
 import type { EventEnvelope } from "@seazn/engine/core";
 
@@ -112,6 +121,10 @@ interface Props {
      *  Swiss) — resolved server-side by `scanMatchNames`. The page always sends
      *  it; "Round n" below is only for a caller that has no board to ask. */
     round_label?: string | null;
+    /** Where the match belongs, in words, a line each (`matchPlaceOf`): what the phone pad calls it. */
+    place?: readonly string[];
+    /** The public page of the match. Null or absent: it has none (a private competition, a quick match). */
+    public_href?: string | null;
   };
   sport: SportInfo;
   home: PadSideInfo | null;
@@ -132,6 +145,9 @@ interface Props {
    *  This chrome's own writes ("Void my last entry", Start) send it, like the inner pad's taps: after a correction
    *  they are refused, never applied under rules the scorer did not see. Absent: sent as nothing (never checked). */
   rulesVersion?: number;
+  /** The match's rules in words, in the viewer's language, read as the page loads: the phone pad says them before the Start and in its
+   *  match details. A correction brings a line of its own. Absent, null or "": the server has no words for them, and there is no row. */
+  formatLine?: string | null;
   /** Quick match (branch-fix A review Q1/Q2, controller ruling 2026-11-12): a guest's pad, in the system org. Branches
    *  the COPY only (`decidedKey`, `viewOnlyKey`, `askFreshLinkKey`): a guest has no organiser to ask. Absent: an
    *  ordinary pad. */
@@ -178,6 +194,7 @@ export function DeviceScorePad({
   scorePadV2 = null,
   initialViewOnly = null,
   rulesVersion: loadedRulesVersion,
+  formatLine: loadedFormatLine = null,
   quickMatch = false,
   tvScan = false,
   roundMinutes = null,
@@ -187,6 +204,7 @@ export function DeviceScorePad({
   // Design audit 1.5: formatting only (a refusal's list of reasons) — English outside a provider.
   const locale = useLocaleOrDefault();
   const reportPlayersChanged = useReportPlayersChanged();
+  const quickMatchExit = useQuickMatchExit();
   // Fix round 4 (item 7): the two entrants this screen shows, by id, so a refreshed page that names the same two changes no callback below.
   const homeId = home?.id ?? null;
   const awayId = away?.id ?? null;
@@ -221,6 +239,7 @@ export function DeviceScorePad({
    *  cfg and version (the pad then folds under them), and said in the banner until the scorer dismisses it. */
   const [chromeRules, setChromeRules] = useState<{ cfg: unknown; rulesVersion: number; formatLine: string | null } | null>(null);
   const [chromeRulesShown, setChromeRulesShown] = useState(false);
+  const { rulesLine, onCorrected } = useRulesLine(loadedFormatLine, loadedRulesVersion);
   /** True while an opportunistic post-pad-event `resync()` is in flight.
    *  Separate from `busy` on purpose: `busy` means "a send of MINE is
    *  running" and its own `finally` clears it, so reusing it here would let a
@@ -231,6 +250,9 @@ export function DeviceScorePad({
    *  bounded (it never voids the wrong event) but an unearned error where a
    *  clean undo was expected. Found in review (S13 follow-ups). */
   const [padSyncing, setPadSyncing] = useState(false);
+  /** Something this screen sent is, or may be, in the ledger without having been read back. The next read that lands clears it. */
+  const [behind, setBehind] = useState(false);
+  const [padCrashed, setPadCrashed] = useState(false);
   /** What the inner pad mounts on. The page's bootstrap when the page itself
    *  rendered the match started; otherwise the ledger of whichever read first
    *  saw it started (`seededStarted`, below the dead-link return). */
@@ -320,6 +342,7 @@ export function DeviceScorePad({
         setLive(state);
         // Fix round 4 (item 7): the match has other players than this screen shows. The page loads them.
         if (rereadMoved({ home: homeId, away: awayId }, state)) reportPlayersChanged({ lost: false });
+        setBehind(false);
         return { events: all, state };
       } finally {
         if (timer !== null) clearTimeout(timer);
@@ -345,19 +368,21 @@ export function DeviceScorePad({
    *  BOUNDED (G1): the only clear of `padSyncing` is this `finally`, and the
    *  tab-return listener below now fires this too. See
    *  `OPPORTUNISTIC_RESYNC_MS`. */
-  const refresh = useCallback(() => {
+  const boundedRead = useCallback(() => {
     setPadSyncing(true);
     return resync({ timeoutMs: OPPORTUNISTIC_RESYNC_MS })
-      .then(
-        () => undefined,
-        (err: unknown) => {
-          if (err instanceof ApiV1Error && DEAD_CODES.has(err.code)) setDead(err.code);
-          // Fix round 4 (item 7): a mexicano's redraw gave the court a new match, and this link went with it.
-          else if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: false });
-        },
-      )
+      .catch((err: unknown) => {
+        const code = err instanceof ApiV1Error ? err.code : null;
+        if (code !== null && DEAD_CODES.has(code)) setDead(code);
+        // Fix round 4 (item 7): a mexicano's redraw gave the court a new match, and this link went with it.
+        else if (code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: false });
+        // Null: the page has moved on to a screen that says it. Reading again would not change that.
+        else throw err;
+        return null;
+      })
       .finally(() => setPadSyncing(false));
   }, [resync, reportPlayersChanged]);
+  const refresh = useCallback(() => boundedRead().catch(() => null), [boundedRead]);
   const handlePadEvents = useCallback(() => void refresh(), [refresh]);
 
   /** Quick match plan 4, FR3 (T5 finding 1): the Not played screen's own re-read — its clock's tick, "Check again" and
@@ -404,24 +429,26 @@ export function DeviceScorePad({
       // asks again. With no pad (no bootstrap, so no pin) nothing reads the cfg through a record: it is adopted as read.
       const cfg: unknown =
         scorePadV2 === null ? read.cfg : resolveModuleClient(sport.key, scorePadV2.moduleVersion).configSchema.parse(read.cfg);
+      const formatLine = typeof read.format_line === "string" && read.format_line.length > 0 ? read.format_line : null;
       setRulesVersion((prev) => (prev === undefined || version > prev ? version : prev));
-      setChromeRules({
-        cfg,
-        rulesVersion: version,
-        formatLine: typeof read.format_line === "string" && read.format_line.length > 0 ? read.format_line : null,
-      });
+      setChromeRules({ cfg, rulesVersion: version, formatLine });
+      onCorrected(version, formatLine);
       setChromeRulesShown(true);
     } catch {
       // Kept as is: the refusal line already says the entry was not recorded.
     }
-  }, [authed, fixture.id, scorePadV2, sport.key]);
+  }, [authed, fixture.id, onCorrected, scorePadV2, sport.key]);
 
   /** W2c Task 15 — the inner pad reloaded the rules after its own tap was refused: this chrome's writes follow it,
    *  and the pad's own banner is the one that speaks (this chrome's would repeat it). */
-  const handlePadRulesChanged = useCallback((version: number) => {
-    setRulesVersion((prev) => (prev === undefined || version > prev ? version : prev));
-    setChromeRulesShown(false);
-  }, []);
+  const handlePadRulesChanged = useCallback(
+    (version: number, formatLine: string | null) => {
+      setRulesVersion((prev) => (prev === undefined || version > prev ? version : prev));
+      onCorrected(version, formatLine);
+      setChromeRulesShown(false);
+    },
+    [onCorrected],
+  );
 
   // `expectedSeq` (S2-7, TN-TS-1): the toss-then-Start sequence's second write names the seq its first one left, rather
   // than this render's `live.last_seq` (`runTossThenStart`). Every other caller omits it.
@@ -432,6 +459,7 @@ export function DeviceScorePad({
       // One idempotency key per action: flaky venue Wi-Fi retries are safe —
       // the server replays the cached answer instead of double-writing.
       const idempotencyKey = crypto.randomUUID();
+      let landed = false;
       try {
         for (let attempt = 0; ; attempt++) {
           try {
@@ -456,10 +484,13 @@ export function DeviceScorePad({
             throw err;
           }
         }
+        landed = true;
         // A Start's re-read is what seeds the inner pad (`seededStarted`).
         await resync();
         return true;
       } catch (err) {
+        // Saved but not read back, or sent with no answer: the ledger may be ahead of this screen (`catchUp`, below).
+        if (landed || !(err instanceof ApiV1Error)) setBehind(true);
         if (err instanceof ApiV1Error && DEAD_CODES.has(err.code)) {
           setDead(err.code);
         } else if (err instanceof ApiV1Error && err.code === "RESULT_CARRIED_FORWARD") {
@@ -616,16 +647,50 @@ export function DeviceScorePad({
   const padAuth = useMemo(() => ({ kind: "device_link" as const, token }), [token]);
   // Task 10b: the entries the ledger read says this link may void besides its own, for the inner pad's ledger and ribbon.
   const screenEntryIds = useMemo(() => new Set(events.filter((e) => e.screen_entry_voidable).map((e) => e.id)), [events]);
+  // The phone pad (spec 2026-12-21): a sport with a phone board has one full-screen layout on a phone, from Start to the result.
+  const phoneMode = usePhonePad();
+  // A link opens on the pad once its match is under way, as it always has.
+  const [opensOnPad] = useState(initialState.status !== "scheduled");
+  const pad = usePadPlace(opensOnPad ? "pad" : "start");
+  const phoneSport = useMemo(() => scorePadV2 !== null && hasPhoneBoard(sport.key), [scorePadV2, sport.key]);
+  const rememberedHere = useRememberedEntries(phoneSport && scorePadV2 !== null ? ownEntriesKey(fixture.id, scorePadV2.identity) : null);
+  /** For a Start pressed on the phone frame while this screen is `behind`. */
+  const readAgain: CatchUp = {
+    read: async () => {
+      setError(null);
+      const read = await boundedRead();
+      return read === null || read.state.status !== "scheduled" ? null : { state: read.state.state, seq: read.state.last_seq };
+    },
+    failed: () => setError(msg("device.failed")),
+  };
   // S2-7 (TN-TS-1): a tennis Start asks "Who serves first?" and sends the toss first (`runTossThenStart`). A quick match's
   // cricket Start asks the toss too (decision log 2026-11-13; skins/cricket-start-toss.ts says why at Start), and a quick
   // match's carrom Start asks who breaks first (whole review m6; skins/carrom-start-toss.ts).
   const start = useStartWithToss({
     sportKey: sport.key,
     state: live.state,
-    onStart: () => void send("core.start", {}),
+    onStart: (seq) => send("core.start", {}, seq),
     onTossThenStart: (toss) => runTossThenStart(live.last_seq, toss, send),
+    // Phone mode asks the toss on any cricket link, where it can be skipped (spec 2026-12-21, section 7).
+    cricketToss: phoneSport && phoneMode === "phone",
+    catchUp: behind && phoneSport && phoneMode === "phone" ? readAgain : null,
     quickMatchToss: quickMatch,
   });
+
+  useEnterOnStart(live.status !== "scheduled", phoneSport && phoneMode === "phone" && pad.place === "start", pad.toPad);
+  // Between the start screen and the pad the button that was tapped is gone, and the focus would start again at the top of the page. The
+  // frame keeps it, as the match page's does. What a page that loads comes up with is no step: neither the width nor the address was
+  // known on the server.
+  const frameRef = useRef<HTMLDivElement>(null);
+  const screen = phoneMode !== "phone" ? null : live.status === "scheduled" || pad.place === "start" ? "start" : "pad";
+  const lastScreen = useRef(screen);
+  useEffect(() => {
+    const from = lastScreen.current;
+    lastScreen.current = screen;
+    const frame = frameRef.current;
+    if (from === null || from === screen || frame === null) return;
+    if (!frame.contains(frame.ownerDocument.activeElement)) frame.focus({ preventScroll: true });
+  }, [screen]);
 
   // Doc 13 §7: the pad's dead-end when the link dies mid-day.
   if (dead) {
@@ -727,11 +792,158 @@ export function DeviceScorePad({
   // the row's anchor (`ph-no-capture`, spec 2026-11-25 §5.5). Null on the server; the row draws nothing before hydration either way.
   const origin = clientOrigin();
 
+  // The phone's full-screen frame, from Start to the result. Not for a court screen's scan once the match is decided: that link dies
+  // with the result, so there is no Undo to keep a pad for.
+  // Nor once the pad has crashed: the frame's bar went with it, so today's page is back, with the way to reload in it.
+  const framed = phoneSport && canAct && scoring && home !== null && away !== null && !(tvScan && decided) && !padCrashed;
+  const inFrame = framed && phoneMode === "phone";
+  const over = decided || live.status === "abandoned";
+  const atStart = inFrame && (!started || pad.place === "start");
+  // The server cannot know the width, so a phone gets today's page first. It is kept out of sight until the width is known.
+  const sizing = framed && phoneMode === "unknown";
+
+  // What both layouts show, each in its own place. Nothing here is on screen twice.
+  const rulesBanner = chromeRules !== null && chromeRulesShown && (
+    <RulesChangedBanner formatLine={chromeRules.formatLine} onDismiss={() => setChromeRulesShown(false)} />
+  );
+  // Not once the link can neither score nor correct: view-only, or a screen's scan on a decided match (it dies with the result).
+  // `orScan` off: the phone holding this pad is the phone that would scan.
+  const openInApp = canAct && !(tvScan && decided) && appCanScoreStage(stageKind) && (
+    <OpenInAppRow href={origin === null ? null : scoreAppLink(origin, token)} orScan={false} />
+  );
+  const timeCall = timeOffer !== null && home && away && (
+    <TimeCallControl
+      offer={timeOffer}
+      homeName={entrantDisplayName(home)}
+      awayName={entrantDisplayName(away)}
+      roundMinutes={roundMinutes}
+      busy={busy || padSyncing}
+      onCall={() => send(TIME_CALLED_EVENT, {})}
+    />
+  );
+  const voidLast = (className: string) =>
+    lastVoidable && (
+      <button
+        type="button"
+        data-testid="device-void-mine"
+        disabled={busy || padSyncing}
+        onClick={() => send("core.void", { event_id: lastVoidable.id })}
+        className={className}
+        title={msg("score.voidLastTitle", { type: entryWords(lastVoidable, home, away, msg), seq: lastVoidable.seq })}
+      >
+        <span aria-hidden className="text-base leading-none">⟲</span>
+        {msg(voidsScreenEntry ? "device.undoScreen" : "device.undoMine")}
+      </button>
+    );
+  /** On the phone pad, under the place. The code is the one on the printed sheet, which a quick match has none of. */
+  const phoneFacts = (day: boolean) =>
+    matchFacts(
+      [
+        ["device.scan.court", fixture.court_label],
+        ["device.scan.time", fixture.scheduled_label],
+        ["device.scan.match", quickMatch ? null : fixture.match_ref],
+      ],
+      rulesLine,
+      msg,
+      day,
+    );
+  /** On a wide screen, on the card before the Start. */
+  const wideFacts = (label: string, ink: string) => (
+    <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+      {fixture.court_label && (
+        <>
+          <dt className={label}>{msg("device.scan.court")}</dt>
+          <dd className={`min-w-0 truncate ${ink}`}>{fixture.court_label}</dd>
+        </>
+      )}
+      {fixture.scheduled_label && (
+        <>
+          <dt className={label}>{msg("device.scan.time")}</dt>
+          <dd className={`min-w-0 truncate ${ink}`}>{fixture.scheduled_label}</dd>
+        </>
+      )}
+      <dt className={label}>{msg("device.scan.match")}</dt>
+      {/* The board's code ("GF·1") is what the umpire checks against
+          the printed sheet, so it never shrinks and the division before
+          it truncates. As one truncating line the code was the first
+          thing cut at 320 ("Scan Cup … Open Ch…", review round 3).
+          `whitespace-pre` keeps the code's leading space, which a flex
+          item would otherwise drop. */}
+      <dd className={`flex min-w-0 ${ink}`}>
+        <span className="min-w-0 truncate">{fixture.division_name}</span>
+        {fixture.match_ref ? (
+          <span data-testid="scan-confirm-match-code" className="shrink-0 whitespace-pre">
+            {` · ${fixture.match_ref}`}
+          </span>
+        ) : null}
+      </dd>
+    </dl>
+  );
+
+  // The phone frame's own parts. The pad's Undo takes back what this scorer recorded on this phone. It never takes back the Start, and
+  // it does not know what the same link recorded on another phone, so those two are offered above its activity, by name.
+  const padUndoes = started && lastVoidable !== undefined && isVoidableEventType(lastVoidable.type) && (voidsScreenEntry || rememberedHere.includes(lastVoidable.id));
+  const phoneVoid = (className: string) =>
+    lastVoidable &&
+    !padUndoes && (
+      <div className="flex min-w-0 flex-col gap-1">
+        {voidLast(`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border-2 px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${className}`)}
+        <p data-testid="device-void-which" className="break-words text-sm">
+          {msg("device.undoWhich", { seq: lastVoidable.seq, entry: entryWords(lastVoidable, home, away, msg) })}
+        </p>
+      </div>
+    );
+  const phoneNotice =
+    error !== null || rulesBanner !== false ? (
+      <div className="flex flex-col gap-2">
+        {rulesBanner}
+        {error !== null && (
+          <p role="alert" className="break-words rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            {error}
+          </p>
+        )}
+      </div>
+    ) : null;
+  const sideNames = home && away ? { [home.id]: entrantDisplayName(home), [away.id]: entrantDisplayName(away) } : {};
+  /** Before the match starts, and where the pad's Back leads after that. A scoring link has nothing behind it but a quick match's page. */
+  const startScreen = (unsent: string | null) => (
+    <PhoneStart
+      onBack={quickMatchExit}
+      stage={!started ? "before" : over ? "over" : "live"}
+      result={over ? (outcomeText(msg, live.outcome, sideNames, stageKind) ?? scoreStatusLabel(msg, live.status)) : null}
+      onEnter={pad.toPad}
+      unsent={unsent}
+      sportKey={sport.key}
+      place={fixture.place ?? []}
+      card={
+        <div className="flex min-w-0 flex-col gap-4">
+          {phoneFacts(false)}
+          {!started && <p className="pad-ink-80 text-sm">{msg("device.scan.confirmHint")}</p>}
+          {!started && phoneVoid("border-amber-500/40 bg-amber-500/10 text-amber-300 active:bg-amber-500/20")}
+          {fixture.public_href && (
+            // A tab of its own, and no referrer: this page's address holds the link's secret.
+            <a href={fixture.public_href} target="_blank" rel="noopener noreferrer" data-role="phone-public-page" className="inline-flex min-h-11 items-center self-start text-base text-phone-ink-2 underline underline-offset-4">
+              {msg("news.viewPublic")}
+            </a>
+          )}
+          {openInApp}
+        </div>
+      }
+      notice={phoneNotice}
+      home={{ id: home!.id, name: entrantDisplayName(home!) }}
+      away={{ id: away!.id, name: entrantDisplayName(away!) }}
+      start={start}
+      busy={busy || padSyncing}
+      msg={msg}
+    />
+  );
+
   return (
-    <div className="space-y-4">
+    <div ref={frameRef} {...(inFrame ? { tabIndex: -1 } : {})} className={`space-y-4${sizing ? " max-md:invisible" : ""}${inFrame ? " outline-none" : ""}`}>
+      {inFrame && !started && startScreen(null)}
       {/* LED-scoreboard header: the one glowing thing on the dark court.
           Accent keel + org logo carry the club branding (--ps-* chain). */}
-      <header className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-[0_0_40px_-12px_rgba(16,185,129,0.25)]">
+      {!inFrame && <header className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-[0_0_40px_-12px_rgba(16,185,129,0.25)]">
         <div aria-hidden className="h-0.5 bg-accent" />
         <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-4 py-2">
           <p className="flex min-w-0 items-center gap-2 truncate text-[11px] uppercase tracking-widest text-slate-400">
@@ -868,11 +1080,9 @@ export function DeviceScorePad({
               `officialLabelKey`), never the engine's English `scorerLabel`. */}
           {msg("device.courtsideFooter", { scorer: msg(officialLabelKey(sport.key)).toLowerCase() })}
         </p>
-      </header>
+      </header>}
 
-      {/* Not once the link can neither score nor correct: view-only, or a screen's scan on a decided match (it dies with the result).
-          `orScan` off: the phone holding this pad is the phone that would scan. */}
-      {canAct && !(tvScan && decided) && appCanScoreStage(stageKind) && <OpenInAppRow href={origin === null ? null : scoreAppLink(origin, token)} orScan={false} />}
+      {!inFrame && openInApp}
 
       {shownViewOnly !== null && (
         <p
@@ -898,7 +1108,7 @@ export function DeviceScorePad({
         </button>
       )}
 
-      {error && (
+      {!inFrame && error && (
         <p className="rounded-md border border-red-900/50 bg-red-950/60 px-3 py-2 text-sm text-red-300">
           {error}
         </p>
@@ -908,38 +1118,10 @@ export function DeviceScorePad({
           shows WHICH match before anything can be scored, so an umpire at the
           wrong court finds out before the first tap. Start lives here, and
           the inner pad mounts only once the match is started. */}
-      {confirming && (
+      {!inFrame && confirming && (
         <section data-testid="scan-confirm" className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
           <h2 className="text-sm font-semibold text-slate-100">{msg("device.scan.confirmTitle")}</h2>
-          <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
-            {fixture.court_label && (
-              <>
-                <dt className="text-slate-400">{msg("device.scan.court")}</dt>
-                <dd className="min-w-0 truncate text-slate-100">{fixture.court_label}</dd>
-              </>
-            )}
-            {fixture.scheduled_label && (
-              <>
-                <dt className="text-slate-400">{msg("device.scan.time")}</dt>
-                <dd className="min-w-0 truncate text-slate-100">{fixture.scheduled_label}</dd>
-              </>
-            )}
-            <dt className="text-slate-400">{msg("device.scan.match")}</dt>
-            {/* The board's code ("GF·1") is what the umpire checks against
-                the printed sheet, so it never shrinks and the division before
-                it truncates. As one truncating line the code was the first
-                thing cut at 320 ("Scan Cup … Open Ch…", review round 3).
-                `whitespace-pre` keeps the code's leading space, which a flex
-                item would otherwise drop. */}
-            <dd className="flex min-w-0 text-slate-100">
-              <span className="min-w-0 truncate">{fixture.division_name}</span>
-              {fixture.match_ref ? (
-                <span data-testid="scan-confirm-match-code" className="shrink-0 whitespace-pre">
-                  {` · ${fixture.match_ref}`}
-                </span>
-              ) : null}
-            </dd>
-          </dl>
+          {wideFacts("text-slate-400", "text-slate-100")}
           <p className="mt-3 break-words text-base font-semibold text-slate-100">
             {entrantDisplayName(home!)}{" "}
             <span className="text-[10px] uppercase tracking-widest text-slate-400">{msg("schedule.vs")}</span>{" "}
@@ -949,11 +1131,7 @@ export function DeviceScorePad({
           {/* W2c Task 15 fix round 1 (I-1): a correction before kickoff refuses this Start too, and its refusal line
            *  asks the scorer to check the format — which this card does not otherwise show. The same banner as the
            *  started pad's, above the Start it asks them to retake; once the match starts it moves with the pad. */}
-          {chromeRules !== null && chromeRulesShown && (
-            <div className="mt-3">
-              <RulesChangedBanner formatLine={chromeRules.formatLine} onDismiss={() => setChromeRulesShown(false)} />
-            </div>
-          )}
+          {rulesBanner && <div className="mt-3">{rulesBanner}</div>}
           {/* S2-7 (TN-TS-1): a tennis Start asks "Who serves first?" in place of the button, then sends the toss first. */}
           {start.asking ? (
             <div className="mt-4">
@@ -979,19 +1157,9 @@ export function DeviceScorePad({
       )}
 
       {/* A screen's scan dies with the result (task 10 re-review): once decided its undo could only meet the dead link. */}
-      {canAct && scoring && home && away && lastVoidable && !(tvScan && decided) && (
+      {!inFrame && canAct && scoring && home && away && lastVoidable && !(tvScan && decided) && (
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            data-testid="device-void-mine"
-            disabled={busy || padSyncing}
-            onClick={() => send("core.void", { event_id: lastVoidable.id })}
-            className="flex h-12 items-center justify-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-6 text-sm font-semibold text-amber-300 transition hover:border-amber-400/60 hover:bg-amber-500/20 active:scale-[0.98] disabled:opacity-50"
-            title={msg("score.voidLastTitle", { type: entryWords(lastVoidable, home, away, msg), seq: lastVoidable.seq })}
-          >
-            <span aria-hidden className="text-base leading-none">⟲</span>
-            {msg(voidsScreenEntry ? "device.undoScreen" : "device.undoMine")}
-          </button>
+          {voidLast("flex h-12 items-center justify-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-6 text-sm font-semibold text-amber-300 transition hover:border-amber-400/60 hover:bg-amber-500/20 active:scale-[0.98] disabled:opacity-50")}
           {voidWhich !== null && (
             <p data-testid="device-void-which" className="w-full break-words text-sm text-slate-400">
               {voidWhich}
@@ -1009,16 +1177,14 @@ export function DeviceScorePad({
           narrower `!decided`): a decided fixture keeps the pad mounted iff
           its own `padSpec(cfg)` declares a post-phase panel, the same
           predicate `fixture-console.tsx` shares. */}
-      {canAct && started && scorePadV2 && scoring && shouldMountPad({ decided, padSpec: padSpecForMount }) && home && away && (
-        <section className="card p-4">
+      {canAct && started && scorePadV2 && scoring && shouldMountPad({ decided, padSpec: padSpecForMount, keepOnPhone: inFrame }) && home && away && (
+        // In the phone frame the section draws nothing of its own. It stays, with the pad at its one place in it, so going from one
+        // layout to the other keeps the pad and its queue.
+        <section className={inFrame ? "contents" : "card p-4"}>
           {/* W2c Task 15: this chrome's own write was refused for a correction — the same banner the pad shows for its
            *  taps, above the pad. Once the pad reloads on its own, its banner speaks instead. */}
-          {chromeRules !== null && chromeRulesShown && (
-            <div className="mb-3">
-              <RulesChangedBanner formatLine={chromeRules.formatLine} onDismiss={() => setChromeRulesShown(false)} />
-            </div>
-          )}
-          <ScoringErrorBoundary>
+          {!inFrame && rulesBanner && <div className="mb-3">{rulesBanner}</div>}
+          <ScoringErrorBoundary onCrash={() => setPadCrashed(true)}>
             <ScorePad
               fixtureId={fixture.id}
               divisionId={scorePadV2.divisionId}
@@ -1046,25 +1212,45 @@ export function DeviceScorePad({
               screenEntryIds={screenEntryIds}
               onEvents={handlePadEvents}
               onTerminalRefusal={enterCarriedForward}
+              phone={
+                framed
+                  ? {
+                      open: !atStart,
+                      onBack: pad.toStart,
+                      closed: atStart ? startScreen : undefined,
+                      details: (
+                        <div className="flex min-w-0 flex-col gap-3 text-slate-700">
+                          {phoneNotice}
+                          <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                            {matchPlace(fixture.place ?? [], true)}
+                            {phoneFacts(true)}
+                          </div>
+                          {timeCall}
+                          {openInApp}
+                        </div>
+                      ),
+                      // The notice here too: it is where a refused take-back says so.
+                      activityTop: (
+                        <div className="flex min-w-0 flex-col gap-3 text-slate-700 empty:hidden">
+                          {phoneNotice}
+                          {phoneVoid("border-amber-300 bg-amber-50 text-amber-900 active:bg-amber-100")}
+                        </div>
+                      ),
+                    }
+                  : undefined
+              }
             />
           </ScoringErrorBoundary>
         </section>
       )}
 
-      {timeOffer !== null && home && away && (
+      {!inFrame && timeCall && (
         <section className="card p-4" data-role="device-time-call">
-          <TimeCallControl
-            offer={timeOffer}
-            homeName={entrantDisplayName(home)}
-            awayName={entrantDisplayName(away)}
-            roundMinutes={roundMinutes}
-            busy={busy || padSyncing}
-            onCall={() => send(TIME_CALLED_EVENT, {})}
-          />
+          {timeCall}
         </section>
       )}
 
-      {canAct && decided && scoring && (
+      {!inFrame && canAct && decided && scoring && (
         <p className="rounded-md border border-emerald-900/50 bg-emerald-950/60 px-3 py-2 text-sm text-emerald-300">
           {msg(decidedKey(quickMatch, tvScan, voidsScreenEntry))}
         </p>

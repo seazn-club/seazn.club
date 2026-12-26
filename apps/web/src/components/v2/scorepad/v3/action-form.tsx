@@ -174,6 +174,7 @@ function renderField(
           <div
             role={caption ? "group" : undefined}
             aria-labelledby={caption ? captionId : undefined}
+            data-role="sheet-options"
             className="flex flex-wrap gap-2"
           >
             {field.values.map((v) => {
@@ -432,7 +433,7 @@ function renderAttributionRow(
               {group.heading && (
                 <span className="mb-1 block text-xs font-medium text-slate-500">{group.heading}</span>
               )}
-              <div className="flex flex-wrap gap-2">
+              <div data-role="sheet-options" className="flex flex-wrap gap-2">
                 {group.options.map((opt) => {
                   const pressed = value === opt.value;
                   return (
@@ -539,7 +540,7 @@ function renderActionRow(params: {
 
   const validity = checkActionValidity(action, values);
   return (
-    <div key={action.type} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div key={action.type} data-role="sheet-card" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <p className="mk-eyebrow px-4 pt-3 text-slate-600">{label}</p>
       <div className="space-y-3 px-4 py-3">
         {action.fields.map((field) =>
@@ -567,6 +568,7 @@ function renderActionRow(params: {
       <div className="flex gap-2 px-4 pb-3">
         <button
           type="button"
+          data-role="sheet-quiet"
           onClick={onCancel}
           style={{ minHeight: 44 }}
           className="min-w-0 flex-1 shrink-0 break-words rounded-full border border-dashed border-slate-300 bg-transparent px-4 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
@@ -575,6 +577,7 @@ function renderActionRow(params: {
         </button>
         <button
           type="button"
+          data-role="sheet-confirm"
           onClick={onConfirm}
           disabled={!validity.ok || submitting}
           style={{ minHeight: 44 }}
@@ -654,7 +657,7 @@ export function ActionFormList({ actions, t, submittingType, onSubmit, squads, l
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div data-role="action-list" className="flex flex-col gap-2">
       {actions.map((action) =>
         renderActionRow({
           action,

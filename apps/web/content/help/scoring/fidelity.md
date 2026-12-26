@@ -5,7 +5,7 @@ order: 11
 related: scoring/attribution, scoring/basics, scoring/lineups
 ---
 
-Every pad has a **Recording** chip above the scoring actions. It shows the level you are on in words. Tap it and a sheet lists the four levels, each with the number of actions the pad gives you at that level, so you can see what a level buys before you pick it.
+Every pad has a **Recording** chip above the scoring actions. On a phone, cricket and badminton keep it in **Match details** instead: press the **i** at the top right of the pad. The chip shows the level you are on in words. Tap it and a sheet lists the four levels, each with the number of actions the pad gives you at that level, so you can see what a level buys before you pick it.
 
 ![The Recording sheet on a football pad: Result only 3 actions, Key moments 3, Full timeline 11, Every detail 12 with a tick](/help/scoring/recording-sheet.webp "The Recording sheet on a football pad with a lineup saved. Every detail is the level in use.")
 

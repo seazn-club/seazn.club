@@ -144,6 +144,25 @@ export const EVENTS = {
   /** Online Chess credits: a paid, unfrozen package was refunded in full - a division delete or a competition
    *  delete. One event per package. Same properties as `ONLINE_CHESS_PACKAGE_BOUGHT`. */
   ONLINE_CHESS_PACKAGE_REFUNDED: "online_chess_package_refunded",
+  /** The scoring pad (client, `v3/pad-events.ts`, as are the two below): it came on the screen, once per match per page load, whatever is
+   *  re-rendered or turned on its side. Carries { sport_key, layout: "phone" | "standard", surface: "courtside" | "console" }, and for the
+   *  phone layout { height: "under_748" | "748_809" | "810_up" }, the height the board gets in px. "courtside" is a device link,
+   *  "console" the match page of a signed-in scorer. None of the three carries a name, a score, an id, a link or its token, and none is
+   *  sent before the visitor accepts cookies: this one then goes at the Accept, what was done before it never.
+   *  READ "courtside" AS A SMALL SAMPLE: /score/<token> shows no cookie banner (`isScorePad`, components/cookie-consent.tsx), so it comes
+   *  only from a browser that accepted on another page of the site. A phone that has only ever scanned the code sends none of the three. */
+  SCORING_PAD_OPENED: "scoring_pad_opened",
+  /** The first entry this page load recorded in that match, once: when the pad has taken it, so not for a refused tap, a take-back, a
+   *  match clock, or an entry still queued from before a reload. Carries { sport_key, layout, surface }. */
+  SCORING_PAD_FIRST_ENTRY: "scoring_pad_first_entry",
+  /** A control of the pad other than a score key was used. Carries { sport_key, layout, surface, action }: "undo" (an entry taken back with
+   *  the pad's own controls), and from the phone layout only "players_opened", "more_opened", "details_opened" and "activity_opened" (the two
+   *  buttons of its bar), "bowler_picked" (before the over's first ball) and
+   *  "bowler_changed" (mid-over, when it is recorded). The two for the bowler carry { from: "more" | "players" } as well; the
+   *  answer to the pad's own question at a new over is not sent. Never one event a ball. DO NOT COMPARE "undo" BETWEEN THE LAYOUTS:
+   *  the page has Undo buttons of its own, not counted. Around the standard pad they are always there; on a phone only its activity
+   *  has one, for the Start and for an entry made on another phone. */
+  SCORING_PAD_ACTION: "scoring_pad_action",
 } as const;
 
 export type AnalyticsEvent = (typeof EVENTS)[keyof typeof EVENTS];

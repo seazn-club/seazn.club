@@ -161,3 +161,9 @@ export function resolvePad(key: string, t: TFn): SkinDefV3 {
   if (factory) return factory(t);
   throw new Error(`resolvePad: "${key}" has no pad lane (not in V3_SKINS)`);
 }
+
+/** Does this sport have the full-screen phone layout? `false` for a sport with no pad. The board is asked for its presence
+ *  only, so the words it would use do not matter. */
+export function hasPhoneBoard(key: string): boolean {
+  return V3_SKINS[key]?.((word) => word).phoneBoard !== undefined;
+}

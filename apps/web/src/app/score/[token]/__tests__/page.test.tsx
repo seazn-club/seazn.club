@@ -15,7 +15,8 @@ import { sql } from "@/lib/db";
 import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants, getEntrant } from "@/server/usecases/entrants";
-import { getFixtureState, getLineup, listEvents, loadFixturePadCfg, putLineup } from "@/server/usecases/fixtures";
+import { getFixtureRules, getFixtureState, getLineup, listEvents, loadFixturePadCfg, putLineup } from "@/server/usecases/fixtures";
+import { matchPlaceOf } from "@/server/usecases/match-place";
 import { createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { startDivision } from "@/server/usecases/schedule";
 import { createDeviceLink, ensureDeviceLink } from "@/server/usecases/device-links";
@@ -46,7 +47,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { timeCallAdmitted } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
 import { scoreEvent } from "@/server/usecases/scoring";
+import { writeFixtureRulesOverride } from "@/server/usecases/fixture-rules";
+import enPublic from "@/dictionaries/en/public.json";
+import frPublic from "@/dictionaries/fr/public.json";
 import { fixturesOf as americanoFixturesOf, truthRig } from "@/server/usecases/__tests__/_americano-truth-rig";
+import { routes } from "@/lib/routes";
 import ScorePadPage from "../page";
 
 /** The viewer's dictionary as a lookup, the way the page renders with it. */
@@ -117,6 +122,11 @@ vi.mock("@/server/usecases/entrants", async (importOriginal) => {
   return { ...real, getEntrant: vi.fn(real.getEntrant) };
 });
 
+vi.mock("@/server/usecases/match-place", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/server/usecases/match-place")>();
+  return { ...real, matchPlaceOf: vi.fn(real.matchPlaceOf) };
+});
+
 // Every mint seals now (scorer sheets §4.1). A throwaway key of this file's own,
 // never the developer's .env.local one: CI's unit job has no DEVICE_LINK_KEK at
 // all. Never printed; restored in afterAll.
@@ -148,7 +158,10 @@ function find(node: ReactNode, type: unknown): ReactElement | null {
  *  "scorable" is the point, and since the owner fix of 2026-09-24 an unstarted
  *  division's scan opens on "Not started yet", not the pad. `start: false`
  *  leaves it drawn but unstarted, the way a sheet printed early finds it. */
-async function seedScorableFixture({ start = true }: { start?: boolean } = {}): Promise<{
+async function seedScorableFixture({ start = true, sport = { key: "generic", variant: "score", config: GENERIC_CONFIG } }: {
+  start?: boolean;
+  sport?: { key: string; variant: string; config: Record<string, unknown> };
+} = {}): Promise<{
   auth: Awaited<ReturnType<typeof seedOrg>>["auth"];
   courtId: string;
   fixtureId: string;
@@ -165,9 +178,9 @@ async function seedScorableFixture({ start = true }: { start?: boolean } = {}): 
   const div = await createDivision(auth, comp.id, {
     name: "Open",
     slug: "open",
-    sport_key: "generic",
-    variant_key: "score",
-    config: GENERIC_CONFIG,
+    sport_key: sport.key,
+    variant_key: sport.variant,
+    config: sport.config,
   });
   await createEntrants(
     auth,
@@ -528,7 +541,30 @@ describe.skipIf(!HAS_DB)("ScorePadPage screens (scorer sheets §4.5)", () => {
     // …and its scorebug keeps the round number, as the board does.
     expect(leagueBoard.label(fixtureId), "precondition: the board codes no league round").toBeUndefined();
     expect((p.fixture as { round_label?: string }).round_label).toBe(leagueBoard.roundN(fixtureId));
+    // The phone pad's start screen says it in words.
+    expect((p.fixture as { place?: string[] }).place!.join("\n")).toContain(leagueBoard.roundN(fixtureId));
     expect(p.fixture.scheduled_label).toContain("22:30");
+    // Its words cannot be read: the two names the page has anyway.
+    vi.mocked(matchPlaceOf).mockRejectedValueOnce(new Error("no answer"));
+    const { fixture } = find(await ScorePadPage({ params: Promise.resolve({ token: secret }) }), DeviceScorePad)!.props as { fixture: { place: string[]; competition_name: string; division_name: string } };
+    expect(fixture.place).toEqual([fixture.competition_name, fixture.division_name]);
+  });
+
+  it("the phone's start screen is given the match's public page, but not of a private competition", async () => {
+    const { auth, fixtureId } = await seedScorableFixture();
+    const { secret } = await ensureDeviceLink(auth, fixtureId);
+    const [at] = await sql<{ org: string; comp_id: string; comp: string; div: string }[]>`
+      select o.slug as org, c.id as comp_id, c.slug as comp, d.slug as div
+        from fixtures f join divisions d on d.id = f.division_id join competitions c on c.id = d.competition_id join organizations o on o.id = c.org_id
+       where f.id = ${fixtureId}`;
+    const publicHref = async () => {
+      const tree = await ScorePadPage({ params: Promise.resolve({ token: secret }) });
+      return (find(tree, DeviceScorePad)!.props as { fixture: { public_href?: string | null } }).fixture.public_href;
+    };
+    await sql`update competitions set visibility = 'public' where id = ${at!.comp_id}`;
+    expect(await publicHref()).toBe(routes.publicFixture(at!.org, at!.comp, at!.div, fixtureId));
+    await sql`update competitions set visibility = 'private' where id = ${at!.comp_id}`;
+    expect(await publicHref()).toBeNull();
   });
 
   it("Confirm names a knockout match by the board's round code, never 'R1·1' (owner ruling 2026-09-24)", async () => {
@@ -981,6 +1017,35 @@ describe.skipIf(!HAS_DB)("ScorePadPage: a timed americano court (W7a app PR B Ta
     const html = renderToStaticMarkup(tree as never);
     expect(html).toContain('data-testid="pad-time-call"');
     expect(html).toMatch(new RegExp(`data-testid="pad-round-length"[^>]*>${lookupFor(en)("pad.timeCall.roundLength", { minutes: 15 })}<`));
+  });
+});
+
+// The phone pad says the match's rules before the Start, so the page brings them, as GET /rules says them after a correction. Badminton: it
+// has a phone pad, and its numbers are in the engine's own variant.
+describe.skipIf(!HAS_DB)("ScorePadPage: the match's rules in words", () => {
+  it("the rules in force, in the viewer's language: the division's, then this match's own, each the line GET /rules answers", async () => {
+    const badminton = builtinModules.find((m) => m.key === "badminton")!;
+    const config = badminton.configSchema.parse(badminton.variants.short) as { bestOf: number; setTo: number; cap: number };
+    const { auth, fixtureId } = await seedScorableFixture({ sport: { key: "badminton", variant: "short", config } });
+    const { secret } = await ensureDeviceLink(auth, fixtureId);
+    const own = config.bestOf === 5 ? 3 : 5;
+    let checked = 0;
+    try {
+      for (const n of [config.bestOf, own]) {
+        if (n === own) await writeFixtureRulesOverride(auth, [fixtureId], { bestOf: own });
+        for (const [lang, dict] of [["en", enPublic], ["fr", frPublic]] as const) {
+          locale.value = lang;
+          const pad = find(await ScorePadPage({ params: Promise.resolve({ token: secret }) }), DeviceScorePad);
+          const line = (pad!.props as { formatLine?: string | null }).formatLine;
+          expect(line, `${lang}, best of ${n}`).toBe(tRuntime(dict, "format.rules.bestOfPointsCap", { n, points: config.setTo, cap: config.cap }));
+          expect(line).toBe((await getFixtureRules(auth, fixtureId, dict)).format_line);
+          checked++;
+        }
+      }
+    } finally {
+      locale.value = "en";
+    }
+    expect(checked).toBe(4);
   });
 });
 

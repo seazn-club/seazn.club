@@ -13,9 +13,10 @@
 // sport soft-commits is the skin's dock, not this seam.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MouseEvent, ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { defaultLineupPair } from "@seazn/engine/testkit";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
-import { QuickMatchBackLink, leaveForHome } from "@/components/v2/quick-match-back-link";
+import { QuickMatchBackLink, QuickMatchExit, leaveForHome, useQuickMatchExit } from "@/components/v2/quick-match-back-link";
 import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { drainForNavigation, flushMountedPads, PAD_FLUSH_CAP_MS, registerPadFlush } from "@/components/v2/scorepad/pad-flush";
 import type { AppendCallResult, AppendEventBody } from "@/components/v2/scorepad/pipeline";
@@ -365,5 +366,30 @@ describe("pad-flush: the registry and one pad's drain", () => {
     expect(Date.now() - start).toBeLessThan(2_000);
     expect(drains, "it kept trying until the deadline").toBeGreaterThan(1);
     expect(await store.list()).toHaveLength(1);
+  });
+});
+
+describe("the way back of the full-screen phone pad, which covers the link", () => {
+  it("sends what the pads hold and then goes home, as the link does; outside a quick match there is none", async () => {
+    let exit: (() => void) | null = null;
+    function Pad() {
+      exit = useQuickMatchExit();
+      return null;
+    }
+    renderToStaticMarkup(<Pad />);
+    expect(exit).toBeNull();
+
+    const html = renderToStaticMarkup(<QuickMatchExit href={HREF}><Pad /></QuickMatchExit>);
+    expect(html, "the address is painted nowhere").toBe("");
+    const order: string[] = [];
+    vi.stubGlobal("window", { location: { assign: (href: string) => order.push(href) } });
+    const unregister = registerPadFlush(async () => void order.push("sent"));
+    try {
+      exit!();
+      await vi.waitFor(() => expect(order).toEqual(["sent", HREF]));
+    } finally {
+      unregister();
+      vi.unstubAllGlobals();
+    }
   });
 });

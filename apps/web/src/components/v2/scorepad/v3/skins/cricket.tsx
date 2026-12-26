@@ -111,6 +111,7 @@ import {
   type StripItem,
   type TileSpec,
 } from "../types";
+import { cricketPhoneBoard } from "./cricket-phone";
 
 // ---------------------------------------------------------------------------
 // Closed vocabularies: the engine's (`cricketPadRules`, @seazn/engine/pad).
@@ -120,9 +121,9 @@ import {
 // back. The skin keeps only presentation: labels, tile weight, dock presets.
 // ---------------------------------------------------------------------------
 
-const BALL_EVENT_TYPES = new Set(["cricket.ball", "cricket.superover.ball"]);
+export const BALL_EVENT_TYPES = new Set(["cricket.ball", "cricket.superover.ball"]);
 /** S2-4 Task 8 (CK-BC-1, ruling 278): the mid-over bowler change, offered in More (ruling 84). */
-const BOWLER_CHANGE = "cricket.bowler.change";
+export const BOWLER_CHANGE = "cricket.bowler.change";
 
 // ---------------------------------------------------------------------------
 // Defensive shape probes — `view.cfg`/`view.state` are `unknown` by
@@ -159,6 +160,11 @@ interface CricketFineShape {
    *  this shape until this fix; see `resolvePeople`'s own doc for why. */
   prevOverBowler?: string | null;
   bowlerBalls?: Record<string, number>;
+  /** The other figures `FineInnings` keeps per person, shown on the phone pad's board (`cricket-phone.ts`). */
+  batterRuns?: Record<string, number>;
+  batterBalls?: Record<string, number>;
+  bowlerRuns?: Record<string, number>;
+  bowlerWickets?: Record<string, number>;
   /** R3.5 F1 (review finding, BLOCKER) — mirrors the engine's own
    *  `FineInnings.dismissed` (cricket.ts:413). Needed by `resolvePeople`'s
    *  super-over crease default: the ONE ground, alongside `superOver.
@@ -189,6 +195,8 @@ interface CricketInningsShape {
   runs?: number;
   wickets?: number;
   legalBalls?: number;
+  /** The innings' own quota of legal balls, moved by a revision; null when it has none (`InningsState.ballsLimit`). */
+  ballsLimit?: number | null;
   closed?: boolean;
   fine?: CricketFineShape | null;
   /** R2c / C3 — the per-side review ledger the engine's own `reviewsRemaining`
@@ -239,15 +247,20 @@ interface CricketStateShape {
    *  addition here already follows. */
   battingFirst?: "home" | "away";
   followOnEnforced?: boolean;
+  /** Read by the phone pad only (`cricket-phone.ts`): the balls the next innings of the match will have (null when it has no
+   *  limit), and, once the match is decided, its outcome with the entrant ids that name its winner. */
+  quota?: number | null;
+  outcome?: unknown;
+  entrants?: { home: string; away: string };
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
-function asCfg(cfg: unknown): CricketCfgShape {
+export function asCfg(cfg: unknown): CricketCfgShape {
   return asRecord(cfg) as CricketCfgShape;
 }
-function asState(state: unknown): CricketStateShape {
+export function asState(state: unknown): CricketStateShape {
   return asRecord(state) as CricketStateShape;
 }
 
@@ -553,7 +566,7 @@ export function dueBattingSide(state: CricketStateShape, cfg: CricketCfgShape): 
  * the one place that DOES tell the two `null`-producing cases apart, and
  * every caller needing that distinction reads it separately.
  */
-function scoringInnings(state: CricketStateShape, cfg: CricketCfgShape): CricketInningsShape | null {
+export function scoringInnings(state: CricketStateShape, cfg: CricketCfgShape): CricketInningsShape | null {
   return dueBattingSide(state, cfg) !== null ? null : currentInnings(state);
 }
 
@@ -869,11 +882,10 @@ function ballOutcomeSymbol(payload: Record<string, unknown>): string {
   if (payload.wicket) return "W";
   const runs = payload.runs as { bat?: number; extras?: { kind?: string; runs?: number } } | undefined;
   const extras = runs?.extras;
-  if (extras?.kind === "wide") return extras.runs && extras.runs > 1 ? `wd${extras.runs}` : "wd";
-  if (extras?.kind === "noball") {
-    const bat = runs?.bat ?? 0;
-    return bat > 0 ? `nb${bat}` : "nb";
-  }
+  // The runs of a wide or a no-ball are its own (the engine's) and the ones run. "+2" is two run; "nb2" is two off the bat.
+  const run = (own: number) => ((extras?.runs ?? own) > own ? `+${extras!.runs! - own}` : "");
+  if (extras?.kind === "wide") return `wd${run(cricketPadRules.wideDefaultRuns)}`;
+  if (extras?.kind === "noball") return `nb${runs?.bat || ""}${run(cricketPadRules.noBallDefaultRuns)}`;
   if (extras?.kind === "bye") return `b${extras.runs ?? 1}`;
   if (extras?.kind === "legbye") return `lb${extras.runs ?? 1}`;
   const boundary = payload.boundary;
@@ -1533,7 +1545,7 @@ export function buildTiles(view: PadHostView, t: TFn = (key) => key): TileSpec[]
   // the CLOSED main innings underneath a super over; now that it correctly
   // reads the super over itself (open, or between pairs), that coincidence
   // is gone and the engine phase has to be checked directly.
-  const superOverTile = (spec: TileSpec): TileSpec => (state.phase === "super_over" ? { ...spec, disabled: true } : spec);
+  const superOverTile = (spec: TileSpec): TileSpec => (state.phase === "super_over" ? { ...spec, disabled: true, offForLong: true } : spec);
 
   const tiles: TileSpec[] = [
     { id: "toss", label: "pad.cricket.action.toss", kind: "primary", phases: ["pre"], action: { sheet: "toss" } },
@@ -3075,6 +3087,8 @@ export function cricketSkinV3(t: TFn): SkinDefV3<PadHostView> {
     dock: (eventType, _view, payload) => buildDock(eventType, t, payload),
     context: (view) => buildContext(view, t),
     sheets: (view) => buildSheets(view, t),
+    phoneBoard: cricketPhoneBoard,
+    phoneCounts: { bowler: "bowler_picked", [BOWLER_CHANGE]: "bowler_changed" },
     // R3.5 F2 (review finding, BLOCKER) — closes the gap that let the More
     // sheet re-offer review/retire/inningsClose/declare/overSummary as
     // dead-end taps during a super over (this function's own doc, above).

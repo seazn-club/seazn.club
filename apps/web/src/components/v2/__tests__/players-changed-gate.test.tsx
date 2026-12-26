@@ -2,6 +2,10 @@
 // the notice stays until the scorer dismisses it, the screen mounted afresh cannot clear it, and nothing the scorer entered is lost without being said.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Fragment, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NoticeOverPad, OVER_PAD } from "@/components/v2/scorepad/v3/phone/cover-page";
+import { refreshIsDone, refreshIsOwed } from "@/components/v2/scorepad/v3/phone/held-refresh";
+import { PhoneShell } from "@/components/v2/scorepad/v3/phone/phone-shell";
 import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 
@@ -40,15 +44,34 @@ function mount(props = at()) {
       island.rerender(p);
     },
     says: () => (notice() === undefined ? null : textOf(propsOf(notice()!).children as ReactNode).replace("Got it", "").trim()),
+    className: () => propsOf(notice()!).className as string,
     text: () => island.text(),
     dismiss: () => (propsOf(tree().find((e) => e.type === "button")!).onClick as () => void)(),
     key: () => screen().key,
+    marked: () => OVER_PAD in propsOf(notice()!),
+    sheetsKnow: () => propsOf(tree().find((e) => e.type === NoticeOverPad)!).value,
   };
 }
 
-beforeEach(() => refresh.mockClear());
+/** The address of the page, which says whether the organiser's phone pad is open on it. */
+const addressIs = (search: string) => vi.stubGlobal("window", { location: { href: `https://test.local/f/5${search}`, search } });
+beforeEach(() => {
+  refresh.mockClear();
+  refreshIsDone("m1");
+  addressIs("");
+});
+afterEach(() => vi.unstubAllGlobals());
 
 describe("the players of an open screen changed", () => {
+  it("the names are loaded at once under the open phone pad too, and the page is then owed one more refresh for when it is back", () => {
+    for (const [search, owed] of [["", false], ["?pad=open", true]] as const) {
+      refresh.mockClear();
+      addressIs(search);
+      mount().report(false);
+      expect([refresh.mock.calls.length, refreshIsOwed("m1")], search).toEqual([1, owed]);
+    }
+  });
+
   it("says nothing on a page that opened and stayed as it was", () => {
     const g = mount();
     g.rerender(at());
@@ -89,6 +112,27 @@ describe("the players of an open screen changed", () => {
     expect(g.says(), "dismissed is dismissed").toBeNull();
     g.report(true);
     expect(g.says(), "the next lost tap of the queue is said again").toBe(LOST);
+  });
+
+  it("marks itself as over the phone pad, and tells the sheets in there while it is up", () => {
+    const g = mount();
+    expect(g.sheetsKnow()).toBe(false);
+    g.report(true);
+    expect(g.sheetsKnow()).toBe(true);
+    expect(g.marked()).toBe(true);
+    g.dismiss();
+    expect(g.sheetsKnow()).toBe(false);
+  });
+
+  it("is read over the full-screen phone pad, which covers the page the notice is on", () => {
+    const g = mount();
+    g.report(true);
+    const over = /\[:root:has\(\[data-role=phone-pad\]\)_&\]:z-(\d+)/.exec(g.className());
+    const frame = /data-role="phone-pad"[^>]*class="[^"]*\bz-(\d+)/.exec(renderToStaticMarkup(<PhoneShell onBack={null} status={null}>pad</PhoneShell>));
+    expect(Number(over?.[1])).toBeGreaterThan(Number(frame?.[1]));
+    // The bar is 48px (h-12) under the safe area, and the notice starts lower, so Back and Match stay free.
+    expect(g.className()).toContain("[:root:has([data-role=phone-pad])_&]:fixed");
+    expect(g.className()).toContain("[:root:has([data-role=phone-pad])_&]:top-[calc(env(safe-area-inset-top)+3.5rem)]");
   });
 
   it("a seat that was empty is filled without a notice, unless something the scorer entered was refused", () => {
@@ -160,7 +204,7 @@ describe("a match that is gone (I-3)", () => {
   const asked: [string, string | undefined][] = [];
   const address = (status: number | "offline") => {
     asked.length = 0;
-    vi.stubGlobal("window", { location: { href: "https://test.local/f/5" } });
+    addressIs("");
     vi.stubGlobal("fetch", (url: string, init?: { method?: string }) => {
       asked.push([url, init?.method]);
       return status === "offline" ? Promise.reject(new TypeError("offline")) : Promise.resolve(new Response(null, { status }));

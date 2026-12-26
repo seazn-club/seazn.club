@@ -43,6 +43,11 @@ export type ScanFixtureRow = {
   /** Read in THIS render, so the refresh after the organiser's start
    *  sees it (`scanScreen`'s "not started" row). */
   division_status: string;
+  /** Where the public page of the match is, and whether it has one. */
+  competition_visibility: string;
+  org_slug: string | null;
+  competition_slug: string;
+  division_slug: string;
   competition_branding: unknown;
   /** `organizations.timezone`: the clock the printed sheet uses. */
   org_tz: string | null;
@@ -60,6 +65,7 @@ export async function readScanFixture(orgId: string, fixtureId: string): Promise
              hl.slots as home_lineup, al.slots as away_lineup, d.id as division_id,
              d.sport_key, d.module_version, d.config, d.status as division_status,
              c.id as competition_id, c.name as competition_name, d.name as division_name,
+             c.visibility as competition_visibility, o.slug as org_slug, c.slug as competition_slug, d.slug as division_slug,
              c.branding as competition_branding, o.timezone as org_tz
       from fixtures f
       left join courts crt on crt.id = f.court_id

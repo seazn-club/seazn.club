@@ -16,6 +16,8 @@ A **device link** turns a phone or tablet into the scorer for exactly one match.
 
 The phone opens a card headed **Check the match before you start**, with both names. When they are the right players, the holder presses **Start match** and scores on the same pad you use.
 
+Cricket and badminton on a phone fill the screen instead, with both names, the match rules and **Start match**. Cricket then asks for the toss, the openers and the first bowler, one question at a time. See [cricket on a phone](/help/sports/cricket#on-a-phone) and [badminton on a phone](/help/sports/badminton#on-a-phone).
+
 On an Android phone the page also offers **Open in app**, which opens the same match in the Seazn Sports Mobile App. Nothing has to be installed to score in the browser. An Americano or Mexicano match has no **Open in app** button: score it in the browser.
 
 Come back to the panel later and it reads "A scoring link is live for this match until it is over", with **Show QR**, **Revoke** and **Revoke & reissue**. **Show QR** shows the same code every time, so a QR you printed on a [scorer sheet](/help/scoring/scorer-sheets) keeps working.
@@ -23,7 +25,9 @@ Come back to the panel later and it reads "A scoring link is live for this match
 ## What the holder can do
 
 - Score that one match, with the same pad, [detail levels](/help/scoring/fidelity) and [player credits](/help/scoring/attribution) you have.
-- Void the link's own entries with the pad button **Void my last entry**, until the result moves the competition on. A link cannot void an organiser's entry or one made through a different link. See [fixing a mistake](/help/scoring/corrections).
+- Void the link's own entries with the pad button **Void my last entry**, until the result moves the competition on. The phone pad for cricket and badminton also has an **Undo** key, for what was recorded on that phone. When **Undo** is greyed, because the newest entry was made on another phone with the same link or is the start of the match, press the clock at the top right, then **Void my last entry**. A link cannot void an organiser's entry or one made through a different link. See [fixing a mistake](/help/scoring/corrections).
+
+On a phone, the arrow at the top left of the cricket or badminton pad goes to the match's start screen, with **Continue scoring** and, unless the competition is private, a link to the match's public page.
 
 What the holder cannot do:
 

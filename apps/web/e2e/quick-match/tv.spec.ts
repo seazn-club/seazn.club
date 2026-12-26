@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { stageDefaultsFor } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { expectNoHorizontalScroll, TAG, withDb } from "../helpers";
+import { phoneHalf } from "../helpers/phone-pad";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 
@@ -311,7 +312,7 @@ test.describe("quick match: Show on a TV", () => {
       // The wrong winning point, tapped on the scanned phone. Its link is spent: nothing left to undo there.
       const scanner = await phone.newPage();
       await scanner.goto(path);
-      await scanner.locator('[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="home"]').click();
+      await phoneHalf(scanner, "home").click();
       await expect(scanner.getByTestId("scan-dead-link")).toBeVisible({ timeout: HOLD_MS + 30_000 });
       await expect(scanner.getByTestId("device-void-mine")).toHaveCount(0);
 

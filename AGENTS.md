@@ -288,8 +288,21 @@ Design of record:
 it before changing anything under `apps/web/src/components/v2/scorepad/v3/`
 or `fixture-console.tsx` at a phone width. Not derivable from the code:
 
-- **One DOM, branched — never a second phone tree.** Everything below
-  Tailwind `md` (768) is `max-md:*`; everything phone-only is `md:hidden`.
+- **The scoring pad has a layout of its own on phones, for a skin with
+  `phoneBoard`** (owner, 2026-12-21; today cricket only): the full-screen pad in
+  `scorepad/v3/phone/`, shown below 768 wide and from 440 high
+  (`use-phone-pad.ts`). Read
+  `docs/superpowers/specs/2026-12-21-phone-pad-app-layout-design.md` before
+  touching it. It draws the skin's own tiles, sheets and slots again, never a
+  second set of rules, and nothing under that folder names a sport. Below 768
+  the page's own pad is not there for such a skin: an e2e test opens the phone
+  pad through `e2e/helpers/phone-pad.ts`, and a resize across 768 swaps the two,
+  dropping an open sheet and any pick no ball has used. `phonePad` in
+  `e2e/v3-skin-catalog.ts` marks these skins.
+- **Everything else is one DOM, branched — never a second phone tree**: the rest
+  of the fixture page, and the pad of every skin without a `phoneBoard`. There,
+  everything below Tailwind `md` (768) is `max-md:*`; everything phone-only is
+  `md:hidden`.
   NO control is duplicated any more (amended 2026-11-11, PR #1177): Stream, Remote scoring, Lineup, Match rules
   and Match actions are ONE panel bar, one panel open at a time — in the header from `md`, below the pad on
   phones (`order-*`). The 2026-09-30 phone twins (`*-phone`) are gone; never reintroduce them.

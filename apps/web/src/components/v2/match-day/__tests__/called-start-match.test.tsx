@@ -186,7 +186,7 @@ describe("Start match on a called court asks the division's Start over Match Day
     dialog(card.tree()).onConfirm();
     await flush();
     await flush();
-    expect(log.entries).toEqual([`POST /api/v1/divisions/${DIV}/start`, `push ${PAD}?start=match`]);
+    expect(log.entries).toEqual([`POST /api/v1/divisions/${DIV}/start`, `push ${PAD}#start-match`]);
     expect(dialog(card.tree()).open, "the popup closed before the POST").toBe(false);
     expect(propsOf(button(card.tree())).disabled, "the button stays off while the pad loads: no second start").toBe(true);
   });
@@ -242,20 +242,20 @@ describe("the owner's clarification: another match of the division live means no
     expect(c.divisionStarts?.[DIV], "the shell drops the division's offer").toBeUndefined();
     const tag = startTag(c);
     expect(tag).toMatch(/^<a /);
-    expect(tag).toContain(`href="${PAD}?start=match"`);
+    expect(tag).toContain(`href="${PAD}#start-match"`);
     expect(tag).not.toContain("aria-haspopup");
   });
 
   it("a match of the division in play on no court counts the same", () => {
     const c = shellCtx(view([CALLED], [fx({ id: "f-3", fixture_no: 9, started_at: "2026-10-31T11:20:00.000Z", called_at: null })]));
     expect(c.divisionStarts?.[DIV]).toBeUndefined();
-    expect(startTag(c)).toContain(`href="${PAD}?start=match"`);
+    expect(startTag(c)).toContain(`href="${PAD}#start-match"`);
   });
 
   it("a view-only reader and a frozen competition are never asked, whatever the offers say", () => {
     const c = shellCtx(view([CALLED]));
     expect(startTag({ ...c, readOnly: true }), "view-only: no Start match at all").toBe("");
     const frozen = startTag({ ...c, frozen: true });
-    expect(frozen, "frozen: the plain press to the pad").toContain(`href="${PAD}?start=match"`);
+    expect(frozen, "frozen: the plain press to the pad").toContain(`href="${PAD}#start-match"`);
   });
 });

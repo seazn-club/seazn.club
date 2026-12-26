@@ -6,7 +6,9 @@
 // scorepad-v3-cricket.spec.ts already pins pieces of this (opening strip,
 // non-next incoming, post-wicket strip swap, retire crease list). This
 // file is the product walk: every step that IS the pick is tapped, the
-// ledger agrees, three widths, no hockey "Nobody" copy, no page scroll.
+// ledger agrees, two widths, no hockey "Nobody" copy, no page scroll. Below
+// 768 cricket has the phone pad, where these are questions and sheets of
+// their own: e2e/mobile/phone-pad-cricket.spec.ts walks them.
 //
 // Set DEMO_PACE=<ms> and run `--headed` to watch it; DEMO_HOLD=<ms> keeps
 // the window open on the last screen.
@@ -63,7 +65,8 @@ async function pace(page: Page): Promise<void> {
 }
 
 async function shot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
-  await screenshotAtWidths(page, testInfo, name, [1280, 768, 320], async (p) => {
+  // Not 320: the phone pad takes the page's pad away there, and the picker or the sheet being photographed with it.
+  await screenshotAtWidths(page, testInfo, name, [1280, 768], async (p) => {
     await expectNoHorizontalScroll(p);
   });
 }

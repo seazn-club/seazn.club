@@ -10,7 +10,9 @@ import { uiEn } from "../match-room-kit";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
-import { projectViewport, projectTag, hitFloor, expectScorebugNotClipped, paintedInsideViewport } from "./_shared";
+import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneDetails, openPhoneMore, phoneBack, phoneBackToStart, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
+import { projectViewport, projectTag, hitFloor, expectPainted, expectScorebugNotClipped, paintedInsideViewport } from "./_shared";
+import { DEFAULT_SPORT_PALETTE as BOARD } from "../../src/components/v2/scorepad/v3/sport-theme";
 import { waitForHydration } from "../directory-kit";
 import { PREFERRED_VARIANT } from "../../src/lib/preferred-variant";
 
@@ -231,16 +233,20 @@ test("quick match (guest): the setup form, the home with Add a match open, the p
     // ── 3. The pad: Score → the Confirm card → Start match → one rally to the home side ──
     await hero.getByTestId("qm-score").click();
     await page.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: QM_NAV_MS });
-    await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
+    // Below md the link opens on the phone pad's own start screen, and the pad covers the page.
+    const onPhone = isPhoneWidth(page);
+    const start = onPhone ? phoneStart(page) : page.getByTestId("score-start-match");
+    await expect(onPhone ? start : page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
     await expectNoHorizontalScroll(page);
-    await page.getByTestId("score-start-match").click();
-    const half = (s: "home" | "away") => page.locator(`[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="${s}"]`);
+    await start.click();
+    const half = (s: "home" | "away") => (onPhone ? phoneHalf(page, s) : page.locator(`[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="${s}"]`));
     await expect(half("home"), "Start opens the pad, its halves tappable").toBeVisible({ timeout: QM_NAV_MS });
     // Each half is the rally button: 44px tall and a tap at its edges and centre lands on it (a hit test, not a box size).
     await hitFloor(half("home"), "the home half", 44);
     await hitFloor(half("away"), "the away half", 44);
     await half("home").click();
-    await expectScorebugNotClipped(page, "the quick match pad, a long name on it");
+    if (onPhone) await qmNotClipped(page, '[data-role="phone-pad"]', "the quick match pad, a long name on it");
+    else await expectScorebugNotClipped(page, "the quick match pad, a long name on it");
     await expectNoHorizontalScroll(page);
     // The pad soft-commits: the rally is sent after the hold (queue.ts), so the record is polled past it before leaving.
     await expect
@@ -254,9 +260,11 @@ test("quick match (guest): the setup form, the home with Add a match open, the p
         { timeout: HOLD_MS + QM_NAV_MS, message: "the rally never reached the ledger" },
       )
       .toBe(1);
-    // The way back: on screen at this width (under the pad on a phone, above it from md), a real 44px target.
-    const back = page.getByTestId("quick-match-back-link");
-    await expect(back).toHaveAccessibleName(qmUi("quickMatch.backToMatch"));
+    // The way back: on screen at this width (on a phone on the bar of the start screen, one Back from the pad; above the pad from md),
+    // a real 44px target.
+    if (onPhone) await phoneBackToStart(page);
+    const back = onPhone ? phoneBack(page) : page.getByTestId("quick-match-back-link");
+    await expect(back).toHaveAccessibleName(qmUi(onPhone ? "pad.sheet.back" : "quickMatch.backToMatch"));
     scanned += await paintedInsideViewport(back, "Back to the quick match");
     await hitFloor(back, "Back to the quick match", 44);
     await back.click();
@@ -397,7 +405,7 @@ test("quick match (football, a clock sport): the pad after Start and its way bac
 // long names on its chips; then the guest's pad — no ball tile, no batter or bowler picker, no "No bowler is eligible",
 // the Recording sheet offering bands 0 and 1 only — and one over recorded through the over sheet. The record is read
 // back: the toss as answered, the Start, the over's totals. Nothing clipped, no sideways scroll, every surface.
-const QM_CRICKET_BALL_TILES = ["run0", "run1", "run4", "run6", "wide", "noball", "bye", "legbye", "wicket"] as const;
+// Below `md` this is the phone pad (2026-12-21): the same Start, questions and pad over the whole screen, held to the same bar.
 
 test("quick match (cricket, League only): the knockout rows say why, Start asks the toss, the guest's pad has no ball or bowler, and an over is recorded; all hold at this width", async ({
   browser,
@@ -422,46 +430,67 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
 
     await hero.getByTestId("qm-score").click();
     await page.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: QM_NAV_MS });
-    await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
-    await page.getByTestId("score-start-match").click();
+    const onPhone = isPhoneWidth(page);
+    if (!onPhone) await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
+    await (onPhone ? phoneStart(page) : page.getByTestId("score-start-match")).click();
 
     // ---- The toss, asked at Start: who won it (the two sides, named), then bat or bowl ----
-    const question = page.getByTestId("score-start-toss");
+    const tossRoot = onPhone ? '[data-role="phone-pad"]' : '[data-testid="score-start-toss"]';
+    const question = page.locator(tossRoot);
+    const answers = { home: 0, away: 1, bat: 0, bowl: 1 } as const;
+    const chip = (id: keyof typeof answers) => (onPhone ? phoneStartAnswers(page).nth(answers[id]) : question.getByTestId(`pad-dock-chip-${id}`));
     await expect(question).toBeVisible({ timeout: QM_NAV_MS });
     await expect(question).toContainText(qmUi("pad.cricket.sheet.toss.wonBy.title"));
-    await expect(question.getByTestId("pad-dock-chip-home")).toContainText(sideHome);
-    await expect(question.getByTestId("pad-dock-chip-away")).toContainText(sideAway);
-    await expect(page.locator('[data-role="pad-v3"]'), "no pad until the toss is answered").toHaveCount(0);
-    await qmNotClipped(page, '[data-testid="score-start-toss"]', "the toss question");
+    await expect(chip("home")).toContainText(sideHome);
+    await expect(chip("away")).toContainText(sideAway);
+    await expect(page.locator('[data-role="pad-v3"], [data-role="phone-board"]'), "no pad until the toss is answered").toHaveCount(0);
+    await qmNotClipped(page, tossRoot, "the toss question");
     await expectNoHorizontalScroll(page);
-    for (const id of ["home", "away"]) await hitFloor(question.getByTestId(`pad-dock-chip-${id}`), `toss chip ${id}`, 44);
-    await question.getByTestId("pad-dock-chip-away").click();
+    for (const id of ["home", "away"] as const) await hitFloor(chip(id), `toss chip ${id}`, 44);
+    await chip("away").click();
     await expect(question).toContainText(qmUi("pad.cricket.sheet.toss.elected.title"));
-    await hitFloor(question.getByTestId("pad-dock-chip-bowl"), "toss chip bowl", 44);
-    await question.getByTestId("pad-dock-chip-bowl").click();
+    await hitFloor(chip("bowl"), "toss chip bowl", 44);
+    await chip("bowl").click();
 
     // ---- The guest's pad: bands 0–1, no ball, no picker ----
-    const pad = page.locator('[data-role="pad-v3"]');
-    await expect(pad.locator('[data-role="v3-scorebug"]'), "the toss answered, the pad opens").toBeVisible({ timeout: QM_NAV_MS });
-    const overTile = pad.locator('[data-tile-id="overSummary"]');
+    const pad = onPhone ? phonePad(page) : page.locator('[data-role="pad-v3"]');
+    const board = pad.locator(onPhone ? '[data-role="phone-board"]' : '[data-role="v3-scorebug"]');
+    await expect(board, "the toss answered, the pad opens").toBeVisible({ timeout: QM_NAV_MS });
+    const overTile = onPhone ? phoneKey(page, "overSummary") : pad.locator('[data-tile-id="overSummary"]');
     await expect(overTile, "the over sheet is the guest's way to score").toBeVisible();
-    for (const id of QM_CRICKET_BALL_TILES) await expect(pad.locator(`[data-tile-id="${id}"]`), `no ${id} tile`).toHaveCount(0);
+    if (onPhone) {
+      expect(await phoneKeys(page).locator("[data-key]").evaluateAll((keys) => keys.map((el) => el.getAttribute("data-key"))), "no key for a ball").toEqual(["overSummary", "undo", "more"]);
+      await expect(pad.locator('[data-role="phone-question"], [data-role="phone-open-players"]'), "nobody is asked for, and nobody to list").toHaveCount(0);
+    }
+    if (!onPhone) for (const id of CRICKET_BALL_TILES) await expect(pad.locator(`[data-tile-id="${id}"]`), `no ${id} tile`).toHaveCount(0);
     await expect(pad.locator('[data-role="context-chip"]'), "no batter or bowler picker").toHaveCount(0);
-    await expect(pad.locator('[data-role="context-slot-message"]')).toHaveCount(0);
+    await expect(pad.locator('[data-role="context-slot-message"], [data-role="phone-board-notice"]')).toHaveCount(0);
     await expect(pad).not.toContainText(qmUi("pad.cricket.context.bowler.blocked.noEligible"));
     // Sign-off 2026-11-14 (controller, PO rec): no Review (it asks which batter and which bowler), no strip of empty ▸ and
     // ⚾ (every slot of it is fed by the ball; the first innings has no target yet), and the batting half names the side
     // batting: away won the toss and bowled, so home.
+    if (onPhone) {
+      await openPhoneMore(page);
+      await expect(phoneSheet(page).locator('[data-more="inningsClose"]'), "rig: this is the list a Review would be in").toBeVisible();
+      const rows = await phoneMoreIds(page);
+      expect(rows.length, "rig: More has rows").toBeGreaterThan(0);
+      expect(rows.filter((id) => (CRICKET_BALL_TILES as readonly string[]).includes(id)), "no row for a ball").toEqual([]);
+      expect(rows, "no Review row").not.toContain("review");
+      await phoneSheet(page).getByRole("button", { name: qmUi("pad.recording.close"), exact: true }).click();
+      await expect(phoneSheet(page)).toHaveCount(0);
+    }
     await expect(pad.locator('[data-tile-id="review"]'), "no Review tile").toHaveCount(0);
-    await expect(pad.locator('[data-role="v3-scorebug-strip"]'), "no strip: nothing on it is fed at this band").toHaveCount(0);
+    await expect(pad.locator('[data-role="v3-scorebug-strip"], [data-role="phone-ball"]'), "no strip: nothing on it is fed at this band").toHaveCount(0);
     const battingLabel = qmUi("scorepad.skin.cricket.scorebug.battingSide", { side: sideHome });
-    await expect(pad.locator('[data-role="v3-scorebug"]')).toContainText(battingLabel);
+    // The phone's board has one side on it, the one batting, and no word for its role.
+    if (onPhone) await expect(board.locator("p").first()).toHaveText(sideHome);
+    else await expect(board).toContainText(battingLabel);
     // Whole review m5: a long name must not cost the label its role word. The half's name line clamps (two lines on a
     // phone); every box of the role word ("Batting", read off the dictionary) is painted inside the clamp's visible height.
     expect(sideHome.length, "premise: the batting side carries a long name").toBeGreaterThanOrEqual(30);
     const role = battingLabel.replace(sideHome, "").replace(/[:\s]+/g, " ").trim();
     expect(role.length, "premise: the label has a role word beside the name").toBeGreaterThan(0);
-    const roleBoxes = await pad.locator('[data-role="v3-scorebug"]').evaluate(
+    const roleBoxes = onPhone ? null : await board.evaluate(
       (bug, { label, word }) => {
         const who = [...bug.querySelectorAll("div")].find((d) => d.textContent === label);
         if (!who) return { found: false, boxes: 0, hidden: 0 };
@@ -478,17 +507,24 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
       },
       { label: battingLabel, word: role },
     );
-    expect(roleBoxes.found, "the batting half's name line").toBe(true);
-    expect(roleBoxes.boxes, "anti-vacuity: the role word's boxes were measured").toBeGreaterThan(0);
-    expect(roleBoxes.hidden, `"${role}" is clamped away at this width`).toBe(0);
+    if (roleBoxes !== null) {
+      expect(roleBoxes.found, "the batting half's name line").toBe(true);
+      expect(roleBoxes.boxes, "anti-vacuity: the role word's boxes were measured").toBeGreaterThan(0);
+      expect(roleBoxes.hidden, `"${role}" is clamped away at this width`).toBe(0);
+    }
+    if (onPhone) await openPhoneDetails(page);
     await pad.locator('[data-role="v3-recording-chip"]').click();
     const bands = page.getByRole("radiogroup").locator("[data-band]");
     await expect(bands, "the Recording sheet offers the guest's bands only").toHaveCount(2);
     expect(await bands.evaluateAll((els) => els.map((e) => e.getAttribute("data-band")))).toEqual(["0", "1"]);
     await page.keyboard.press("Escape");
     await expect(bands).toHaveCount(0);
-    await expectScorebugNotClipped(page, "the cricket quick match pad");
-    await qmNotClipped(page, '[data-role="pad-v3"]', "the cricket quick match pad");
+    if (onPhone) {
+      // The sheet the level was opened from is still there, and closes the same way.
+      await page.keyboard.press("Escape");
+      await expect(phoneSheet(page)).toHaveCount(0);
+    } else await expectScorebugNotClipped(page, "the cricket quick match pad");
+    await qmNotClipped(page, onPhone ? '[data-role="phone-pad"]' : '[data-role="pad-v3"]', "the cricket quick match pad");
     await expectNoHorizontalScroll(page);
 
     // The toss as answered, then the Start, in the record before anything else (the pad may hold them, queue.ts).
@@ -510,15 +546,17 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
 
     // ---- One over through the over sheet: 8 runs, no wicket, a full over ----
     await overTile.click();
-    const sheet = page.locator('[data-role="v3-sheet"]');
+    const sheetRoot = onPhone ? '[data-role="phone-sheet"]' : '[data-role="v3-sheet"]';
+    const sheet = page.locator(sheetRoot);
     await expect(sheet).toBeVisible({ timeout: QM_NAV_MS });
     await sheet.getByRole("spinbutton", { name: qmUi("pad.cricket.sheet.overSummary.runs.title") }).fill("8");
-    await qmNotClipped(page, '[data-role="v3-sheet"]', "the over sheet");
+    await qmNotClipped(page, sheetRoot, "the over sheet");
+    if (onPhone) await expectPainted(sheet.getByRole("button", { name: qmUi("scorepad.action.confirm"), exact: true }), "background-color", BOARD.led, "Confirm is filled");
     await sheet.getByRole("button", { name: qmUi("scorepad.action.confirm"), exact: true }).click();
     await sheet.getByRole("button", { name: qmUi("scorepad.action.confirm"), exact: true }).click();
     await sheet.getByRole("button", { name: qmUi("scorepad.action.confirm"), exact: true }).click();
     await expect(sheet).toHaveCount(0, { timeout: QM_NAV_MS });
-    await expect(pad.locator('[data-role="v3-scorebug"]')).toContainText("8/0");
+    await expect(board).toContainText("8/0");
     await expect
       .poll(
         async () =>
@@ -529,7 +567,9 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
       .toEqual([{ payload: { runs: 8, wickets: 0, legalBalls: 6, partial: true } }]);
     await expectNoHorizontalScroll(page);
 
-    const back = page.getByTestId("quick-match-back-link");
+    // The phone pad covers the page's link: the way back is on the bar.
+    if (onPhone) await phoneBackToStart(page);
+    const back = onPhone ? phoneBack(page) : page.getByTestId("quick-match-back-link");
     painted += await paintedInsideViewport(back, "Back to the quick match (cricket)");
     await back.click();
     await page.waitForURL((u) => u.pathname === home && u.search === "", { timeout: QM_NAV_MS });

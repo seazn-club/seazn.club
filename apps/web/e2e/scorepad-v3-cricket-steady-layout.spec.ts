@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { apiJson, fixturePath, pickCricketPeople, seedRosteredFixture, TAG, tapCricketExtra } from "./helpers";
+import { answerBowler, answerOpeners, isPhoneWidth, openPhonePad, phoneKey, phoneOption, phonePad, phonePerson, phoneQuestion, phoneSheet, startWithToss } from "./helpers/phone-pad";
 
 // S2-4 Task 10 (gap 8, spec §7.2: "The layout jumps after every ball" → fixed-height regions). The probe: at each
 // width, the tile grid and the context strip are measured after the picks, then after each of seven sampled events —
@@ -12,6 +13,9 @@ import { apiJson, fixturePath, pickCricketPeople, seedRosteredFixture, TAG, tapC
 //
 // The fixture is `hundred` (five-ball overs), so the seventh event is the over's fifth legal ball and no unsampled ball
 // sits between them: dot (1), 4 (2), wide (–), no ball (–), its free hit (3), wicket (4), over end (5).
+//
+// Below 768 cricket has the phone pad, so there it is the keys and the board above them that may not move: the same events, the
+// same tolerance, the same count. What the strip says on the wide pad (the mode, the next bowler) is asked in a sheet there.
 //
 // One test across the four widths, not four tests: the sample count is one number (7 × 4, preflight W15), and a width
 // that never sampled must fail it rather than vanish into a skipped test.
@@ -30,9 +34,10 @@ const TOLERANCE_PX = 0.5;
 const BUDGET_PER_WIDTH_MS = 120_000;
 
 const REGIONS = ["v3-tiles", "v3-context"] as const;
-type Region = (typeof REGIONS)[number];
+const PHONE_REGIONS = ["phone-keys", "phone-board"] as const;
 type Box = { top: number; height: number };
-type Sample = Record<Region, Box>;
+type Sample = Record<string, Box>;
+const regionsOf = (page: Page): readonly string[] => (isPhoneWidth(page) ? PHONE_REGIONS : REGIONS);
 
 function pad(page: Page) {
   return page.locator('[data-testid="score-pad"]');
@@ -47,17 +52,18 @@ async function ballCount(page: Page, fixtureId: string): Promise<number> {
  *  after the frames, in the async body, so a missing region REJECTS with its name (a throw inside a rAF callback
  *  would reject nothing and hang the evaluate until the test's budget; review M2). */
 async function measure(page: Page): Promise<Sample> {
-  return page.evaluate(async (roles) => {
+  const root = isPhoneWidth(page) ? '[data-role="phone-pad"]' : '[data-testid="score-pad"]';
+  return page.evaluate(async ({ root, roles }) => {
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const out: Record<string, { top: number; height: number }> = {};
     for (const role of roles) {
-      const el = document.querySelector(`[data-testid="score-pad"] [data-role="${role}"]`);
+      const el = document.querySelector(`${root} [data-role="${role}"]`);
       if (!el) throw new Error(`steady layout: [data-role="${role}"] is not on the page`);
       const rect = el.getBoundingClientRect();
       out[role] = { top: rect.top + window.scrollY, height: rect.height };
     }
     return out;
-  }, REGIONS as readonly string[]) as Promise<Sample>;
+  }, { root, roles: regionsOf(page) }) as Promise<Sample>;
 }
 
 async function startMatch(page: Page, fixtureId: string): Promise<void> {
@@ -100,23 +106,38 @@ test("the tile grid and the context strip do not move across a dot, a 4, a wide 
       away: [{ fullName: names.bowler }, { fullName: `V3 SL Bowl Two ${TAG}` }],
     });
     await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
-    await expect(pad(page)).toBeVisible({ timeout: 20_000 });
-    await startMatch(page, fx.fixtureId);
-    await pickCricketPeople(page, { striker: names.one, nonStriker: names.two, bowler: names.bowler });
-    await expect(pad(page).locator('[data-tile-id="run0"]'), "the picks open the tiles").toHaveAttribute(
-      "data-tile-disabled",
-      "false",
-    );
+    const onPhone = isPhoneWidth(page);
+    const person = (name: string) => fx.personIds[name]!;
+    if (onPhone) {
+      await openPhonePad(page);
+      await startWithToss(page, "home", "bat");
+      await answerOpeners(page, person(names.one), person(names.two));
+      await answerBowler(page, person(names.bowler));
+      await expect(phoneKey(page, "run0"), "the picks open the keys").toBeEnabled();
+    } else {
+      await expect(pad(page)).toBeVisible({ timeout: 20_000 });
+      await startMatch(page, fx.fixtureId);
+      await pickCricketPeople(page, { striker: names.one, nonStriker: names.two, bowler: names.bowler });
+      await expect(pad(page).locator('[data-tile-id="run0"]'), "the picks open the tiles").toHaveAttribute(
+        "data-tile-disabled",
+        "false",
+      );
+    }
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    const queue = pad(page).locator('[data-role="v3-queue-status"]');
+    const queue = (onPhone ? phonePad(page) : pad(page)).locator('[data-role="v3-queue-status"]');
     const idle = (await queue.textContent()) ?? "";
     const baseline = await measure(page);
 
     // Premises (review M1): each event that brings something the layout reserves room for must be seen to bring it,
     // or its sample proves nothing and still counts toward the 28.
-    const modeLine = pad(page).locator('[data-role="context-mode"]');
-    const freeHit = pad(page).locator('[data-strip-item-id="freeHit"]');
-    const bowlerPrompt = pad(page).locator('[data-role="context-slot-message"][data-slot-id="bowler"]');
+    // The phone pad states the mode in its Players sheet only. What the first ball brings to its board is the run rate.
+    const modeLine = onPhone
+      ? phonePad(page).locator('[data-role="phone-board-line"]').filter({ hasText: /\d\.\d/ })
+      : pad(page).locator('[data-role="context-mode"]');
+    const freeHit = onPhone
+      ? phonePad(page).locator('[data-role="phone-board-notice"]').filter({ hasText: "Free hit" })
+      : pad(page).locator('[data-strip-item-id="freeHit"]');
+    const bowlerPrompt = onPhone ? phoneQuestion(page) : pad(page).locator('[data-role="context-slot-message"][data-slot-id="bowler"]');
     await expect(modeLine, "premise: no mode is stated before the first ball").toHaveCount(0);
     await expect(bowlerPrompt, "premise: no bowler prompt once the bowler is picked").toHaveCount(0);
     const premise: Record<number, () => Promise<void>> = {
@@ -126,6 +147,22 @@ test("the tile grid and the context strip do not move across a dot, a 4, a wide 
       6: () => expect(bowlerPrompt, "premise: the over's end asks for the next bowler").toBeVisible(),
     };
 
+    const phoneExtra = async (key: string, option: string) => {
+      await phoneKey(page, key).click();
+      await phoneOption(page, option).click();
+    };
+    const phoneActs: (() => Promise<void>)[] = [
+      () => phoneKey(page, "run0").click(),
+      () => phoneKey(page, "run4").click(),
+      () => phoneExtra("wide", "2"),
+      () => phoneExtra("extra-noball", "bat:1"),
+      () => phoneKey(page, "run1").click(),
+      async () => {
+        await phoneExtra("wicket", "bowled");
+        await phonePerson(page, person(names.three)).click();
+      },
+      () => phoneKey(page, "run0").click(),
+    ];
     const events: { name: string; act: () => Promise<void> }[] = [
       { name: "a dot", act: () => pad(page).locator('[data-tile-id="run0"]').click() },
       { name: "a 4", act: () => pad(page).locator('[data-tile-id="run4"]').click() },
@@ -144,22 +181,24 @@ test("the tile grid and the context strip do not move across a dot, a 4, a wide 
       { name: "an over end (a dot, the fifth legal ball)", act: () => pad(page).locator('[data-tile-id="run0"]').click() },
     ];
     expect(events, "the seven sampled events").toHaveLength(EVENT_COUNT);
+    expect(phoneActs, "the same seven on a phone").toHaveLength(EVENT_COUNT);
 
     for (const [i, event] of events.entries()) {
-      await event.act();
+      await (onPhone ? phoneActs[i]! : event.act)();
       await expect
         .poll(() => ballCount(page, fx.fixtureId), { timeout: 20_000, message: `${event.name} reaches the ledger` })
         .toBe(i + 1);
       // Settled: no sheet open, and the queue reads as it did at rest before the first ball.
-      await expect(pad(page).locator('[data-role="v3-sheet"]')).toHaveCount(0);
+      // On a phone the next bowler is asked in a sheet over the keys, so after the last event one is open.
+      await expect(onPhone ? phoneSheet(page) : pad(page).locator('[data-role="v3-sheet"]')).toHaveCount(onPhone && i === EVENT_COUNT - 1 ? 1 : 0);
       await expect.poll(async () => (await queue.textContent()) ?? "", { timeout: 20_000 }).toBe(idle);
       await premise[i]?.();
       const now = await measure(page);
       samples++;
-      for (const region of REGIONS) {
+      for (const region of regionsOf(page)) {
         for (const metric of ["top", "height"] as const) {
-          const was = baseline[region][metric];
-          const is = now[region][metric];
+          const was = baseline[region]![metric];
+          const is = now[region]![metric];
           if (Math.abs(is - was) > TOLERANCE_PX) {
             moved.push(`${size.width}px, after ${event.name}: ${region} ${metric} ${was.toFixed(1)} -> ${is.toFixed(1)}`);
           }
@@ -169,7 +208,7 @@ test("the tile grid and the context strip do not move across a dot, a 4, a wide 
 
     if (SCREENSHOT_WIDTHS.has(size.width)) {
       await testInfo.attach(`steady-layout-${size.width}`, {
-        body: await pad(page).screenshot(),
+        body: await (onPhone ? phonePad(page) : pad(page)).screenshot(),
         contentType: "image/png",
       });
     }
@@ -214,7 +253,7 @@ test("the scorebug strip holds two lines from md: a row that wraps moves nothing
     const now = await measure(page);
     for (const region of REGIONS) {
       for (const metric of ["top", "height"] as const) {
-        expect(Math.abs(now[region][metric] - baseline[region][metric]), `${size.width}px ${region} ${metric}`).toBeLessThanOrEqual(
+        expect(Math.abs(now[region]![metric] - baseline[region]![metric]), `${size.width}px ${region} ${metric}`).toBeLessThanOrEqual(
           TOLERANCE_PX,
         );
       }

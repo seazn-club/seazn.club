@@ -29,6 +29,7 @@ import {
   TAG,
   type RosteredFixture,
 } from "../helpers";
+import { closePhonePad, openPhonePad, phoneDoor, phonePad } from "../helpers/phone-pad";
 
 // Each test seeds its own fixture — no shared state, so no reason to serialise.
 test.describe.configure({ mode: "parallel" });
@@ -132,12 +133,19 @@ async function shotAllWidths(
   // A DECIDED fixture UNMOUNTS the pad (this wave's own F15/F16), so what to
   // wait on differs by state — defaulting to the pad would fail the decided
   // captures for a reason that is correct behaviour.
-  const waitFor = anchor ?? pad;
+  // At 320 a sport with a phone pad has the way to it on the page instead, so that one is opened for its picture.
+  const waitFor = anchor ?? ((p: Page) => phoneDoor(p).or(pad(p)));
   for (const width of [1280, 768, 320]) {
     await page.setViewportSize({ width, height: width === 320 ? 900 : 1000 });
     await expect(waitFor(page).first()).toBeVisible();
     await expectNoHorizontalScroll(page);
+    if ((await phoneDoor(page).count()) > 0) {
+      await openPhonePad(page);
+      await expect(phonePad(page).locator('[data-role="phone-board"]')).toBeVisible();
+      await expectNoHorizontalScroll(page);
+    }
     await page.screenshot({ path: `e2e-artifacts/taskl/${name}-${width}.png`, fullPage: true });
+    await closePhonePad(page);
   }
   await page.setViewportSize({ width: 1280, height: 1000 });
 }
@@ -295,11 +303,8 @@ test(
     await expect(
       pad(page).locator('[data-role="context-slot-message"][data-slot-id="striker"]'),
     ).toHaveText("Pick the two openers");
-    await pickCricketPeople(page, {
-      striker: `V3 TLCR Away1 ${TAG}`,
-      nonStriker: `V3 TLCR Away2 ${TAG}`,
-      bowler: `V3 TLCR Home1 ${TAG}`,
-    });
+    const picks = { striker: `V3 TLCR Away1 ${TAG}`, nonStriker: `V3 TLCR Away2 ${TAG}`, bowler: `V3 TLCR Home1 ${TAG}` };
+    await pickCricketPeople(page, picks);
     for (const tileId of ["run0", "run1", "wicket"]) {
       await expect(tile(page, tileId), `${tileId} is disabled in a LIVE super over`).toHaveAttribute(
         "data-tile-disabled",
@@ -321,6 +326,8 @@ test(
       );
     }
     await shotAllWidths(page, "cricket-superover-open");
+    // The phone pad opened for the 320 picture is another pad: picks no ball has used yet stay with the one they were made on.
+    await pickCricketPeople(page, picks);
 
     // FROM HERE ON, EVERY EVENT IS A TAP. Away batted second in the match, so
     // per ICC — and per the engine's own `soBattingSideAt` — away bats FIRST

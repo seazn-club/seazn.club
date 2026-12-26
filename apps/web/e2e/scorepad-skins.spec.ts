@@ -1,6 +1,7 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import { apiJson, fixturePath, pickCricketPeople, seedRosteredFixture, expectNoHorizontalScroll, TAG } from "./helpers";
+import { apiJson, fixturePath, seedRosteredFixture, expectNoHorizontalScroll, TAG } from "./helpers";
 import { answerStartToss } from "./helpers/start-toss";
+import { PHONE_PAD_MARKER, PHONE_PAD_SCOPE, answerBowler, answerOpeners, openPhonePad, phoneGuardGone, phoneKey, phonePad, startWithToss } from "./helpers/phone-pad";
 import {
   HIT_TARGET_FLOOR_PX,
   floorViolationLines,
@@ -131,15 +132,17 @@ async function openLiveConsole(page: Page, fx: { fixtureId: string }, opts: { te
  * `boundingBox()` is the real painted rectangle, whereas reading `min-h-11`
  * off a class name cannot see a parent that clips it.
  */
-async function expectPadA11yClean(page: Page): Promise<void> {
-  const scan = await scanPadContrast(page, '[data-testid="score-pad"]');
+async function expectPadA11yClean(page: Page, opts: { phonePad?: boolean } = {}): Promise<void> {
+  const scan = opts.phonePad
+    ? await scanPadContrast(page, PHONE_PAD_SCOPE, { padMarker: PHONE_PAD_MARKER })
+    : await scanPadContrast(page, '[data-testid="score-pad"]');
   expect(scan.serious, JSON.stringify(scan.serious, null, 2)).toEqual([]);
 
   // R8 review, Important 1 — asserted over EVERY operable target, not the
   // min-AREA one: min-area is not min-dimension, so a control wider than the
   // binding 92.11x44 but shorter than 44 would have a larger area and never
   // be looked at. `hitTargetFloorReport`'s header carries the full reasoning.
-  const floor = hitTargetFloorReport(await measureHitTargets(pad(page)));
+  const floor = hitTargetFloorReport(await measureHitTargets(opts.phonePad ? phonePad(page) : pad(page)));
   expect(floor.smallest, "no operable hit target rendered inside the pad — nothing was measured").not.toBeNull();
   expect(
     floorViolationLines(floor),
@@ -210,7 +213,10 @@ test("cricket skin: real roster, a couple of balls scored", async ({ page, reque
     home: [{ fullName: `Skins Striker ${TAG}` }, { fullName: `Skins NonStriker ${TAG}` }],
     away: [{ fullName: `Skins Bowler ${TAG}` }],
   });
-  await openLiveConsole(page, fx);
+  // At this file's width cricket has the phone pad: the page has the way to it, and the match starts there, with the toss.
+  await page.goto(await fixturePath(page.request, fx.fixtureId));
+  await openPhonePad(page);
+  await startWithToss(page, "home", "bat");
 
   const striker = fx.personIds[`Skins Striker ${TAG}`]!;
   const nonStriker = fx.personIds[`Skins NonStriker ${TAG}`]!;
@@ -220,23 +226,20 @@ test("cricket skin: real roster, a couple of balls scored", async ({ page, reque
   // selects with the context strip (D-14). S2-4 Task 3: the strip picks
   // nobody for the scorer, even when, as here, one home pair and one away
   // player are the only possible assignment, so the openers and the opening
-  // bowler are picked before ball 1 (the tiles wait for them). The picker's
+  // bowler are picked before ball 1 (the tiles wait for them; the phone pad asks for them). The picker's
   // own proof (the tiles disabled until the picks, the strip saying why, and
   // the picks surviving into the payload) is in scorepad-v3-cricket.spec.ts —
   // this file stays the "one quick real-roster tour per skin" it was before.
-  await pickCricketPeople(page, {
-    striker: `Skins Striker ${TAG}`,
-    nonStriker: `Skins NonStriker ${TAG}`,
-    bowler: `Skins Bowler ${TAG}`,
-  });
-  await pad(page).getByRole("button", { name: "4", exact: true }).click();
+  await answerOpeners(page, striker, nonStriker);
+  await answerBowler(page, bowler);
+  await phoneKey(page, "run4").click();
   await expect
     .poll(
       async () => (await ledger(request, fx.fixtureId)).filter((e) => e.type === "cricket.ball").length,
       { timeout: 20_000 },
     )
     .toBe(1);
-  await pad(page).getByRole("button", { name: "1", exact: true }).click();
+  await phoneKey(page, "run1").click();
   await expect
     .poll(
       async () => (await ledger(request, fx.fixtureId)).filter((e) => e.type === "cricket.ball").length,
@@ -254,7 +257,8 @@ test("cricket skin: real roster, a couple of balls scored", async ({ page, reque
   // S13/#422 W11 cutover — cricket's own scan (see expectPadA11yClean's
   // header comment for why this file, not just v6-sports.spec.ts's single
   // icehockey scan, needs one per skin).
-  await expectPadA11yClean(page);
+  await phoneGuardGone(page);
+  await expectPadA11yClean(page, { phonePad: true });
   await expectNoHorizontalScroll(page);
 });
 

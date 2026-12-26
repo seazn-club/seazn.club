@@ -22,11 +22,11 @@ Only the ready divisions start, one by one, exactly as if you had started each f
 ## Open a match and score it
 
 1. On the **Fixtures** tab, press a match. **Find a player or team** above the list narrows it to the names you type, across every round. The match's page opens, headed **Match 1** and the two sides, with the state **scheduled**.
-2. Press **Start match**. The state becomes **in play** and the pad wakes up. The **Activity** list gets its first entry, **Match started**.
+2. Press **Start match**. The state becomes **in play** and the pad wakes up. The **Activity** list gets its first entry, **Match started**. On a phone, [cricket](/help/sports/cricket#on-a-phone) and [badminton](/help/sports/badminton#on-a-phone) open a pad that fills the screen.
 
    If the division has not started yet, **Start match** first opens the same "Start this division?" dialog, with "This division has not started yet. Start it, and this match starts right after." at the top. Press **Start division**: the division starts, then the match. **Cancel** leaves both as they were. If starting the division changes who plays this match (a knockout gives a withdrawn player's match a bye), the match is not started and the page says "Starting the division changed this match, so it was not started. Check the names." The dialog is for owners and admins; an official who presses **Start match** there reads "This division hasn't started yet. The organiser starts it."
 3. Score it on the pad. Each sport has its own: tap a side to add a point or award a rally, or use **Enter final score** where the sport offers it. See [scoring basics](/help/scoring/basics) and [the sports](/help/sports/generic).
-4. When the result is in, the match reads **decided** and names the winner. Press **Finalize result**. It then reads **finalized**, the pad goes away and **Match finalized** joins the **Activity** list. **Share on WhatsApp** sits beside **Finalize result** until you do.
+4. When the result is in, the match reads **decided** and names the winner. If you scored cricket or badminton on a phone, press the arrow at the top left of the pad twice to come back to this page. Press **Finalize result**. It then reads **finalized**, the pad goes away and **Match finalized** joins the **Activity** list. **Share on WhatsApp** sits beside **Finalize result** until you do.
 
 ![A match page for a generic sport: Asha Rao won 21 to 14, the state decided, and the Finalize result and Share on WhatsApp buttons.](/help/getting-started/match-decided.webp "A decided match, waiting for Finalize result")
 
@@ -41,10 +41,10 @@ Once a match is finalized, the **Standings** tab counts it. Players who have not
 
 ## If you make a mistake
 
-On a badminton pad, **Take back** undoes the latest tap. In **Activity**, each entry that still counts has a **Void** button, and **⟲ Void last entry** removes the latest one. Voiding does not erase the entry. The match is worked out again as if it never happened.
+On a badminton pad, **Take back** undoes the latest tap. On a phone, the cricket and badminton pads have an **Undo** key for it, and the clock at the top right opens **Activity**. In **Activity**, each entry that still counts has a **Void** button, and **⟲ Void last entry** removes the latest one. Voiding does not erase the entry. The match is worked out again as if it never happened.
 
 > **Example**
-> On a badminton pad you award two rallies to Asha Rao and the score reads 2–0. **Take back** makes it 1–0. **⟲ Void last entry** then makes it 0–0. **Activity** keeps every entry, marks the two rallies **VOIDED** and adds two **Entry undone** rows.
+> On a badminton pad on a computer you award two rallies to Asha Rao and the score reads 2–0. **Take back** makes it 1–0. **⟲ Void last entry** then makes it 0–0. **Activity** keeps every entry, marks the two rallies **VOIDED** and adds two **Entry undone** rows.
 
 A finalized match shows no **Void** buttons and no pad. [Fixing a mistake](/help/scoring/corrections) covers what you can still do, and the other sports.
 

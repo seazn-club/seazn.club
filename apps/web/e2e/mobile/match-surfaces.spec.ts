@@ -1,6 +1,7 @@
 // Split out of the former e2e/mobile.spec.ts (2026-11-13, verbatim move): match surfaces: the chess tie-break sheet, the forfeit dialog, the online-chess match room, the never-live stream copy, the rules-changed banner and the arbiter round column.
 // Runs ONLY in the seven width projects (mobile-320/360/se/14/430, tablet-768/834 — MOBILE_SPECS in playwright.config.ts).
 
+import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { test, expect, type Page, type Locator, type APIRequestContext } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -29,6 +30,7 @@ import { finishSeaznMatch, goLive, seedSeaznSession, signedAddressPattern, stubF
 import { ARMAGEDDON_RESULTS } from "@seazn/engine/sports/boardgame";
 import { HIT_TARGET_FLOOR_PX, consentedAnonymousState, dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openMatchActions } from "../helpers/match-actions";
+import { isPhoneWidth, phoneHalf, phonePad } from "../helpers/phone-pad";
 import { v3Sheet, assertTapFloor, padTile, dlDict, projectViewport, projectTag } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
@@ -688,8 +690,11 @@ test("rules-changed banner (W2c T15, X-SR-7): an open remote pad after a correct
   try {
     const page = await ctx.newPage();
     await page.goto(`/score/${link.data!.secret}`, { waitUntil: "load" });
-    const scorebug = page.locator('[data-role="v3-scorebug"]');
-    await expect(scorebug).toBeVisible({ timeout: 20_000 });
+    // Below `md` badminton has the phone pad: the banner is at the top of it, over its halves.
+    const onPhone = isPhoneWidth(page);
+    const scorebug = onPhone ? phonePad(page).locator('[data-role="phone-board"]') : page.locator('[data-role="v3-scorebug"]');
+    const home = onPhone ? phoneHalf(page, "home") : scorebug.locator(".grid > button").first();
+    await expect(home).toBeEnabled({ timeout: 20_000 });
 
     const fix = await apiJson(request, `/api/v1/fixtures/${fx.fixtureId}/rules`, "PUT", { rules: { bestOf: 5 } });
     expect(fix.status, JSON.stringify(fix.error)).toBe(200);
@@ -698,12 +703,12 @@ test("rules-changed banner (W2c T15, X-SR-7): an open remote pad after a correct
     expect(line, "premise: badminton's format line exists").toBeTruthy();
 
     // The stale tap: refused, and the pad raises the banner (the hold, then the wire: `HOLD_MS` is CI-pinned short).
-    await scorebug.locator(".grid > button").first().click();
+    await home.click();
     const banner = page.getByTestId("pad-rules-changed");
     await expect(banner).toBeVisible({ timeout: 45_000 });
     await expect(banner).toContainText(line!);
     // Above the board at every width: the banner sits in the host's unordered band, before the tiles.
-    const [b, tiles] = await Promise.all([banner.boundingBox(), page.locator('[data-role="v3-tiles"]').boundingBox()]);
+    const [b, tiles] = await Promise.all([banner.boundingBox(), (onPhone ? scorebug : page.locator('[data-role="v3-tiles"]')).boundingBox()]);
     expect(b, "the banner has a box").not.toBeNull();
     expect(tiles, "the board has a box").not.toBeNull();
     expect(b!.y + b!.height, "the banner ends above the board").toBeLessThanOrEqual(tiles!.y);
@@ -711,6 +716,17 @@ test("rules-changed banner (W2c T15, X-SR-7): an open remote pad after a correct
     const o = await overflowingIn(page, '[data-testid="pad-rules-changed"]', "*", "the rules-changed banner is missing");
     expect(o.clipped, "nothing clipped inside the banner").toEqual([]);
     await expectNoHorizontalScroll(page);
+    if (onPhone) {
+      // The refused tap is gone, and the pad takes the next one under the new format.
+      await expect(home).toBeInViewport({ ratio: 1 });
+      await expect(home.locator('[data-role="phone-points"]')).toHaveText("0");
+      // At a person's pace: the refusal can be back within the pad's double-press window, where a second tap is dropped on purpose.
+      await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
+      await home.click();
+      const rallies = async () => (await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`)).data!.filter(({ type }) => type === "badminton.rally").length;
+      await expect.poll(rallies, { message: "the pad folds the new format, and takes points again", timeout: 45_000 }).toBe(1);
+      await expect(home.locator('[data-role="phone-points"]')).toHaveText("1");
+    }
     // Only for a per-screen visual verdict: a crop from the scorebug to the top of the board into W2A_SHOTS_DIR (the switch
     // bracket-finish.spec.ts uses). Unset in CI, where it does nothing.
     const dir = process.env.W2A_SHOTS_DIR;

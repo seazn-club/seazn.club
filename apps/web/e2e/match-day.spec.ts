@@ -368,7 +368,7 @@ async function callAndUndo(page: Page, seed: Seed): Promise<void> {
   // Court card Option A: a called court's one filled button is Start match (to the match's console, which starts it); Create
   // scoring link waits in Court tools, beside Open pad (the console without starting).
   await expect(focus.getByTestId("md-start-match")).toHaveText("Start match");
-  await expect(focus.getByTestId("md-start-match")).toHaveAttribute("href", /\?start=match$/);
+  await expect(focus.getByTestId("md-start-match")).toHaveAttribute("href", /\/f\/\d+#start-match$/);
   await focus.getByTestId("md-court-tools-toggle").click();
   await expect(focus.getByTestId("md-scoring-link")).toBeVisible();
   await expect(focus.getByTestId("md-tools-open-pad")).toBeVisible();
