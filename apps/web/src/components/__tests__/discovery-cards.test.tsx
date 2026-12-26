@@ -50,3 +50,46 @@ describe("DiscoveryCard i18n", () => {
     expect(html).not.toContain("FEATURED-XX");
   });
 });
+
+describe("DiscoveryCard JSON-LD", () => {
+  it("omits JSON-LD unless withJsonLd is set", () => {
+    const html = renderToStaticMarkup(<DiscoveryCard entry={entry()} dict={dict} lang="en" />);
+    expect(html).not.toContain("application/ld+json");
+  });
+
+  it("emits escaped SportsEvent JSON-LD with eventStatus, organizer url, location and tagline description", () => {
+    const html = renderToStaticMarkup(
+      <DiscoveryCard
+        entry={entry({ name: "Cup </script><script>alert(1)</script>", tagline: "Fast *indoor* play" })}
+        dict={dict}
+        lang="en"
+        withJsonLd
+      />,
+    );
+    const match = /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html);
+    expect(match).not.toBeNull();
+    expect(match![1]).not.toContain("</script>");
+    const parsed = JSON.parse(match![1]!);
+    expect(parsed).toMatchObject({
+      "@context": "https://schema.org",
+      "@type": "SportsEvent",
+      name: "Cup </script><script>alert(1)</script>",
+      description: "Fast indoor play",
+      startDate: "2026-08-01",
+      endDate: "2026-08-03",
+      location: { "@type": "Place", name: "Leeds, UK" },
+      eventStatus: "https://schema.org/EventScheduled",
+      organizer: { "@type": "SportsOrganization", name: "Riverside" },
+    });
+    expect(parsed.organizer.url).toMatch(/\/live\/riverside$/);
+    expect(parsed.url).toMatch(/\/live\/riverside\/harbor-cup$/);
+  });
+
+  it("marks completed/archived entries as EventCompleted", () => {
+    const html = renderToStaticMarkup(
+      <DiscoveryCard entry={entry({ status: "completed" })} dict={dict} lang="en" withJsonLd />,
+    );
+    const match = /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html);
+    expect(JSON.parse(match![1]!).eventStatus).toBe("https://schema.org/EventCompleted");
+  });
+});

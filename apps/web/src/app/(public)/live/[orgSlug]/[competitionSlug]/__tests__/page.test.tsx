@@ -1147,11 +1147,23 @@ describe("C: a big division reaches the landing by round", () => {
     expect(JSON.stringify(initial).length / JSON.stringify(hub).length).toBeLessThan(0.1);
   });
 
-  it("declares its canonical URL and SportsEvent JSON-LD on the competition landing", async () => {
+  it("declares its canonical URL, OpenGraph, Twitter and SportsEvent JSON-LD on the competition landing", async () => {
     const { generateMetadata } = await import("../page");
     stub.getPublicCompetition.mockResolvedValue(shell());
     const meta = await generateMetadata({ params: Promise.resolve({ orgSlug: "riverside", competitionSlug: "autumn-cup" }) });
     expect(meta.alternates?.canonical).toBe("/live/riverside/autumn-cup");
+    expect(meta.openGraph).toEqual({
+      type: "website",
+      siteName: "Seazn Sports",
+      title: "Autumn Cup — Riverside SC",
+      description: meta.description,
+      url: "/live/riverside/autumn-cup",
+    });
+    expect(meta.twitter).toEqual({
+      card: "summary_large_image",
+      title: "Autumn Cup — Riverside SC",
+      description: meta.description,
+    });
 
     const html = await render();
     const ldScripts = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map((x) =>

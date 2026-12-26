@@ -13,6 +13,7 @@ import type { Locale } from "@/lib/i18n-constants";
 import { SPORT_EMOJI, sportEmoji } from "@/lib/sport-emoji";
 import { routes } from "@/lib/routes";
 import { siteOrigin } from "@/lib/site-origin";
+import { sportsEventJsonLd } from "@/lib/public-site";
 export { SPORT_EMOJI, sportEmoji };
 
 function formatDates(startsOn: string | null, endsOn: string | null, lang: Locale): string | null {
@@ -28,22 +29,20 @@ function formatDates(startsOn: string | null, endsOn: string | null, lang: Local
 
 /** schema.org SportsEvent markup for a directory entry (doc 15 §2 SEO). */
 function jsonLd(entry: DiscoveryEntry): string {
-  return JSON.stringify({
-    "@context": "https://schema.org",
-    "@type": "SportsEvent",
+  const origin = siteOrigin();
+  const location = [entry.city, entry.country].filter(Boolean).join(", ");
+  return sportsEventJsonLd({
     name: entry.name,
+    ...(entry.tagline ? { description: entry.tagline } : {}),
     ...(entry.starts_on ? { startDate: entry.starts_on } : {}),
     ...(entry.ends_on ? { endDate: entry.ends_on } : {}),
-    ...(entry.city || entry.country
-      ? {
-          location: {
-            "@type": "Place",
-            name: [entry.city, entry.country].filter(Boolean).join(", "),
-          },
-        }
-      : {}),
-    organizer: { "@type": "Organization", name: entry.org_name },
-    url: `${siteOrigin()}${routes.publicHub(entry.org_slug, entry.slug)}`,
+    ...(location ? { location } : {}),
+    url: `${origin}${routes.publicHub(entry.org_slug, entry.slug)}`,
+    organizer: { name: entry.org_name, url: `${origin}${routes.publicHub(entry.org_slug)}` },
+    eventStatus:
+      entry.status === "archived" || entry.status === "completed"
+        ? "EventCompleted"
+        : "EventScheduled",
   });
 }
 
