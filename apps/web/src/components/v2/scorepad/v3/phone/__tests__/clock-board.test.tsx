@@ -2,11 +2,9 @@
 // real football match, folded by the real engine on the pad and again on the server below, under a small board of this file's own: the football skin
 // with a `phoneBoard` that says things no sport does. One match is played on football's own board; what that one says is in football-phone.test.ts.
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactElement, ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LineupPair } from "@seazn/engine/core";
-import { builtinModules } from "@seazn/engine/sports";
 import type { FootballState } from "@seazn/engine/sports/football";
 import { minContentWidth, openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
 import esUi from "@/dictionaries/es/ui.json";
@@ -15,17 +13,13 @@ import nlUi from "@/dictionaries/nl/ui.json";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
-import { resolveModuleClient } from "../../../module-client";
 import type { QueueStore } from "../../../queue-store";
-import { deviceLinkTransport } from "../../../transport";
 import { foldFootball, footballCfg, lineupsFor } from "../../__tests__/_football-fold";
 import { icehockey, lineupsFor as periodLineups, periodCfg } from "../../__tests__/_period-fold";
 import { ActionFormList } from "../../action-form";
 import type { GameTimeStamp } from "../../clock";
 import type { TFn } from "../../context-strip";
-import { GuidedSheet } from "../../guided-sheet";
-import { SwapSheet } from "../../swap-sheet";
-import { buildTopRibbon, PadClockBar, PadHostV3, type PadHostV3Props } from "../../pad-host";
+import { buildTopRibbon, PadClockBar } from "../../pad-host";
 import { resolvePad } from "../../registry";
 import { sideWordsFrom, withSideWords } from "../../side-words";
 import { matchClock } from "../../skins/football-match-time";
@@ -37,11 +31,11 @@ import { ClockSheet } from "../clock-sheet";
 import { fitClockBoard, roomForGoal } from "../fit-clock-board";
 import { HalvesBoard } from "../halves-board";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
-import { PhoneSheet } from "../phone-sheet";
-import { TapGuard } from "../tap-guard";
 import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn } from "../types";
 import { numbered } from "../../skins/__tests__/_football-phone";
-import { envelopeOf, ledger, type Payload, type Spec } from "./_ledger";
+import type { Payload, Spec } from "./_ledger";
+import * as rig from "./_pad-rig";
+import { all, classes, deep, keyIn, one, pass, plain, takeDown, undo, type Match } from "./_pad-rig";
 
 /** The height the screen has. `mode`: which pad it has room for. `takesOffTheResult`: the pad asked for a height less the line that says who won. */
 const screen = vi.hoisted(() => ({ height: 664, mode: "phone" as "phone" | "wide", takesOffTheResult: false }));
@@ -93,9 +87,8 @@ vi.mock("../../../module-client", async (importOriginal) => {
 });
 
 const en: TFn = (key, params) => tRuntime(messages, key as MessageKey, params);
-const undo: (() => void)[] = [];
 afterEach(() => {
-  for (const f of undo.splice(0).reverse()) f();
+  takeDown();
   screen.height = 664;
   screen.mode = "phone";
   vi.unstubAllGlobals();
@@ -103,21 +96,6 @@ afterEach(() => {
 });
 
 // ------------------------------------------------------------------------------------------------------------------------------- reading the markup
-
-const plain = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
-/** Every element with this attribute: its opening tag, and its text. Elements of one name do not nest here. */
-const all = (html: string, attribute: string, value: string) =>
-  [...html.matchAll(new RegExp(`<(\\w+)([^>]*\\s${attribute}="${value}"[^>]*)>([\\s\\S]*?)</\\1>`, "g"))].map((m) => ({ tag: m[2]!, inside: m[3]!, text: plain(m[3]!) }));
-const one = (html: string, attribute: string, value: string) => {
-  const found = all(html, attribute, value);
-  expect(found, `one ${value}`).toHaveLength(1);
-  return found[0]!;
-};
-const keyIn = (html: string, id: string) => {
-  const { tag, text, inside } = one(html, "data-key", id);
-  return { text, inside, off: tag.includes('disabled=""') };
-};
-const classes = (tag: string) => tag.match(/class="([^"]*)"/)![1]!.split(" ");
 
 // ------------------------------------------------------------------------------------------------------------------------------- the board, alone
 
@@ -287,9 +265,6 @@ describe("the columns", () => {
 
 // ------------------------------------------------------------------------------------------------------------------------------- the correction, alone
 
-const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneNotice", "PhoneCard", "FollowUpSheet", "QuestionTitle"];
-const deep = (node: ReactNode): ReactElement[] => walk(node).flatMap((e) => (typeof e.type === "function" && DEEP.includes(e.type.name) && e.type !== ClockSheet ? [e, ...deep((e.type as (props: unknown) => ReactNode)(e.props))] : [e]));
-
 describe("correct the clock", () => {
   function mount({ elapsed = 100, floor = 0 }: { elapsed?: number; floor?: number } = {}) {
     const clock = { elapsed, floor };
@@ -405,122 +380,9 @@ const boardFor = (view: PadHostView): PhoneBoardSpec => {
 const football = (over: Partial<SkinDefV3> = {}): SkinDefV3 =>
   ({ ...resolvePad("football", en), dock: () => null, phoneFollowUp: undefined, phoneBoard: boardFor, contextSelect: (slotId: string, id: string) => ({ type: "football.goal", payload: { by: `${slotId}/${id}` === "armband/A-1" ? "A" : "?" } }), ...over }) as SkinDefV3;
 
-const redraw = new Set<() => void>();
-const pass = async (ms: number) => {
-  for (const step of [0, ms]) {
-    await vi.advanceTimersByTimeAsync(step);
-    redraw.forEach((f) => f());
-  }
-};
-let mounts = 0;
-beforeEach(() => redraw.clear());
-
-interface Match {
-  sport?: string;
-  skin?: SkinDefV3;
-  cfg?: unknown;
-  lineups?: LineupPair;
-  opened?: readonly Spec[];
-}
-/** The host over a real match, with the server that folds what it sends. */
-async function mountHost({ sport = "football", skin = football(), cfg = CFG, lineups = lineupsFor(CFG), opened = [["core.start"]] }: Match = {}) {
-  vi.useFakeTimers();
-  vi.stubGlobal("window", Object.assign(new EventTarget(), { event: undefined }));
-  vi.stubGlobal("document", Object.assign(new EventTarget(), { activeElement: null, visibilityState: "visible", querySelectorAll: () => [] }));
-  await vi.advanceTimersByTimeAsync(10_000);
-  const engine = resolveModuleClient(sport, builtinModules.find((m) => m.key === sport)!.version);
-  const server = ledger(engine, cfg, lineups, opened);
-  const props: PadHostV3Props = {
-    module: engine, cfg, stageKind: null, canOrganise: false, entrantNames: NAMES, sideWords: {}, fixtureId: "fx-1", lineups,
-    identity: { recordedBy: null, deviceLinkId: "dl-1" }, transport: deviceLinkTransport("dl_secret", { fetchFn: server.fetchFn }), entitlements: {},
-    initialEvents: server.rows.map(envelopeOf), queueDbName: `clock-${++mounts}`, skin, auth: { kind: "device_link", token: "dl_secret" },
-    phone: { open: true, onBack: () => {} },
-  };
-  const host = renderIsland(PadHostV3, props);
-  undo.push(() => host.unmount());
-  /** The page hands the pad the server's list again, as it does when another scorer has recorded something. */
-  const refresh = async () => {
-    host.rerender({ ...props, initialEvents: server.rows.map(envelopeOf) });
-    await pass(0);
-  };
-  return { host, server, refresh };
-}
-
-/** The phone pad of that host. A press goes through the glass first, and the sheets that hold something between presses are drawn as the page does. */
-async function mount(match: Match = {}) {
-  const { host, server, refresh } = await mountHost(match);
-  const fromHost = () => propsOf(host.tree().find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
-  const pad = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, fromHost());
-  const found = (type: unknown) => pad.tree().find((e) => e.type === type);
-  const pane = () => renderIsland(TapGuard as (p: object) => ReactNode, {});
-  let glass = { key: found(TapGuard)!.key, over: pane() };
-  let inner: { name: string; island: ReturnType<typeof renderIsland<Record<string, unknown>>> } | null = null;
-  const cover = () => {
-    pad.rerender(fromHost());
-    const { key } = found(TapGuard)!;
-    if (glass.key !== key) {
-      glass.over.unmount();
-      glass = { key, over: pane() };
-    }
-    const el = found(ClockSheet) ?? found(GuidedSheet) ?? found(SwapSheet);
-    // The next step of a sheet has a new glass and is the same sheet.
-    const { title, of } = (found(PhoneSheet)?.props ?? {}) as { title?: string; of?: string };
-    const name = `${title} ${of}`;
-    if (el !== undefined && inner?.name === name) return inner.island.rerender(propsOf(el));
-    inner?.island.unmount();
-    inner = el === undefined ? null : { name, island: renderIsland(el.type as (p: Record<string, unknown>) => ReactNode, propsOf(el)) };
-  };
-  cover();
-  redraw.add(cover);
-  undo.push(() => (redraw.delete(cover), pad.unmount(), glass.over.unmount(), inner?.island.unmount()));
-  await pass(400);
-  const elements = () => [...deep(pad.tree()[0]), ...(inner?.island.tree() ?? [])];
-  const button = (attribute: string, value: string) => elements().find((e) => e.type === "button" && String(propsOf(e)[attribute]) === value);
-  /** A finger on this button. */
-  const tap = async (attribute: string, value: string) => {
-    if (glass.over.tree().length === 0) {
-      const el = button(attribute, value);
-      expect(el, `${value} is on the screen`).toBeDefined();
-      if (propsOf(el!).disabled !== true) (propsOf(el!).onClick as () => void)();
-    }
-    await pass(0);
-  };
-  const html = () => renderToStaticMarkup(pad.tree()[0]!);
-  return {
-    server, refresh, tap, html, fromHost,
-    key: (id: string) => tap("data-key", id),
-    /** The clock key, and then so many seconds. */
-    async clock(seconds: number) {
-      await tap("data-key", "clock");
-      await pass(seconds * 1000);
-    },
-    async confirm() {
-      await pass(400);
-      await tap("data-role", "sheet-confirm");
-    },
-    /** A tap beside the open sheet. */
-    async outside() {
-      (propsOf(found(PhoneSheet)!).onDismiss as () => void)();
-      await pass(400);
-    },
-    /** Who the open sheet offers, from the top. */
-    people: () => elements().flatMap((e) => (typeof propsOf(e)["data-candidate-id"] === "string" ? [propsOf(e)["data-candidate-id"] as string] : [])),
-    has: (attribute: string, value: string) => button(attribute, value) !== undefined,
-    off: (attribute: string, value: string) => propsOf(button(attribute, value)!).disabled === true,
-    /** The open sheet's title, and whose it is. */
-    sheet: () => {
-      const open = found(PhoneSheet);
-      return open === undefined ? null : [propsOf(open).title, propsOf(open).of].filter((part) => part !== undefined).join(" / ");
-    },
-    face: () => one(html(), "data-role", "phone-clock-digits").text,
-    corrected: () => one(renderToStaticMarkup(inner!.island.tree()[0]!), "data-role", "phone-clock-corrected").text,
-    /** What the correction says about the steps that are off. */
-    saysWhy: () => plain(renderToStaticMarkup(inner!.island.tree()[0]!).match(/<p aria-live="polite"[^>]*>([\s\S]*?)<\/p>/)![1]!),
-    /** More's own rows in their order, and the types its forms are for. */
-    more: () => ({ rows: elements().flatMap((e) => (typeof propsOf(e)["data-more"] === "string" ? [propsOf(e)["data-more"] as string] : [])), forms: fromHost().moreActions.map(({ type }) => type) }),
-    sent: () => server.posts.map(({ type, payload }) => ({ type, payload })),
-  };
-}
+const MATCH = { cfg: CFG, lineups: lineupsFor(CFG), names: NAMES };
+const mountHost = (match: Partial<Match> = {}) => rig.mountHost({ ...MATCH, skin: football(), ...match });
+const mount = (match: Partial<Match> = {}) => rig.mount({ ...MATCH, skin: football(), ...match });
 /** What another scorer can record: a goal moves the state's own time (`asOf`), "Injured, no sub" does not, and the engine counts both. */
 const THEIRS: [type: string, payload: Payload][] = [["football.goal", { by: "H" }], ["core.lineup.retirement", { side: "H", personId: "H-p5" }]];
 const clockEntry = (period: string, elapsed: number, running: boolean) => ({ type: "football.clock", payload: { at: { period, elapsed }, running } });
