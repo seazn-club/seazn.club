@@ -1256,24 +1256,18 @@ describe("the question belongs to its own goal", () => {
     expect(pad.server.standing().map((e) => [e.payload.by, e.payload.scorer])).toEqual([["H", undefined], ["A", THEIR_SCORER]]);
   });
 
-  it("an entry with no question after it, the goal still on hold: Add detail asks about the goal, and its answer goes in", async () => {
+  it("an entry with nothing to ask, the goal still on hold: both go out, the goal first, and Add detail does not stand beside the later one", async () => {
     const ask = followUpOf(FOOTBALL);
     const pad = await mount({ skin: { phoneFollowUp: (type, view, payload) => (payload.by === "A" ? null : ask(type, view as PadHostView, payload)) } });
     pad.key("goal-home");
     await pass(400);
     pad.outside();
     await pass(400);
+    expect([pad.server.posts.length, pad.has("data-role", "phone-add-detail")], "rig: it waits").toEqual([0, true]);
     pad.key("goal-away");
     await pass(400);
-    expect([pad.asks(), pad.mine().length], "rig: both on the phone").toEqual([null, 2]);
-    pad.addDetail();
-    await pass(400);
-    expect(pad.asks()).toBe(WHO);
-    pad.answer(SCORER);
-    await pass(400);
-    pad.skip();
-    await pass(400);
-    expect(pad.server.standing().map((e) => [e.payload.by, e.payload.scorer])).toEqual([["H", SCORER], ["A", undefined]]);
+    expect(pad.server.standing().map((e) => [e.payload.by, e.payload.scorer])).toEqual([["H", undefined], ["A", undefined]]);
+    expect([pad.asks(), pad.has("data-role", "phone-add-detail")]).toEqual([null, false]);
   });
 
   it("the skin has no question left, for something that happened elsewhere: closed, and it does not open again by itself", async () => {

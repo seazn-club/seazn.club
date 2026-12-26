@@ -207,6 +207,8 @@ export interface PhoneKicksBoard {
   keys: readonly [PhoneBoardKey, PhoneBoardKey] | null;
   /** The keys record an attempt, and mean the other team after it: a press turns them and the taker off for `KICK_REST_MS`. */
   rest: boolean;
+  /** How many attempts there are, of both teams. When it goes up without a press here, another scorer's has come, and the keys rest for that one too. */
+  taken: number;
 }
 
 /** A question answered through context slots: the pad opens it by itself (`PhoneBoardSpec.question`), or the scorer does. */
@@ -267,6 +269,8 @@ export interface PhoneBoardSpec {
   /** Ids of tiles that wait for the question's answer although the desktop pad lets them through. */
   waiting?: readonly string[];
   result: string | null;
+  /** The last entry in the line beside Undo, where the history's own sentence is too long for it. What must not be cut off comes first. */
+  last?: string;
   /** Rows More shows beside tiles and engine actions: a pick that is not a tile, or a question of the pad's own to answer again. That
    *  one records nothing and can be closed without an answer. The skin gives it only while an answer still counts. */
   extraActions: readonly ({ id: string; label: string } & ({ select: { slotId: string; personId: string } } | { question: PhoneQuestion }))[];

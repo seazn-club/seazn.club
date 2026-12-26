@@ -644,7 +644,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
             <>
               {/* On the clock's frame: three lines of 16 px, as high as the Undo beside them, because the end of the sentence says when and how. */}
               <p aria-live="polite" className={`${framed ? "line-clamp-3 leading-4 [@media(max-width:359px)]:text-[13px]" : "line-clamp-2"} min-w-0 flex-1 break-words`}>
-                {props.last}
+                {spec?.last ?? props.last}
               </p>
               {canAddDetail && (
                 <button type="button" data-role="phone-add-detail" onClick={props.onAsk ?? (() => setDetailFor(held.id))} className={`min-h-11 shrink-0 rounded-lg ${framed ? "min-w-min max-w-13 px-0" : "max-w-24 px-1"} font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press`}>

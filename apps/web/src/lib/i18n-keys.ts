@@ -8091,6 +8091,7 @@ export type DictionaryKey =
   | "pad.phone.ask.whoScored"
   | "pad.phone.ask.whoTookIt"
   | "pad.phone.bench"
+  | "pad.phone.clearPick"
   | "pad.phone.clock.atFloor"
   | "pad.phone.clock.done"
   | "pad.phone.clock.noClock"

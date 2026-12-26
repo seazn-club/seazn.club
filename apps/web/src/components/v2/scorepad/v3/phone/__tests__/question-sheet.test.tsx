@@ -187,6 +187,28 @@ describe("a question the scorer opened", () => {
     expect(asked.html()).toContain("<h2");
   });
 
+  it("a pick nobody has to make is taken off by a tap on it, once, and says so; one that is needed is answered again, as before", () => {
+    const free = mountQuestion([slot("bowler", { personId: "c", required: false })], {}, () => {}, () => {});
+    expect(textOf(free.row("c")!), "in the place of what he has done").toMatch(/Cid\s*Clear$/);
+    expect(["a", "b"].map((id) => textOf(free.row(id)!))).toEqual(["Ada", "Bea"]);
+    press(free.row("c"));
+    press(free.row("c"));
+    expect(free.picked).toEqual([["bowler", ""]]);
+
+    const needed = mountQuestion([slot("bowler", { personId: "c" })], {}, () => {}, () => {});
+    expect(textOf(needed.row("c")!)).not.toContain("Clear");
+    press(needed.row("c"));
+    expect(needed.picked).toEqual([["bowler", "c"]]);
+  });
+
+  it("the second tap of a double on another name does not take him off again", () => {
+    const sheet = mountQuestion([slot("bowler", { personId: "a", required: false })], {}, () => {}, () => {});
+    press(sheet.row("b"));
+    sheet.update([slot("bowler", { personId: "b", required: false })]);
+    press(sheet.row("b"));
+    expect(sheet.picked).toEqual([["bowler", "b"]]);
+  });
+
   it("does not mark a pick that may no longer be one", () => {
     const sheet = mountQuestion([slot("bowler", { personId: "b", blocked: { b: "Bowled the last over" } })]);
     expect(propsOf(sheet.row("b")!)["aria-current"]).toBeUndefined();

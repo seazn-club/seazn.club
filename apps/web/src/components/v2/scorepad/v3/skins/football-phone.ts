@@ -383,11 +383,11 @@ function takerSlotOf(view: PadHostView, state: FootballStateShape, side: Side, t
   };
 }
 
-/** The regular kicks, and after them a line with the last two of sudden death, on both sides at once. */
-function kickMarks(kicks: readonly boolean[], next: boolean, sudden: boolean, attempts: number): PhoneKickMark[] {
+/** The regular kicks, and after them a line with the last two rounds of sudden death, the same two in both rows. `rounds`: how many were begun. */
+function kickMarks(kicks: readonly boolean[], next: boolean, sudden: boolean, attempts: number, rounds: number): PhoneKickMark[] {
   const drawn = (some: readonly boolean[]) => some.map((scored): PhoneKickMark => (scored ? "scored" : "missed"));
   const regular = drawn(kicks.slice(0, attempts));
-  if (sudden) return [...regular, "gap", ...drawn(kicks.slice(attempts).slice(-2)), ...(next ? (["next"] as const) : [])];
+  if (sudden) return [...regular, "gap", ...drawn(kicks.slice(Math.max(attempts, rounds - 2))), ...(next ? (["next"] as const) : [])];
   const open = Array.from({ length: attempts - regular.length }, (_, i): PhoneKickMark => (next && i === 0 ? "next" : "open"));
   return [...regular, ...open];
 }
@@ -402,10 +402,11 @@ function kicksBoard(view: PadHostView, state: FootballStateShape, kicks: NonNull
   const of = (side: Side) => kicks.filter((kick) => kick.side === side).map(({ scored }) => scored);
   const sudden = next === null ? SIDES.some((side) => of(side).length > attempts) : of(next).length >= attempts;
   const tally = shootoutTally(kicks);
+  const rounds = Math.max(...SIDES.map((side) => of(side).length));
   const row = (side: Side): PhoneKickRow => ({
     side,
     name: teamOf(view, side, t),
-    marks: kickMarks(of(side), side === next, sudden, attempts),
+    marks: kickMarks(of(side), side === next, sudden, attempts, rounds),
     score: String(tally[side]),
     says: t("pad.phone.shootout.scoredOf", { scored: tally[side], taken: of(side).length }),
   });
@@ -413,6 +414,7 @@ function kicksBoard(view: PadHostView, state: FootballStateShape, kicks: NonNull
     kind: "kicks",
     title: `${t("pad.football.panel.shootout")} · ${t("pad.phone.shootout.score", { home: state.goals?.home ?? 0, away: state.goals?.away ?? 0 })}`,
     rows: [row("home"), row("away")],
+    taken: kicks.length,
   } as const;
   if (over) return { board: { ...shared, count: null, ask: "", taker: null, keys: null, rest: false }, bottom: [] };
 
@@ -448,6 +450,19 @@ function kicksBoard(view: PadHostView, state: FootballStateShape, kicks: NonNull
   return { board, bottom, ...(slot === null ? {} : { context: { slots: [slot] } }) };
 }
 
+/** The newest entry, when it is a kick: whether it went in, whose it was, and who took it. */
+function lastKick(view: PadHostView, state: FootballStateShape, t: TFn): string | undefined {
+  const entry = view.events.at(-1);
+  if (entry?.type !== "football.shootout.kick") return undefined;
+  const { by, scored, person } = entry.payload as { by?: string; scored?: boolean; person?: string };
+  const side = SIDES.find((one) => entrantOf(state, one) === by);
+  return [
+    vocabText("outcome", scored === true ? "scored" : "missed", t),
+    side === undefined ? undefined : teamOf(view, side, t),
+    person === undefined ? undefined : numberedName(nameOf(view, person, t), person, shirtNumbersOf(view.squads)),
+  ].filter((part) => part !== undefined).join(" · ");
+}
+
 function takerKey(view: PadHostView, slot: ContextSlot, person: string | undefined, team: string, t: TFn): PhoneBoardKey {
   const title = t("pad.phone.shootout.whoTakes");
   // The slot's name has the kick's number: another scorer's kick closes the question about this one.
@@ -478,12 +493,14 @@ export function footballPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | 
   const shared = { undo: "line", question: null, extraActions: [], players: null } as const;
   if (state.shootout) {
     const { board, bottom, context } = kicksBoard(view, state, state.shootout.kicks, over, t);
-    if (over) return { ...shared, board, rows: [], result: resultLine(view, state, t) };
+    const last = lastKick(view, state, t);
+    if (over) return { ...shared, board, rows: [], result: resultLine(view, state, t), last };
     const more = moreOf(view, state, t);
     return {
       ...shared,
       board,
       context,
+      last,
       // The row stays when nothing is in it: the big keys over it must not move with the first kick.
       rows: [{ height: "action", keys: [...bottom.map((board) => ({ board })), ...(more.rows.length > 0 ? [{ control: "more" } as const] : [])], stays: true }],
       result: null,

@@ -84,6 +84,7 @@ describe("the kicks", () => {
     ["level after five each: the line, and whose kick it is", "H+ A+ H+ A- H- A+ H+ A+ H+ A+", "++-++|>", "+-+++|", ["4", "4"], "Sudden death", HOME],
     ["a kick into sudden death", "H+ A+ H+ A- H- A+ H+ A+ H+ A+ H+", "++-++|+", "+-+++|>", ["5", "4"], "Sudden death", AWAY],
     ["the last two after the line", "H+ A+ H+ A- H- A+ H+ A+ H+ A+ H+ A+ H- A- H+ A+", "++-++|-+>", "+-+++|-+", ["6", "6"], "Sudden death", HOME],
+    ["the same two rounds for both, when one has kicked in the last of them", "H+ A+ H+ A- H- A+ H+ A+ H+ A+ H+ A+ H- A- H+", "++-++|-+", "+-+++|->", ["6", "5"], "Sudden death", AWAY],
   ])("%s", (_name, line, home, away, scores, count, next) => {
     const board = boardOf(match(line));
     expect(board.rows.map((row) => row.marks)).toEqual([marks(home), marks(away)]);
@@ -106,6 +107,29 @@ describe("the kicks", () => {
     }
     console.info(`[football-phone-shootout] turns checked: ${checked}`);
     expect(checked).toBe(28);
+  });
+
+  it("after the line, marks under each other are of the same round, and there are never more than two and the next one", () => {
+    let checked = 0;
+    for (const [first, second] of [["H", "A"], ["A", "H"]] as const) {
+      // Both score in one round and both miss in the next, so a mark says which of two rounds it is of.
+      const line = Array.from({ length: 10 + 12 }, (_, i) => `${i % 2 === 0 ? first : second}${i < 10 || Math.floor(i / 2) % 2 === 0 ? "+" : "-"}`);
+      for (let taken = 10; taken <= line.length; taken++) {
+        const rows = boardOf(match(line.slice(0, taken).join(" "))).rows.map((row) => row.marks.slice(row.marks.indexOf("gap") + 1));
+        const where = `${first} first, ${taken} taken`;
+        const played = Math.ceil((taken - 10) / 2);
+        expect(Math.max(...rows.map((row) => row.filter((mark) => mark !== "next").length)), where).toBe(Math.min(played, 2));
+        for (const [i, mark] of rows[0]!.entries()) {
+          const under = rows[1]![i];
+          if (under === undefined || mark === "next" || under === "next") continue;
+          expect(mark, `${where}, place ${i + 1}`).toBe(under);
+          checked++;
+        }
+      }
+    }
+    console.info(`[football-phone-shootout] pairs of marks checked: ${checked}`);
+    // From ten kicks to twenty-two: 0, 0, 1, 1, and then 2 when both have kicked and 1 when one has. For each team that begins.
+    expect(checked).toBe(2 * (1 + 1 + 5 * 2 + 4 * 1));
   });
 
   it("the row under the keys is there from the first question on, also with nothing in it, so they never move", () => {

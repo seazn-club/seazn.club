@@ -159,6 +159,8 @@ export async function mount(match: Match) {
     },
     /** Who the open sheet offers, from the top. */
     people: () => elements().flatMap((e) => (typeof propsOf(e)["data-candidate-id"] === "string" ? [propsOf(e)["data-candidate-id"] as string] : [])),
+    /** This name in the open sheet. */
+    option: (person: string) => button("data-candidate-id", person),
     has: (attribute: string, value: string) => button(attribute, value) !== undefined,
     off: (attribute: string, value: string) => propsOf(button(attribute, value)!).disabled === true,
     /** The elements of the board of a shoot-out as they are now, and not as they are first drawn. */

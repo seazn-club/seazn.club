@@ -2710,6 +2710,7 @@ export function PadHostV3(props: PadHostV3Props) {
     },
     [othersHere, pipeline.queueStore],
   );
+  const heldId = held?.id ?? null;
   // Adapted rather than passed raw: `SkinDispatch` promises `Promise<void>`, and
   // a skin has no business seeing a held id.
   const dispatch = useMemo(
@@ -2730,7 +2731,11 @@ export function PadHostV3(props: PadHostV3Props) {
         if (plan === "send" && !asks) {
           const taken = padEvents.tapped(type);
           try {
-            await pipeline.submit(type, payload);
+            const sent = pipeline.submit(type, payload);
+            // On the phone the scorer has gone on to the next entry. The one still on hold would be what Undo and *Add detail* are about, beside words
+            // about this one, and would keep this one waiting behind it. After the call, which reads the press. The wide pad's panel stays open.
+            if (phoneAsks && heldId !== null) void releaseHeld(pipeline.queueStore, heldId);
+            await sent;
           } finally {
             taken();
           }
@@ -2741,7 +2746,7 @@ export function PadHostV3(props: PadHostV3Props) {
         setAsking({ id: entry.heldId, eventType: type, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
         sendUnlessAlone(entry.heldId, tap);
       }),
-    [padView, heldSubmit, props.skin, asksFirst, asksAbout, sendUnlessAlone, view, pipeline, padEvents],
+    [padView, heldSubmit, props.skin, asksFirst, asksAbout, sendUnlessAlone, view, pipeline, padEvents, phoneAsks, heldId],
   );
 
   // The activity panel reads four fields; `voids` is what makes a row show

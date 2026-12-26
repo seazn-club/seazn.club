@@ -3,7 +3,8 @@
 // A question the pad asks by itself (`PhoneQuestion`), answered through the skin's own context slots. One slot with nobody marked: a tap
 // on a name is the answer. Otherwise the picks are marked, and nothing is sent until the scorer confirms them. A name that may not
 // be picked stays in the list with the reason. The pad's own Undo is covered while this is open, so the same Undo is on it. A
-// question the scorer opened, to pick somebody else, can be closed instead, and who is picked now is marked. The More key is covered
+// question the scorer opened, to pick somebody else, can be closed instead, and who is picked now is marked. Where nobody has to be
+// picked, a tap on the marked name takes him off again: the answer is then `""`. The More key is covered
 // too, and the way past the question (close the innings, score by the over) can be in More: so the pad's own question has a More.
 import { useRef, useState, type ReactNode } from "react";
 import { resolvePool, type PoolView, type TFn } from "../context-strip";
@@ -61,8 +62,15 @@ export function QuestionSheet({
     answered.current = key;
     for (const { id } of slots) onSelect(id, with_[id]!);
   };
+  /** He is picked now, and need not be. */
+  const clears = (slot: ContextSlot, personId: string) => !confirms && !slot.required && slot.personId === personId;
   const pick = (personId: string) => {
     if (active === undefined) return;
+    if (clears(active, personId)) {
+      // Not with the second tap of the double that picked him.
+      if (answered.current === null) answer({ [active.id]: "" });
+      return;
+    }
     if (!confirms) return answer({ [active.id]: personId });
     // Nobody is in two places: a name taken from another slot trades with the one it replaces.
     const from = slots.find(({ id }) => picks[id] === personId)?.id;
@@ -106,7 +114,7 @@ export function QuestionSheet({
             const here = place?.id === active.id;
             const now = !confirms && reason === undefined && id === active.personId;
             const { lead, tag } = active.candidateMeta?.[id] ?? {};
-            const note = reason ?? (place === undefined ? (figures.get(id) ?? tag) : t(place.label));
+            const note = reason ?? (now && clears(active, id) ? t("pad.phone.clearPick") : place === undefined ? (figures.get(id) ?? tag) : t(place.label));
             return (
               <li key={id}>
                 <button

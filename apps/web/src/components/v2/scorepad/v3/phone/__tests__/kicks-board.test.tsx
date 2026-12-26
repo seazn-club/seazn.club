@@ -2,6 +2,7 @@
 // real engine on the pad and again on the server below: what a scorer's taps record, and what a tap that comes too soon does not. What football's own
 // board says at each kick is in ../../skins/__tests__/football-phone-shootout.test.ts.
 import { join } from "node:path";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
@@ -20,6 +21,7 @@ import { KICK_REST_MS, KicksBoard } from "../kicks-board";
 import { PhonePad } from "../phone-pad";
 import type { PhoneBoardKey, PhoneKickMark, PhoneKickRow, PhoneKicksBoard } from "../types";
 import type { Payload, Spec } from "./_ledger";
+import { lineOf, seenOf } from "./_last-line";
 import { all, classes, keyIn, mount as mountPad, one, pass, plain, takeDown, type Match } from "./_pad-rig";
 
 const screen = vi.hoisted(() => ({ height: 664 }));
@@ -71,7 +73,7 @@ const key = (id: string, over: Partial<PhoneBoardKey> = {}): PhoneBoardKey => ({
 const kickRow = (side: "home" | "away", marks: readonly PhoneKickMark[], over: Partial<PhoneKickRow> = {}): PhoneKickRow => ({ side, name: `N-${side}`, marks, score: side === "home" ? "7" : "11", says: `S-${side}`, ...over });
 const boardOf = (over: Partial<PhoneKicksBoard> = {}): PhoneKicksBoard => ({
   kind: "kicks", title: "Tie-shots", count: "Third", rows: [kickRow("home", ["scored", "next", "open"]), kickRow("away", ["missed", "scored", "open"])],
-  ask: "Whose turn", taker: key("taker", { note: "maybe" }), keys: [key("in"), key("out")], rest: true, ...over,
+  ask: "Whose turn", taker: key("taker", { note: "maybe" }), keys: [key("in"), key("out")], rest: true, taken: 3, ...over,
 });
 type Drawn = Partial<Parameters<typeof KicksBoard>[0]> & { height?: number };
 const draw = (board: PhoneKicksBoard, { height = 664, ...over }: Drawn = {}) =>
@@ -166,6 +168,10 @@ const kicked = (...some: Payload[]): Spec[] => some.map((payload) => ["football.
 const DECIDING = [...LEVEL, ...kicked(kick("H", true), kick("A", false), kick("H", true), kick("A", false), kick("H", true))];
 const WON = "Westbrook FC won 3–0 on penalties";
 
+const bar = (pad: { kicks: () => ReactElement[] }): ReactElement | undefined => {
+  const place = pad.kicks().find((e) => propsOf(e)["data-role"] === "phone-kick-rest");
+  return place === undefined || propsOf(place).children === false ? undefined : (propsOf(place).children as ReactElement);
+};
 async function mount(over: Partial<Match> = {}) {
   const pad = await mountPad({ skin: resolvePad("football", en)!, cfg: KNOCKOUT, lineups: numbered(lineupsFor(KNOCKOUT)), names: NAMES, opened: LEVEL, ...over });
   const says = (html: string, id: string) => plain(html.match(new RegExp(`data-key="${id}"[\\s\\S]*?</button>`))![0].replace(/^[^>]*>/, "").replace(/<span class="sr-only">[^<]*<\/span>/g, ""));
@@ -176,8 +182,12 @@ async function mount(over: Partial<Match> = {}) {
     result: () => (pad.html().includes('data-role="phone-result"') ? one(pad.html(), "data-role", "phone-result").text : null),
     /** The kicks that count on the server, as they came in. */
     kicks: () => pad.server.standing().map(({ payload }) => payload),
+    /** What the open question has at this name. */
+    option: (person: string) => plain(renderToStaticMarkup(pad.option(person)!)),
     /** The bar that says how long the keys rest. */
-    bar: () => pad.kicks().some((e) => propsOf(e)["data-role"] === "phone-kick-rest" && propsOf(e).children !== false),
+    bar: () => bar(pad) !== undefined,
+    /** Another one is another bar, which starts full again. */
+    whichBar: () => bar(pad)?.key,
     /** Who kicks first, with the glass over the new keys gone. */
     async first(side: "home" | "away") {
       await pad.key(`first-${side}`);
@@ -240,6 +250,24 @@ describe("a kick", () => {
     expect([pad.has("data-role", "phone-add-detail"), pad.sheet(), pad.ask(), pad.taker()]).toEqual([false, null, "Next kicker: Harbour Town", "Who is taking it? Optional"]);
   });
 
+  it("a wrong pick can be taken off again: a tap on the marked name, and the kick is nobody's and can still take him", async () => {
+    const pad = await mount();
+    await pad.first("home");
+    await pad.pick("H-p8");
+    await pad.key("taker");
+    await pass(400);
+    expect(pad.option("H-p8"), "it says what a tap does").toMatch(/Clear$/);
+    expect(pad.option("H-p7")).not.toContain("Clear");
+    await pad.tap("data-candidate-id", "H-p8");
+    await pass(400);
+    expect([pad.sheet(), pad.taker()]).toEqual([null, "Who is taking it? Optional"]);
+    await pad.key("scored");
+    await pass(50);
+    expect([pad.server.posts.length, pad.has("data-role", "phone-add-detail")]).toEqual([0, true]);
+    await pass(HOLD_MS);
+    expect(pad.kicks()).toEqual([kick("H", true)]);
+  });
+
   it("without one it waits a moment for him, under Add detail; no question opens by itself", async () => {
     const pad = await mount();
     await pad.first("home");
@@ -290,6 +318,48 @@ describe("a kick", () => {
   });
 });
 
+// A kick without a taker waits ten seconds for him. The next one, with its taker, has nothing to wait for.
+describe("a kick with its taker, while the one before it still waits for his", () => {
+  const CASES = [
+    ["the first two of the shoot-out", LEVEL, "away", "scored", "missed", "H-p3", [kick("A", true)], "Next kicker: Westbrook FC"],
+    ["after one each", [...LEVEL, ...kicked(kick("H", true), kick("A", true))], null, "missed", "scored", "A-p3", [kick("H", false)], "Next kicker: Harbour Town"],
+  ] as const;
+  it.each(CASES)("%s: both go out at once, in their order, and Undo takes back the later one", async (_name, opened, first, one_, two, taker, left, next) => {
+    const pad = await mount({ opened });
+    if (first !== null) await pad.first(first);
+    await pad.key(one_);
+    await pass(800);
+    expect([pad.server.posts.length, pad.has("data-role", "phone-add-detail")], "rig: it waits").toEqual([0, true]);
+    await pad.pick(taker);
+    await pad.key(two);
+    await pass(50);
+    expect(pad.kicks()).toEqual([...left, kick(taker[0]!, two === "scored", taker)]);
+    expect(pad.has("data-role", "phone-add-detail"), "it stood beside the later kick, and was about the one before").toBe(false);
+    await pass(300);
+    await pad.key("undo");
+    await pass(HOLD_MS * 2);
+    expect([pad.kicks(), pad.ask(), pad.taker().startsWith("3 "), pad.fromHost().refusal]).toEqual([left, next, true, null]);
+  });
+
+  it.each(CASES)("%s, with no signal until after the Undo: the same", async (_name, opened, first, one_, two, taker, left, next) => {
+    const pad = await mount({ opened });
+    if (first !== null) await pad.first(first);
+    pad.server.offline = true;
+    await pad.key(one_);
+    await pass(800);
+    await pad.pick(taker);
+    await pad.key(two);
+    await pass(400);
+    await pad.key("undo");
+    await pass(400);
+    expect([pad.ask(), pad.server.posts], "rig: nothing reached the server").toEqual([next, []]);
+    pad.server.offline = false;
+    window.dispatchEvent(new Event("focus"));
+    await pass(HOLD_MS * 4);
+    expect([pad.kicks(), pad.ask(), pad.fromHost().refusal]).toEqual([left, next, null]);
+  });
+});
+
 describe("the rest after a kick", () => {
   const off = (pad: Awaited<ReturnType<typeof mount>>) => ["taker", "scored", "missed", "undo", "more"].map((id) => pad.off("data-key", id));
 
@@ -322,6 +392,90 @@ describe("the rest after a kick", () => {
     }
   });
 
+  it("another scorer's kick turns the keys over too, so they rest from when it is here: a tap at 0 and at 699 ms does nothing, one at 700 counts", async () => {
+    const pad = await mount({ opened: [...LEVEL, ...kicked(kick("H", true), kick("A", true))] });
+    expect(pad.ask()).toBe("Next kicker: Westbrook FC");
+    pad.server.theirs("football.shootout.kick", kick("H", true, "H-p4"));
+    await pad.refresh();
+    expect([pad.ask(), off(pad), pad.bar()]).toEqual(["Next kicker: Harbour Town", [true, true, true, true, false], true]);
+    await pad.key("scored");
+    await pass(699);
+    await pad.key("scored");
+    expect([pad.ask(), pad.server.posts.length]).toEqual(["Next kicker: Harbour Town", 0]);
+    await pass(1);
+    expect([off(pad), pad.bar()]).toEqual([[false, false, false, true, false], false]);
+    await pad.key("missed");
+    await pass(HOLD_MS * 2);
+    expect(pad.kicks()).toEqual([kick("H", true, "H-p4"), kick("A", false)]);
+  });
+
+  it("theirs in the middle of mine starts it again, and so does theirs in place of the one I took back; an Undo starts none, here or there", async () => {
+    const pad = await mount({ opened: [...LEVEL, ...kicked(kick("H", true), kick("A", true))] });
+    await pad.pick("H-p4");
+    await pad.key("scored");
+    await pass(400);
+    pad.server.theirs("football.shootout.kick", kick("A", true));
+    await pad.refresh();
+    await pass(699);
+    expect(off(pad).slice(1, 3), "theirs came 400 ms after mine").toEqual([true, true]);
+    await pass(1);
+    expect(off(pad).slice(1, 3)).toEqual([false, false]);
+
+    const { id } = pad.server.rows.at(-1)!;
+    pad.server.takeBack(id);
+    await pad.refresh();
+    expect([pad.ask(), off(pad).slice(1, 3), pad.bar()], "theirs taken back").toEqual(["Next kicker: Harbour Town", [false, false], false]);
+
+    await pad.pick("A-p4");
+    await pad.key("scored");
+    const mine = pad.whichBar();
+    await pass(300);
+    await pad.key("undo");
+    await pass(100);
+    expect([mine === undefined, pad.whichBar() === mine], "rig").toEqual([false, true]);
+    pad.server.theirs("football.shootout.kick", kick("A", false));
+    await pad.refresh();
+    expect(pad.whichBar()).not.toBe(mine);
+    await pass(699);
+    expect([pad.ask(), off(pad).slice(1, 3)], "in the rest of the one I took back").toEqual(["Next kicker: Westbrook FC", [true, true]]);
+    await pass(1);
+    expect(off(pad).slice(1, 3)).toEqual([false, false]);
+  });
+
+  it("their first kick says who began, and theirs is a kick like any other: the keys rest. Their last one ends it, and nothing is left to rest", async () => {
+    const pad = await mount();
+    pad.server.theirs("football.shootout.kick", kick("A", true));
+    await pad.refresh();
+    await pass(400);
+    expect([pad.ask(), off(pad).slice(1, 3)]).toEqual(["Next kicker: Westbrook FC", [true, true]]);
+    await pass(300);
+    expect(off(pad).slice(1, 3)).toEqual([false, false]);
+
+    const last = await mount({ opened: DECIDING });
+    const { id } = last.server.theirs("football.shootout.kick", kick("A", false));
+    await last.refresh();
+    expect([last.result(), last.has("data-key", "scored")]).toEqual([WON, false]);
+    last.server.takeBack(id);
+    await last.refresh();
+    expect([last.off("data-key", "scored"), last.bar()]).toEqual([false, false]);
+  });
+
+  it("the server's answer to my own kick is no other kick, however late it comes", async () => {
+    const pad = await mount();
+    await pad.first("home");
+    await pad.pick("H-p4");
+    pad.server.answerMs = 2_000;
+    await pad.key("scored");
+    await pass(700);
+    let checked = 0;
+    for (let waited = 700; waited < 4_000; waited += 100) {
+      expect([off(pad).slice(1, 3), pad.bar()], `${waited} ms`).toEqual([[false, false], false]);
+      await pass(100);
+      checked++;
+    }
+    expect([checked, pad.kicks()]).toEqual([33, [kick("H", true, "H-p4")]]);
+  });
+
   it("Undo works in it: the same team is next, still first, with its taker", async () => {
     const pad = await mount();
     await pad.first("away");
@@ -337,20 +491,21 @@ describe("the rest after a kick", () => {
     expect(pad.kicks()).toEqual([kick("A", false, "A-p9")]);
   });
 
+  /** The page is handling a finger's press that was made then. */
+  const fingerOn = (pad: Awaited<ReturnType<typeof mount>>) => async (madeAt: number, id: string) => {
+    for (const [type, stamp] of [["pointerup", madeAt], ["click", performance.now()]] as const) {
+      const event = Object.defineProperties(new Event(type), { timeStamp: { value: stamp }, detail: { value: 1 }, pointerId: { value: 7 } });
+      Object.assign(window, { event });
+      window.dispatchEvent(event);
+    }
+    await pad.key(id);
+    Object.assign(window, { event: undefined });
+  };
   // A phone that is busy hands the page a finger late: after the rest, when the keys are on again and are the other team's.
   it("a press made in it and handled after it does nothing; the next one counts", async () => {
     const pad = await mount();
     await pad.first("home");
-    /** The page is handling a finger's press that was made then. */
-    const finger = async (madeAt: number, id: string) => {
-      for (const [type, stamp] of [["pointerup", madeAt], ["click", performance.now()]] as const) {
-        const event = Object.defineProperties(new Event(type), { timeStamp: { value: stamp }, detail: { value: 1 }, pointerId: { value: 7 } });
-        Object.assign(window, { event });
-        window.dispatchEvent(event);
-      }
-      await pad.key(id);
-      Object.assign(window, { event: undefined });
-    };
+    const finger = fingerOn(pad);
     const start = performance.now();
     await finger(start, "scored");
     await pass(900);
@@ -360,6 +515,22 @@ describe("the rest after a kick", () => {
     await finger(performance.now(), "missed");
     await pass(HOLD_MS * 2);
     expect(pad.kicks()).toEqual([kick("H", true), kick("A", false)]);
+  });
+
+  it("nor does one made just before or after another scorer's kick came, and handled when the keys are on again", async () => {
+    const pad = await mount({ opened: [...LEVEL, ...kicked(kick("H", true), kick("A", true))] });
+    const finger = fingerOn(pad);
+    const came = performance.now();
+    pad.server.theirs("football.shootout.kick", kick("H", true));
+    await pad.refresh();
+    await pass(900);
+    for (const madeAt of [came - 100, came + 300]) {
+      expect(pad.off("data-key", "scored"), "rig: the rest is over").toBe(false);
+      await finger(madeAt, "scored");
+      expect([pad.ask(), pad.server.posts.length, pad.fromHost().held]).toEqual(["Next kicker: Harbour Town", 0, null]);
+    }
+    await finger(performance.now(), "scored");
+    expect(pad.ask()).toBe("Next kicker: Westbrook FC");
   });
 });
 
@@ -389,6 +560,68 @@ describe("the last kick", () => {
     await pad.key("scored");
     await pass(50);
     expect([pad.kicks(), pad.ask()]).toEqual([[kick("A", true, "A-p3")], "Next kicker: Westbrook FC"]);
+  });
+});
+
+describe("the last kick in the line beside Undo", () => {
+  // As long as a team's name gets, and as a player's: 43 letters each.
+  const LONG = { home: "Westbrook and District Community Football C", away: "Westbrook and District Community Football D" };
+  const PLAYER = "Maximiliano-Alexander van der Westhuizen Jr";
+  const HISTORY = { en: enUi, es: esUi, fr: frUi, nl: nlUi };
+
+  it("begins with whether it went in, so that is there beside Add detail, Back and Undo, for the longest names, in four languages", async () => {
+    expect([LONG.home.length, LONG.away.length, PLAYER.length]).toEqual([43, 43, 43]);
+    let checked = 0;
+    for (const [language, dict] of Object.entries(HISTORY)) {
+      const t = say(dict);
+      const skin = resolvePad("football", t)!;
+      // On the way, and the one that ends it; each in and not in.
+      for (const [opened, id] of [[LEVEL, "scored"], [LEVEL, "missed"], [DECIDING, "missed"], [[...LEVEL, ...kicked(kick("A", true), kick("H", true), kick("A", true), kick("H", false), kick("A", true), kick("H", false))], "scored"]] as const) {
+        for (const taker of [null, "p8"]) {
+          const pad = await mount({ opened, skin, names: LONG, lineups: numbered(lineupsFor(KNOCKOUT)) });
+          if (opened === LEVEL) await pad.first("away");
+          if (taker !== null) await pad.pick(`A-${taker}`);
+          await pad.key(id);
+          const from = { ...pad.fromHost(), t, personNames: { "A-p8": PLAYER } };
+          const html = renderToStaticMarkup(<PhonePad {...from} />);
+          const said = plain(html.match(/<p aria-live="polite"[^>]*>([\s\S]*?)<\/p>/)![1]!);
+          const went = t(`outcome.${id}`);
+          const where = `${language}, ${id}, ${taker ?? "nobody"}`;
+          expect(said, where).toContain(LONG.away);
+          const { detail, back } = lineOf(html);
+          expect([detail !== null, back !== null], `rig, ${where}`).toEqual([taker === null, opened !== LEVEL]);
+          for (const width of [320, 360, 390]) {
+            expect(seenOf(html, said, width, t).split(" ")[0], `${where}, ${width}`).toBe(went);
+            checked++;
+          }
+          await takeDown();
+        }
+      }
+    }
+    expect(checked).toBe(4 * 4 * 2 * 3);
+  });
+
+  it("says the team and the player too; an Undo and everything that is no kick is said as the history says it", async () => {
+    const pad = await mount();
+    const said = () => plain(pad.html().match(/<p aria-live="polite"[^>]*>([\s\S]*?)<\/p>/)![1]!);
+    await pad.first("home");
+    const before = said();
+    expect(before).toBe(pad.fromHost().last);
+    await pad.pick("H-p8");
+    await pad.key("missed");
+    expect(said()).toMatch(/^Missed · Westbrook FC · #8 /);
+    expect(pad.fromHost().last, "the history is as it was").toMatch(/^Shoot-out kick recorded — .*Missed/);
+    await pass(700);
+    await pad.key("scored");
+    expect(said()).toBe("Scored · Harbour Town");
+    await pass(400);
+    await pad.key("undo");
+    expect(said()).toMatch(/^Missed · Westbrook FC · #8 /);
+    await pass(400);
+    await pad.key("undo");
+    await pass(400);
+    expect(said()).toBe(pad.fromHost().last);
+    expect(said()).not.toContain("Missed");
   });
 });
 

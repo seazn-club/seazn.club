@@ -3,14 +3,15 @@
 // The board of a shoot-out: a row for each team with what it has scored, whose turn it is, who takes it, and two keys. It draws plain data and knows no
 // rule and no sport's words. Every height is in fit-clock-board.ts, and the two rows are the part that gives way, so the keys stay where they are.
 //
-// After a kick the same two keys mean the other team. So they rest for a moment, and the second tap of a double is no kick of the other team.
+// After a kick the same two keys mean the other team. So they rest for a moment, and the second tap of a double is no kick of the other team. Nor is the
+// tap of a scorer who saw a kick that another scorer has just recorded.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPressClock, pressesApart, type Press } from "../../press-clock";
 import { CLOCK_BOARD_EDGE, faded, FIGURES, KEY, Said, TAIL } from "./clock-board";
 import { CLOCK_TOP, KICKS_LONG_NAME, KICKS_REST, KICKS_TITLE, kicksRowMin, type ClockBoardFit, type KicksBoardFit } from "./fit-clock-board";
 import type { PhoneBoardKey, PhoneKickMark, PhoneKickRow, PhoneKicksBoard } from "./types";
 
-/** How long the keys rest, from the press that recorded a kick. */
+/** How long the keys rest: from the press that recorded a kick, or from when another scorer's kick is here. */
 export const KICK_REST_MS = 700;
 /** Longer names are in smaller letters: this many fit beside a score of two figures on the narrowest phone. */
 const NAME_FITS = 20;
@@ -60,7 +61,7 @@ function KickRow({ row: { side, name, marks, score, says }, fit }: { row: PhoneK
 }
 
 export function KicksBoard({
-  board: { title, count, rows, ask, taker, keys, rest },
+  board: { title, count, rows, ask, taker, keys, rest, taken },
   fit,
   frame: { gap, bottom },
   result,
@@ -86,16 +87,25 @@ export function KicksBoard({
   const [presses] = useState(createPressClock);
   useLayoutEffect(() => presses.watch(), [presses]);
   const last = useRef<Press | null>(null);
-  /** When the press was made after which the keys rest now. */
-  const [since, setSince] = useState<number | null>(null);
+  /** The rest the keys have now: after which kick, and when its press was made here. Null: it was not made here. */
+  const [resting, setResting] = useState<{ after: number; madeAt: number | null } | null>(null);
   useEffect(() => {
-    if (since === null) return;
-    const timer = setTimeout(() => setSince(null), since + KICK_REST_MS - performance.now());
+    if (resting === null) return;
+    const from = resting.madeAt ?? performance.now();
+    if (resting.madeAt === null) last.current = { madeAt: from, handledAt: from, clicks: 0 };
+    const timer = setTimeout(() => setResting(null), from + KICK_REST_MS - performance.now());
     return () => clearTimeout(timer);
-  }, [since]);
+  }, [resting]);
+  const [counted, setCounted] = useState(taken);
+  /** How many there are with the kick that was pressed here. */
+  const [own, setOwn] = useState<number | null>(null);
+  if (taken !== counted) {
+    setCounted(taken);
+    setOwn(null);
+    if (taken > counted && !(resting !== null && own === taken)) setResting({ after: taken, madeAt: null });
+  }
   // That kick was the last one. Taken back, its keys are for the same team again.
-  if (since !== null && keys === null) setSince(null);
-  const resting = since !== null;
+  if (resting !== null && keys === null) setResting(null);
 
   const press = (key: PhoneBoardKey) => {
     if (rest) {
@@ -103,11 +113,12 @@ export function KicksBoard({
       // A busy page gets round to a press when the keys are on again.
       if (last.current !== null && pressesApart(last.current, now) < KICK_REST_MS) return;
       last.current = now;
-      setSince(now.madeAt ?? now.handledAt);
+      setResting({ after: taken + 1, madeAt: now.madeAt ?? now.handledAt });
+      setOwn(taken + 1);
     }
     onPress(key);
   };
-  const stopped = (key: PhoneBoardKey) => resting || off(key);
+  const stopped = (key: PhoneBoardKey) => resting !== null || off(key);
   const bigKey = (key: PhoneBoardKey, index: number) => {
     const look = !rest ? "border-[1.5px] border-phone-led font-semibold" : index === 0 ? "bg-phone-led font-bold text-phone-ground" : "border-[1.5px] border-phone-line font-bold";
     const size = rest ? fit.words : key.label.length > KEY_NAME_FITS ? KICKS_LONG_NAME.size : fit.team;
@@ -146,7 +157,7 @@ export function KicksBoard({
           )}
           <div className="grid grid-cols-2" style={{ gap }}>{keys.map(bigKey)}</div>
           <span aria-hidden data-role="phone-kick-rest" className="block overflow-hidden rounded-sm" style={{ height: KICKS_REST }}>
-            {resting && <span key={since} className="block h-full origin-left animate-[phone-kick-rest_linear_forwards] rounded-sm bg-phone-led motion-reduce:animate-none" style={{ animationDuration: `${KICK_REST_MS}ms` }} />}
+            {resting !== null && <span key={`${resting.after} ${resting.madeAt}`} className="block h-full origin-left animate-[phone-kick-rest_linear_forwards] rounded-sm bg-phone-led motion-reduce:animate-none" style={{ animationDuration: `${KICK_REST_MS}ms` }} />}
           </span>
         </div>
       )}

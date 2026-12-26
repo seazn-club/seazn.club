@@ -19,6 +19,7 @@ import { icehockey, lineupsFor as periodLineups, periodCfg } from "../../__tests
 import { ActionFormList } from "../../action-form";
 import type { GameTimeStamp } from "../../clock";
 import type { TFn } from "../../context-strip";
+import { DetailDock, type DetailDockProps } from "../../detail-dock";
 import { buildTopRibbon, PadClockBar } from "../../pad-host";
 import { resolvePad } from "../../registry";
 import { sideWordsFrom, withSideWords } from "../../side-words";
@@ -34,6 +35,7 @@ import { PhonePad, type PhonePadProps } from "../phone-pad";
 import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn } from "../types";
 import { numbered } from "../../skins/__tests__/_football-phone";
 import type { Payload, Spec } from "./_ledger";
+import { BARLOW, lineOf, linesOf, px } from "./_last-line";
 import * as rig from "./_pad-rig";
 import { all, classes, deep, keyIn, one, pass, plain, takeDown, undo, type Match } from "./_pad-rig";
 
@@ -722,8 +724,6 @@ describe("a notice", () => {
 });
 
 describe("the words of the last tap", () => {
-  const FACES = join(process.cwd(), "assets/fonts");
-  const [GEIST, BARLOW] = [openFace(join(FACES, "Geist-Regular.ttf"), "Geist"), openFace(join(FACES, "BarlowCondensed-SemiBold.ttf"), "Barlow Condensed")];
   const WORDS = { en: messages, es: esUi, fr: frUi, nl: nlUi } as Record<"en" | "es" | "fr" | "nl", Record<string, string>>;
   const LANGUAGES = ["en", "es", "fr", "nl"] as const;
   type Language = (typeof LANGUAGES)[number];
@@ -746,32 +746,6 @@ describe("the words of the last tap", () => {
     return buildTopRibbon([{ id: "e", seq: 1, type, payload, voids: null }], (id) => id, t, detail)!.text;
   };
 
-  /** The px of one class on a screen this wide, where the class for a narrow screen wins. */
-  const px = (tag: string, name: string, width: number): number => {
-    const value = (prefix: string) => classes(tag).find((part) => part.startsWith(`${prefix}${name}-`))?.slice(prefix.length + name.length + 1);
-    const found = (width < 360 ? value("[@media(max-width:359px)]:") : undefined) ?? value("");
-    expect(found, `${name} in ${tag}`).toBeDefined();
-    return found === "sm" ? 14 : found!.startsWith("[") ? Number(found!.slice(1, -3)) : 4 * Number(found);
-  };
-  const lineOf = (html: string) => {
-    const row = html.slice(html.indexOf('<div data-role="phone-last"'));
-    const tag = (pattern: RegExp) => row.match(pattern)?.[0] ?? null;
-    return { row: tag(/^<div[^>]*>/)!, words: tag(/<p aria-live[^>]*>/)!, detail: tag(/<button[^>]*data-role="phone-add-detail"[^>]*>/), undo: tag(/<button[^>]*data-key="undo"[^>]*>/)! };
-  };
-  /** How many lines this text takes, in the letters and the room the markup gives it. Without kerning, which only makes it narrower. */
-  const linesOf = (html: string, text: string, width: number, t: TFn): number => {
-    const { row, words, detail, undo } = lineOf(html);
-    const size = px(`class="${[...classes(words), ...classes(row)].join(" ")}"`, "text", width);
-    const button = detail === null ? 0 : px(row, "gap", width) + Math.max(minContentWidth(BARLOW, t("pad.phone.addDetail"), 16), Math.min(textWidth(BARLOW, t("pad.phone.addDetail"), 16), px(detail, "max-w", width))) + 2 * px(detail, "px", width);
-    const room = width - 2 * px(row, "px", width) - px(row, "gap", width) - px(undo, "w", width) - button;
-    let [count, line] = [1, ""];
-    for (const word of text.split(" ")) {
-      const longer = line === "" ? word : `${line} ${word}`;
-      if (textWidth(GEIST, longer, size) <= room) line = longer;
-      else [count, line] = [count + 1, word];
-    }
-    return count;
-  };
   const drawLine = async (language: Language) => {
     const { fromHost } = await mount();
     const t = inWords(language);
@@ -1037,6 +1011,45 @@ describe("a sheet only the phone has", () => {
     const without = await offered(football({ phoneBoard: undefined }));
     expect(without).toContain("football.shot");
     expect(await offered(shot)).toEqual(without);
+  });
+});
+
+// A goal waits for its scorer. What needs nothing more is sent at once, and the whistle is.
+describe("the whistle while a goal still waits for its scorer", () => {
+  const REAL = { skin: resolvePad("football", en)! };
+  const GOAL = { type: "football.goal", payload: { by: "H" } };
+
+  it("on the phone the goal goes out with it, first, and Undo takes back the whistle and not the goal", async () => {
+    const pad = await mount(REAL);
+    await pad.key("goal-home");
+    await pass(400);
+    await pad.outside();
+    expect([pad.sheet(), pad.has("data-role", "phone-add-detail"), pad.sent()], "rig: it waits").toEqual([null, true, []]);
+    await pad.key("period-end");
+    await pad.confirm();
+    await pass(50);
+    expect(pad.server.standing()).toEqual([GOAL, { type: "football.period", payload: { phase: "HT" } }]);
+    expect(pad.has("data-role", "phone-add-detail")).toBe(false);
+    await pass(400);
+    await pad.key("undo");
+    await pass(20_000);
+    expect(pad.server.standing()).toEqual([GOAL]);
+  });
+
+  it("on a wide pad the goal's panel stays and the whistle waits behind it: a scorer named after the whistle is still in the goal", async () => {
+    screen.mode = "wide";
+    const { host, server } = await mountHost(REAL);
+    const act = (action: TileSpec["action"]) => (propsOf(host.tree().find((e) => e.type === TileGrid)!).onAction as (action: TileSpec["action"]) => void)(action);
+    const panel = () => host.tree().find((e) => e.type === DetailDock);
+    act({ event: GOAL });
+    await pass(1_000);
+    act({ event: { type: "football.period", payload: { phase: "HT" } } });
+    await pass(1_000);
+    expect([panel() !== undefined, server.posts], "both wait").toEqual([true, []]);
+    const { spec, heldId, store } = propsOf(panel()!) as unknown as DetailDockProps;
+    await store.mutateHeld(heldId, spec!.chips.find(({ id }) => id.endsWith("H-p9"))!.mutate);
+    await pass(20_000);
+    expect(server.standing()).toEqual([{ ...GOAL, payload: { by: "H", scorer: "H-p9" } }, { type: "football.period", payload: { phase: "HT" } }]);
   });
 });
 
