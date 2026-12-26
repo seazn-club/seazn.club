@@ -55,7 +55,7 @@ import { publicThemeStyle } from "@/lib/public-theme";
 import { hasFeature } from "@/lib/entitlements";
 import { resolveSponsors } from "@/server/usecases/sponsors";
 import { renderProse } from "@/lib/prose";
-import { competitionMetaDescription } from "@/lib/public-meta";
+import { competitionMetaDescription, publicHubSocialMeta } from "@/lib/public-meta";
 import { toLocale } from "@/lib/i18n-constants";
 import { getDictionary, plural, t } from "@/lib/i18n";
 import { hubDict } from "@/lib/hub-dict";
@@ -114,19 +114,23 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // it is self-consistent with what it wraps without paying for a second
   // cached read on a path that renders no document.
   const dict = await getDictionary(toLocale(data.org.default_locale), "public");
+  const canonical = routes.publicHub(orgSlug, competitionSlug);
+  const title = `${data.competition.name} — ${data.org.name}`;
+  const description = competitionMetaDescription(
+    data.competition.description,
+    // The fallback sentence, in the org's language. `lib/public-meta.ts`
+    // used to build this in English for all four locales; the i18n decision
+    // lives here now, where a locale is already resolved.
+    t(dict, "landing.metaDescription", {
+      competition: data.competition.name,
+      org: data.org.name,
+    }),
+  );
   return {
-    alternates: { canonical: routes.publicHub(orgSlug, competitionSlug) },
-    title: `${data.competition.name} — ${data.org.name}`,
-    description: competitionMetaDescription(
-      data.competition.description,
-      // The fallback sentence, in the org's language. `lib/public-meta.ts`
-      // used to build this in English for all four locales; the i18n decision
-      // lives here now, where a locale is already resolved.
-      t(dict, "landing.metaDescription", {
-        competition: data.competition.name,
-        org: data.org.name,
-      }),
-    ),
+    alternates: { canonical },
+    title,
+    description,
+    ...publicHubSocialMeta({ title, description, url: canonical }),
     // Doc 09 §1: link-only = crawlers out, page up. Unlisted, and — owner
     // decision 2026-09-27 — a DRAFT, which is unlisted until published.
     ...linkOnlyRobots(data.competition),

@@ -273,6 +273,28 @@ describe("FixturePage generateMetadata — link-only robots", () => {
     expect(await robotsFor({ visibility: "public", status: "published" })).toBeUndefined();
     expect(await robotsFor({ visibility: "public", status: "archived" })).toBeUndefined();
   });
+
+  it("emits canonical, OpenGraph and Twitter fields for the fixture page", async () => {
+    const d = baseData("en");
+    getPublicFixture.mockResolvedValue(d);
+    const { generateMetadata } = await import("../page");
+    const m = await generateMetadata({
+      params: Promise.resolve({ orgSlug: "test-org", competitionSlug: "test-comp", divisionSlug: "open", fixtureId: "f1" }),
+    });
+    expect(m.alternates?.canonical).toBe("/live/test-org/test-comp/open/fixtures/f1");
+    expect(m.openGraph).toEqual({
+      type: "website",
+      siteName: "Seazn Sports",
+      title: m.title,
+      description: m.description,
+      url: "/live/test-org/test-comp/open/fixtures/f1",
+    });
+    expect(m.twitter).toEqual({
+      card: "summary_large_image",
+      title: m.title,
+      description: m.description,
+    });
+  });
 });
 
 describe("FixturePage generateMetadata — org-locale slot labels (P6 finding #2)", () => {

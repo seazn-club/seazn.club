@@ -55,4 +55,31 @@ describe("R4 the division page's canonical", () => {
       expect(String(await canonicalOf(tab)), `tab ${tab ?? "(bare)"}`).not.toContain("/tab/");
     }
   });
+
+  it("emits matching OpenGraph url, title, description and Twitter card for both bare and routed tabs", async () => {
+    for (const tab of [undefined, ...ROUTED_DIVISION_TABS]) {
+      getPublicDivision.mockResolvedValue(divisionData());
+      const m = await generateMetadata({
+        params: Promise.resolve({
+          orgSlug: "test-org",
+          competitionSlug: "test-comp",
+          divisionSlug: "open",
+          ...(tab === undefined ? {} : { tab }),
+        }),
+      });
+      const expectedUrl = tab && tab !== "schedule" ? `${DIVISION}?tab=${tab}` : DIVISION;
+      expect(m.openGraph).toEqual({
+        type: "website",
+        siteName: "Seazn Sports",
+        title: m.title,
+        description: m.description,
+        url: expectedUrl,
+      });
+      expect(m.twitter).toEqual({
+        card: "summary_large_image",
+        title: m.title,
+        description: m.description,
+      });
+    }
+  });
 });

@@ -16,6 +16,7 @@ import { PoolWinnersBanner } from "@/components/public-site/pool-winners-banner"
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { sharedRenameTarget } from "@/server/slug-resolve";
 import { publicThemeStyle } from "@/lib/public-theme";
+import { publicHubSocialMeta } from "@/lib/public-meta";
 import { renderProse } from "@/lib/prose";
 import { CompetitionProse } from "@/components/public-site/competition-prose";
 import { ShareButton } from "@/components/share-button";
@@ -92,13 +93,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const routed = divisionTabOf(tab);
   const isEmptyDivision =
     Array.isArray(data.entrants) && Array.isArray(data.fixtures) && data.entrants.length === 0 && data.fixtures.length === 0;
+  const canonical = routed !== null && routed !== "schedule" ? `${division}?tab=${routed}` : division;
+  const title = `${data.division.name} — ${data.competition.name}`;
+  const description = t(dict, "division.metaDescription", {
+    division: data.division.name,
+    competition: data.competition.name,
+  });
   return {
-    alternates: { canonical: routed !== null && routed !== "schedule" ? `${division}?tab=${routed}` : division },
-    title: `${data.division.name} — ${data.competition.name}`,
-    description: t(dict, "division.metaDescription", {
-      division: data.division.name,
-      competition: data.competition.name,
-    }),
+    alternates: { canonical },
+    title,
+    description,
+    ...publicHubSocialMeta({ title, description, url: canonical }),
     // Doc 09 §1: link-only = crawlers out, page up. Unlisted, and — owner
     // decision 2026-09-27 — a DRAFT, which is unlisted until published.
     ...(isEmptyDivision ? { robots: { index: false, follow: false } } : linkOnlyRobots(data.competition)),

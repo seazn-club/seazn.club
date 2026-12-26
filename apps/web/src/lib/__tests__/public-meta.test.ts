@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { competitionMetaDescription, playerMetaDescription } from "@/lib/public-meta";
+import { competitionMetaDescription, playerMetaDescription, publicHubSocialMeta } from "@/lib/public-meta";
 import en from "@/dictionaries/en/public.json";
 import es from "@/dictionaries/es/public.json";
 import fr from "@/dictionaries/fr/public.json";
@@ -90,5 +90,64 @@ describe("playerMetaDescription", () => {
       // @ts-expect-error — `dict` is required: a caller must pass its org's dictionary.
       playerMetaDescription("A. Kannan", "Riverside Open");
     expect(typeof _missingDict).toBe("function");
+  });
+});
+
+describe("publicHubSocialMeta", () => {
+  it("emits explicit OpenGraph and Twitter fields without overriding a segment opengraph-image by default", () => {
+    const m = publicHubSocialMeta({
+      title: "Autumn Cup — Riverside SC",
+      description: "Live scores and standings",
+      url: "/live/riverside/autumn-cup",
+    });
+    expect(m.openGraph).toEqual({
+      type: "website",
+      siteName: "Seazn Sports",
+      title: "Autumn Cup — Riverside SC",
+      description: "Live scores and standings",
+      url: "/live/riverside/autumn-cup",
+    });
+    expect("images" in (m.openGraph as object)).toBe(false);
+    expect(m.twitter).toEqual({
+      card: "summary_large_image",
+      title: "Autumn Cup — Riverside SC",
+      description: "Live scores and standings",
+    });
+  });
+
+  it("includes the root fallback card only when fallbackImage is true, using the localised title as alt", () => {
+    const m = publicHubSocialMeta({
+      title: "Club de Paris",
+      description: "Compétitions de Club de Paris",
+      url: "/live/club-de-paris",
+      fallbackImage: true,
+    });
+    expect((m.openGraph as { images?: unknown[] }).images).toEqual([
+      { url: "/opengraph-image", width: 1200, height: 630, type: "image/png", alt: "Club de Paris" },
+    ]);
+  });
+
+  it("emits article type and publishedTime when provided, and omits publishedTime when empty", () => {
+    const withDate = publicHubSocialMeta({
+      title: "Final recap · Club",
+      description: "Result · Club news",
+      url: "/live/club/news/final-recap",
+      type: "article",
+      publishedTime: "2026-12-01T10:00:00Z",
+    });
+    expect(withDate.openGraph).toMatchObject({
+      type: "article",
+      publishedTime: "2026-12-01T10:00:00Z",
+    });
+
+    const withoutDate = publicHubSocialMeta({
+      title: "Draft recap · Club",
+      description: "Result · Club news",
+      url: "/live/club/news/draft-recap",
+      type: "article",
+      publishedTime: null,
+    });
+    expect(withoutDate.openGraph).toMatchObject({ type: "article" });
+    expect("publishedTime" in (withoutDate.openGraph as object)).toBe(false);
   });
 });

@@ -18,6 +18,7 @@ import { intlLocaleFor } from "@/lib/public-date-locale";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale, DEFAULT_LOCALE, type Locale } from "@/lib/i18n-constants";
 import { sportsOrganizationJsonLd } from "@/lib/public-site";
+import { publicHubSocialMeta } from "@/lib/public-meta";
 import { routes } from "@/lib/routes";
 import { siteOrigin } from "@/lib/site-origin";
 
@@ -45,10 +46,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = await getPublicOrg(orgSlug);
   if (!data) return {};
   const dict = await getDictionary(orgLocale(data.org.default_locale), "public");
+  const canonical = routes.publicHub(orgSlug);
+  const title = data.org.name;
+  const description = t(dict, "org.competitionsBy", { org: data.org.name });
   return {
-    alternates: { canonical: routes.publicHub(orgSlug) },
-    title: data.org.name,
-    description: t(dict, "org.competitionsBy", { org: data.org.name }),
+    alternates: { canonical },
+    title,
+    description,
+    ...publicHubSocialMeta({ title, description, url: canonical, fallbackImage: true }),
     ...(data.competitions.length === 0 ? { robots: { index: false, follow: false } } : {}),
   };
 }

@@ -14,6 +14,7 @@ import { PostCard, type PostCardView } from "@/components/news/post-card";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale, DEFAULT_LOCALE, type Locale } from "@/lib/i18n-constants";
 import { intlLocaleFor } from "@/lib/public-date-locale";
+import { publicHubSocialMeta } from "@/lib/public-meta";
 import { routes } from "@/lib/routes";
 
 // No ISR here: the feed paginates via ?page= and reading searchParams is
@@ -52,9 +53,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = await getPublicOrg(orgSlug);
   if (!data) return {};
   const dict = await getDictionary(orgLocale(data.org.default_locale), "public");
+  const canonical = routes.publicNews(orgSlug);
+  const title = `${t(dict, "news.title")} · ${data.org.name}`;
+  const description = t(dict, "news.feedIntro", { org: data.org.name });
   return {
-    title: `${t(dict, "news.title")} · ${data.org.name}`,
-    description: t(dict, "news.feedIntro", { org: data.org.name }),
+    alternates: { canonical },
+    title,
+    description,
+    ...publicHubSocialMeta({ title, description, url: canonical, fallbackImage: true }),
   };
 }
 

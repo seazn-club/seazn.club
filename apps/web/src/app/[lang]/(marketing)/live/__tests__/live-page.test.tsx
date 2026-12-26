@@ -18,7 +18,7 @@ vi.mock("@/components/marketing/marketing-shell", () => ({
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); }, useRouter: () => ({ refresh: () => {} }) }));
 
 const DICTS: Record<string, Record<string, string>> = { en, fr, es, nl };
-const { default: Page } = await import("../page");
+const { default: Page, generateMetadata } = await import("../page");
 const plain = (s: string) => s.replace(/\*/g, "");
 
 const fx = (n: number): DiscoveryLiveFixture => ({ id: `f${n}`, sport_key: "cricket", headline: `14${n}/3 (12.4)`, strength: null, competition_name: `Harbour Cup ${n}`, org_slug: "harbour", comp_slug: `cup-${n}`, division_slug: "a" });
@@ -97,5 +97,27 @@ describe("/live", () => {
 
   it("an unknown locale is a 404", async () => {
     await expect(renderPage(Page, { lang: "de" })).rejects.toThrow("NOT_FOUND");
+  });
+
+  it.each(LOCALES.map((l) => [l]))("%s: generateMetadata emits canonical, hreflang, description and OpenGraph", async (lang) => {
+    const m = await generateMetadata({ params: Promise.resolve({ lang }) });
+    expect(m.title).toBe(DICTS[lang]!["live.meta.title"]);
+    expect(m.description).toBe(DICTS[lang]!["live.meta.description"]);
+    expect(m.alternates?.canonical).toBe(`/${lang}/live`);
+    const langs = m.alternates?.languages as Record<string, string>;
+    expect(Object.keys(langs).sort()).toEqual([...LOCALES, "x-default"].sort());
+    expect(langs["x-default"]).toBe("/en/live");
+    expect(m.openGraph).toMatchObject({
+      type: "website",
+      siteName: "Seazn Sports",
+      title: DICTS[lang]!["live.meta.title"],
+      description: DICTS[lang]!["live.meta.description"],
+      url: `/${lang}/live`,
+    });
+    expect((m.openGraph as { images?: unknown[] }).images).toHaveLength(1);
+  });
+
+  it("generateMetadata returns empty object for an unknown locale", async () => {
+    expect(await generateMetadata({ params: Promise.resolve({ lang: "de" }) })).toEqual({});
   });
 });

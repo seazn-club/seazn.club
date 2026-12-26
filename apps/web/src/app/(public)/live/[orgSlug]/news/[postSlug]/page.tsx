@@ -24,6 +24,7 @@ import { kindEyebrow, scoreboardFor, TONE_ON_LIGHT } from "@/lib/news-presentati
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale, DEFAULT_LOCALE, type Locale } from "@/lib/i18n-constants";
 import { intlLocaleFor } from "@/lib/public-date-locale";
+import { publicHubSocialMeta } from "@/lib/public-meta";
 import { routes } from "@/lib/routes";
 
 export const revalidate = 30;
@@ -58,9 +59,20 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // no og:description reads that one (Task 16 review, I2). The post's kind
   // and the org's news line, in the org's language.
   const dict = await getDictionary(orgLocale(loaded.org.default_locale), "public");
+  const canonical = routes.publicNewsPost(orgSlug, postSlug);
+  const title = `${loaded.post.title} · ${loaded.org.name}`;
+  const description = `${t(dict, kindEyebrow(loaded.post.kind).labelKey)} · ${t(dict, "news.feedIntro", { org: loaded.org.name })}`;
   return {
-    title: `${loaded.post.title} · ${loaded.org.name}`,
-    description: `${t(dict, kindEyebrow(loaded.post.kind).labelKey)} · ${t(dict, "news.feedIntro", { org: loaded.org.name })}`,
+    alternates: { canonical },
+    title,
+    description,
+    ...publicHubSocialMeta({
+      title,
+      description,
+      url: canonical,
+      type: "article",
+      publishedTime: loaded.post.publishedAt,
+    }),
   };
 }
 

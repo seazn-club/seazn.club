@@ -18,6 +18,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getPublicFixture, type PublicFixture } from "@/server/public-site/data";
 import { isoWithTimeZoneOffset, sportsEventJsonLd } from "@/lib/public-site";
+import { publicHubSocialMeta } from "@/lib/public-meta";
 import { publicAccent, publicThemeStyle } from "@/lib/public-theme";
 import { MatchCentreWithTabParam } from "@/components/public-site/match-centre/match-centre-with-tab-param";
 import { ReplayEmbed } from "@/components/public-site/match-centre/replay-embed";
@@ -233,14 +234,17 @@ export async function generateMetadata({ params }: Pick<Props, "params">): Promi
     : scoreAndResult
       ? t(ui, "fixture.meta.titleDecided", { home, away, division: data.division.name, result: scoreAndResult })
       : t(ui, "fixture.meta.title", { home, away, division: data.division.name });
+  const canonical = routes.publicFixture(orgSlug, competitionSlug, divisionSlug, fixtureId);
+  const description = ifNeeded
+    ? t(ui, "fixture.meta.titleIfNeeded", { division: data.competition.name })
+    : (withDecidedLine(headline, decidedLine) ??
+      t(ui, "fixture.meta.description", { home, away, competition: data.competition.name }));
   const unindexable = data.fixture.status === "cancelled" || creditsNobody(data.fixture);
   return {
-    alternates: { canonical: routes.publicFixture(orgSlug, competitionSlug, divisionSlug, fixtureId) },
+    alternates: { canonical },
     title,
-    description: ifNeeded
-      ? t(ui, "fixture.meta.titleIfNeeded", { division: data.competition.name })
-      : (withDecidedLine(headline, decidedLine) ??
-        t(ui, "fixture.meta.description", { home, away, competition: data.competition.name })),
+    description,
+    ...publicHubSocialMeta({ title, description, url: canonical }),
     // Doc 09 §1: link-only = crawlers out, page up. Unlisted, and — owner
     // decision 2026-09-27 — a DRAFT, which is unlisted until published; voided/cancelled matches stay out of search.
     ...(unindexable ? { robots: { index: false, follow: false } } : linkOnlyRobots(data.competition)),

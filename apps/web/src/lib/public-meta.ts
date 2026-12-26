@@ -1,5 +1,43 @@
+import type { Metadata } from "next";
 import type { Dict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
+
+/**
+ * OpenGraph + Twitter Card metadata for public `/live/[orgSlug]/...` pages.
+ * Next.js replaces the root layout's `openGraph` object whenever a page sets
+ * one, so every field (`type`, `siteName`, `title`, `description`, `url`) is
+ * declared explicitly here. Routes WITH a segment `opengraph-image.tsx` leave
+ * `fallbackImage` false so Next attaches that segment's own card automatically;
+ * routes without one pass `fallbackImage: true` to keep the root card.
+ */
+export function publicHubSocialMeta(opts: {
+  title: string;
+  description: string;
+  url: string;
+  type?: "website" | "article";
+  publishedTime?: string | null;
+  fallbackImage?: boolean;
+}): Pick<Metadata, "openGraph" | "twitter"> {
+  const { title, description, url, type = "website", publishedTime, fallbackImage = false } = opts;
+  return {
+    openGraph: {
+      type,
+      siteName: "Seazn Sports",
+      title,
+      description,
+      url,
+      ...(type === "article" && publishedTime ? { publishedTime } : {}),
+      ...(fallbackImage
+        ? { images: [{ url: "/opengraph-image", width: 1200, height: 630, type: "image/png", alt: title }] }
+        : {}),
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+    },
+  };
+}
 
 // Meta-description builders for the public /live tree. A page must always
 // return a non-empty description: this Next build does not fall back to the
