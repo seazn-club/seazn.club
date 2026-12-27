@@ -44,6 +44,7 @@ import type { SportTone } from "../sport-theme";
 import type { PadClockSpec } from "../clock";
 import { ownGoalPayload } from "./own-goal";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
+import { numberedName } from "../shirt-numbers";
 import {
   MORE_SHEET_KEY,
   type ActivityDetailContext,
@@ -1892,14 +1893,14 @@ export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailCon
   return join([wordsOf(spec, ctx), clockGone(ctx, eventTypesOf(spec).advance) ? ctx.t(`pad.${spec.key}.ribbon.clockGone`) : undefined]);
 }
 
-/** What the entry itself says: the team first. A side that cannot be resolved is left out, never a raw id. */
+/** What the entry itself says: the team first, a player with the shirt number. A side that cannot be resolved is left out, never a raw id. */
 function wordsOf(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | undefined {
-  const { t, eventType, payload, personNames } = ctx;
+  const { t, eventType, payload, personNames, shirtNumbers } = ctx;
   const e = eventTypesOf(spec);
   const by = sideOfEntrant(asState(ctx.state), payload.by);
   const team = (side: Side | null): string | undefined => (side === null ? undefined : t(SIDE_LABEL[side]));
   const named = (id: unknown): string | undefined =>
-    typeof id === "string" && id.length > 0 ? (personNames?.[id] ?? t("eventCopy.unknownPerson")) : undefined;
+    typeof id === "string" && id.length > 0 ? numberedName(personNames?.[id] ?? t("eventCopy.unknownPerson"), id, shirtNumbers) : undefined;
 
   if (eventType === e.goal) {
     const assists = Array.isArray(payload.assists) ? (payload.assists as unknown[]) : [];

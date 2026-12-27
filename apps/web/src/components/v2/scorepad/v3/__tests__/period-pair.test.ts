@@ -1449,6 +1449,27 @@ describe("who a card can be given to in its panel", () => {
   });
 });
 
+describe("a player in the words of an entry", () => {
+  // As football's line: "#9 Silva". The console's list and the pad's last line are given the same numbers.
+  it("the shirt number stands before the name, for every entry that names one, and a player without a number has the name alone", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const state = livePhaseState(sport, cfg);
+      const { goal, suspStart, suspEnd, setPiece, shot, attempt } = eventTypesOf(sport.spec);
+      const words = (eventType: string, payload: Record<string, unknown>) =>
+        sport.factory(T).activityDetail!({ t: T, eventType, payload: { by: "H", ...payload }, cfg, state, personNames: { a: "Reid", b: "Kask" }, shirtNumbers: { a: "7" } })!;
+      for (const type of [goal, suspStart, suspEnd, setPiece, shot, attempt]) {
+        expect(words(type, { person: "a" }), `${sport.key} ${type}`).toContain("#7 Reid");
+        expect(words(type, { person: "b" }), `${sport.key} ${type}`).toMatch(/(^|[^#\d] )Kask/);
+        expect(words(type, { person: "b" })).not.toContain("#");
+        checked++;
+      }
+    }
+    expect(checked).toBe(12);
+  });
+});
+
 describe("the FIH escalation hint — hockey's alone, and the S13 sentence reused", () => {
   const sport = SPORTS[0]!;
   const cfg = periodCfg(sport.module);
