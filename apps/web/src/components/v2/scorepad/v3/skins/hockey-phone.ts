@@ -45,6 +45,7 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
   direction: clockDirectionOf(hockey.key),
   small: ["card", { id: "corner", kind: "pc", label: (t) => hockeyText(t, "pad.hockey.phone.corner") }],
   more: [{ id: "stroke", kind: "stroke", title: (t) => hockeyText(t, "pad.hockey.phone.stroke.title") }, "shot", "swap"],
+  shootoutMore: ["card", "endEarly", "swap"],
   mark: (classKey) => ({ ...(CARDS[classKey] ?? { look: "plain" }), word: null }),
   // The engine asks for the kind of every goal: level teams are ranked by their field goals.
   goal: { kindFirst: true, switches: ["emptyNet"] },
@@ -70,6 +71,8 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
     offForRest: (t) => hockeyText(t, "pad.hockey.phone.offForRest"),
     noGoalAdded: (t) => hockeyText(t, "pad.hockey.phone.noGoalAdded"),
     endEarly: (t) => hockeyText(t, "pad.hockey.phone.endEarly"),
+    extraAttempts: (t) => t("pad.phone.shootout.suddenDeath"),
+    hasTaken: (t) => phoneText(t, "pad.phone.shootout.hasTaken"),
     atFloor: (time, t) => t("pad.phone.clock.atFloor", { minute: time }),
     // Won by goals, or by attempts: then the score stays level. Anything else (a forfeit, an abandoned match, a draw) is no "won 3–2".
     result(view, t) {

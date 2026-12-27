@@ -23,7 +23,7 @@ import { hockey, icehockey, lineupsFor, nextAdvanceOf, periodCfg, shippedVariant
 import { hockeySpec } from "../hockey";
 import { HOCKEY_PHONE_TEXT, hockeyPhoneFacts } from "../hockey-phone";
 import { icehockeySpec } from "../icehockey";
-import { makePeriodPhone, PERIOD_PHONE_TEXT, type PeriodBoardSpec, type PeriodPhoneFacts } from "../period-phone";
+import { makePeriodPhone, PERIOD_PHONE_TEXT, type PeriodBoardSpec, type PeriodPhone, type PeriodPhoneFacts } from "../period-phone";
 import { buildClock, buildTiles, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
 import { FIH_OUTDOOR, FIH_SHOOTOUT, FIH_YOUTH, fieldBoard, type FieldFormat, type RuleEntry } from "./_hockey-rules";
 
@@ -133,7 +133,12 @@ function padOf(entries: readonly Entry[], match: Match = {}): { view: PadHostVie
 }
 const viewOf = (entries: readonly Entry[], match?: Match): PadHostView => padOf(entries, match).view;
 
-const drawn = (view: PadHostView, sport: Sport = FIELD): PeriodBoardSpec | null => makePeriodPhone(sport.spec, sport.facts).board(view, t);
+/** The board of play and of its end. The shoot-out's is another one, in period-phone-shootout.test.ts. */
+function clockOnly(spec: ReturnType<PeriodPhone["board"]>): PeriodBoardSpec | null {
+  if (spec !== null && spec.board.kind !== "clock") throw new Error(`a ${spec.board.kind} board`);
+  return spec as PeriodBoardSpec | null;
+}
+const drawn = (view: PadHostView, sport: Sport = FIELD): PeriodBoardSpec | null => clockOnly(makePeriodPhone(sport.spec, sport.facts).board(view, t));
 function boardOf(entries: readonly Entry[], match: Match = {}): PeriodBoardSpec {
   const spec = drawn(viewOf(entries, match), match.sport);
   expect(spec, "a board to draw").not.toBeNull();
@@ -573,11 +578,11 @@ describe("when there is no match to score", () => {
   const over = (entries: readonly Entry[], cfg = OUTDOOR) => boardOf(playOn(cfg, entries), { cfg });
   const goals = (...by: ("H" | "A")[]) => [START, ...by.map((side) => goal(side))];
 
-  it("before Start match and in the shoot-out this board is not drawn", () => {
+  it("before Start match there is no board, and the shoot-out has one of its own", () => {
     expect(drawn(viewOf([]))).toBeNull();
     const level = playOn(SHOOTOUT, [START], reaches("SHOOTOUT"));
     expect((viewOf(level, { cfg: SHOOTOUT }).state as { phase: string }).phase).toBe("SHOOTOUT");
-    expect(drawn(viewOf(level, { cfg: SHOOTOUT }))).toBeNull();
+    expect(makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(viewOf(level, { cfg: SHOOTOUT }), t)?.board.kind).toBe("kicks");
   });
 
   it("over: who won and the score, the winner's first, and no keys", () => {
@@ -606,8 +611,8 @@ describe("when there is no match to score", () => {
     const level = playOn(SHOOTOUT, goals("H", "A"), reaches("SHOOTOUT"));
     const attempt = (by: "H" | "A", scored: boolean): Entry => ["hockey.shootout.attempt", { by, scored }];
     const taken = [attempt("H", false), attempt("A", true), attempt("H", true), attempt("A", true), attempt("H", false), attempt("A", true), attempt("H", false)];
-    const spec = boardOf([...level, ...taken], { cfg: SHOOTOUT });
-    expect([spec.result, spec.board.columns.map(({ score }) => score)]).toEqual(["Eastfield won 3–1 in the shootout", ["1", "1"]]);
+    const spec = makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(viewOf([...level, ...taken], { cfg: SHOOTOUT }), t)!;
+    expect([spec.result, "title" in spec.board && spec.board.title]).toEqual(["Eastfield won 3–1 in the shootout", "Shoot-out, match score 1–1"]);
   });
 
   it("abandoned, awarded and closed: the words every sport has for it", () => {
@@ -663,7 +668,7 @@ it("the texts not in a dictionary yet are used only where it has none", () => {
   expect(keys.length).toBeGreaterThan(0);
   expect(keys.filter((key) => lookup(uiEn as Dict, key) !== undefined), "in the dictionary, so no longer here").toEqual([]);
   const translated: TFn = (key, vars) => (key in tables ? `[${key}]` : t(key, vars));
-  const spec = makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(viewOf(FIRST_QUARTER), translated)!;
+  const spec = makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(viewOf(FIRST_QUARTER), translated) as PeriodBoardSpec;
   expect(spec.board.clock).toMatchObject({ shown: "Quarter-time", words: "[pad.hockey.phone.next]", button: { stopped: "[pad.hockey.phone.start]" } });
   expect([columnOf(spec, "home").small[1]?.label, endKeyOf(spec)?.label]).toEqual(["[pad.hockey.phone.corner]", "[pad.phone.periodEnd]"]);
 });
@@ -737,7 +742,7 @@ describe("the builder names no sport", () => {
     expect(endKeyOf(ice(toOvertime))).toMatchObject({ label: "End overtime", press: { sheet: "period-end:OT" } });
     const asked: string[] = [];
     const playing = viewOf([...toOvertime, ["icehockey.clock", { running: true, at: at("OT", 0) }]], { cfg, sport: ICE });
-    const spec = makePeriodPhone(ICE.spec, ICE.facts).board(playing, (key, vars) => (asked.push(key), t(key, vars)))!;
+    const spec = makePeriodPhone(ICE.spec, ICE.facts).board(playing, (key, vars) => (asked.push(key), t(key, vars))) as PeriodBoardSpec;
     expect(spec.board.clock.words).toBe("OT");
     expect(asked.length).toBeGreaterThan(10);
     expect(asked.filter((key) => key.startsWith("pad.phone.period.") && !(key in PERIOD_PHONE_TEXT)), "a text nobody has is a warning on every drawing").toEqual([]);
@@ -791,8 +796,8 @@ describe("against the rulebook written out by hand", () => {
     undone: number;
   }
 
-  /** Not in here, because the model says the engine or the board differs there, by its own names: F1; F2 and F4, the shoot-out (its board comes
-   *  with Task 12); F3, a red with minutes; F5, an entry timed after its period's end. Where the two are compared, nothing is left out.
+  /** Not in here, because the model says the engine or the board differs there, by its own names: F1; F2 and F4, the shoot-out (its board has
+   *  tests of its own); F3, a red with minutes; F5, an entry timed after its period's end. Where the two are compared, nothing is left out.
    *
    *  Not played either: an older entry taken back, a substitution, and a recording level below 3. */
   function play(random: () => number): Ledger {

@@ -1,11 +1,10 @@
-// v3/skins/period-phone.ts — the phone pad's board of a period sport: a clock over two teams, each with its running cards and its keys. One
-// builder for all of them. It names no sport: what only one of them has comes in as `PeriodPhoneFacts` (`hockey-phone.ts`), and what it has to
+// v3/skins/period-phone.ts — the phone pad's boards of a period sport: a clock over two teams, each with its running cards and its keys, and the
+// shoot-out. One builder for all of them. It names no sport: what only one of them has comes in as `PeriodPhoneFacts` (`hockey-phone.ts`), and what it has to
 // ask "which sport is this?" for is a fact that is missing. No rule is typed here either: periods, lengths, classes and who is short come from the
 // engine, the skin's spec and the match's config. Pure data: nothing here sends an entry.
 //
 // A key with something to ask opens a sheet (`goal:<side>`, `card:<side>`, `period-end:<phase>`; in More `stroke:<side>`, `shot:<side>` and
-// `swap:<side>`), and what can wait is asked once the entry is recorded (`followUp`). STILL TO COME: the board of the shoot-out (Task 12). Until it is
-// here no skin may use this.
+// `swap:<side>`), and what can wait is asked once the entry is recorded (`followUp`).
 import { playingSquad } from "@seazn/engine/core";
 import { padEnumValues } from "@seazn/engine/pad";
 import type { AnySportModule } from "@seazn/engine/sport";
@@ -13,11 +12,11 @@ import { interpolate } from "@/lib/i18n-runtime";
 import { enumLabel } from "@/lib/scoring-vocab";
 import { formatClock, type GameTimeStamp } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
-import type { PhoneAnswer, PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneKey, PhoneMark, PhonePress, PhoneRow } from "../phone/types";
+import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneKey, PhoneKickMark, PhoneKickRow, PhoneKicksBoard, PhoneMark, PhonePress, PhoneQuestion, PhoneRow } from "../phone/types";
 import { RETIREMENT_TYPE, retireSlotId } from "../retirement-slot";
 import { byShirt, numberedName, shirtNumbersOf } from "../shirt-numbers";
 import { SIDE_WORD_KEY } from "../side-words";
-import type { CandidateGroup, GuidedSheetSpec, GuidedSheetStep, PadHostView } from "../types";
+import type { CandidateGroup, ContextSlot, GuidedSheetSpec, GuidedSheetStep, PadHostView } from "../types";
 import { ownGoalPayload } from "./own-goal";
 import { awardedMinutes, breakAfter, endRows, nowOf, runningCards, strengthNow, type EndRow, type PeriodModule, type RunningCard } from "./period-live";
 import {
@@ -28,6 +27,9 @@ import {
   SWAP_TYPE,
   asCfg,
   asState,
+  asSummary,
+  attemptSheetKey,
+  attemptsTaken,
   bandsOf,
   benchOf,
   buildClock,
@@ -53,6 +55,7 @@ import {
   suspensionStamp,
   swapPayload,
   swapSlotId,
+  takerSlot,
   vocabKey,
   whistleAt,
   withStamp,
@@ -96,9 +99,8 @@ export interface PeriodBoardSpec extends PhoneBoardSpec {
   /** A second line under the result. */
   resultNote?: string;
 }
-export interface PeriodFollowUp extends PhoneFollowUp {
-  /** A number to change by one, over the answers. The question stays open after it. With no `groups` it is all there is to ask. */
-  stepper?: { label: string; value: number; min: number; max: number; usual: string; answer: (value: number) => PhoneAnswer };
+export interface PeriodKicksSpec extends PhoneBoardSpec {
+  board: PhoneKicksBoard;
 }
 
 // ---------------------------------------------------------------------------
@@ -137,6 +139,12 @@ export const PERIOD_PHONE_TEXT: Readonly<Record<string, string>> = {
   "pad.phone.note.attemptRecorded": "{what}, {outcome}. It is recorded.",
   "pad.phone.endAgain": "If it stays, end it again",
   "pad.phone.endThen": "Then: {class}",
+  "pad.phone.shootout.matchScore": "Shoot-out, match score {score}",
+  "pad.phone.shootout.attemptOf": "Attempt {n} of {total}",
+  "pad.phone.shootout.whoFirst": "Which team goes first?",
+  "pad.phone.shootout.next": "Next: {team}",
+  "pad.phone.shootout.firstNow": "{team} goes first now",
+  "pad.phone.shootout.hasTaken": "Has taken one",
 };
 
 /** `t`, and `table`'s text for a key it has none for: `t` gives the key back then. */
@@ -186,6 +194,8 @@ export interface PeriodPhoneFacts {
   small: readonly ("card" | SetPieceKey)[];
   /** The rows of More that ask something, in this order, each for both teams. The cards that can be ended come after them. */
   more: readonly (SetPieceRow | "shot" | "swap")[];
+  /** All of More's rows in the shoot-out, in this order. What is not here is not offered in it. */
+  shootoutMore: readonly ("card" | "endEarly" | "swap")[];
   /** How a running card of a class is drawn. `word`: in front of the shirt number, for a sport whose classes are words. `minutes`: the class's own
    *  in this match, null for one that has none. */
   mark: (classKey: string, minutes: number | null, t: TFn) => Pick<PeriodMark, "look" | "shape"> & { word: string | null };
@@ -223,6 +233,10 @@ export interface PeriodPhoneFacts {
     noGoalAdded: (t: TFn) => string;
     /** A row of More that ends a card before its time. */
     endEarly: (t: TFn) => string;
+    /** In the shoot-out, once each team has had the attempts of its first series: in place of the attempt's number. */
+    extraAttempts: (t: TFn) => string;
+    /** Beside a player who has taken one in this series. */
+    hasTaken: (t: TFn) => string;
     /** Why the clock cannot be put back past the last entry. `time`: what the face read then. */
     atFloor: (time: string, t: TFn) => string;
     /** How the match was won. Null: the words every sport has for it. */
@@ -231,11 +245,11 @@ export interface PeriodPhoneFacts {
 }
 
 export interface PeriodPhone {
-  /** Null while there is no board of this kind: before Start match, and in the shoot-out. */
-  board: (view: PadHostView, t: TFn) => PeriodBoardSpec | null;
+  /** Null before Start match. Its `board.kind` says which of the two it is: the shoot-out has its own from its first moment on, over its end. */
+  board: (view: PadHostView, t: TFn) => PeriodBoardSpec | PeriodKicksSpec | null;
   /** What to ask about an entry that counts already. Null: nothing, or nothing more. `view` has the entry as its key made it. What was answered
    *  since is only in `payload`. */
-  followUp: (eventType: string, view: PadHostView, payload: Record<string, unknown>, t: TFn) => PeriodFollowUp | null;
+  followUp: (eventType: string, view: PadHostView, payload: Record<string, unknown>, t: TFn) => PhoneFollowUp | null;
 }
 
 export function makePeriodPhone(spec: PeriodSkinSpec, facts: PeriodPhoneFacts): PeriodPhone {
@@ -264,9 +278,13 @@ function offers({ spec, view }: Pad, eventType: string): boolean {
   return phaseAllows(spec, eventType, view) && (bandsOf(spec)[eventType] ?? 0) <= view.band;
 }
 
-function buildBoard(pad: Pad): PeriodBoardSpec | null {
+function buildBoard(pad: Pad): PeriodBoardSpec | PeriodKicksSpec | null {
+  if (resolvePhase(pad.view) === "pre") return null;
+  return (asState(pad.view.state).shootout ?? null) === null ? clockSpec(pad) : kicksSpec(pad);
+}
+
+function clockSpec(pad: Pad): PeriodBoardSpec {
   const { facts, view, t } = pad;
-  if (resolvePhase(view) === "pre" || readPhase(view.state) === SHOOTOUT_PHASE) return null;
   const over = isOver(pad);
   const won = over ? facts.words.result(view, t) : null;
   const end = endKey(pad);
@@ -445,6 +463,194 @@ function hiddenOf(pad: Pad): readonly string[] {
 }
 
 // ---------------------------------------------------------------------------
+// The shoot-out
+// ---------------------------------------------------------------------------
+
+/** The phone's own pick of who goes first (`PadHostView.contextOverrides`): a side, or `""` once it was cleared. It counts until an entry says it. */
+const FIRST_TO_GO = "firstKicker";
+
+/** How many attempts each team has in a series. The config's schema takes no shoot-out without it. */
+const seriesOf = (view: PadHostView): number => asCfg(view.cfg).shootout!.attempts!;
+
+const attemptsOf = (view: PadHostView, side: Side) => attemptsTaken(view.state).filter((attempt) => attempt.side === side);
+
+/**
+ * Who of this team has taken an attempt in the present series. When the series is full nobody has. A retake is none, and one without a name is
+ * nobody's. `before`: not counting the team's last attempt.
+ */
+export function takersGone(view: PadHostView, side: Side, before = false): ReadonlySet<string> {
+  const taken = attemptsOf(view, side).slice(0, before ? -1 : undefined);
+  const series = seriesOf(view);
+  return new Set(taken.slice(Math.floor(taken.length / series) * series).flatMap(({ person }) => person ?? []));
+}
+
+interface Taker {
+  readonly id: string;
+  readonly lead?: string;
+  /** He has gone. */
+  readonly tag?: string;
+}
+
+/** Everybody of this team who may take one, the bench too, in shirt order and those who have gone last. None below the level that records players. */
+function takersOf(pad: Pad, side: Side, before = false): readonly Taker[] {
+  const { facts, view, t } = pad;
+  if (view.band < 2) return [];
+  const { playing, bench } = squadOf(pad, side);
+  const shirts = shirtNumbersOf(view.squads);
+  const gone = takersGone(view, side, before);
+  const people = byShirt([...playing, ...bench], shirts).map((id): Taker => ({ id, ...(shirts[id] === undefined ? {} : { lead: shirts[id] }), ...(gone.has(id) ? { tag: facts.words.hasTaken(t) } : {}) }));
+  return [...people.filter(({ id }) => !gone.has(id)), ...people.filter(({ id }) => gone.has(id))];
+}
+
+/** Null where there is nobody to ask for. */
+function takerSlotOf(pad: Pad, side: Side): ContextSlot | null {
+  const people = takersOf(pad, side);
+  if (people.length === 0) return null;
+  const id = takerSlot(attemptsTaken(pad.view.state).length);
+  const picked = pad.view.contextOverrides[id];
+  return {
+    id,
+    label: "pad.phone.shootout.whoTakes",
+    // One of the other team was picked before *Other team first*. One of this team can have been sent off since.
+    ...(picked !== undefined && people.some((one) => one.id === picked) ? { personId: picked } : {}),
+    pool: "all",
+    required: false,
+    candidates: people.map((one) => one.id),
+    candidateMeta: Object.fromEntries(people.map(({ id: person, ...meta }) => [person, meta])),
+  };
+}
+
+function takerKey(pad: Pad, slot: ContextSlot, team: string): PhoneBoardKey {
+  const { view, t } = pad;
+  const { id, personId: person } = slot;
+  const title = t("pad.phone.shootout.whoTakes");
+  // The slot's name has the attempt's number: another scorer's attempt closes the question about this one.
+  const press: { question: PhoneQuestion } = { question: { id, title, of: team, slots: [id], preselect: {} } };
+  const note = t(person === undefined ? "pad.phone.shootout.optional" : "pad.phone.shootout.change");
+  if (person === undefined) return { id: "taker", label: title, note, says: `${title} ${note}`, press };
+  const name = nameOf(pad, person);
+  const lead = slot.candidateMeta?.[person]?.lead;
+  return { id: "taker", label: name, ...(lead === undefined ? {} : { lead }), note, says: `${title} ${numberedName(name, person, shirtNumbersOf(view.squads))}. ${note}`, press };
+}
+
+/** The attempts of the first series, and after them a line with the last two rounds, the same two in both rows. `rounds`: how many were begun. */
+function kickMarks(taken: readonly { scored: boolean }[], next: boolean, extra: boolean, series: number, rounds: number): PhoneKickMark[] {
+  const drawn = (some: readonly { scored: boolean }[]) => some.map(({ scored }): PhoneKickMark => (scored ? "scored" : "missed"));
+  const regular = drawn(taken.slice(0, series));
+  if (extra) return [...regular, "gap", ...drawn(taken.slice(Math.max(series, rounds - 2))), ...(next ? (["next"] as const) : [])];
+  const open = Array.from({ length: series - regular.length }, (_, i): PhoneKickMark => (next && i === 0 ? "next" : "open"));
+  return [...regular, ...open];
+}
+
+/** The two rows, whose turn it is, and the keys. Whose turn is the engine's to say, because the sports differ after the first series; before the first
+ *  entry it is the pick of this phone. */
+function kicksSpec(pad: Pad): PeriodKicksSpec {
+  const { facts, view, t } = pad;
+  const over = isOver(pad);
+  const taken = attemptsTaken(view.state);
+  const [series, detail] = [seriesOf(view), asSummary(view.summary).detail];
+  const next = over ? null : (SIDES.find((side) => side === detail?.shootoutNext) ?? SIDES.find((side) => side === view.contextOverrides[FIRST_TO_GO]) ?? null);
+  const counts = { home: attemptsOf(view, "home").length, away: attemptsOf(view, "away").length };
+  const extra = next === null ? Math.max(counts.home, counts.away) > series : counts[next] >= series;
+  const row = (side: Side): PhoneKickRow => {
+    const score = detail?.shootout?.[side] ?? 0;
+    return {
+      side,
+      name: teamOf(pad, side),
+      marks: kickMarks(attemptsOf(view, side), side === next, extra, series, Math.max(counts.home, counts.away)),
+      score: String(score),
+      says: t("pad.phone.shootout.scoredOf", { scored: score, taken: counts[side] }),
+    };
+  };
+  const last = lastAttempt(pad);
+  const won = over ? facts.words.result(view, t) : null;
+  const more = moreOf(pad);
+  const slot = next === null ? null : takerSlotOf(pad, next);
+  const shared = {
+    kind: "kicks",
+    title: phoneText(t, "pad.phone.shootout.matchScore", { score: `${officialScoreOf(view, "home")}–${officialScoreOf(view, "away")}` }),
+    rows: [row("home"), row("away")],
+    taken: taken.length,
+  } as const;
+  const count = extra ? facts.words.extraAttempts(t) : phoneText(t, "pad.phone.shootout.attemptOf", { n: (next === null ? 0 : counts[next]) + 1, total: series });
+  const board: PeriodKicksSpec["board"] = over
+    ? { ...shared, count: null, ask: "", taker: null, keys: null, rest: false }
+    : next === null
+      ? { ...shared, count, ask: phoneText(t, "pad.phone.shootout.whoFirst"), taker: null, keys: [firstKey(pad, "home"), firstKey(pad, "away")], rest: false }
+      : {
+          ...shared,
+          count,
+          ask: phoneText(t, "pad.phone.shootout.next", { team: teamOf(pad, next) }),
+          // The teams take turns, so one with two in a row opens the next round.
+          ...(taken.at(-1)?.side === next ? { note: phoneText(t, "pad.phone.shootout.firstNow", { team: teamOf(pad, next) }) } : {}),
+          taker: slot === null ? null : takerKey(pad, slot, teamOf(pad, next)),
+          keys: [attemptKey(pad, next, slot, "scored"), attemptKey(pad, next, slot, "missed")],
+          rest: true,
+        };
+  // Three places that never move (B25). One whose key does not apply now is empty.
+  const other = t("pad.phone.shootout.otherFirst");
+  const begun = (asState(view.state).shootout?.kicks ?? []).length > 0;
+  const keys: PhoneRow["keys"] = [
+    next === null || begun ? { gap: "other-first" } : { board: { id: "other-first", label: other, says: other, press: { select: { slotId: FIRST_TO_GO, value: "" } } } },
+    next === null ? { gap: "retake" } : { board: { ...attemptKey(pad, next, slot, "retake"), rests: true } },
+    more.rows.length > 0 ? { control: "more" } : { gap: "more" },
+  ];
+  return {
+    board,
+    rows: over ? [] : [{ height: "action", keys, stays: true }],
+    undo: "line",
+    question: null,
+    ...(slot === null ? {} : { context: { slots: [slot] } }),
+    result: over ? (won?.line ?? outcomeLine(view, asState(view.state), t)) : null,
+    ...(won?.note === undefined ? {} : { resultNote: won.note }),
+    ...(last === null ? {} : { last }),
+    extraActions: [],
+    players: null,
+    more: more.rows,
+    hidden: hiddenOf(pad),
+    sheets: more.sheets,
+  };
+}
+
+/** What the skin's own tiles and the engine's entry for an attempt are here. */
+const attemptCovers = (pad: Pad): Pick<PhoneBoardKey, "covers"> => ({ covers: [...SIDES.map(attemptSheetKey), eventTypesOf(pad.spec).attempt] });
+
+function firstKey(pad: Pad, side: Side): PhoneBoardKey {
+  const team = teamOf(pad, side);
+  return { id: `first-${side}`, label: team, says: team, press: { select: { slotId: FIRST_TO_GO, value: side } }, ...attemptCovers(pad) };
+}
+
+type AttemptEnd = "scored" | "missed" | "retake";
+const attemptWord = ({ spec, t }: Pad, end: AttemptEnd): string => (end === "retake" ? t(`pad.${spec.key}.dock.retake`) : enumLabel("outcome", end, t));
+
+/** One tap, one entry, without a time: the shoot-out has no clock. */
+function attemptKey(pad: Pad, side: Side, slot: ContextSlot | null, end: AttemptEnd): PhoneBoardKey {
+  const { spec, view, t } = pad;
+  const label = attemptWord(pad, end);
+  const person = slot?.personId;
+  const payload = { by: entrantOf(asState(view.state), side), scored: end === "scored", ...(end === "retake" ? { void: true } : {}), ...(person === undefined ? {} : { person }) };
+  return { id: end, label, says: t("pad.phone.forTeam", { what: label, team: teamOf(pad, side) }), press: { event: { type: eventTypesOf(spec).attempt, payload } }, ...attemptCovers(pad) };
+}
+
+/** How an attempt ended, from its entry. */
+const endOf = (payload: Record<string, unknown>): AttemptEnd => (payload.void === true ? "retake" : payload.scored === true ? "scored" : "missed");
+
+/** The newest entry, when it is of the shoot-out: how it ended, whose it was, and who took it. */
+function lastAttempt(pad: Pad): string | null {
+  const { spec, view } = pad;
+  const entry = view.events.at(-1);
+  if (entry?.type !== eventTypesOf(spec).attempt) return null;
+  const payload = entry.payload as Record<string, unknown>;
+  const side = SIDES.find((one) => entrantOf(asState(view.state), one) === payload.by);
+  const { person } = payload;
+  return [
+    attemptWord(pad, endOf(payload)),
+    ...(side === undefined ? [] : [teamOf(pad, side)]),
+    ...(typeof person === "string" ? [numberedName(nameOf(pad, person), person, shirtNumbersOf(view.squads))] : []),
+  ].join(" · ");
+}
+
+// ---------------------------------------------------------------------------
 // The sheets: what a key asks before anything is saved
 // ---------------------------------------------------------------------------
 
@@ -601,22 +807,36 @@ interface Asked {
   readonly sheet: (pressedAt: GameTimeStamp | undefined) => GuidedSheetSpec;
 }
 
-/**
- * More's rows, and the sheets they open. One that could not be used is not among them. The board of the shoot-out has the same (Task 12): there the
- * engine takes a substitution and the end of a card.
- */
-export function moreOf(pad: Pad): { rows: readonly PhoneBoardKey[]; sheets: (pressedAt: GameTimeStamp | undefined) => Readonly<Record<string, GuidedSheetSpec>> } {
-  const asked = pad.facts.more.flatMap((one) => (one === "swap" ? swapsAsked(pad) : attemptsAsked(pad, one)));
-  return {
-    rows: [
-      ...asked.map(({ id, side, what, covers }): PhoneBoardKey => {
-        const team = teamOf(pad, side);
-        return { id: `${id}-${side}`, label: what, note: team, says: pad.t("pad.phone.forTeam", { what, team }), press: { sheet: `${id}:${side}` }, ...(covers === undefined ? {} : { covers }) };
-      }),
-      ...endKeys(pad, cardsToEnd(pad)),
-    ],
-    sheets: (pressedAt) => Object.fromEntries(asked.map(({ id, side, sheet }) => [`${id}:${side}`, sheet(pressedAt)])),
+const inShootout = ({ view }: Pad): boolean => readPhase(view.state) === SHOOTOUT_PHASE;
+
+/** More's rows, and the sheets they open. One that could not be used is not among them. The shoot-out has rows of its own. */
+function moreOf(pad: Pad): { rows: readonly PhoneBoardKey[]; sheets: (pressedAt: GameTimeStamp | undefined) => Readonly<Record<string, GuidedSheetSpec>> } {
+  const parts = (inShootout(pad) ? pad.facts.shootoutMore : [...pad.facts.more, "endEarly" as const]).map((one): { asked: readonly Asked[]; ends: readonly PhoneBoardKey[] } =>
+    one === "endEarly"
+      ? { asked: [], ends: endKeys(pad, cardsToEnd(pad)) }
+      : { asked: one === "swap" ? swapsAsked(pad) : one === "card" ? cardsAsked(pad) : attemptsAsked(pad, one), ends: [] },
+  );
+  const row = ({ id, side, what, covers }: Asked): PhoneBoardKey => {
+    const team = teamOf(pad, side);
+    return { id: `${id}-${side}`, label: what, note: team, says: pad.t("pad.phone.forTeam", { what, team }), press: { sheet: `${id}:${side}` }, ...(covers === undefined ? {} : { covers }) };
   };
+  return {
+    rows: parts.flatMap(({ asked, ends }) => [...asked.map(row), ...ends]),
+    sheets: (pressedAt) => Object.fromEntries(parts.flatMap(({ asked }) => asked).map(({ id, side, sheet }) => [`${id}:${side}`, sheet(pressedAt)])),
+  };
+}
+
+/** In the shoot-out only: in play a card has a key in its team's column. */
+function cardsAsked(pad: Pad): readonly Asked[] {
+  const { spec, t } = pad;
+  if (!offers(pad, eventTypesOf(spec).suspStart)) return [];
+  return SIDES.map((side) => ({
+    id: "card",
+    side,
+    what: t(`pad.${spec.key}.action.suspensionStart`),
+    covers: [suspensionSheetKey(side)],
+    sheet: (pressedAt) => cardSheet(pad, side, pressedAt),
+  }));
 }
 
 function swapsAsked(pad: Pad): readonly Asked[] {
@@ -761,11 +981,14 @@ function peopleOf(pad: Pad, side: Side): readonly CandidateGroup[] {
   return groups.filter(({ ids }) => ids.length > 0);
 }
 
-/** The same, as the answers of a question. A row's id gets into the page, so it is the player's place in the squad and never his own id. */
+/** Each player's place in the squad. The id of a row gets into the page, so it is made of this and never of his own id. */
+const placesOf = (view: PadHostView, side: Side): ReadonlyMap<string, number> => new Map(view.squads[side].members.map(({ personId }, i) => [personId, i]));
+
+/** The same, as the answers of a question. */
 function peopleRows(pad: Pad, side: Side, field: "person" | "servedBy"): PhoneFollowUp["groups"] {
   const { view } = pad;
   const shirts = shirtNumbersOf(view.squads);
-  const place = new Map(view.squads[side].members.map(({ personId }, i) => [personId, i]));
+  const place = placesOf(view, side);
   return peopleOf(pad, side).map(({ heading, ids }) => ({
     ...(heading === undefined ? {} : { heading }),
     rows: ids.map((id): PhoneFollowUpRow => ({
@@ -781,18 +1004,19 @@ function peopleRows(pad: Pad, side: Side, field: "person" | "servedBy"): PhoneFo
 // The questions after an entry
 // ---------------------------------------------------------------------------
 
-function followUpOf(pad: Pad, eventType: string, payload: Record<string, unknown>): PeriodFollowUp | null {
+function followUpOf(pad: Pad, eventType: string, payload: Record<string, unknown>): PhoneFollowUp | null {
   const types = eventTypesOf(pad.spec);
   const side = SIDES.find((one) => entrantOf(asState(pad.view.state), one) === payload.by);
   if (side === undefined) return null;
   if (eventType === types.goal) return goalQuestion(pad, side, payload);
   if (eventType === types.suspStart) return cardQuestion(pad, side, payload);
   if (eventType === types.setPiece || eventType === types.shot) return takerQuestion(pad, side, eventType, payload);
+  if (eventType === types.attempt) return attemptQuestion(pad, side, payload);
   return null;
 }
 
 /** `side` is the entry's: the one that scored, or the one that put it in. */
-function goalQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PeriodFollowUp | null {
+function goalQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneFollowUp | null {
   const { spec, facts, t } = pad;
   // A goal that still needs its kind is for the pad's own panel, which asks for that and nothing else.
   if (payload.person !== undefined || (spec.rules.goalKindRequired && payload.kind === undefined)) return null;
@@ -818,7 +1042,7 @@ function goalQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): P
 }
 
 /** Nothing about one that is recorded without how it ended, such as a corner. */
-function takerQuestion(pad: Pad, side: Side, type: string, { kind, outcome, person }: Record<string, unknown>): PeriodFollowUp | null {
+function takerQuestion(pad: Pad, side: Side, type: string, { kind, outcome, person }: Record<string, unknown>): PhoneFollowUp | null {
   const { t } = pad;
   if (typeof outcome !== "string" || person !== undefined) return null;
   const groups = peopleRows(pad, side, "person");
@@ -827,8 +1051,28 @@ function takerQuestion(pad: Pad, side: Side, type: string, { kind, outcome, pers
   return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups, skip: t("pad.phone.ask.dontKnow") };
 }
 
+/**
+ * Who took an attempt of the shoot-out, once it is recorded without him: the list there was before it. It does not open by itself, because the next
+ * attempt is at hand and whoever wanted to name him had the key for it. The deciding attempt has it too, over the result.
+ */
+function attemptQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneFollowUp | null {
+  const { view, t } = pad;
+  if (payload.person !== undefined) return null;
+  const place = placesOf(view, side);
+  const rows = takersOf(pad, side, payload.void !== true).map(({ id, lead, tag }): PhoneFollowUpRow => ({
+    id: `player-${place.get(id)}`,
+    label: nameOf(pad, id),
+    ...(lead === undefined ? {} : { lead }),
+    ...(tag === undefined ? {} : { note: tag }),
+    answer: (given) => ({ ...given, person: id }),
+  }));
+  if (rows.length === 0) return null;
+  const note = t("pad.phone.forTeam", { what: attemptWord(pad, endOf(payload)), team: teamOf(pad, side) });
+  return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups: [{ rows }], skip: t("pad.phone.ask.dontKnow"), opens: "asked" };
+}
+
 /** Who it was, where the sheet did not ask, then what for, with the minutes. The minutes alone below the level that records players. */
-function cardQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PeriodFollowUp | null {
+function cardQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneFollowUp | null {
   const { spec, facts, view, t } = pad;
   const { class: classKey, person, servedBy, reason } = payload;
   if (typeof classKey !== "string") return null;
@@ -853,7 +1097,7 @@ function cardQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): P
 }
 
 /** `usual`: the class's own minutes. The entry has a number only while it is another one. */
-function minutesStep({ spec, view, t }: Pad, classKey: string, usual: number, given: unknown): NonNullable<PeriodFollowUp["stepper"]> {
+function minutesStep({ spec, view, t }: Pad, classKey: string, usual: number, given: unknown): NonNullable<PhoneFollowUp["stepper"]> {
   const { min, max } = spec.rules.suspensionMinutes(view.cfg);
   const value = typeof given === "number" ? given : usual;
   return {

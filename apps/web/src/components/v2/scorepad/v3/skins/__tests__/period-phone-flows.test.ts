@@ -28,7 +28,8 @@ import { hockey, icehockey, lineupsFor, periodCfg, shippedVariantCfgs, shootoutC
 import { hockeySpec } from "../hockey";
 import { hockeyPhoneFacts } from "../hockey-phone";
 import { icehockeySpec } from "../icehockey";
-import { makePeriodPhone, moreOf, phoneText, type PeriodBoardSpec, type PeriodFollowUp, type PeriodPhoneFacts } from "../period-phone";
+import type { PhoneFollowUp } from "../../phone/types";
+import { makePeriodPhone, phoneText, type PeriodBoardSpec, type PeriodPhoneFacts } from "../period-phone";
 import { buildClock, buildSwap, makePeriodSkin, swapPayload, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
 
 // ---------------------------------------------------------------------------
@@ -149,8 +150,8 @@ class Phone {
   }
   get board(): PeriodBoardSpec {
     const spec = this.made.board(this.view, t);
-    expect(spec, "a board to draw").not.toBeNull();
-    return spec!;
+    expect(spec?.board.kind, "a board to draw").toBe("clock");
+    return spec as PeriodBoardSpec;
   }
   /** Seconds go by. */
   wait(seconds: number): this {
@@ -292,10 +293,10 @@ class Phone {
     return this.about!.payload;
   }
   /** Null: nothing (more) to ask. */
-  get question(): PeriodFollowUp | null {
+  get question(): PhoneFollowUp | null {
     return this.made.followUp(this.about!.type, this.view, this.about!.payload, t);
   }
-  private get asked(): PeriodFollowUp {
+  private get asked(): PhoneFollowUp {
     const { question } = this;
     expect(question, "a question to answer").not.toBeNull();
     return question!;
@@ -889,9 +890,9 @@ describe("More", () => {
     it("in the shoot-out too, with no time, because there is no clock", () => {
       const level = ["Q2", "Q3", "Q4", "FT"].map((to): Entry => ["hockey.period.advance", { to }]);
       const phone = new Phone([...RUNNING, ...level, ["hockey.shootout.attempt", { by: "H", scored: true }]], { cfg: SHOOTOUT });
-      const { rows, sheets } = moreOf({ spec: FIELD.spec, facts: FIELD.facts, view: phone.view, t });
-      expect(rows.map(({ label, note }) => `${label} | ${note}`), "no stroke and no shot there").toEqual(["Substitution | Westbrook", "Substitution | Eastfield"]);
-      const payload = sheets(phone.view.clockAt)["swap:home"]!.buildPayload({ off: id("Silva"), on: id("Kaya") }) as Payload;
+      const { more, sheets } = makePeriodPhone(FIELD.spec, FIELD.facts).board(phone.view, t)!;
+      expect(more!.map(({ label, note }) => `${label} | ${note}`), "no stroke and no shot there").toEqual(["Card | Westbrook", "Card | Eastfield", "Substitution | Westbrook", "Substitution | Eastfield"]);
+      const payload = sheets!(phone.view.clockAt)["swap:home"]!.buildPayload({ off: id("Silva"), on: id("Kaya") }) as Payload;
       expect(payload).toEqual(swapPayload(phone.view, "home", id("Silva"), id("Kaya")));
       expect(payload).not.toHaveProperty("at");
       phone.theirs("core.lineup.substitution", payload);
@@ -1186,7 +1187,7 @@ describe("the question before a period ends", () => {
           } else if (phase === "SHOOTOUT") {
             expect([title, follows], where).toEqual(["End the match?", ["The score is level, so the shoot-out comes next."]]);
             met.shootout++;
-            break; // its board comes with Task 12
+            break; // period-phone-shootout.test.ts goes on from here
           } else if (phase === "OT") {
             expect(title, where).not.toBe("End the match?");
             expect(follows, where).toEqual(["Next: OT"]);
@@ -1288,7 +1289,8 @@ it("an entry of a kind that has no question, or of neither team, asks nothing", 
   expect(followUp("hockey.goal", view, { by: "H", kind: "fg", person: id("Silva") }, t)).toBeNull();
 });
 
-it("the shoot-out has no board of this kind, so none of these sheets", () => {
+it("the shoot-out has a board of its own, and of these sheets the card and the substitution", () => {
   const phone = new Phone([START, ...["Q2", "Q3", "Q4", "FT"].map((to): Entry => ["hockey.period.advance", { to }])], { cfg: SHOOTOUT });
-  expect(makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(phone.view, t)).toBeNull();
+  const { board, sheets } = makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(phone.view, t)!;
+  expect([board.kind, Object.keys(sheets!(undefined)).sort()]).toEqual(["kicks", ["card:away", "card:home", "swap:away", "swap:home"]]);
 });

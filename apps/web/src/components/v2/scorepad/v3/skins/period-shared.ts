@@ -228,7 +228,17 @@ interface PeriodStateShape {
   suspensions?: SuspensionShape[];
   asOf?: GameTimeShape;
   periods?: { phase: string }[];
+  /** Null until the shoot-out begins. Still there once it is over, and when the match was abandoned in it. */
+  shootout?: null | { kicks?: readonly ShootoutAttempt[] };
   outcome?: { kind?: string; method?: string } | null;
+}
+
+/** One entry of the shoot-out. `void`: a retake, which is no attempt. */
+export interface ShootoutAttempt {
+  readonly side: Side;
+  readonly scored: boolean;
+  readonly person?: string;
+  readonly void?: boolean;
 }
 
 interface SuspensionClassShape {
@@ -1650,6 +1660,22 @@ function assistChip(spec: PeriodSkinSpec, id: string, personId: string, labelTex
   };
 }
 
+/** Whether the shoot-out has begun, or is over. */
+const hasShootout = (state: unknown): boolean => (asState(state).shootout ?? null) !== null;
+
+/** The attempts of both teams that count, in order. A retake is not one of them. */
+export const attemptsTaken = (state: unknown): readonly ShootoutAttempt[] => (asState(state).shootout?.kicks ?? []).filter((kick) => kick.void !== true);
+
+/** The phone's own pick of who takes an attempt (`PadHostView.contextOverrides`). It has the number of attempts before it: an Undo gives an attempt its
+ *  taker back, the next one begins without one, and a retake keeps the one there is. */
+export const takerSlot = (taken: number): string => `taker:${taken}`;
+
+/** Whether this player was picked for an attempt before it was recorded: the one that is about to be, or the last one there is. */
+function pickedToTake(view: PadHostView, person: unknown): boolean {
+  const taken = attemptsTaken(view.state).length;
+  return person !== undefined && [taken, taken - 1].some((before) => view.contextOverrides[takerSlot(before)] === person);
+}
+
 export function buildDock(
   spec: PeriodSkinSpec,
   eventType: string,
@@ -1771,7 +1797,9 @@ export function buildDock(
   }
 
   if (eventType === e.attempt) {
-    if (side === null || view.band < 2) return null;
+    // Picked on the phone before the attempt, he leaves nothing to ask: it goes out at once. Named on the entry itself, as every wider pad does it, the
+    // goalkeeper can still be picked, and a wrong name put right.
+    if (side === null || view.band < 2 || pickedToTake(view, payload?.person)) return null;
     const chips: DockChip[] = onFieldOf(view, side).map((id) =>
       personChip(spec, `person:${id}`, "person", id, personName(view, id, t)),
     );
@@ -1965,5 +1993,7 @@ export function makePeriodSkin(spec: PeriodSkinSpec): (t: TFn) => SkinDefV3<PadH
     refusedEventTypes: (view) => refusedEventTypesFor(spec, view),
     activityDetail: (ctx) => buildActivityDetail(spec, ctx),
     clock: buildClock,
+    // Who goes first and who takes it are kept from attempt to attempt, and over the end: an Undo of the last one brings both back.
+    contextOverridesSurvive: (prev, next) => hasShootout(prev) && hasShootout(next),
   });
 }
