@@ -115,9 +115,15 @@ export async function dropFollower(store: QueueStore, idempotencyKey: string): P
   tick?.onDue();
 }
 
-/** How many events are still queued. */
+/** The void of a Correct (`submitCorrection`): a `core.void` bound to the replacement it goes with. */
+export const isCorrectsVoid = (e: PendingEvent): e is PendingEvent & { dropWith: string } => e.type === "core.void" && e.dropWith !== undefined;
+
+/** How many entries still wait, as a scorer counts them. A Correct is one: neither its void nor an entry it replaces that waits too is another. */
 export async function depth(store: QueueStore): Promise<number> {
-  return (await store.list()).length;
+  const queued = await store.list();
+  const keys = new Set(queued.map((e) => e.idempotencyKey));
+  const replaced = new Set(queued.map((e) => e.replaces));
+  return queued.filter((e) => !replaced.has(e.idempotencyKey) && !(isCorrectsVoid(e) && keys.has(e.dropWith))).length;
 }
 
 function patch(store: QueueStore, idempotencyKey: string, fn: (event: PendingEvent) => PendingEvent): Promise<void> {
@@ -266,7 +272,7 @@ export function correctionsOf(
     .map((e) => e.idempotencyKey);
   const bound = new Set(replacements);
   const boundVoids = all
-    .filter((e) => e.type === "core.void" && e.dropWith !== undefined && bound.has(e.dropWith))
+    .filter((e) => isCorrectsVoid(e) && bound.has(e.dropWith))
     .map((e) => e.idempotencyKey);
   return { replacements, boundVoids };
 }

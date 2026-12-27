@@ -6677,7 +6677,8 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
       },
     );
     expect(heldId).not.toBeNull();
-    expect(pad.current.queueDepth, "the original, the held replacement, its bound void").toBe(3);
+    expect(pad.current.queueDepth, "one point waits: the original, its replacement and the void between them are not three to a scorer").toBe(1);
+    expect(pad.current.events.map((e) => [e.type, e.seq]).slice(-3), "listed as the server will write them").toEqual([["generic.score", 1], ["core.void", 2], ["generic.score", 3]]);
 
     server.goOnline();
     await vi.advanceTimersByTimeAsync(HOLD_MS + 100); // the hold runs out and drains everything

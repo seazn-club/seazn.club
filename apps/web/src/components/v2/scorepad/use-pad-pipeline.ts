@@ -328,6 +328,7 @@ import { foldClient, foldClientFacts } from "./module-client";
 import { indexedDbQueueStore } from "./queue-store";
 import {
   boundTo,
+  isCorrectsVoid,
   correctionsOf,
   depth,
   dropFollower,
@@ -529,7 +530,7 @@ export interface UsePadPipelineResult {
   facts: FoldedOutcomeFacts<unknown>;
   /** `module.summary(state)` — display-ready, recomputed alongside `state`. */
   summary: unknown;
-  /** How many events are still queued (not yet acked/dropped). */
+  /** How many entries still wait to be sent, as a scorer counts them: a Correct is one (`depth`, queue.ts). */
   queueDepth: number;
   /** Authoritative from the transport's OWN network failures, never from
    *  `navigator.onLine` — a captive portal reports `onLine: true` while
@@ -791,6 +792,17 @@ export function pendingToEnvelope(
     recordedBy: identity.recordedBy,
     ...(voids === undefined ? {} : { voids }),
   };
+}
+
+/** The queued rows as the server will have them: the void of a Correct in the place, and at the slot, before its replacement's. */
+function asSent(queued: ReadonlyMap<string, EventEnvelope>, voidOf: ReadonlyMap<string, string>): EventEnvelope[] {
+  const pairs = new Map([...voidOf].filter(([key, voidKey]) => queued.has(key) && queued.has(voidKey)));
+  const voids = new Set(pairs.values());
+  return [...queued].flatMap(([key, row]) => {
+    if (voids.has(key)) return [];
+    const itsVoid = queued.get(pairs.get(key) ?? "");
+    return itsVoid === undefined ? [row] : [{ ...itsVoid, seq: row.seq }, { ...row, seq: itsVoid.seq }];
+  });
 }
 
 /**
@@ -1395,6 +1407,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     setServerIds((prev) => (prev.get(key) === id ? prev : new Map(prev).set(key, id)));
   }, []);
 
+  /** The void of each Correct this pad has queued, by the replacement it goes with: `events` lists the two as the server writes them. */
+  const [voidOf, setVoidOf] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [queueDepth, setQueueDepth] = useState(0);
   const [offline, setOffline] = useState(false);
   // Separate from `offline` on purpose — see the field's own JSDoc.
@@ -2585,6 +2599,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             rearmedHoldTimers.push(timer);
           }
         }
+        setVoidOf(new Map(leftover.filter(isCorrectsVoid).map((e) => [e.dropWith, e.idempotencyKey])));
         commitPendingEnvelopes(seeded);
         // P0 (2026-12): a tap held when the page left was asked for from `pagehide` (below), and no page heard the answer. So the ledger
         // may hold it while the queue does too, and folded beside its row it counts twice until the resend is answered. A leftover
@@ -2938,6 +2953,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       const withPending = new Map(pendingEnvelopesRef.current);
       withPending.set(replacement.idempotencyKey, pendingToEnvelope(fixtureId, identity, replacement));
       withPending.set(boundVoid.idempotencyKey, pendingToEnvelope(fixtureId, identity, boundVoid));
+      setVoidOf((prev) => new Map(prev).set(replacement.idempotencyKey, boundVoid.idempotencyKey));
       commitPendingEnvelopes(withPending); // the original retired and the replacement standing, from this frame
       markOwn(replacement.idempotencyKey);
       markOwn(boundVoid.idempotencyKey);
@@ -3067,7 +3083,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // SEPARATE memo from the fold's `events` local, so a `serverOverride` never
   // hides ledger events a caller's timeline still needs to display, even
   // while the FOLD is showing the server's override.
-  const events = useMemo(() => [...ledgerEvents, ...pendingEnvelopes.values()], [ledgerEvents, pendingEnvelopes]);
+  //
+  // A queued Correct reads here as it will once sent: its void first, then the replacement, which is the entry a scorer made. The queue
+  // and the fold hold the two the other way round (`submitCorrection`), and the newest row was then the void: "Entry undone".
+  const events = useMemo(() => [...ledgerEvents, ...asSent(pendingEnvelopes, voidOf)], [ledgerEvents, pendingEnvelopes, voidOf]);
 
   return {
     state: foldedState,

@@ -296,6 +296,8 @@ async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start
     /** What counts on this phone's own copy of the match, beyond what it opened with. */
     mine: () => stands().map((e) => e.payload as Payload),
     refusal: () => fromHost().refusal?.text ?? null,
+    /** What the bar says of the queue, and the last-tap line. */
+    says: () => ({ sync: fromHost().sync.short, last: fromHost().last }),
     /** The page hands the pad the server's list again, as it does when another scorer has recorded something. */
     async refresh() {
       props.initialEvents = server.rows.map(envelopeOf);
@@ -562,6 +564,30 @@ describe("the hold runs out with the question open", () => {
     await pass(400);
     expect(pad.server.standing().map((e) => e.payload)).toEqual([expect.objectContaining({ scorer: SCORER, assist: HELPER })]);
     expect([await pad.queue(), pad.refusal()]).toEqual([[], null]);
+  });
+
+  // With another scorer in the match a goal with a time is not held, so its name is a correction: three rows in the queue for one goal.
+  it("with no signal and another scorer in the match: the goal and its name are one entry that waits, and the last line says the goal", async () => {
+    const pad = await mount();
+    pad.clock();
+    await pass(60_000);
+    pad.server.theirs("football.goal", { by: "A" });
+    await pad.refresh();
+    pad.server.offline = true;
+    pad.key("goal-home");
+    await pass(400);
+    pad.answer(SCORER);
+    await pass(400);
+    pad.skip();
+    await pass(400);
+    expect((await pad.queue()).map((e) => e.type), "rig: the goal, the goal with its name, and the goal it replaces taken out").toEqual(["football.goal", "football.goal", "core.void"]);
+    const waiting = pad.says();
+    expect(waiting.sync).toBe(en("pad.phone.sync.offlinePending", { count: 1 }));
+    pad.server.offline = false;
+    page.focus();
+    await pass(400);
+    expect(pad.server.standing().filter((e) => e.type === "football.goal").map((e) => [e.payload.by, e.payload.scorer])).toEqual([["A", undefined], ["H", SCORER]]);
+    expect(pad.says(), "what it says of the goal is what it said while it waited").toEqual({ sync: en("pad.phone.sync.synced"), last: waiting.last });
   });
 
   it("while an answer is still being written: the goal waits for it, whoever asks the queue to send", async () => {
