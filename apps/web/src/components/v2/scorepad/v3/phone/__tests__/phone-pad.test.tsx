@@ -292,6 +292,18 @@ describe("what only some boards say", () => {
     expect([/border-\[2\.5px\] border-phone-led/.test(lit!), /font-bold/.test(lit!), /text-phone-led/.test(lit!)]).toEqual([true, true, true]);
   });
 
+  it("an empty place in a row is as wide and as high as a key, so the keys beside it stay where they are, and there is nothing to press", () => {
+    const row = (keys: PhoneBoardSpec["rows"][number]["keys"]) => phoneMarkup({ phoneBoard: () => ({ ...BOARD, rows: [{ height: "action", keys }] }) }).match(/<div data-role="phone-key-row"[\s\S]*?<\/div>/)![0];
+    const [full, empty] = [row([{ board: end() }, { board: end({ id: "again" }) }, { control: "more" }]), row([{ gap: "a" }, { gap: "b" }, { control: "more" }])];
+    const columns = (html: string) => html.match(/grid-template-columns:([^"]*)"/)![1];
+    expect([columns(empty), empty.match(/<button/g)?.length, full.match(/<button/g)?.length]).toEqual([columns(full), 1, 3]);
+    const places = [...empty.matchAll(/<span([^>]*data-role="phone-key-gap"[^>]*)><\/span>/g)].map((m) => m[1]!);
+    expect(places).toHaveLength(2);
+    const heights = (tag: string) => tag.match(/class="([^"]*)"/)![1]!.split(" ").filter((name) => name.includes("h-["));
+    for (const place of places) expect([heights(place), place.includes('aria-hidden="true"')]).toEqual([heights(keyTag(full, "end")), true]);
+    expect(empty.indexOf("phone-key-gap"), "in their order").toBeLessThan(empty.indexOf('data-key="more"'));
+  });
+
   it("a second line under the result, inside it; none without a result, and without one the result is as it was", () => {
     const line = (over: Partial<PhoneBoardSpec>) => phoneMarkup({ phoneBoard: () => ({ ...BOARD, rows: [], ...over }) }).match(/<p data-role="phone-result"[^>]*>.*?<\/p>/)?.[0] ?? null;
     expect(line({ result: "Riverside won 3–2" })).toMatch(/>Riverside won 3–2<\/p>$/);

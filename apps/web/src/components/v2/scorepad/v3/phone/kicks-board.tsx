@@ -33,6 +33,13 @@ function Mark({ mark, size }: { mark: PhoneKickMark; size: number }): ReactNode 
   );
 }
 
+/** The rest of the keys, for those of the pad's own that rest with them (`PhoneBoardKey.rests`). */
+export interface KickRest {
+  on: boolean;
+  /** The press that is handled now was made in it. A busy page gets round to one when the keys are on again. */
+  tooSoon: () => boolean;
+}
+
 function KickRow({ row: { side, name, marks, score, says }, fit }: { row: PhoneKickRow; fit: KicksBoardFit }): ReactNode {
   const letters = name.length > NAME_FITS ? KICKS_LONG_NAME : fit.name;
   return (
@@ -61,7 +68,7 @@ function KickRow({ row: { side, name, marks, score, says }, fit }: { row: PhoneK
 }
 
 export function KicksBoard({
-  board: { title, count, rows, ask, taker, keys, rest, taken },
+  board: { title, count, rows, ask, note, taker, keys, rest, taken },
   fit,
   frame: { gap, bottom },
   result,
@@ -69,6 +76,7 @@ export function KicksBoard({
   covered,
   off,
   onPress,
+  onRest,
 }: {
   board: PhoneKicksBoard;
   fit: KicksBoardFit;
@@ -83,6 +91,8 @@ export function KicksBoard({
   /** This key cannot be pressed now, whatever is over the board. */
   off: (key: PhoneBoardKey) => boolean;
   onPress: (key: PhoneBoardKey) => void;
+  /** Told when the rest begins and when it ends. */
+  onRest?: (rest: KickRest) => void;
 }): ReactNode {
   const [presses] = useState(createPressClock);
   useLayoutEffect(() => presses.watch(), [presses]);
@@ -106,6 +116,11 @@ export function KicksBoard({
   }
   // That kick was the last one. Taken back, its keys are for the same team again.
   if (resting !== null && keys === null) setResting(null);
+
+  const isOn = resting !== null;
+  useLayoutEffect(() => {
+    onRest?.({ on: isOn, tooSoon: () => last.current !== null && pressesApart(last.current, presses.read()) < KICK_REST_MS });
+  }, [onRest, isOn, presses]);
 
   const press = (key: PhoneBoardKey) => {
     if (rest) {
@@ -143,7 +158,7 @@ export function KicksBoard({
       {keys !== null && (
         <div role="group" aria-labelledby={ASK_ID} className="flex shrink-0 flex-col" style={{ gap }}>
           <p id={ASK_ID} className={`break-words font-phone font-bold ${fit.lines === 2 ? "line-clamp-2" : "line-clamp-1"}`} style={{ fontSize: fit.ask.size, lineHeight: `${fit.ask.line}px` }}>
-            {ask}
+            {note ?? ask}
           </p>
           {taker !== null && (
             <button type="button" data-key={taker.id} disabled={covered || stopped(taker)} onClick={() => onPress(taker)} style={{ height: bottom }} className={`${KEY} w-full gap-2.5 rounded-xl border-[1.5px] border-phone-line px-3.5 text-lg font-semibold leading-none active:enabled:bg-phone-press ${faded(stopped(taker))}`}>

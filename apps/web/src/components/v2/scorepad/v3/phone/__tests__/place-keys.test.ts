@@ -98,6 +98,12 @@ describe("placeKeys", () => {
     expect(placeKeys(ROWS, TILES, new Set())).toEqual(placeKeys(ROWS, TILES));
   });
 
+  it("an empty place stays in its row, and is no key of the board; a tile that is gone still leaves none", () => {
+    const { rows, more } = placeKeys([{ height: "action", keys: [{ gap: "first" }, { tile: "gone", look: "plain" }, { gap: "second" }, { control: "more" }] }], TILES);
+    expect(rows).toEqual([{ height: "action", keys: [{ kind: "control", control: "gap", id: "first" }, { kind: "control", control: "gap", id: "second" }, { kind: "control", control: "more" }] }]);
+    expect(more).toEqual([ONE, FOUR, REVIEW, SWAP]);
+  });
+
   it("a key that is not a tile keeps its place in the row, with the rest of it", () => {
     const board: PhoneBoardKey = { id: "end", label: "End", says: "End the act", press: { sheet: "end" } };
     const { rows, more } = placeKeys([{ height: "action", keys: [{ board }, { tile: "one", look: "plain" }, { control: "more" }] }], TILES);
@@ -120,7 +126,7 @@ describe("coveredBy", () => {
         { side: "away", name: "", score: "", marks: [], main: null, small: [], note: null },
       ],
     };
-    const covered = coveredBy(spec({ board, rows: [{ height: "action", keys: [{ board: key("end", { covers: ["whistle"] }) }, { control: "more" }] }], more: [key("row", { press: { tile: "row" }, covers: ["b.type"] })], hidden: ["gone", "c.type"] }));
+    const covered = coveredBy(spec({ board, rows: [{ height: "action", keys: [{ gap: "empty" }, { board: key("end", { covers: ["whistle"] }) }, { control: "more" }] }], more: [key("row", { press: { tile: "row" }, covers: ["b.type"] })], hidden: ["gone", "c.type"] }));
     expect([...covered].sort()).toEqual(["a.type", "b.type", "c.type", "gone", "main", "row", "small", "whistle"]);
   });
 

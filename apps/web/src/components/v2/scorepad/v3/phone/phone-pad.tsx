@@ -19,7 +19,7 @@ import { fitClockBoard, fitKicksBoard, type ClockBoardFit, type KicksBoardFit } 
 import { FOLLOW_UP_NOTE, FollowUpSheet } from "./follow-up-sheet";
 import { HalvesBoard } from "./halves-board";
 import { InningsBoard } from "./innings-board";
-import { KicksBoard } from "./kicks-board";
+import { KicksBoard, type KickRest } from "./kicks-board";
 import { NOTICE_ON_LINE, PhoneNotice } from "./phone-notice";
 import { PhoneSheet } from "./phone-sheet";
 import { ACTIVITY_KEY, BACK_KEY, DETAILS_KEY, PhoneShell } from "./phone-shell";
@@ -85,7 +85,7 @@ export interface PhonePadProps {
   held: { id: string } | null;
   detail: ReactNode | null;
   /** The question that opened by itself after an entry. `onClose` leaves it: nothing is answered, and nothing is sent. */
-  followUp: { spec: PhoneFollowUp; onAnswer: (answer: PhoneAnswer) => void; onSkip: () => void; onClose: () => void } | null;
+  followUp: { spec: PhoneFollowUp; onAnswer: (answer: PhoneAnswer) => void; onStep: (value: number) => void; onAdd: () => void; onSkip: () => void; onClose: () => void } | null;
   /** Opens that question again for the held tap, in place of `detail`. Null when there is none. */
   onAsk: (() => void) | null;
   activity: (onAmend: (eventId: string) => void) => ReactNode;
@@ -176,11 +176,12 @@ interface BoardFrame {
   notice: ReactNode;
   off: (key: PhoneBoardKey) => boolean;
   onPress: (key: PhoneBoardKey) => void;
+  onRest: (rest: KickRest) => void;
   t: TFn;
 }
 
 /** The seam for the boards. */
-function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAction, result, clock, clockFit, kicksFit, notice, off, onPress, t }: BoardFrame): ReactNode {
+function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAction, result, clock, clockFit, kicksFit, notice, off, onPress, onRest, t }: BoardFrame): ReactNode {
   switch (board.kind) {
     case "innings":
       return <InningsBoard board={board} fit={fit} players={players} covered={covered} />;
@@ -189,7 +190,7 @@ function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAc
     case "clock":
       return <ClockBoard board={board} fit={clockFit} clock={clock} result={result} notice={notice} covered={covered} off={off} onPress={onPress} t={t} />;
     case "kicks":
-      return <KicksBoard board={board} fit={kicksFit} frame={clockFit} result={result} notice={notice} covered={covered} off={off} onPress={onPress} />;
+      return <KicksBoard board={board} fit={kicksFit} frame={clockFit} result={result} notice={notice} covered={covered} off={off} onPress={onPress} onRest={onRest} />;
     default: {
       const unknown: never = board;
       return unknown;
@@ -229,6 +230,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const [askingFor, setAskingFor] = useState(props.unanswered);
   /** The correction of the clock is open, for the period of these words. */
   const [correcting, setCorrecting] = useState<string | null>(null);
+  /** The rest of the keys of a shoot-out, as its board tells it. */
+  const [kickRest, setKickRest] = useState<KickRest | null>(null);
 
   const tiles = props.tiles.map((tile) => (spec?.waiting?.includes(tile.id) === true ? { ...tile, disabled: true } : tile));
   const here = tilesForPhase(tiles, props.phase);
@@ -476,7 +479,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     if (asked !== null) return questionSheet(asked, props.onSelect, null);
     // Whatever the board says by now: the entry it asks about can have ended the match.
     if (props.followUp !== null) {
-      const { spec: question, onAnswer, onSkip, onClose } = props.followUp;
+      const { spec: question, onAnswer, onStep, onAdd, onSkip, onClose } = props.followUp;
       const toMore = () => {
         onClose();
         openMore();
@@ -486,7 +489,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         asks: question.id,
         ...(question.note === null ? {} : { describedBy: FOLLOW_UP_NOTE }),
         onDismiss: onClose,
-        body: <FollowUpSheet spec={question} onAnswer={onAnswer} onSkip={onSkip} onUndo={props.onUndo} onMore={hasMore ? toMore : null} t={t} />,
+        body: <FollowUpSheet spec={question} onAnswer={onAnswer} onStep={onStep} onAdd={onAdd} onSkip={onSkip} onUndo={props.onUndo} onMore={hasMore ? toMore : null} t={t} />,
       };
     }
     if (changing !== null) {
@@ -569,6 +572,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const drawKey = (key: PlacedKey, height: string): ReactNode => {
     if (key.kind === "control") {
       if (key.control === "undo") return undoKey(height);
+      if (key.control === "gap") return <span key={`gap ${key.id}`} aria-hidden data-role="phone-key-gap" className={height} />;
       return (
         <button key="more" type="button" data-key="more" disabled={covered || !hasMore} onClick={openMore} className={`${KEY_CLASS} ${LOOK_CLASS.control} ${height}`}>
           {t("scorepad.skin.more")}
@@ -577,8 +581,12 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     }
     if (key.kind === "board") {
       const { id, label, says, lit } = key.key;
+      const rest = key.key.rests === true && spec?.board.kind === "kicks" ? kickRest : null;
+      const press = () => {
+        if (rest?.tooSoon() !== true) pressKey(key.key);
+      };
       return (
-        <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key)} onClick={() => pressKey(key.key)} className={`relative ${KEY_CLASS} ${LOOK_CLASS[lit === true ? "lit" : "plain"]} ${height}`}>
+        <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key) || rest?.on === true} onClick={press} className={`relative ${KEY_CLASS} ${LOOK_CLASS[lit === true ? "lit" : "plain"]} ${height}`}>
           <span aria-hidden className="-my-1 line-clamp-2 max-w-full break-words py-1">{label}</span>
           <span className="sr-only">{says}</span>
         </button>
@@ -637,6 +645,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
                 notice: !halves && overBoard && boardNotice,
                 off: isOff,
                 onPress: pressKey,
+                onRest: setKickRest,
                 t,
               })}
             </div>

@@ -2,7 +2,7 @@
 // tiles are keys and where, and the question it is asking, if any. Every string is already in the reader's language and already
 // formatted. The spec chooses place and size only: what a key does comes from the skin's `TileSpec`, or from the key's own `PhonePress`.
 import type { GameTimeStamp } from "../clock";
-import type { ContextStripSpec, GuidedSheetSpec, TapEvent } from "../types";
+import type { ContextStripSpec, GuidedSheetSpec, PadHostView, TapEvent } from "../types";
 
 export type PhoneKeyLook = "run" | "boundary" | "extra" | "out" | "plain";
 
@@ -33,11 +33,15 @@ export interface PhoneBoardKey {
   glyph?: "swap";
   /** What it ends has been played out, so it is due. In the bottom row only: another look and the same size. */
   lit?: true;
+  /** Off too while the keys of a shoot-out rest (`PhoneKicksBoard.rest`): it means the other team after an attempt, as they do. In the bottom row only.
+   *  A press on it starts no rest. */
+  rests?: true;
 }
 
 /** `tile` is a TileSpec id. A tile the skin withholds is no key, and the others in its row take its room. `board` is a key of the
- *  bottom row that is not a tile. */
-export type PhoneKey = { tile: string; look: PhoneKeyLook } | { board: PhoneBoardKey } | { control: "undo" | "more" };
+ *  bottom row that is not a tile. `gap` is a place with a key's width and no key in it, under a name of its own in the row: the others stay where they
+ *  are when a key comes there. */
+export type PhoneKey = { tile: string; look: PhoneKeyLook } | { board: PhoneBoardKey } | { control: "undo" | "more" } | { gap: string; tile?: never };
 
 /** `stays`: left without a key the row keeps its height, because one comes back while the board above must not change size. */
 export type PhoneRow = { height: "run" | "extra" | "action"; keys: readonly PhoneKey[]; stays?: true };
@@ -218,6 +222,8 @@ export interface PhoneKicksBoard {
   rows: readonly [PhoneKickRow, PhoneKickRow];
   /** Over the keys: whose turn it is, or which team begins. `""` once it is over. */
   ask: string;
+  /** Stands in place of `ask`, where it has to say more than whose turn it is: that the same team has the next one too. */
+  note?: string;
   /** Who takes it. Its press is a `question` on a slot of `PhoneBoardSpec.context`. Null: nobody to ask for. */
   taker: PhoneBoardKey | null;
   /** The two teams, before anybody knows who begins. Then in and not in, in that order. Null once it is over. Other ids are other keys: the pad takes no
@@ -273,6 +279,16 @@ export interface PhoneFollowUp {
   skip: string;
   /** It does not open by itself: *Add detail* opens it, and so does the entry's row in the activity. */
   onRequest?: true;
+  /** A number to change by one, between two keys over the rows. The question stays open. `usual` stands under the number. `words`: the two keys and the
+   *  number with their unit; without them "−1", the number and "+1". */
+  stepper?: { label: string; value: number; min: number; max: number; usual: string; answer: (value: number) => PhoneAnswer; words?: { less: string; value: string; more: string } };
+  /** A row that records an entry of its own, after the one this is about. It closes the question. `asks` false: nothing is asked about the new entry.
+   *  Give the event the time it has to have (`at`): without one it gets the time of the press. */
+  adds?: { label: string; event: TapEvent; asks: boolean };
+  /** What is asked after *skip*. Asked again with every answer given there, and with the match, as `phoneFollowUp` is. Absent, or null: the entry goes. */
+  afterSkip?: (payload: Record<string, unknown>, view: PadHostView) => PhoneFollowUp | null;
+  /** The first question about an entry does not open by itself, only from *Add detail*. The entry waits for it as for a panel. */
+  opens?: "asked";
 }
 
 export interface PhoneBoardSpec {

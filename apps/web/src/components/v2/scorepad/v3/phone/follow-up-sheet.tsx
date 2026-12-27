@@ -14,6 +14,8 @@ export const FOLLOW_UP_NOTE = "phone-follow-up-note";
 export function FollowUpSheet({
   spec,
   onAnswer,
+  onStep,
+  onAdd,
   onSkip,
   onUndo,
   onMore,
@@ -21,6 +23,10 @@ export function FollowUpSheet({
 }: {
   spec: PhoneFollowUp;
   onAnswer: (answer: PhoneAnswer) => void;
+  /** To this number. */
+  onStep: (value: number) => void;
+  /** The row that records an entry of its own. */
+  onAdd: () => void;
   onSkip: () => void;
   onUndo: (() => void) | null;
   /** The question covers the More key, so it has its own way there. Null: nothing is in More, no link. */
@@ -48,6 +54,15 @@ export function FollowUpSheet({
       </li>
     );
   };
+  const { stepper, adds } = spec;
+  const step = (to: "less" | "more", value: number, label: string) => {
+    const off = stepper === undefined || value < stepper.min || value > stepper.max;
+    return (
+      <button type="button" data-step={to} data-blocked={off || undefined} disabled={off} onClick={() => onStep(value)} className="phone-option min-w-21 shrink-0 whitespace-nowrap tabular-nums transition-colors">
+        {label}
+      </button>
+    );
+  };
   return (
     <div data-role="phone-follow-up">
       {/* `-top-1 -mt-1`: over the sheet's own top padding, or the list shows in it. The corners are the sheet's. */}
@@ -64,6 +79,22 @@ export function FollowUpSheet({
             </span>
           </button>
         ))}
+        {stepper !== undefined && (
+          <div role="group" aria-label={stepper.label} data-role="phone-follow-up-stepper" className="flex items-center justify-between gap-2 rounded-xl bg-phone-surface p-2">
+            {step("less", stepper.value - 1, stepper.words?.less ?? "−1")}{" "}
+            {/* As high as the number over two lines, so the rows under it do not move with the words. */}
+            <p aria-live="polite" className="flex min-h-15 min-w-0 flex-1 flex-col justify-center break-words text-center">
+              <span className="block font-phone text-[26px] font-bold leading-7 tabular-nums">{stepper.words?.value ?? stepper.value}</span>{" "}
+              <span className="block text-[13px] leading-4 text-phone-ink-2">{stepper.usual}</span>
+            </p>{" "}
+            {step("more", stepper.value + 1, stepper.words?.more ?? "+1")}
+          </div>
+        )}
+        {adds !== undefined && (
+          <button type="button" data-role="phone-follow-up-adds" onClick={onAdd} className="phone-option w-full min-w-0 break-words text-left transition-colors">
+            {adds.label}
+          </button>
+        )}
         {spec.groups
           .filter(({ rows }) => rows.length > 0)
           .map(({ heading, rows }, index) => (

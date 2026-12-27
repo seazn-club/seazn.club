@@ -116,4 +116,18 @@ describe("the fields a pad fills in by itself", () => {
     expect(kick({ by: "H", scored: true, person: "H-p9" })).toEqual(kick({ by: "A", scored: true }));
     expect(kick({ by: "H", scored: true })).not.toEqual(kick({ by: "A", scored: false }));
   });
+
+  it.each(["hockey", "icehockey"])("%s: the same two keys, and Retake beside them, which is no attempt that missed", (sport) => {
+    const attempt = (payload: Record<string, unknown>) => pressedFields(`${sport}.shootout.attempt`, payload);
+    expect(attempt({ by: "H", scored: true, person: "H-p9" })).toEqual(attempt({ by: "A", scored: true, person: "A-p2" }));
+    expect(attempt({ by: "H", scored: true })).not.toEqual(attempt({ by: "A", scored: false }));
+    expect(attempt({ by: "H", scored: false })).not.toEqual(attempt({ by: "A", scored: false, void: true }));
+  });
+
+  // The goal that ends a power play is one, and the next is not: the pad works the kind out from who is on the ice.
+  it("ice hockey: Goal, pressed twice, reads the same when the first ended the power play; the other team's Goal does not", () => {
+    const goal = (payload: Record<string, unknown>) => pressedFields("icehockey.goal", payload);
+    expect(goal({ by: "H", kind: "pp" })).toEqual(goal({ by: "H" }));
+    expect(goal({ by: "H", kind: "pp" })).not.toEqual(goal({ by: "A", kind: "pp" }));
+  });
 });

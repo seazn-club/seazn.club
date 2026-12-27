@@ -24,6 +24,10 @@ const PAD_FILLED: Readonly<Record<string, readonly string[]>> = {
   "football.period": ["phase", "addedMinutes"],
   // The phone's two shoot-out keys stay where they are, and are the other team's after a kick, with that team's player.
   "football.shootout.kick": ["by", "person"],
+  "hockey.shootout.attempt": ["by", "person"],
+  "icehockey.shootout.attempt": ["by", "person"],
+  // What kind of goal it is comes from who is on the ice, and a goal can change that.
+  "icehockey.goal": ["kind"],
 };
 
 /** An entry's payload without what the pad filled in. */

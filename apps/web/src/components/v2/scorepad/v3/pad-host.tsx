@@ -2698,8 +2698,8 @@ export function PadHostV3(props: PadHostV3Props) {
   );
   /** The first question about a tap is asked before the pipeline has it, and yet about the match with it in. */
   const asksFirst = useCallback(
-    (eventType: string, payload: Record<string, unknown>): boolean => {
-      if (!phoneAsks || props.skin.phoneFollowUp === undefined) return false;
+    (eventType: string, payload: Record<string, unknown>): PhoneFollowUp | null => {
+      if (!phoneAsks || props.skin.phoneFollowUp === undefined) return null;
       const entry: EventEnvelope = {
         id: "tapped",
         fixtureId: props.fixtureId,
@@ -2711,7 +2711,7 @@ export function PadHostV3(props: PadHostV3Props) {
       };
       const match = matchOf([...pipeline.foldedEvents, entry]);
       const question = match === null ? null : asksAbout(eventType)(payload, { ...view, ...match, events: [...pipeline.events, entry] });
-      return question !== null && question.onRequest !== true;
+      return question?.onRequest === true ? null : question;
     },
     [phoneAsks, props.skin, props.fixtureId, props.identity, pipeline.events, pipeline.foldedEvents, matchOf, asksAbout, view],
   );
@@ -2728,46 +2728,45 @@ export function PadHostV3(props: PadHostV3Props) {
     [othersHere, pipeline.queueStore],
   );
   const heldId = held?.id ?? null;
-  /** On the phone the scorer has gone on to the next entry. The one still on hold would be what Undo and *Add detail* are about, beside words about the
-   *  new one, and would keep that one waiting behind it. Call it after `pipeline.submit`, which reads the press. The wide pad's panel stays open. */
-  const endHold = useCallback((): void => {
-    if (phoneAsks && heldId !== null) void releaseHeld(pipeline.queueStore, heldId);
-  }, [phoneAsks, heldId, pipeline.queueStore]);
+  /** `quiet`: nothing is asked about it. */
+  const record = useCallback(
+    async (type: string, payload: unknown, quiet: boolean): Promise<void> => {
+      const tap = payload as Record<string, unknown> | undefined;
+      const dock = dockFor(props.skin, type, view, tap);
+      const plan = softCommitPlan(dock, tap);
+      // W2d T18 — a required answer is missing (a hockey goal's type): queue NOTHING, ask. The answered payload
+      // comes back through this same dispatch (`chooseDockChip`) and lands on "hold"/"send" below. No other tap
+      // reaches here while a question is open: `send` refuses it (`admitsTap`, fix round 1 m3).
+      if (plan === "choose") {
+        setChoosing((prev) => ({ key: (prev?.key ?? 0) + 1, eventType: type, payload: tap ?? {} }));
+        return;
+      }
+      setChoosing(null);
+      const question = quiet ? null : asksFirst(type, tap ?? {});
+      if (plan === "send" && question === null) {
+        const taken = padEvents.tapped(type);
+        try {
+          const sent = pipeline.submit(type, payload);
+          // On the phone the scorer has gone on to the next entry. The one still on hold would be what Undo and *Add detail* are about, beside words
+          // about this one, and would keep this one waiting behind it. After the call, which reads the press. The wide pad's panel stays open.
+          if (phoneAsks && heldId !== null) void releaseHeld(pipeline.queueStore, heldId);
+          await sent;
+        } finally {
+          taken();
+        }
+        return;
+      }
+      const entry = await heldSubmit(type, payload);
+      if (question === null || question.opens === "asked" || entry === null) return;
+      setAsking({ id: entry.heldId, eventType: type, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
+      sendUnlessAlone(entry.heldId, tap);
+    },
+    [heldSubmit, props.skin, asksFirst, asksAbout, sendUnlessAlone, view, pipeline, padEvents, phoneAsks, heldId],
+  );
   // Adapted rather than passed raw: `SkinDispatch` promises `Promise<void>`, and
   // a skin has no business seeing a held id.
-  const dispatch = useMemo(
-    () =>
-      createSkinDispatch(padView, async (type, payload) => {
-        const tap = payload as Record<string, unknown> | undefined;
-        const dock = dockFor(props.skin, type, view, tap);
-        const plan = softCommitPlan(dock, tap);
-        // W2d T18 — a required answer is missing (a hockey goal's type): queue NOTHING, ask. The answered payload
-        // comes back through this same dispatch (`chooseDockChip`) and lands on "hold"/"send" below. No other tap
-        // reaches here while a question is open: `send` refuses it (`admitsTap`, fix round 1 m3).
-        if (plan === "choose") {
-          setChoosing((prev) => ({ key: (prev?.key ?? 0) + 1, eventType: type, payload: tap ?? {} }));
-          return;
-        }
-        setChoosing(null);
-        const asks = asksFirst(type, tap ?? {});
-        if (plan === "send" && !asks) {
-          const taken = padEvents.tapped(type);
-          try {
-            const sent = pipeline.submit(type, payload);
-            endHold();
-            await sent;
-          } finally {
-            taken();
-          }
-          return;
-        }
-        const entry = await heldSubmit(type, payload);
-        if (!asks || entry === null) return;
-        setAsking({ id: entry.heldId, eventType: type, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
-        sendUnlessAlone(entry.heldId, tap);
-      }),
-    [padView, heldSubmit, props.skin, asksFirst, asksAbout, sendUnlessAlone, view, pipeline, padEvents, endHold],
-  );
+  const dispatch = useMemo(() => createSkinDispatch(padView, (type, payload) => record(type, payload, false)), [padView, record]);
+  const dispatchQuietly = useMemo(() => createSkinDispatch(padView, (type, payload) => record(type, payload, true)), [padView, record]);
 
   // The activity panel reads four fields; `voids` is what makes a row show
   // as cancelled (activity.tsx derives it by looking for some OTHER event
@@ -2929,7 +2928,7 @@ export function PadHostV3(props: PadHostV3Props) {
     [heldSubmit, pipeline.submit, msg],
   );
   const send = useCallback(
-    (type: string, payload: unknown, opts?: { endsMatchOnConfirm?: boolean; sideRetires?: boolean }): void => {
+    (type: string, payload: unknown, opts?: { endsMatchOnConfirm?: boolean; sideRetires?: boolean; quiet?: boolean }): void => {
       // W2e T30: an open ending prompt is modal too. The write path refuses everything but the ending (`ENDING_SANCTION_
       // PENDING`), so this tap is not recorded, the scorer is told why, and the prompt stays in front. The board is not
       // rendered while it is open; this is the guard for the controls that remain (the scorebug's own taps).
@@ -2967,12 +2966,12 @@ export function PadHostV3(props: PadHostV3Props) {
         void sendEnding(plan);
         return;
       }
-      void dispatch(type, stamped).catch((err: unknown) => {
+      void (opts?.quiet === true ? dispatchQuietly : dispatch)(type, stamped).catch((err: unknown) => {
         console.error("scorepad v3: dispatch failed", type, err);
         setDispatchRefusal(msg("scorepad.rejection.fallback"));
       });
     },
-    [dispatch, msg, clock, floor, props.module, choosing, endingPrompt, sendEnding],
+    [dispatch, dispatchQuietly, msg, clock, floor, props.module, choosing, endingPrompt, sendEnding],
   );
 
   // W2d T18 fix round 1 (m2) — the question's own Cancel and the ribbon's Take back are one action: drop the open
@@ -2987,7 +2986,8 @@ export function PadHostV3(props: PadHostV3Props) {
 
   // An answer changes what the panel asks next, so the second half of a double press lands on another answer, and named a player who had
   // nothing to do with it.
-  const claimAnswer = useCallback((busy: boolean) => claimPress("answer", busy), [claimPress]);
+  // One step more is not one of those: it changes a number in sight and nothing under the finger, and + is tapped quickly on purpose.
+  const claimAnswer = useCallback((busy: boolean, step?: number) => claimPress(step === undefined ? "answer" : `step ${step}`, busy), [claimPress]);
 
   // W2d T18 — the scorer answered the open question. The payload already carries the TAP's own `at` (`send` stamped
   // it), so this goes straight to `dispatch`, not back through `send`: a second stamp would move the goal to the
@@ -3044,7 +3044,7 @@ export function PadHostV3(props: PadHostV3Props) {
       const type = `${props.module.key}.clock`;
       if (props.module.eventSchemas?.[type] === undefined) return;
       try {
-        const sent = pipeline.submit(type, {
+        await pipeline.submit(type, {
           // Floored like a tap (S2-5 ruling 107, `stampFor`): a shared clock's
           // Start, Pause or Correct never records an `at` under the fold's
           // `asOf`. A clock that has never been told the time (an unmoved
@@ -3052,14 +3052,12 @@ export function PadHostV3(props: PadHostV3Props) {
           at: stampOf(next, now, floor) ?? { period: next.period, elapsed: elapsedOf(next, now) },
           running: next.runningSince !== null,
         });
-        endHold();
-        await sent;
       } catch (err: unknown) {
         console.error("scorepad v3: clock publish failed", type, err);
         setDispatchRefusal(msg("scorepad.rejection.fallback"));
       }
     },
-    [pipeline, props.module, msg, floor, endHold],
+    [pipeline, props.module, msg, floor],
   );
 
   const toggleClockNow = useCallback(() => {
@@ -3217,8 +3215,8 @@ export function PadHostV3(props: PadHostV3Props) {
     else sendUnlessAlone(corrected.heldId, payload);
     return corrected.heldId;
   };
-  const answerFollowUp = async (answer: PhoneAnswer): Promise<void> => {
-    if (asking === null || !claimAnswer(asking.writing !== null)) return;
+  const answerFollowUp = async (answer: PhoneAnswer, step?: number): Promise<void> => {
+    if (asking === null || !claimAnswer(asking.writing !== null, step)) return;
     const about = { ...asking, payload: answer(asking.payload) };
     setAsking({ ...asking, writing: followUp });
     const written = writeAnswer(about, answer);
@@ -3234,8 +3232,19 @@ export function PadHostV3(props: PadHostV3Props) {
     setDispatchRefusal(msg("scorepad.rejection.fallback"));
     setAsking((open) => open && { ...open, writing: null });
   };
+  const stepFollowUp = (value: number) => {
+    if (followUp?.stepper !== undefined) void answerFollowUp(followUp.stepper.answer(value), value).catch(answerLost);
+  };
   const skipFollowUp = () => {
-    if (asking !== null && claimAnswer(asking.writing !== null)) go({ ...asking, ask: () => null });
+    if (asking !== null && claimAnswer(asking.writing !== null)) go({ ...asking, ask: followUp?.afterSkip ?? (() => null) });
+  };
+  /** The question's own row records an entry as a key does, straight from the press. That sends the one it was about: a new entry ends the hold of those
+   *  before it (`record`, `enqueueHeld`), and a release of our own here would take that one's `onDue` away. */
+  const addFromFollowUp = () => {
+    const adds = followUp?.adds;
+    if (asking === null || adds === undefined || !claimAnswer(asking.writing !== null)) return;
+    setAsking(null);
+    send(adds.event.type, adds.event.payload, { quiet: !adds.asks });
   };
   /** Opens the question about an entry on hold. Null: there is none about it. */
   const asker = ({ id, eventType, tapped, payload }: Pick<HeldTap, "id" | "eventType" | "tapped" | "payload">): (() => void) | null => {
@@ -3752,7 +3761,7 @@ export function PadHostV3(props: PadHostV3Props) {
           moreList={moreList}
           held={held}
           detail={dockSpec === null ? null : detailBody}
-          followUp={followUp === null ? null : { spec: followUp, onAnswer: (answer) => void answerFollowUp(answer).catch(answerLost), onSkip: skipFollowUp, onClose: () => setAsking(null) }}
+          followUp={followUp === null ? null : { spec: followUp, onAnswer: (answer) => void answerFollowUp(answer).catch(answerLost), onStep: stepFollowUp, onAdd: addFromFollowUp, onSkip: skipFollowUp, onClose: () => setAsking(null) }}
           onAsk={held === null || asking !== null ? null : asker(held)}
           unanswered={unanswered}
           onUnanswered={setUnanswered}
