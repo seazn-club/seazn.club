@@ -36,7 +36,7 @@ export interface BlogPostViewProps {
 
 export function BlogPostView(p: BlogPostViewProps) {
   return (
-    <article className={READING_COLUMN} data-testid="blog-post">
+    <article className={`${READING_COLUMN} min-[960px]:max-w-[56rem]`} data-testid="blog-post">
       <header>
         <nav aria-label="Breadcrumb">
           <ol className="flex flex-wrap items-center gap-x-1.5 text-sm text-slate-500">
