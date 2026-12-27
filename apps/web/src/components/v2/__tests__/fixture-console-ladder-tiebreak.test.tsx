@@ -17,8 +17,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
 }));
 
+// single-sport: chess is the only sport whose module says a decider is pending (`awaitingDecider`).
 const chess = builtinModules.find((m) => m.key === "boardgame")! as AnySportModule;
-const sport: SportInfo = { key: "boardgame", config: {}, scorerLabel: "Arbiter", positionGroups: [], roles: [], lineupSize: 1, benchMax: 0 };
+const sport: SportInfo = { key: chess.key, config: {}, scorerLabel: "Arbiter", positionGroups: [], roles: [], lineupSize: 1, benchMax: 0 };
 const home: SideInfo = { id: "e-home", name: "Ana", members: [], lineup: [] };
 const away: SideInfo = { id: "e-away", name: "Ben", members: [], lineup: [] };
 

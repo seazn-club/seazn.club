@@ -103,11 +103,11 @@ export interface ShownPage<L extends { or(other: L): L }> {
 /** What proves the organiser standings tab rendered, one locator for each arm it draws: a table, the no-table note, or a
  *  bracket stage's Final places section (#346; a division of brackets alone shows no note). */
 export function standingsTabShown<L extends { or(other: L): L }>(page: ShownPage<L>): L {
-  return page.locator(TABLE_SELECTOR).or(page.getByText(NAME.standingsEmpty.text, { exact: true })).or(page.locator(DATA.standingsPlaces.selector));
+  return page.locator(TABLE_SELECTOR).or(page.getByText(NAME.standingsEmpty.text, { exact: true })).or(page.locator(DATA.standingsPlaces.selector)).or(page.locator(DATA.standingsLadders.selector));
 }
 
 /** The organiser standings tab's tables, as shown; [] when the division has no
- *  table stage (the tab's own note, or a bracket's Final places, says what it
+ *  table stage (the tab's own note, a bracket's Final places, or a ladder's rungs, says what it
  *  draws instead, and is waited for — an empty answer is never read off a
  *  screen that did not render). */
 export async function readStandingsUi(c: PageCtx, where: DivisionWhere): Promise<UiTable[]> {
@@ -115,7 +115,7 @@ export async function readStandingsUi(c: PageCtx, where: DivisionWhere): Promise
   await visit(c, paths.division(c.orgSlug, where.compSlug, where.divSlug, "standings"), READS_ONLY);
   const tables = page.locator(TABLE_SELECTOR);
   const t = navBudget(c);
-  await awaitScreen(() => standingsTabShown(page).first().waitFor({ state: "attached", timeout: t }), "the standings tab's tables, its no-table note, or a bracket's final places", t);
+  await awaitScreen(() => standingsTabShown(page).first().waitFor({ state: "attached", timeout: t }), "the standings tab's tables, its no-table note, a bracket's final places, or a ladder's rungs", t);
   const cells = await tables.evaluateAll(standingsCellsOf, CELL_SELECTORS);
   await shoot(c, "10-standings");
   return cells.map(tablesFromCells);

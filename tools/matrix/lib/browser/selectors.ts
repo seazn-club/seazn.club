@@ -246,6 +246,9 @@ export const DATA = data({
   // #346: a bracket stage's Final places on the organiser Standings tab, one section per place stage (the card, or the line
   // saying the places are not final yet). A division of brackets alone draws these and no no-table note.
   standingsPlaces: { selector: '[data-testid^="standings-places-"]', file: ORG_DIVISION_PAGE, needle: "data-testid={`standings-places-${st.id}`}" },
+  // W7b T6: a ladder stage has no table either; the tab draws its rungs, one section per ladder. A division of ladders
+  // alone draws these and no no-table note.
+  standingsLadders: { selector: '[data-testid^="standings-ladder-"]', file: ORG_DIVISION_PAGE, needle: "data-testid={`standings-ladder-${st.id}`}" },
   // W1-driving Task 13: the sheet's form, which scopes its fields (the CTA in
   // the modal footer submits it by `form="template-detail-form"`).
   templateDetailForm: { selector: 'form[id="template-detail-form"]', file: `${V2}/template-gallery.tsx`, needle: '<form id="template-detail-form"' },
