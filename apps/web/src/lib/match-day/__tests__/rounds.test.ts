@@ -77,6 +77,12 @@ describe("matchDayRounds — the empty case, then the board's anchors", () => {
     }
   });
 
+  it("a ladder's match is a Challenge, never 'Round n'; its chip keeps the board's own R{n}", () => {
+    const rows = [1, 2, 3].map((r) => row({ stage_id: "ladder", round_no: r, seq_in_round: 1 }));
+    const rounds = matchDayRounds(sources(rows), rows, [{ id: "ladder", kind: "ladder" }], en);
+    expect(rows.map((f) => rounds.get(f.id))).toEqual([1, 2, 3].map((r) => ({ code: `R${r}`, label: "Challenge", coded: false })));
+  });
+
   it("a double elimination is lane-numbered (WB / LB / GF), not named like a single-elimination bracket", () => {
     const rows = de8();
     const rounds = matchDayRounds(sources(rows), rows, STAGES, en);

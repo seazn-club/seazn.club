@@ -17,7 +17,7 @@ import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants, getEntrant } from "@/server/usecases/entrants";
 import { getFixtureRules, getFixtureState, getLineup, listEvents, loadFixturePadCfg, putLineup } from "@/server/usecases/fixtures";
 import { matchPlaceOf } from "@/server/usecases/match-place";
-import { createStages, generateStageFixtures } from "@/server/usecases/stages";
+import { createStages, generateStageFixtures, issueChallenge } from "@/server/usecases/stages";
 import { startDivision } from "@/server/usecases/schedule";
 import { createDeviceLink, ensureDeviceLink } from "@/server/usecases/device-links";
 import { seedCourts, seedOrg } from "@/server/usecases/__tests__/_seed";
@@ -576,6 +576,15 @@ describe.skipIf(!HAS_DB)("ScorePadPage screens (scorer sheets §4.5)", () => {
     const ref = (find(tree, DeviceScorePad)!.props as { fixture: { match_ref: string } }).fixture.match_ref;
     expect(ref).toBe((await boardNames(stage.id, en)).ref(sf1.id));
     expect(ref, "the differential: a semi is coded").not.toMatch(/^R\d/);
+  });
+
+  it("a ladder's match is a Challenge on the scorebug, never 'Round N'", async () => {
+    const { auth } = await seedOrg("pro");
+    const { division, stage } = await seedStage(auth, "ladder", ["A", "B"]);
+    const [top, bottom] = await sql<{ id: string }[]>`select id from entrants where division_id = ${division.id} order by seed`;
+    const { fixture_id } = await issueChallenge(auth, stage.id, { challenger_id: bottom!.id, opponent_id: top!.id });
+    const tree = await ScorePadPage({ params: Promise.resolve({ token: (await ensureDeviceLink(auth, fixture_id)).secret }) });
+    expect((find(tree, DeviceScorePad)!.props as PadFixture).fixture.round_label).toBe(en["schedule.challenge"]);
   });
 
   // Owner ruling (naming, #851/#854): the scorebug's round is the board's

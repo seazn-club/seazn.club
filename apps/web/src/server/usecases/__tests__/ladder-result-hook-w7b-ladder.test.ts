@@ -350,6 +350,22 @@ describe("W7b T4: the ladder's log and its table repair themselves", () => {
     expect(await table(r)).toBe("152346");
   });
 
+  it.skipIf(!HAS_DB)("a finished ladder's table is its final order: a leaver keeps their rung and a joiner gets none, whatever is corrected later", async () => {
+    const r = await ladder();
+    await play(r, await challenge(r, 5, 2), "challenger"); // 1 5 2 3 4 6
+    const last = await challenge(r, 6, 5);
+    await play(r, last, "challenger"); // 1 6 5 2 3 4
+    expect((await completeStage(r.auth, r.stageId)).completed).toBe(true);
+    expect(await table(r), "premise: the final order").toBe("165234");
+    await withdrawEntrantCascade(r.auth, r.ids[5]!);
+    await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "P7", seed: 7, members: [] }]).then(([e]) => r.ids.push(e!.id));
+
+    await correct(r, last, "challenger"); // another score, the same winner
+    expect([await table(r), await stored(r)]).toEqual(["165234", "165234"]);
+    await correct(r, last, "defender"); // 5 had held 6 off after all: 6 is back on the last rung
+    expect([await table(r), await stored(r)]).toEqual(["152346", "152346"]);
+  });
+
   // The log is damaged by hand, as nothing in the product can: a placement on rung 1.5 is refused by the writer.
   it.skipIf(!HAS_DB)("a log that cannot be replayed does not lose the score: it is saved, the order stays, and the mended log takes it", async () => {
     const r = await ladder();

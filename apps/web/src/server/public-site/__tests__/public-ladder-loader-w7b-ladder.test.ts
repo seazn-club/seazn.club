@@ -21,6 +21,8 @@ vi.mock("next/cache", () => ({
   updateTag: vi.fn(),
 }));
 
+import { builtinModules } from "@seazn/engine/sports";
+import type { AnySportModule } from "@seazn/engine/sport";
 import { sql } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
@@ -34,7 +36,7 @@ import { scoreEvent } from "@/server/usecases/scoring";
 import { cancelLadderChallenge, createStages, issueChallenge, placeOnLadder } from "@/server/usecases/stages";
 import { GENERIC_CONFIG, seedOrg } from "@/server/usecases/__tests__/_seed";
 import { getPublicDivision } from "../data";
-import { getPublicLadder, readPublicLadder } from "../ladder";
+import { canEndLevel, getPublicLadder, readPublicLadder } from "../ladder";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -94,6 +96,25 @@ describe("RB7-D27: the ladder a public page loads", () => {
     await expect.poll(shown).toEqual({ order: "Renamed Ana Mia Tom", open: [], draws: true });
     const [, ana, mia] = (await getPublicLadder(r.division, r.stageId))!.rungs;
     expect([ana!.last, mia!.last]).toMatchObject([{ result: "won", moved: 2 }, { result: "lost", moved: -1 }]);
+  });
+
+  // Expected: the level results the engine says a table of that format can hold. A shoot-out it books as one still has a winner, who climbs.
+  it("RB7-D31: the rules line speaks of a draw in every sport and format that can end level, a cricket tie among them", () => {
+    const said: string[] = [];
+    let checked = 0;
+    for (const m of builtinModules as readonly AnySportModule[]) {
+      for (const [variant, config] of Object.entries(m.variants)) {
+        const cfg = m.configSchema.parse(config) as never;
+        const level = ["draw", "tie"].some((kind) => m.reachableResultKinds(cfg, "league").has(kind as "draw")) && !m.reachableDecidedIn(cfg, "league").has("so");
+        const draws = canEndLevel({ kind: "ladder", rules: null, config, sport_key: m.key, module_version: m.version });
+        expect(draws, `${m.key} ${variant}`).toBe(level);
+        if (draws) said.push(`${m.key} ${variant}`);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(builtinModules.length);
+    expect(said).toEqual(expect.arrayContaining(["cricket t20", "cricket odi", "cricket hundred", "football 11-a-side"]));
+    expect(said.length, "and some formats always find a winner").toBeLessThan(checked);
   });
 
   it.skipIf(!HAS_DB)("a walkover is a result with no score: the scoreboard's codes stay off it", async () => {

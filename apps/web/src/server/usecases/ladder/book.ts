@@ -73,8 +73,7 @@ async function bookOf(tx: Tx, stageId: string, ladder: OpenedLadder): Promise<La
     if (at !== null && at > (againAt.get(pair) ?? new Date(0))) againAt.set(pair, at);
   }
   const finished = stage!.status === "complete";
-  // A finished ladder stands as it ended: who left or came to the division since is not its business.
-  const rungs = finished ? ladder.order.filter((id) => ladder.field.known.has(id)) : rungsOf(ladder);
+  const rungs = finished ? finalRungsOf(ladder) : rungsOf(ladder);
   return {
     ladder,
     rungs,
@@ -93,6 +92,9 @@ export function rungsOf({ order, field }: OpenedLadder): string[] {
   const held = new Set(order);
   return [...order.filter((id) => live.has(id)), ...field.live.filter((id) => !held.has(id))];
 }
+
+/** The order of a finished ladder. It stands as it ended: who left or came to the division since is not its business. */
+export const finalRungsOf = ({ order, field }: OpenedLadder): string[] => order.filter((id) => field.known.has(id));
 
 export const FINISHED: LadderRefusal = { code: "LADDER_FINISHED", message: "this ladder is finished - it takes no new challenges and no changes" };
 export const NOT_ON_LADDER: LadderRefusal = { code: "LADDER_PLAYER_NOT_ON_LADDER", message: "this player is not on the ladder" };

@@ -51,12 +51,13 @@ interface LadderStageRow {
   module_version: string;
 }
 
-/** A match of this ladder can end level. Asked as the scoring door asks it (`appendEvent`); a sport build the server no longer carries answers no. */
+/** A match of this ladder can end level. Asked as the scoring door asks it (`appendEvent`), in its two questions: a draw the sport allows, and
+ *  one its rules can still end in, as cricket's tie. A sport build the server no longer carries answers no. */
 export function canEndLevel(stage: Pick<LadderStageRow, "kind" | "rules" | "config" | "sport_key" | "module_version">): boolean {
   try {
     const sport = resolveModule(stage.sport_key, stage.module_version);
     const cfg = resolveFixtureCfg({ config_snapshot: null, rules_override: null }, stage.config, { kind: stage.kind, config: { rules: stage.rules } }, sport);
-    return sport.supportsDraws(cfg as never, levelResultKind(stage.kind as StageKind));
+    return sport.supportsDraws(cfg as never, levelResultKind(stage.kind as StageKind)) || sport.canEndLevel?.(cfg as never) === true;
   } catch {
     return false;
   }

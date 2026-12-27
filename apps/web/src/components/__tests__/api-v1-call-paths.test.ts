@@ -120,6 +120,12 @@ const HAND_CHECKED_DYNAMIC: Record<string, number> = {
   // external-play/{resync,video-override,flags/close,resolve,extend-checkin}). The panel's own read - GET `/api/v1/fixtures/${id}/match-day-board`
   // (src/app/api/v1/fixtures/[id]/match-day-board) - is a template LITERAL, so the scan above reads it and it is not counted here.
   "src/components/v2/match-day/board-focus.tsx": 1,
+  // The organiser's ladder panel (W7b, traced 2026-12-27): ONE `write(url, method, json)` -> apiV1(url, …), which `act` and the settings card go
+  // through too. POSTs to `/api/v1/stages/${stageId}/challenges`, `…/ladder/place`, `…/ladder/away`, `…/ladder/challenges/${fixtureId}/cancel` and
+  // `/api/v1/entrants/${entrant_id}/withdraw`; PATCHes `/api/v1/stages/${stageId}` (the settings) and `/api/v1/entrants/${entrant_id}` (put back).
+  // Each is a route that exports that method: src/app/api/v1/stages/[id]/{challenges,ladder/place,ladder/away,ladder/challenges/[fixtureId]/cancel},
+  // stages/[id], entrants/[id]/withdraw, entrants/[id]. The withdrawal preview's read is a template LITERAL, which the scan above reads.
+  "src/components/v2/ladder-panel.tsx": 1,
 };
 
 describe("apiV1 call paths", () => {

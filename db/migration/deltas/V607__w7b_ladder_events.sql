@@ -49,9 +49,10 @@
 --     started": its first challenge writes both from the field. A ladder nobody ever challenged has no stored order and is left as it is.
 --   - Results already played are inside the stored order, so they get no `result` event.
 --   - THE DEPLOY WINDOW: a result the app of before this deploy scores between this migration and that deploy moves the stored order and leaves no
---     event. It is never replayed: the next replay puts the ladder back to the log's order.
---   - A second run by hand, as the migrating role, is safe and SKIPS every ladder that has a `start`, so it does not mend the case above. What it
---     does start is a ladder first challenged by the old app in that window.
+--     event. The new app shows the ladder without it until the ladder's next write or Finish, which first puts it on the log, dated when it was
+--     confirmed (usecases/ladder/log.ts `logMissedResults`: every match of the ladder decided after its `start`, in the order they were).
+--   - A second run by hand, as the migrating role, is safe and SKIPS every ladder that has a `start`: the app mends the case above, and this block
+--     does not. What it does start is a ladder first challenged by the old app in that window.
 --   - Existing challenge matches (ext_key 'ch-%') are NOT copied into ladder_challenges: they carry no deadline and no rung at issue, and the
 --     ladders on staging and production are the owner's tests. The notice counts them.
 

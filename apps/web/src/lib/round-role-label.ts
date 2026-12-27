@@ -208,6 +208,14 @@ export function roundRoleFor(
   });
 }
 
+/**
+ * The name of a round that has no bracket role. A ladder's round_no counts its challenges, one match each, so each is a "Challenge", as
+ * on the public page (`publicRoundNamer`). Every other kind - and an unknown one - is "Round N".
+ */
+export function plainRoundLabel(msg: Msg, stageKind: string | null | undefined, roundNo: number): string {
+  return stageKind === "ladder" ? msg("schedule.challenge") : msg("schedule.round", { n: roundNo });
+}
+
 /** One match's bracket position, as a fixture row carries it (`FixtureRow`, `RunSheetFixture`, the page's own read). */
 export interface RoundRoleFixture {
   round_no: number;
@@ -222,7 +230,7 @@ export interface RoundRoleFixture {
  * P2 #8/#210: ONE match's round, as the organiser reads it on the match page's header and the run sheet's row. A bracket stage's
  * match says its role - "Final", "Semi-finals", "Third place" - by its place among `stageFixtures` (every fixture of its stage), the
  * same `roundRoleFor` + `roundRoleLabel` the stage card's bars read (`bracketRoundLabel`), with this match's own flags (the
- * third-place match shares the final's round and is not called the final). Every other kind - and an unknown one - is "Round N".
+ * third-place match shares the final's round and is not called the final). Every other kind reads `plainRoundLabel`.
  */
 export function fixtureRoundLabel(
   msg: Msg,
@@ -230,7 +238,7 @@ export function fixtureRoundLabel(
   fixture: RoundRoleFixture,
   stageFixtures: readonly Pick<RoundRoleFixture, "round_no" | "lane">[],
 ): string {
-  if (stageKind == null || !BRACKET_STAGE_KINDS.has(stageKind)) return msg("schedule.round", { n: fixture.round_no });
+  if (stageKind == null || !BRACKET_STAGE_KINDS.has(stageKind)) return plainRoundLabel(msg, stageKind, fixture.round_no);
   return roundRoleLabel(
     msg,
     roundRoleFor(

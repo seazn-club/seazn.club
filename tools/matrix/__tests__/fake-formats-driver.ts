@@ -703,9 +703,10 @@ export class FakeMultiStageDriver extends FakeLeagueDriver {
 //    After the reach (nobody is Away in the fake): a pair with a challenge open, a challenger at
 //    config.maxOpenSent, an opponent at config.maxOpenReceived, a pair whose last match was decided within config.rematchCooldownDays. No
 //    time passes in the fake, so any cooldown but 0 holds a decided pair for the whole run.
-//  - A decided WIN whose winner sits below its loser in the raw order swaps
-//    the two (scoring.ts:774-786). An award (forfeit) has no loser
-//    (fed-seats.ts advancingSides), so it moves nobody; nor does a draw.
+//  - A challenger who wins from below, on court or by a walkover (an award),
+//    takes the opponent's rung, and everyone from there down drops one
+//    (usecases/ladder/log.ts ladderOutcomeOf, lib/ladder/replay.ts; RB7-D1).
+//    The opponent's win and a draw move nobody (RB7-D2, D31).
 //  - Complete (engine-db/competition.ts:590-618): not complete with no
 //    fixture or any scheduled/in_play one; else finalRanks = the ladder.
 //  - Withdraw (W7b RB7-D24, D26, usecases/ladder-leave.ts): the entrant leaves the order, everybody below moves up; every
@@ -772,7 +773,7 @@ export class FakeLadderDriver extends FakeLeagueDriver {
   #raw: string[] | null = null;
   readonly #issued: IssuedChallenge[] = [];
   readonly #refused: { challenger: string; opponent: string; code: string | null }[] = [];
-  readonly #swapped = new Set<string>();
+  readonly #replayed = new Set<string>();
   readonly #withdrawals: LadderWithdrawal[] = [];
   /** withdrawWhilePending: the challenge whose result is withheld. */
   #held: string | null = null;
@@ -893,19 +894,20 @@ export class FakeLadderDriver extends FakeLeagueDriver {
       return events.map((_, k) => ({ seq: base + k + 1, status: "in_play", outcome: null, event_id: `${id}-${base + k + 1}` }));
     }
     const out = await super.postStream(id, events, prefix);
-    this.#swapOnWin(id);
+    this.#climbOnWin(id);
     return out;
   }
-  /** scoring.ts:774-786: once per decided challenge, a WIN whose winner sits
-   *  below its loser on the raw order swaps them. */
-  #swapOnWin(id: string): void {
-    const f = this.fixtures.find((x) => x.id === id);
-    const o = f?.outcome as { kind?: string; winner?: string; loser?: string } | null | undefined;
-    if (f === undefined || this.#raw === null || this.#swapped.has(id) || o?.kind !== "win" || o.winner === undefined || o.loser === undefined) return;
-    this.#swapped.add(id);
-    const wi = this.#raw.indexOf(o.winner);
-    const li = this.#raw.indexOf(o.loser);
-    if (wi >= 0 && li >= 0 && wi > li) [this.#raw[wi], this.#raw[li]] = [this.#raw[li], this.#raw[wi]];
+  /** lib/ladder/replay.ts applyResult: once per decided challenge, a
+   *  challenger who won (a win or an award) from below takes the opponent's
+   *  rung. */
+  #climbOnWin(id: string): void {
+    const c = this.decidedChallenges().find((x) => x.fixtureId === id);
+    if (c === undefined || this.#raw === null || this.#replayed.has(id)) return;
+    this.#replayed.add(id);
+    const from = this.#raw.indexOf(c.challenger);
+    const to = this.#raw.indexOf(c.opponent);
+    if (c.winner !== c.challenger || to < 0 || from <= to) return;
+    this.#raw.splice(to, 0, ...this.#raw.splice(from, 1));
   }
   override withdraw(entrantId: string): Promise<WithdrawOut> {
     return settle(() => {

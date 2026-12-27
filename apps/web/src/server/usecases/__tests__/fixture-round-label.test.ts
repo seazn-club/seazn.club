@@ -10,6 +10,7 @@ import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { createStages, generateStageFixtures } from "../stages";
 import { fixtureRoundLabelOf } from "../fixture-round-label";
+import { seedBracket } from "../../engine-db/__tests__/helpers/seed-bracket";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 import { msgFor } from "@/lib/messages-i18n";
 import type { MessageKey } from "@/lib/messages";
@@ -63,5 +64,10 @@ describe.skipIf(!HAS_DB)("fixtureRoundLabelOf (P2 #8/#210)", () => {
     const league = await seedStage("league", {});
     expect(league.rows.length, "premise: the league has matches").toBeGreaterThan(0);
     expect(await fixtureRoundLabelOf(league.auth, league.rows[0]!.id, "league", (k, v) => msgFor("en", k, v))).toBeNull();
+  });
+
+  it("a ladder's match is a challenge, whatever its number", async () => {
+    const { auth, fixtureIds } = await seedBracket({ sport: "generic", variant: "score", stageKind: "ladder", entrants: 2 });
+    expect(await fixtureRoundLabelOf(auth, fixtureIds[0]!, "ladder", (k, v) => msgFor("en", k, v))).toBe(msgFor("en", "schedule.challenge"));
   });
 });

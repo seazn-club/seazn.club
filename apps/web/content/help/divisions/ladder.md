@@ -134,9 +134,9 @@ If you hide seed numbers from the public, the page says **The ladder will show h
 
 ## Finish the ladder
 
-A ladder never ends by itself. Press **Complete stage** on the stage card, lower on the **Fixtures** tab. The button waits until no challenge is open and at least one match has been played.
+A ladder never ends by itself. Press **Complete stage** on the stage card, lower on the **Fixtures** tab. The button is there once a first challenge has been sent, and it waits until no challenge is open. A cancelled challenge is not open.
 
-The order on the rungs becomes the final order. After that the ladder takes no challenges and no other changes, and somebody who leaves later keeps their place in it. If another stage takes its players from the ladder, it uses this order.
+The order on the rungs becomes the final order. After that the ladder takes no challenges, and you cannot move anyone or mark them away. Somebody who leaves later keeps their place in it, and somebody who joins the division later is not on it. If you [correct a result](/help/divisions/ladder#correct-a-result) after that, the final order is worked out again. If another stage takes its players from the ladder, it uses this order.
 
 ## Common questions
 

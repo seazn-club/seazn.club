@@ -112,6 +112,19 @@ describe("the panel, read", () => {
     expect(html).not.toContain("<form");
   });
 
+  it("RB7-E9: one player alone is told a challenge needs two, and gets no form", () => {
+    const html = panel(ladder({ rungs: ladder().rungs.slice(0, 1), challenges: [], left: [] }));
+    expect(words(html)).toContain("A challenge needs two on the ladder.");
+    expect(html).not.toContain("<form");
+  });
+
+  it("RB7-E10: the player on the top rung has nobody to challenge, and the menu says why", () => {
+    const html = panel(ladder());
+    const item = /<button[^>]*data-testid="ladder-menu-1-item-challenge"[^>]*>.*?<\/button>/.exec(html)![0];
+    expect(words(item)).toContain("Challenge someone Already on the top rung.");
+    expect(item).toContain('aria-disabled="true"');
+  });
+
   it("says so when it could not be read, and when nobody is on it", () => {
     expect(words(panel(null))).toContain("The ladder could not be loaded.");
     expect(words(panel(ladder({ rungs: [], challenges: [], left: [] })))).toContain("Nobody is on this ladder yet.");

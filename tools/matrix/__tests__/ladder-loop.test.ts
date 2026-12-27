@@ -1,7 +1,8 @@
 // W1-driving Task 7 (D8, D14; rulings 51, 52, 53): a ladder is driven through
 // challenges, never through generate. Expected values come from the RULE
-// (an adjacent upward challenge that the challenger wins swaps the two;
-// anything else moves nobody — usecases/scoring.ts:774-786), from the
+// (an adjacent upward challenge that the challenger wins, on court or by a
+// walkover, makes the two change places: RB7-D1; anything else moves nobody:
+// RB7-D2, D31), from the
 // product's text (product-text.ts) or from the engine's declarations
 // (supportsDraws via drawsAllowed) — never from ladder-loop.ts itself.
 //
@@ -341,29 +342,29 @@ describe("FakeLadderDriver's limits (usecases/ladder/challenges.ts, W7b RB7-D15 
   });
 });
 
-describe("FakeLadderDriver's swap (usecases/scoring.ts:774-786)", () => {
-  it("only a decided WIN by the lower player swaps: an award to the challenger (a walkover) and a settled loss move nobody — each the differing case against a swap", async () => {
-    const d = new FakeLadderDriver({ rematchCooldownDays: 0 }); // one pair, three matches in a row
+describe("FakeLadderDriver's move (the fake's own; the product's ladder is replayed by lib/ladder/replay.ts)", () => {
+  it("the challenger who wins takes the opponent's rung, on court or by a walkover (RB7-D1); one who loses moves nobody (RB7-D2)", async () => {
+    const d = new FakeLadderDriver({ rematchCooldownDays: 0 }); // the same players meet again
     const ctx = ctxFor(d, "LIFECYCLE");
     const rec = new Recorder();
     const setup = await setUpDivision(ctx, rec, 3);
     const [s1, s2, s3] = [1, 2, 3].map((n) => setup.idOfSeed(n));
-    const issue = async () => {
-      const { fixture_id } = await d.challenge(setup.stage.id, s3!, s2!);
+    const issue = async (challenger: string, opponent: string) => {
+      const { fixture_id } = await d.challenge(setup.stage.id, challenger, opponent);
       return (await ctx.driver.listFixtures(setup.division.id)).find((f) => f.id === fixture_id)!;
     };
     // Award to the challenger: s2 (home is the challenger, s3) does not turn up.
-    const walkover = await issue();
+    const walkover = await issue(s3!, s2!);
     await decideFixture(ctx, rec, setup, walkover, { kind: "forfeit", by: "away", reason: "walkover", at: "before_start" });
     expect([d.decidedChallenges().at(-1)!.kind, d.decidedChallenges().at(-1)!.winner]).toEqual(["award", s3]);
-    expect(d.ladderOrder()).toEqual([s1, s2, s3]);
-    // A settled loss for the challenger: the organiser settles an abandoned match.
-    await decideFixture(ctx, rec, setup, await issue(), { kind: "settle", then: "away", method: "lot", after: "abandon" });
-    const settledLoss = d.decidedChallenges().at(-1)!;
-    expect([settledLoss.kind, settledLoss.winner, d.ladderOrder()]).toEqual(["win", s2, [s1, s2, s3]]);
-    // The positive pair: the challenger's WIN swaps.
-    await decideFixture(ctx, rec, setup, await issue(), { kind: "win", winner: "home" });
     expect(d.ladderOrder()).toEqual([s1, s3, s2]);
+    // A settled loss for the challenger: the organiser settles an abandoned match.
+    await decideFixture(ctx, rec, setup, await issue(s2!, s3!), { kind: "settle", then: "away", method: "lot", after: "abandon" });
+    const settledLoss = d.decidedChallenges().at(-1)!;
+    expect([settledLoss.kind, settledLoss.winner, d.ladderOrder()]).toEqual(["win", s3, [s1, s3, s2]]);
+    // A win from two rungs below: everyone between drops one (a swap would leave s1 last).
+    await decideFixture(ctx, rec, setup, await issue(s2!, s1!), { kind: "win", winner: "home" });
+    expect(d.ladderOrder()).toEqual([s2, s1, s3]);
   });
 });
 
@@ -572,7 +573,7 @@ describe("M1 on the ladder — D14 (ruling 51, m-4)", () => {
     expect(ledger.length).toBe(driver.entrants.length - 1);
     expect(ledger.at(-1)!.opponent).toBe(driver.entrantsBySeed()[0]);
     expect([ledger.at(-1)!.kind, ledger.at(-1)!.winner]).toEqual(["award", driver.entrantsBySeed()[0]]);
-    // Seed 1 keeps the top rung (the award's winner already sits above; the award-moves-nobody rule is pinned on the fake below).
+    // Seed 1 keeps the top rung (the award's winner is the opponent, who already sits above).
     expect(driver.ladderOrder()[0]).toBe(driver.entrantsBySeed()[0]);
     expect(checks.find((c) => c.id === "m1-walkover-recorded")?.verdict).toBe("pass");
     expect(checks.find((c) => c.id === "m1-winner-progresses")?.verdict).toBe("abstain");
@@ -595,9 +596,9 @@ describe("rule 10 — playLadder under any withdrawal set and timing (plan revie
       expect(d.refusedChallenges(), "playLadder issued a refused challenge").toEqual([]);
       expect(h.exit).toBe("drained");
       // Oracle: replay the product's decided-challenge ledger over the seed order with the swap rule, then drop the departed.
-      // A swap needs a WIN (an award or a draw has no loser — fed-seats.ts advancingSides; scoring.ts:774-786).
+      // The challenger climbs whenever they win, by a walkover too (RB7-D1).
       const raw = [...d.entrantsBySeed()];
-      for (const c of d.decidedChallenges()) if (c.kind === "win" && c.winner === c.challenger) {
+      for (const c of d.decidedChallenges()) if (c.winner === c.challenger) {
         const i = raw.indexOf(c.challenger), j = raw.indexOf(c.opponent);
         [raw[i], raw[j]] = [raw[j]!, raw[i]!];
       }

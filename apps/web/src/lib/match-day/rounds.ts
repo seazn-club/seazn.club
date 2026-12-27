@@ -3,12 +3,13 @@
 //
 // ONE authority: the board's own `boardRoundCodes` (components/v2/board/round-codes.ts, over the engine's `roundRole`). This module
 // only asks it, for the rows of the stages the displayed matches belong to, and keeps the board's own fallback for a round it does
-// not code: the chip `R{round_no}` (fixture-block.tsx), and the plain "Round {n}" name. It never maps a role to a word itself —
+// not code: the chip `R{round_no}` (fixture-block.tsx), and the plain name ("Round {n}", "Challenge" on a ladder). It never maps a role to a word itself —
 // a second mapping is exactly the drift the board's header warns of.
 //
 // Pure and client-safe; the server read (server/usecases/match-day.ts) fetches the stage rows and calls it.
 import { boardRoundCodes, type RoundCodeFixture } from "@/components/v2/board/round-codes";
 import type { MessageKey } from "@/lib/messages";
+import { plainRoundLabel } from "@/lib/round-role-label";
 import type { MatchDayRound } from "./types";
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -32,6 +33,7 @@ export function matchDayRounds(
   msg: Msg,
 ): Map<string, MatchDayRound> {
   const codes = boardRoundCodes(stageRows, stages, msg);
+  const kindOf = new Map(stages.map((s) => [s.id, s.kind]));
   const out = new Map<string, MatchDayRound>();
   for (const f of shown) {
     const rc = codes.get(f.id);
@@ -39,7 +41,7 @@ export function matchDayRounds(
       f.id,
       rc !== undefined
         ? { code: rc.code, label: rc.label, coded: true }
-        : { code: `R${f.round_no}`, label: msg("schedule.round", { n: f.round_no }), coded: false },
+        : { code: `R${f.round_no}`, label: plainRoundLabel(msg, kindOf.get(f.stage_id), f.round_no), coded: false },
     );
   }
   return out;

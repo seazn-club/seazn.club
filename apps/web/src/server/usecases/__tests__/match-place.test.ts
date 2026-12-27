@@ -16,6 +16,7 @@ import { createEntrants } from "../entrants";
 import { createStages, generateStageFixtures } from "../stages";
 import { hashVisitorKey, mintVisitorKey } from "../quick-match-tokens";
 import { matchPlaceOf } from "../match-place";
+import { seedBracket } from "../../engine-db/__tests__/helpers/seed-bracket";
 import { createQuickMatchAnyFormat } from "./_quick-match-knockout";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
@@ -89,6 +90,13 @@ describe.skipIf(!HAS_DB)("matchPlaceOf", () => {
       ["Knockout", roundRoleLabel(m, { kind: "quarter_final" })],
       ["Knockout", roundRoleLabel(m, { kind: "final" })],
     ]);
+  });
+
+  it("a ladder says its stage and that the match is a challenge", async () => {
+    const { auth, stageId, fixtureIds } = await seedBracket({ sport: "generic", variant: "score", stageKind: "ladder", entrants: 2 });
+    const [at] = await sql<{ stage: string; no: number }[]>`
+      select s.name as stage, f.fixture_no as no from stages s join fixtures f on f.stage_id = s.id where s.id = ${stageId} and f.id = ${fixtureIds[0]!}`;
+    expect((await matchPlaceOf(auth.orgId, fixtureIds[0]!, m, en))[2]).toBe([at!.stage, m("schedule.challenge"), m("breadcrumb.match", { no: at!.no })].join(" · "));
   });
 
   it("a quick match says so, with its sport and format; the round only when there is more than one match", async () => {

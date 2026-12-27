@@ -12,14 +12,15 @@ import { fixtureRoundLabel, type RoundRoleFixture } from "@/lib/round-role-label
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 type StageRow = RoundRoleFixture & { id: string };
 
-/** The match's round as its stage card's bar names it ("Final", "Semi-finals", "Third place"), or null for a stage numbered by
- *  rounds (a league, groups, Swiss: the page says "Round N" itself, and nothing is read). */
+/** The match's round as its stage card's bar names it ("Final", "Semi-finals", "Third place"), "Challenge" on a ladder, or null for a
+ *  stage numbered by rounds (a league, groups, Swiss: the page says "Round N" itself, and nothing is read). */
 export async function fixtureRoundLabelOf(
   auth: Pick<AuthCtx, "orgId">,
   fixtureId: string,
   stageKind: string | null,
   msg: Msg,
 ): Promise<string | null> {
+  if (stageKind === "ladder") return msg("schedule.challenge");
   if (stageKind === null || !BRACKET_STAGE_KINDS.has(stageKind)) return null;
   const rows = await withTenant(auth.orgId, (tx) => tx<StageRow[]>`
     select f.id, f.round_no, f.lane, f.is_final, f.third_place, f.conditional, f.ext_key

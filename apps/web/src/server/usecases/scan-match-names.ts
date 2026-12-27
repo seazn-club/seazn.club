@@ -27,6 +27,7 @@ import {
   type RoundCodeFixture,
   type SeatLabelFixture,
 } from "@/components/v2/board/round-codes";
+import { plainRoundLabel } from "@/lib/round-role-label";
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
 import { matchRef, resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 
@@ -38,7 +39,8 @@ export interface ScanMatchNames {
   home: string;
   away: string;
   /** The round, as the board's legend names it ("Final", "Semi-finals");
-   *  "Round n" where the board codes no round and prints its number. */
+   *  "Round n" where the board codes no round and prints its number, and
+   *  "Challenge" on a ladder, whose rounds are one match each. */
   roundLabel: string;
 }
 
@@ -81,6 +83,7 @@ export function boardMatchNamer(
   lookup: SlotLabelLookup,
 ): (fixtureId: string) => ScanMatchNames | undefined {
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const kindOf = new Map(stages.map((s) => [s.id, s.kind]));
   const codes = boardRoundCodes(rows, stages, lookup);
   const seatMap = withRoundCodeRefs(rows, feedLabels(rows), codes);
   return (fixtureId) => {
@@ -98,7 +101,7 @@ export function boardMatchNamer(
       ref: matchRef(self.round_no, rc?.refSeq ?? self.seq_in_round, lookup, rc?.code),
       home: seat("home"),
       away: seat("away"),
-      roundLabel: rc?.label ?? lookup("schedule.round", { n: self.round_no }),
+      roundLabel: rc?.label ?? plainRoundLabel(lookup, kindOf.get(self.stage_id), self.round_no),
     };
   };
 }
