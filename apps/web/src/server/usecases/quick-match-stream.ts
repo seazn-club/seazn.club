@@ -135,31 +135,43 @@ export async function guestFixtureVideo(qm: QuickMatchRow, fixtureId: string, no
   return guestSafe(qm, fixtureId, () => seaznFixtureVideoForOrg(QUICK_MATCH_SYSTEM_ORG_ID, fixtureId, now));
 }
 
-/** The streaming card's state. The page's poll is also what moves the stream along: reading an active one is its tick. */
+/** The streaming card's state, as the card asks for it. That poll is also what moves the stream along: reading an active one is its tick
+ *  first, and many people reading at once ask the provider at most once a window (`claimIngestPoll`). The tick alone, never
+ *  `currentSession`: that reads the organiser's whole view, which no guest is shown. */
 export async function readGuestStream(qm: QuickMatchRow, fixtureId: string | null, makeDeps: () => SessionDeps): Promise<GuestStream> {
   if (fixtureId !== null) await ownFixture(qm, fixtureId);
   return guestSafe(qm, fixtureId, async () => {
     const deps = makeDeps();
-    const available = seaznOfferable() && (await seaznOfferOf(QUICK_MATCH_SYSTEM_ORG_ID)).offered;
-    const active = await activeOf(qm, deps);
-    const { used } = await trialUse(sql, qm.competitionId);   // after the tick, which may have just ended one
-    return {
-      available,
-      left: Math.max(0, QUICK_MATCH_STREAM_MAX - used),
-      active,
-      phone: await phoneOf(fixtureId ?? active?.fixtureId ?? null, deps),
-      videoFixtureId: await playableFixture(qm, deps.now()),
-    };
+    const { active } = await trialUse(sql, qm.competitionId);
+    // One whose match was deleted has no match to name: the page can neither show nor stop it, and it ends by its own clock.
+    if (active !== null && active.fixtureId !== null) await tickSession(active.sessionId, deps, "poll");
+    return stateOf(qm, fixtureId, deps.now());
   });
 }
 
-/** The quick match's running stream, ticked: many people reading it at once ask the provider at most once a window (`claimIngestPoll`). The
- *  tick alone, never `currentSession`: that reads the organiser's whole view, which no guest is shown. Null once the tick ended it, and for
- *  one whose match was deleted: with no match to name, the page can neither show nor stop it (it still counts, and ends by its own clock). */
-async function activeOf(qm: QuickMatchRow, deps: SessionDeps): Promise<GuestStream["active"]> {
-  const running = (await trialUse(sql, qm.competitionId)).active;
+/** The same state as it is stored, for drawing the page: no tick, and no relay to ask. The page is where a match is scored, so it never
+ *  waits for the video provider, whose calls have no time limit; the card's own poll is the tick. */
+export async function storedGuestStream(qm: QuickMatchRow, fixtureId: string | null, now: Date): Promise<GuestStream> {
+  if (fixtureId !== null) await ownFixture(qm, fixtureId);
+  return guestSafe(qm, fixtureId, () => stateOf(qm, fixtureId, now));
+}
+
+async function stateOf(qm: QuickMatchRow, fixtureId: string | null, now: Date): Promise<GuestStream> {
+  const available = seaznOfferable() && (await seaznOfferOf(QUICK_MATCH_SYSTEM_ORG_ID)).offered;
+  const { used, active: running } = await trialUse(sql, qm.competitionId);
+  const active = await activeOf(running);
+  return {
+    available,
+    left: Math.max(0, QUICK_MATCH_STREAM_MAX - used),
+    active,
+    phone: await phoneOf(fixtureId ?? active?.fixtureId ?? null, now),
+    videoFixtureId: await playableFixture(qm, now),
+  };
+}
+
+/** The quick match's running stream, or null: also for one that has just ended, and for one whose match was deleted (it still counts). */
+async function activeOf(running: { sessionId: string; fixtureId: string | null } | null): Promise<GuestStream["active"]> {
   if (running === null || running.fixtureId === null) return null;
-  await tickSession(running.sessionId, deps, "poll");
   const [s] = await sql<{ state: StreamSessionState; started_at: Date | null; max_duration_minutes: number }[]>`
     select state, started_at, max_duration_minutes from fixture_stream_sessions where id = ${running.sessionId}`;
   if (!s || isTerminal(s.state)) return null;
@@ -167,8 +179,8 @@ async function activeOf(qm: QuickMatchRow, deps: SessionDeps): Promise<GuestStre
   return { fixtureId: running.fixtureId, sessionId: running.sessionId, state: s.state, endsAt };
 }
 
-async function phoneOf(fixtureId: string | null, deps: SessionDeps): Promise<GuestStream["phone"]> {
-  const phone = fixtureId === null ? null : (await streamPhone(systemAuth(), fixtureId, deps)).phone;
+async function phoneOf(fixtureId: string | null, now: Date): Promise<GuestStream["phone"]> {
+  const phone = fixtureId === null ? null : (await streamPhone(systemAuth(), fixtureId, { now: () => now })).phone;
   if (phone === null) return { standing: "none", model: null, battery: null };
   // A silent phone's last battery is old news.
   if (phone.silent) return { standing: "silent", model: phone.model, battery: null };

@@ -1,8 +1,8 @@
 // Quick match streaming, Task 3: what the quick match page hands its camera card, and that streaming can never take the page down.
 //
 // The page under test is the REAL async server component over REAL quick matches (`createQuickMatch`), as page.test.tsx has it. Two reads
-// are stood in for, because both are proven where they live: the stream's state (`readGuestStream`, quick-match-stream.test.ts) and the
-// request's own address, which only a request has. The card's behaviour is stream-card.test.tsx.
+// are stood in for, because both are proven where they live: the stream's stored state (`storedGuestStream`, quick-match-stream.test.ts;
+// the page over the real one is stream-slot-provider.test.tsx) and a free club's credits. The card's behaviour is stream-card.test.tsx.
 //
 // THE HOME TOKEN reaches the card in one prop, the address of its doors; nowhere else, and never the mail link a guest sends.
 //
@@ -28,17 +28,15 @@ const at = vi.hoisted(() => ({
   locale: "en" as "en" | "fr",
   read: vi.fn(),
   credits: vi.fn(),
-  origin: vi.fn(),
 }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: vi.fn(async () => at.locale) }));
 vi.mock("@/lib/posthog-server", async (orig) => ({ ...(await orig<typeof import("@/lib/posthog-server")>()), captureServer: vi.fn() }));
 vi.mock("@/server/usecases/quick-match-stream", async (orig) => ({
-  ...(await orig<typeof import("@/server/usecases/quick-match-stream")>()), readGuestStream: at.read,
+  ...(await orig<typeof import("@/server/usecases/quick-match-stream")>()), storedGuestStream: at.read,
 }));
 vi.mock("@/server/usecases/stream-credits", async (orig) => ({
   ...(await orig<typeof import("@/server/usecases/stream-credits")>()), streamMonthlyRateByPlan: at.credits,
 }));
-vi.mock("@/lib/base-url", () => ({ baseUrlFromHeaders: at.origin }));
 vi.mock("next/dynamic", () => ({ default: () => () => <div data-testid="the-player" /> }));
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -59,7 +57,6 @@ beforeEach(() => {
   at.locale = "en";
   at.read.mockReset().mockResolvedValue(stream());
   at.credits.mockReset().mockResolvedValue(new Map([["community", 5]]));
-  at.origin.mockReset().mockResolvedValue("https://seazn.example");
 });
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -132,22 +129,13 @@ describe.skipIf(!HAS_DB)("the camera card on the quick match page", () => {
     expect(drawn, "the card's own markup").not.toContain(token);
   });
 
-  it("streaming that cannot be read never takes the page down: no card, the match still to score (counted)", async () => {
+  it("streaming that cannot be read never takes the page down: no card, the match still to score", async () => {
     const { token } = await make();
-    const failures: [string, () => void][] = [
-      ["the read fails", () => void at.read.mockRejectedValue(new Error("no database"))],
-      ["the address is not known", () => void at.origin.mockRejectedValue(new Error("no request"))],
-    ];
-    for (const [why, fail] of failures) {
-      at.read.mockReset().mockResolvedValue(stream());
-      at.origin.mockReset().mockResolvedValue("https://seazn.example");
-      fail();
-      const { card, html } = await open(token);
-      expect(card, why).toBeNull();
-      expect(html, why).not.toContain("qm-stream");
-      expect(html, why).toContain('data-testid="qm-hero"');
-    }
-    expect(failures).toHaveLength(2);
+    at.read.mockRejectedValue(new Error("no database"));
+    const { card, html } = await open(token);
+    expect(card).toBeNull();
+    expect(html).not.toContain("qm-stream");
+    expect(html).toContain('data-testid="qm-hero"');
   });
 
   it("credits that cannot be read, or that a free club does not get, are no number, and the card stays", async () => {
