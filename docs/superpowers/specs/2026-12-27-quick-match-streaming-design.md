@@ -1,6 +1,6 @@
 # Streaming in quick match: design
 
-Status: **DRAFT, awaiting the owner's approval** (2026-12-27). Code facts read on `origin/main` at `e79a73a0b8`.
+Status: **APPROVED by the owner on 2026-12-27**, including the limits in §6. Code facts read on `origin/main` at `e79a73a0b8`.
 Extends `2026-11-03-quick-match-design.md` (it lifts "streaming" from that document's non-goals) and builds on
 `2026-11-20-seazn-hosted-video-design.md`.
 
