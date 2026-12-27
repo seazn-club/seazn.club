@@ -109,6 +109,9 @@ export async function openPrintDialog(page: Page): Promise<void> {
   const popup = page.getByTestId("print-sheets");
   const button = page.getByTestId("print-sheets-open");
   const advanced = page.getByTestId("board-advanced-toggle");
+  // Across 768 the button moves between the row and Advanced, and a pop-up that was open closes with the old button. That happens in the
+  // first frame of the new width, so a pop-up seen before it is the old width's, about to go.
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   await expect(async () => {
     if (await popup.isVisible()) return;
     if (!(await button.isVisible()) && (await advanced.isVisible()) && (await advanced.getAttribute("aria-expanded")) === "false") {
