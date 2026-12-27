@@ -353,33 +353,39 @@ export function pickedToTake(view: PadHostView, state: FootballStateShape, perso
 
 /**
  * Who of this team has kicked already, from the entries: the engine's state has the kicks without their takers. Once each has kicked they are all equal
- * again (Law 10), so only the kicks since then count. One without a name still counts as somebody's.
+ * again (Law 10), so only the kicks since then count. One without a name still counts as somebody's. `before`: not counting the team's last kick.
  */
-export function kickersGone(view: PadHostView, state: FootballStateShape, side: Side): ReadonlySet<string> {
+export function kickersGone(view: PadHostView, state: FootballStateShape, side: Side, before = false): ReadonlySet<string> {
   const eligible = squadOf(state, side).onPitch;
   const takers = standingEntries(view)
     .filter(({ type, payload }) => type === "football.shootout.kick" && (payload as { by?: string }).by === entrantOf(state, side))
+    .slice(0, before ? -1 : undefined)
     .map(({ payload }) => (payload as { person?: string }).person)
     .filter((person) => person === undefined || eligible.includes(person));
   const rounds = eligible.length === 0 ? 0 : Math.floor(takers.length / eligible.length);
   return new Set(takers.slice(rounds * eligible.length).filter((person) => person !== undefined));
 }
 
-/** Everybody on the pitch by shirt number, those who have kicked last. */
-function takerSlotOf(view: PadHostView, state: FootballStateShape, side: Side, taken: number, t: TFn): ContextSlot {
-  const people = byShirt(squadOf(state, side).onPitch, shirtNumbersOf(view.squads));
-  const gone = kickersGone(view, state, side);
+/** Everybody on the pitch by shirt number, those who have kicked last. `before`: as it was before the team's last kick. */
+function kickersOf(view: PadHostView, state: FootballStateShape, side: Side, t: TFn, before = false): { id: string; lead?: string; hasKicked: boolean }[] {
+  const gone = kickersGone(view, state, side, before);
   const meta = footballCandidateMeta(view.squads, side, t);
+  const people = byShirt(squadOf(state, side).onPitch, shirtNumbersOf(view.squads)).map((id) => ({ id, lead: meta[id]?.lead, hasKicked: gone.has(id) }));
+  return [...people.filter(({ hasKicked }) => !hasKicked), ...people.filter(({ hasKicked }) => hasKicked)];
+}
+
+function takerSlotOf(view: PadHostView, state: FootballStateShape, side: Side, taken: number, t: TFn): ContextSlot {
+  const people = kickersOf(view, state, side, t);
   const picked = view.contextOverrides[takerSlot(taken)];
   return {
     id: takerSlot(taken),
     label: "pad.phone.shootout.whoTakes",
     // One of the other team was picked before *Other team first*. One of this team can have been sent off since.
-    ...(picked !== undefined && people.includes(picked) ? { personId: picked } : {}),
+    ...(picked !== undefined && people.some(({ id }) => id === picked) ? { personId: picked } : {}),
     pool: "onfield",
     required: false,
-    candidates: [...people.filter((id) => !gone.has(id)), ...people.filter((id) => gone.has(id))],
-    candidateMeta: Object.fromEntries(people.map((id) => [id, { lead: meta[id]?.lead, ...(gone.has(id) ? { tag: t("pad.football.phone.hasKicked") } : {}) }])),
+    candidates: people.map(({ id }) => id),
+    candidateMeta: Object.fromEntries(people.map(({ id, lead, hasKicked }) => [id, { lead, ...(hasKicked ? { tag: t("pad.football.phone.hasKicked") } : {}) }])),
   };
 }
 
@@ -595,6 +601,24 @@ function offenceQuestion(view: PadHostView, payload: Record<string, unknown>, t:
   return { id: "offence", title: t("pad.football.sheet.card.reason.title"), note: `${card}. ${t("pad.phone.note.cardRecorded")}`, switches: [], groups: [{ rows }], skip: t("pad.phone.ask.noReason") };
 }
 
+/**
+ * Who took a kick of the shoot-out, once it is recorded without him: the list there is before a kick (`takerSlotOf`). Not asked by itself: the next
+ * kick is at hand, and whoever wanted to name him had the key for it.
+ */
+function kickerQuestion(view: PadHostView, state: FootballStateShape, side: Side, payload: Record<string, unknown>, t: TFn): PhoneFollowUp | null {
+  if (payload.person !== undefined) return null;
+  const rows = kickersOf(view, state, side, t, true).map(({ id, lead, hasKicked }): PhoneFollowUpRow => ({
+    id,
+    label: nameOf(view, id, t),
+    lead,
+    ...(hasKicked ? { note: t("pad.football.phone.hasKicked") } : {}),
+    answer: (given) => ({ ...given, person: id }),
+  }));
+  if (rows.length === 0) return null;
+  const note = t("pad.phone.forTeam", { what: vocabText("outcome", payload.scored === true ? "scored" : "missed", t) ?? "", team: teamOf(view, side, t) });
+  return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups: [{ rows }], skip: t("pad.phone.ask.dontKnow"), onRequest: true };
+}
+
 /** What the pad asks after an entry that counts already (`SkinDefV3.phoneFollowUp`). Null: nothing, or nothing more. */
 export function footballFollowUp(eventType: string, view: PadHostView, payload: Record<string, unknown>, t: TFn): PhoneFollowUp | null {
   const state = asState(view.state);
@@ -603,5 +627,6 @@ export function footballFollowUp(eventType: string, view: PadHostView, payload: 
   if (side === undefined || view.band < 2) return null;
   if (eventType === "football.goal") return goalQuestion(view, state, side, payload, t);
   if (eventType === "football.card") return offenceQuestion(view, payload, t);
+  if (eventType === "football.shootout.kick") return kickerQuestion(view, state, side, payload, t);
   return null;
 }

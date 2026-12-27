@@ -202,6 +202,9 @@ async function mount(over: Partial<Match> = {}) {
   };
 }
 
+/** Who the open question about a kick offers, from the top. */
+const offered = (pad: { html: () => string }) => [...pad.html().matchAll(/data-answer="([^"]+)"/g)].map(([, id]) => id);
+
 describe("who kicks first", () => {
   it("is asked once and records nothing; Other team first asks again, until the first kick", async () => {
     const pad = await mount();
@@ -276,12 +279,51 @@ describe("a kick", () => {
     expect([pad.server.posts.length, pad.sheet(), pad.has("data-role", "phone-add-detail")]).toEqual([0, null, true]);
     await pad.tap("data-role", "phone-add-detail");
     await pass(400);
-    await pad.tap("data-testid", "pad-dock-chip-person:H-p7");
-    await pass(400);
-    expect(pad.has("data-testid", "pad-dock-chip-person:H-p8"), "the list stays, so a wrong name can be put right").toBe(true);
-    await pad.tap("data-testid", "pad-dock-chip-person:H-p8");
-    await pass(HOLD_MS);
-    expect(pad.kicks()).toEqual([kick("H", true, "H-p8")]);
+    expect([pad.sheet(), offered(pad)]).toEqual(["Who took it?", Array.from({ length: 11 }, (_, i) => `H-p${i + 1}`)]);
+    await pad.tap("data-answer", "H-p8");
+    await pass(50);
+    expect([pad.sheet(), pad.kicks()], "nothing left to ask").toEqual([null, [kick("H", true, "H-p8")]]);
+  });
+
+  describe("Add detail has no time limit", () => {
+    /** One kick for each team, and who took the second is asked. */
+    const asked = async () => {
+      const pad = await mount();
+      await pad.first("home");
+      await pad.pick("H-p3");
+      await pad.key("scored");
+      await pass(4_000); // the keys rest between two kicks
+      await pad.key("missed");
+      await pass(400);
+      await pad.tap("data-role", "phone-add-detail");
+      await pass(HOLD_MS * 6);
+      expect([pad.kicks(), pad.sheet()], "it counts, and is still asked about").toEqual([[kick("H", true, "H-p3"), kick("A", false)], "Who took it?"]);
+      return pad;
+    };
+    const NAMED = [kick("H", true, "H-p3"), kick("A", false, "A-p7")];
+
+    it("a name given a minute later is on the kick", async () => {
+      const pad = await asked();
+      await pad.tap("data-answer", "A-p7");
+      await pass(HOLD_MS * 2);
+      expect([pad.kicks(), pad.sheet(), pad.fromHost().refusal]).toEqual([NAMED, null, null]);
+    });
+
+    it("the pad left with the list open: the kick counts, and the list is there on the way back", async () => {
+      const pad = await asked();
+      await pad.away(30_000);
+      expect([pad.kicks(), pad.sheet()]).toEqual([[kick("H", true, "H-p3"), kick("A", false)], "Who took it?"]);
+      await pad.tap("data-answer", "A-p7");
+      await pass(HOLD_MS * 2);
+      expect(pad.kicks()).toEqual(NAMED);
+    });
+
+    it("another scorer records the next kick: the list closes, and both kicks count", async () => {
+      const pad = await asked();
+      pad.server.theirs("football.shootout.kick", kick("H", true));
+      await pad.refresh();
+      expect([pad.kicks(), pad.sheet(), pad.fromHost().refusal]).toEqual([[kick("H", true, "H-p3"), kick("A", false), kick("H", true)], null, null]);
+    });
   });
 
   it("the key that asks who takes it is off while nobody can be picked, and the kick is not", async () => {
@@ -541,8 +583,9 @@ describe("the last kick", () => {
     expect([pad.result(), pad.has("data-key", "scored"), pad.has("data-key", "more"), pad.has("data-role", "phone-add-detail"), pad.sheet(), pad.server.posts.length]).toEqual([WON, false, false, true, null, 0]);
     await pass(400);
     await pad.tap("data-role", "phone-add-detail");
-    await pass(400);
-    await pad.tap("data-testid", "pad-dock-chip-person:A-p3");
+    await pass(HOLD_MS * 6);
+    expect([pad.kicks(), pad.sheet()], "read at leisure").toEqual([[kick("A", false)], "Who took it?"]);
+    await pad.tap("data-answer", "A-p3");
     await pass(HOLD_MS);
     expect([pad.kicks(), pad.result()]).toEqual([[kick("A", false, "A-p3")], WON]);
   });

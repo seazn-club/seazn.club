@@ -62,6 +62,8 @@ In an 11-a-side match the clock then stands at 45:00 with **Half-time** under it
 3. Press **Who is taking it?** if you want to name the player. Players who have had their kick are at the end of the list with **Has kicked**.
 4. Press **Scored** or **Missed**. Both keys rest for a moment after each kick, so a double tap counts once.
 
+If you left the name out, press **Add detail** beside **Undo** in the first few seconds after the kick. The pad asks **Who took it?** with the same list, and the list stays open until you pick a player or close it. It also closes when another scorer records something.
+
 The marks beside each team show its kicks. When the regular kicks are level, the pad says **Sudden death**. After the last kick it says who won, for example "Hawks won 4–3 on penalties". The line beside **Undo** begins with **Scored** or **Missed**. Cards are in **More** during the kicks.
 
 Let one person record the kicks. When two do, one kick can count twice.

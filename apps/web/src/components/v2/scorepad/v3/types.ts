@@ -1609,7 +1609,8 @@ export interface SkinDefV3<View = unknown> {
    *
    * Asked for the entry just made, then again after each answer, with `payload` as it is by then. `view` is the match with that entry in it as its
    * key made it, without the answers since: a player just named or carded is still in the lists. Null at first: no question, the entry is held as
-   * ever and *Add detail* opens the dock. Null after an answer: nothing left to ask, and the entry goes at once. Absent: never asked.
+   * ever and *Add detail* opens the dock. One marked `onRequest` waits for *Add detail* too, and is then open for as long as the entry can take an
+   * answer, where the dock goes with the hold. Null after an answer: nothing left to ask, and the entry goes at once. Absent: never asked.
    */
   phoneFollowUp?(eventType: string, view: View, payload: Record<string, unknown>): PhoneFollowUp | null;
   /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */

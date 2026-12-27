@@ -238,11 +238,29 @@ describe("a kick, once it is recorded", () => {
   const view = match("A+");
   const dock = (from: PadHostView, person?: string) => buildDock("football.shootout.kick", from, t, { by: "H", scored: true, ...(person === undefined ? {} : { person }) });
 
-  it("with a taker picked before it nothing is left to ask, so it goes at once, and still nothing once it counts; without him it can take him, and no question opens by itself", () => {
+  it("with a taker picked before it nothing is left to ask, so it goes at once, and still nothing once it counts; without him it can take him", () => {
     const picks = { "taker:1": "H-p8" };
     expect([dock(match("A+", picks), "H-p8"), dock(match("A+ H+", picks), "H-p8")]).toEqual([null, null]);
     expect(dock(view)!.chips).toHaveLength(11);
-    for (const scored of [true, false]) expect(footballFollowUp("football.shootout.kick", view, { by: "H", scored }, t)).toBeNull();
+  });
+
+  it("who took it is a question that waits to be opened: by shirt number, those who had kicked last, and none with a name on the kick", () => {
+    const [first, , second] = kicks("H+ A+ H+", { 0: "H-p1" }) as [Entry, Entry, Entry];
+    const after = viewOf([...LEVEL, first, ...kicks("A+"), second], { cfg: KNOCKOUT });
+    const { title, onRequest, note, groups, skip } = footballFollowUp("football.shootout.kick", after, second[1]!, t)!;
+    expect([title, onRequest, note, skip]).toEqual(["Who took it?", true, `Scored, ${HOME}`, "Don't know"]);
+    expect(groups.flatMap(({ rows }) => rows).map(({ id, lead, note: aside }) => [id, lead, aside])).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => [`H-p${i + 2}`, `${i + 2}`, undefined]),
+      ["H-p1", "1", "Has kicked"],
+    ]);
+    expect(groups[0]!.rows[0]!.answer(second[1]!)).toEqual({ by: "H", scored: true, person: "H-p2" });
+    expect(footballFollowUp("football.shootout.kick", after, first[1]!, t)).toBeNull();
+  });
+
+  it("the last of the eleven: the ten before him have kicked, and he is at the top", () => {
+    const eleven = kicks(`${"H+ A+ ".repeat(10)}H+`, Object.fromEntries(Array.from({ length: 10 }, (_, i) => [2 * i, `H-p${i + 1}`])));
+    const { groups } = footballFollowUp("football.shootout.kick", viewOf([...LEVEL, ...eleven], { cfg: KNOCKOUT }), eleven.at(-1)![1]!, t)!;
+    expect(groups.flatMap(({ rows }) => rows).filter(({ note }) => note === undefined).map(({ id }) => id)).toEqual(["H-p11"]);
   });
 
   // Every wider pad names him there too, and has no picks.

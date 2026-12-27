@@ -2700,7 +2700,8 @@ export function PadHostV3(props: PadHostV3Props) {
         recordedBy: props.identity.recordedBy,
       };
       const match = matchOf([...pipeline.foldedEvents, entry]);
-      return match !== null && asksAbout(eventType)(payload, { ...view, ...match, events: [...pipeline.events, entry] }) !== null;
+      const question = match === null ? null : asksAbout(eventType)(payload, { ...view, ...match, events: [...pipeline.events, entry] });
+      return question !== null && question.onRequest !== true;
     },
     [phoneAsks, props.skin, props.fixtureId, props.identity, pipeline.events, pipeline.foldedEvents, matchOf, asksAbout, view],
   );

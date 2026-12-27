@@ -238,7 +238,7 @@ export interface PhoneFollowUpRow {
 }
 
 /**
- * A question that opens by itself after an entry (`SkinDefV3.phoneFollowUp`). The entry has counted already, and each answer changes it.
+ * A question about an entry (`SkinDefV3.phoneFollowUp`), which opens by itself after it. The entry has counted already, and each answer changes it.
  *
  * Belongs to its entry, not to a key: neither the end of the match nor a key that is gone closes it.
  */
@@ -253,6 +253,8 @@ export interface PhoneFollowUp {
   groups: readonly { heading?: string; rows: readonly PhoneFollowUpRow[] }[];
   /** What to call the way out without an answer: "Don't know", "No assist". */
   skip: string;
+  /** It does not open by itself: *Add detail* opens it, and so does the entry's row in the activity. */
+  onRequest?: true;
 }
 
 export interface PhoneBoardSpec {

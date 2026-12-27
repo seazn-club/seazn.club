@@ -89,14 +89,17 @@ export async function mountHost({ sport = "football", skin, cfg, lineups, names,
     host.rerender({ ...props, initialEvents: server.rows.map(envelopeOf) });
     await pass(0);
   };
-  return { host, server, refresh };
+  /** The page opens the pad, or closes it. */
+  const show = (open: boolean) => host.rerender({ ...props, phone: { ...props.phone!, open } });
+  return { host, server, refresh, show };
 }
 
 /** The phone pad of that host. A press goes through the glass first, and the sheets that hold something between presses are drawn as the page does. */
 export async function mount(match: Match) {
-  const { host, server, refresh } = await mountHost(match);
+  const { host, server, refresh, show } = await mountHost(match);
   const fromHost = () => propsOf(host.tree().find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
-  const pad = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, fromHost());
+  const opened = () => renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, fromHost());
+  let pad = opened();
   const found = (type: unknown) => pad.tree().find((e) => e.type === type);
   const pane = () => renderIsland(TapGuard as (p: object) => ReactNode, {});
   let glass = { key: found(TapGuard)!.key, over: pane() };
@@ -128,6 +131,20 @@ export async function mount(match: Match) {
   redraw.add(cover);
   undo.push(() => (redraw.delete(cover), pad.unmount(), glass.over.unmount(), inner?.island.unmount(), kicks?.unmount()));
   await pass(400);
+  /** The scorer goes back to the match page, and opens the pad again after so long. */
+  const away = async (ms: number) => {
+    redraw.delete(cover);
+    pad.unmount();
+    inner = (inner?.island.unmount(), null);
+    kicks = (kicks?.unmount(), null);
+    show(false);
+    await pass(ms);
+    show(true);
+    pad = opened();
+    cover();
+    redraw.add(cover);
+    await pass(400);
+  };
   const elements = () => [...deep(pad.tree()[0]), ...deep(kicks?.tree()[0]), ...(inner?.island.tree() ?? [])];
   const button = (attribute: string, value: string) => elements().find((e) => e.type === "button" && String(propsOf(e)[attribute]) === value);
   /** A finger on this button. */
@@ -141,7 +158,7 @@ export async function mount(match: Match) {
   };
   const html = () => renderToStaticMarkup(pad.tree()[0]!);
   return {
-    server, refresh, tap, html, fromHost,
+    server, refresh, away, tap, html, fromHost,
     key: (id: string) => tap("data-key", id),
     /** The clock key, and then so many seconds. */
     async clock(seconds: number) {
