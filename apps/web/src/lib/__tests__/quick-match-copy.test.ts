@@ -238,6 +238,58 @@ const UI_KEYS = [
   "quickMatch.invite.short",
   "quickMatch.invite.body",
   "quickMatch.invite.start",
+  // Quick match streaming, Task 3: the camera card.
+  "quickMatch.stream.match",
+  "quickMatch.stream.button",
+  "quickMatch.stream.beta",
+  "quickMatch.stream.cancel",
+  "quickMatch.stream.retry",
+  "quickMatch.stream.left.one",
+  "quickMatch.stream.left.other",
+  "quickMatch.stream.step",
+  "quickMatch.stream.idle.title",
+  "quickMatch.stream.idle.body",
+  "quickMatch.stream.preview.title",
+  "quickMatch.stream.preview.body",
+  "quickMatch.stream.setup.title",
+  "quickMatch.stream.setup.scan",
+  "quickMatch.stream.setup.hint",
+  "quickMatch.stream.setup.steps.open",
+  "quickMatch.stream.setup.steps.tap",
+  "quickMatch.stream.setup.steps.place",
+  "quickMatch.stream.setup.openApp",
+  "quickMatch.stream.setup.waiting",
+  "quickMatch.stream.setup.waitingHint",
+  "quickMatch.stream.setup.codeFailed",
+  "quickMatch.stream.notice",
+  "quickMatch.stream.ready.title",
+  "quickMatch.stream.ready.phone",
+  "quickMatch.stream.ready.battery",
+  "quickMatch.stream.uses.one",
+  "quickMatch.stream.uses.other",
+  "quickMatch.stream.goLive",
+  "quickMatch.stream.live.title",
+  "quickMatch.stream.live.starting",
+  "quickMatch.stream.live.stopping",
+  "quickMatch.stream.stop",
+  "quickMatch.stream.stopFailed",
+  "quickMatch.stream.report",
+  "quickMatch.stream.reportSubject",
+  "quickMatch.stream.preparing.title",
+  "quickMatch.stream.preparing.body",
+  "quickMatch.stream.replay.title",
+  "quickMatch.stream.replay.untitled",
+  "quickMatch.stream.replay.kept",
+  "quickMatch.stream.used.title.one",
+  "quickMatch.stream.used.title.other",
+  "quickMatch.stream.used.body.one",
+  "quickMatch.stream.used.body.other",
+  "quickMatch.stream.used.bodyPlain",
+  "quickMatch.stream.used.create",
+  "quickMatch.stream.refused.full",
+  "quickMatch.stream.refused.otherMatch",
+  "quickMatch.stream.refused.phoneSilent",
+  "quickMatch.stream.refused.generic",
 ] as const;
 
 /** Every `quickMatch.*` key of one file in one locale, sorted. */
@@ -627,6 +679,78 @@ describe("quick match guest copy: plurals", () => {
       expect(d["quickMatch.flash.notSkippable"], locale).toContain(d["quickMatch.home.editResult"]!);
     }
     expect(ui["quickMatch.flash.notPlayed"]).toContain(ui["quickMatch.home.notPlayed"]!);
+  });
+});
+
+describe("quick match guest copy: the camera card (quick match streaming, Task 3)", () => {
+  // What is counted, singular and plural, typed here as each locale's grammar: a stream, and a Seazn credit.
+  const NOUNS: Record<Locale, Record<"stream" | "credit", readonly [one: string, other: string]>> = {
+    en: { stream: ["free stream", "free streams"], credit: ["Seazn credit", "Seazn credits"] },
+    es: { stream: ["emisión gratis", "emisiones gratis"], credit: ["crédito Seazn", "créditos Seazn"] },
+    fr: { stream: ["diffusion gratuite", "diffusions gratuites"], credit: ["crédit Seazn", "crédits Seazn"] },
+    nl: { stream: ["gratis stream", "gratis streams"], credit: ["Seazn-credit", "Seazn-credits"] },
+  };
+  const COUNTS = [
+    ["quickMatch.stream.left", "stream"],
+    ["quickMatch.stream.uses", "stream"],
+    ["quickMatch.stream.used.title", "stream"],
+    ["quickMatch.stream.used.body", "credit"],
+  ] as const;
+
+  it("each count reads as one at 1 and as many at 3, with the number from plural() and no digit typed, in every locale (counted)", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const ui = DICTS[locale].ui;
+      for (const [key, noun] of COUNTS) {
+        const [one, many] = NOUNS[locale][noun];
+        const says = (n: number) => plural(ui, key, n, locale, { n: 1, duration: "D" });
+        const word = (w: string) => new RegExp(`(^|[^\\p{L}])${w}([^\\p{L}]|$)`, "u");
+        expect(says(1), `${locale} ${key} at 1`).toMatch(word(`1 ${one}`));
+        expect(says(3), `${locale} ${key} at 3`).toMatch(word(`3 ${many}`));
+        expect(says(3), `${locale} ${key} at 3`).not.toMatch(/[{}]/);
+        for (const form of ["one", "other"]) expect(ui[`${key}.${form}`], `${locale} ${key}.${form}: no typed number`).not.toMatch(/\d/);
+        checked++;
+      }
+    }
+    expect(checked).toBe(LOCALES.length * COUNTS.length);
+  });
+
+  it("how long a stream may last, the step and a match's number are placeholders, and the app keeps its name in every language (counted)", () => {
+    const HOLDS: [string, string[]][] = [
+      ["quickMatch.stream.idle.body", ["duration"]],
+      ["quickMatch.stream.uses.one", ["count", "duration"]],
+      ["quickMatch.stream.uses.other", ["count", "duration", "n"]],
+      ["quickMatch.stream.step", ["n", "total"]],
+      ["quickMatch.stream.match", ["n"]],
+      ["quickMatch.stream.reportSubject", ["id"]],
+    ];
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const ui = DICTS[locale].ui;
+      for (const [key, holds] of HOLDS) {
+        expect(placeholders(ui[key]!), `${locale} ${key}`).toEqual(holds);
+        expect(ui[key], `${locale} ${key}: no typed number`).not.toMatch(/\d/);
+        checked++;
+      }
+      for (const key of ["quickMatch.stream.setup.scan", "quickMatch.stream.setup.steps.open"]) {
+        expect(ui[key], `${locale} ${key}`).toContain("Seazn Sports Mobile app");
+        checked++;
+      }
+    }
+    expect(checked).toBe(LOCALES.length * (HOLDS.length + 2));
+  });
+
+  it("en reads the approved copy", () => {
+    const ui = DICTS.en.ui;
+    const vars = { n: 1, duration: "1 hour" };
+    expect(plural(ui, "quickMatch.stream.left", 3, "en")).toBe("3 free streams left");
+    expect(plural(ui, "quickMatch.stream.uses", 3, "en", vars)).toBe("Uses 1 of your 3 free streams. Stops after 1 hour.");
+    expect(plural(ui, "quickMatch.stream.used.title", 3, "en")).toBe("You have used your 3 free streams");
+    expect(plural(ui, "quickMatch.stream.used.body", 5, "en")).toBe(
+      "Create your club to keep streaming. Community is free and includes 5 Seazn credits every month.",
+    );
+    expect(ui["quickMatch.stream.notice"]).toBe("Anyone with this quick match link can watch. Make sure the people you film are happy with that.");
+    expect([ui["quickMatch.stream.preparing.title"], ui["quickMatch.stream.preparing.body"]]).toEqual(["Your replay is on its way", "It appears here when it is ready."]);
   });
 });
 

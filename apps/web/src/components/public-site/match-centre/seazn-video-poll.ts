@@ -29,8 +29,9 @@ export interface PageVisibility {
   onChange: (listener: () => void) => () => void;
 }
 
-/** The browser's: `document.hidden` and its `visibilitychange`. Null where there is no document (a node test, a server render). */
-function documentVisibility(): PageVisibility | null {
+/** The browser's: `document.hidden` and its `visibilitychange`. Null where there is no document (a node test, a server render). Exported
+ *  for the quick match card's own read loop (lib/quick-match-stream-client.ts). */
+export function documentVisibility(): PageVisibility | null {
   if (typeof document === "undefined") return null;
   return {
     hidden: () => document.hidden,

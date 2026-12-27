@@ -32,6 +32,12 @@
 // then the knockout's next round, then the champion — the FINAL's winner, never the table's leader. Once the knockout fills,
 // it moves above the table (§12), the table is the final league table, and Add a match is gone (§6, D3).
 //
+// The camera card (quick match streaming, Task 3; the `stream` slot) is one node with two homes. On a phone the page is one
+// column whose parts are placed by `order`, so the card sits under the match and goes above it while a stream is live without
+// being rebuilt (the player keeps playing). From `lg` it opens the right-hand column, live or not. In the page's source it
+// comes after the actions, where that column starts, so on a phone a keyboard reaches the actions first; the card itself moves
+// the focus of the person running a stream. (`reading-flow` cannot mend it: it keeps each column's parts together.)
+//
 // The actions end with the invitation to the organiser's /start wizard (owner 2026-12-22, event-invite.tsx): a quiet row
 // while a match is left to score, a clear button once none is. "Left to score" is `QuickMatchHome.finished`, the one
 // predicate, so a knockout waiting on its league, a tie at the cut and a knockout being set up all keep the row.
@@ -68,6 +74,7 @@ import { QuickMatchStandings, type FullTableData, type StandingsView } from "./s
 import { QuickMatchDraw, type DrawCard, type DrawRound, type DrawSeat } from "./draw";
 import { QuickMatchList, type MatchView, type RowMenuSlot, type ScoreSlot, type SeatView, type SkipCopy } from "./match-list";
 import { fixtureLabel, winnerOfLabel, type FixtureLabel } from "./fixture-label";
+import type { StreamMatchWords } from "./stream-card";
 import { playedLine } from "./played-line";
 import { longestUnbreakableRun } from "./name-fit";
 
@@ -121,6 +128,9 @@ export interface QuickMatchSlots {
   cut?: CutSlot;
   /** Plan 5 Task 7: "Setting up the knockout"'s Refresh (the home's own path, `QuickMatchRefreshLink`). */
   refresh?: ReactNode;
+  /** Quick match streaming, Task 3: the camera card (`stream-card.tsx`). It says where it belongs in the phone's column itself
+   *  (`order-2` while a stream is live, else `order-4`; the view's own parts are 1, 3, 5 and 6). */
+  stream?: ReactNode;
 }
 
 const KIND_KEY = {
@@ -327,6 +337,44 @@ function feederOf(label: unknown, all: readonly QuickMatchFixture[]): QuickMatch
   return hits[0]!;
 }
 
+/** How the page numbers and names its matches, for the view and the camera card alike. */
+function matchNaming(home: QuickMatchHome, t: QuickMatchCopy["t"]) {
+  const matchNo = new Map(home.fixtures.filter((f) => !f.isBye).map((f, i) => [f.id, i + 1]));
+  /** The bracket's own lines: a Knockout's every line (as it always was), a League + Knockout's knockout stage (its rounds
+   *  restart at 1, so a round's name is read among these alone, never beside the league's rounds). */
+  const bracket = home.row.format === "league_knockout" ? home.fixtures.filter((f) => f.stage === "knockout") : home.fixtures;
+  /** A knockout card's name ("Semi-final", "Semi-final 2", "Final"); a bye is not a match and has none. */
+  const roundName = (f: QuickMatchFixture): string => {
+    const { role, count, index } = placeOf(f, bracket);
+    const { key, params } = fixtureLabel(role, f.roundNo, count, index);
+    return t(key, params);
+  };
+  return { matchNo, bracket, roundName };
+}
+
+/** The match the hero offers to score, or null: a League + Knockout's tie and "Setting up" need no guard of their own here,
+ *  since the league is done and no knockout seat holds a side yet, so the read has nothing next (T5) and the question or the
+ *  wait stands in the hero's place (§6, §11). */
+export function upNextOf(home: QuickMatchHome): QuickMatchFixture | null {
+  return home.finished ? null : home.next;
+}
+
+/** The words the camera card may need (quick match streaming, Task 3) for the matches named by `ids`. An id this page does not
+ *  hold, or a match with a side still to come, has none: the card then names no match rather than a wrong one. */
+export function streamMatchWords(home: QuickMatchHome, copy: QuickMatchCopy, ids: readonly (string | null | undefined)[]): Record<string, StreamMatchWords> {
+  const { t } = copy;
+  const { matchNo, roundName } = matchNaming(home, t);
+  return Object.fromEntries(home.fixtures.flatMap((f): [string, StreamMatchWords][] => {
+    if (!ids.includes(f.id) || f.isBye || f.home === null || f.away === null) return [];
+    return [[f.id, {
+      label: home.row.format === "knockout" || f.stage === "knockout" ? roundName(f) : t("quickMatch.stream.match", { n: matchNo.get(f.id)! }),
+      home: f.home.name,
+      away: f.away.name,
+      sides: `${f.home.name} ${t("quickMatch.home.versus")} ${f.away.name}`,
+    }]];
+  }));
+}
+
 /** `fullTable`: the public table's columns and cells for this league (owner 2026-11-12, "Full table"), built by the page
  *  (`app/q/[token]/full-table.ts`); null for a knockout, or when the page has none to give. */
 export function buildHomeView(home: QuickMatchHome, copy: QuickMatchCopy, fullTable: FullTableData | null = null): Built {
@@ -334,15 +382,7 @@ export function buildHomeView(home: QuickMatchHome, copy: QuickMatchCopy, fullTa
   const say = ({ key, params }: FixtureLabel) => t(key, params);
   const knockout = home.row.format === "knockout";
   const lk = lkOf(home);
-  const matchNo = new Map(home.fixtures.filter((f) => !f.isBye).map((f, i) => [f.id, i + 1]));
-  /** The bracket's own lines: a Knockout's every line (as it always was), a League + Knockout's knockout stage (its rounds
-   *  restart at 1, so a round's name is read among these alone, never beside the league's rounds). */
-  const bracket = lk === null ? home.fixtures : home.fixtures.filter((f) => f.stage === "knockout");
-  /** A knockout card's name ("Semi-final", "Semi-final 2", "Final"); a bye is not a match and has none. */
-  const roundName = (f: QuickMatchFixture): string => {
-    const { role, count, index } = placeOf(f, bracket);
-    return say(fixtureLabel(role, f.roundNo, count, index));
-  };
+  const { matchNo, bracket, roundName } = matchNaming(home, t);
   const listOf = (names: readonly string[]) =>
     new Intl.ListFormat(copy.locale, { style: "long", type: "conjunction" }).format(names);
 
@@ -356,9 +396,7 @@ export function buildHomeView(home: QuickMatchHome, copy: QuickMatchCopy, fullTa
     return { name: null, label: say(winnerOfLabel(role, count, index, matchNo.get(feeder.id)!)), winner: false };
   };
 
-  // A League + Knockout's tie and "Setting up" need no guard of their own here: the league is done and no knockout seat
-  // holds a side yet, so the read has nothing next (T5) and the question or the wait stands in the hero's place (§6, §11).
-  const heroFixture = home.finished ? null : home.next;
+  const heroFixture = upNextOf(home);
   // The confirm sheet's body (plan 4 D6): skipping a match now finishes the league exactly when every OTHER match is played
   // or Not played, the one finished predicate asked one Not played ahead; then the sheet says it cannot be put back. A
   // League + Knockout asks it of its league's own lines (D8): its knockout's are never skipped.
@@ -925,58 +963,65 @@ export function QuickMatchHomeView({
     <div className="min-h-screen bg-night text-cream">
       {gantry(t)}
       <main data-testid="qm-home" className="min-w-0">
-        <div className="mx-auto grid w-full max-w-5xl min-w-0 gap-6 px-4 pb-10 pt-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-10 lg:pt-8">
-          <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-6 lg:self-start">
-            {/* First in the page: the redirect lands at the top, so the refusal is the first thing seen and read. */}
-            {flash ? (
-              <p
-                role={flash.tone === "info" ? "status" : "alert"}
-                data-testid="qm-flash"
-                data-tone={flash.tone}
-                className={`min-w-0 rounded-xl border px-3 py-2.5 text-sm leading-snug text-cream [overflow-wrap:anywhere] ${
-                  flash.tone === "info"
-                    ? "border-[rgb(183_174_222/0.45)] bg-[rgb(183_174_222/0.12)]"
-                    : "border-[rgb(239_68_68/0.55)] bg-[rgb(239_68_68/0.14)]"
-                }`}
-              >
-                {flash.text}
-              </p>
-            ) : null}
-            {titleBlock(v.eyebrow, home.row.name, v.played)}
-            {v.cutResult ? cutResultLine(v.cutResult) : null}
-            {v.hero ? heroCard(v.hero, t, slots.score) : null}
-            {v.cut ? cutCard(v.cut, slots.cut) : null}
-            {v.settingUp ? settingUpCard(v.settingUp, slots.refresh) : null}
-            {v.champion ? championCard(v.champion) : null}
-            {v.winner ? winnerCard(v.winner) : null}
-            {v.noPlay ? noPlayCard(v.noPlay, routes.quickMatchSetup(copy.locale), t("quickMatch.dead.startNew")) : null}
-            <div data-testid="qm-actions" className="flex min-w-0 flex-col gap-3">
+        <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4 px-4 pb-10 pt-5 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-10 lg:pt-8">
+          <div className="contents min-w-0 lg:sticky lg:top-6 lg:flex lg:flex-col lg:gap-4 lg:self-start">
+            <div className="order-1 flex min-w-0 flex-col gap-4">
+              {/* First in the page: the redirect lands at the top, so the refusal is the first thing seen and read. */}
+              {flash ? (
+                <p
+                  role={flash.tone === "info" ? "status" : "alert"}
+                  data-testid="qm-flash"
+                  data-tone={flash.tone}
+                  className={`min-w-0 rounded-xl border px-3 py-2.5 text-sm leading-snug text-cream [overflow-wrap:anywhere] ${
+                    flash.tone === "info"
+                      ? "border-[rgb(183_174_222/0.45)] bg-[rgb(183_174_222/0.12)]"
+                      : "border-[rgb(239_68_68/0.55)] bg-[rgb(239_68_68/0.14)]"
+                  }`}
+                >
+                  {flash.text}
+                </p>
+              ) : null}
+              {titleBlock(v.eyebrow, home.row.name, v.played)}
+              {v.cutResult ? cutResultLine(v.cutResult) : null}
+            </div>
+            <div className="order-3 flex min-w-0 flex-col gap-4 empty:hidden">
+              {v.hero ? heroCard(v.hero, t, slots.score) : null}
+              {v.cut ? cutCard(v.cut, slots.cut) : null}
+              {v.settingUp ? settingUpCard(v.settingUp, slots.refresh) : null}
+              {v.champion ? championCard(v.champion) : null}
+              {v.winner ? winnerCard(v.winner) : null}
+              {v.noPlay ? noPlayCard(v.noPlay, routes.quickMatchSetup(copy.locale), t("quickMatch.dead.startNew")) : null}
+            </div>
+            <div data-testid="qm-actions" className="order-5 flex min-w-0 flex-col gap-3">
               {slots.share ?? null}
               {saveNode}
               {eventInvite(v.invite, t)}
             </div>
           </div>
-          <div className="flex min-w-0 flex-col gap-6">
-            {/* A League + Knockout's bracket moves above the table once it has filled (§12): it is what people watch. */}
-            {v.knockoutFirst ? drawNode : null}
-            {v.standings ? <QuickMatchStandings view={v.standings} /> : null}
-            {v.knockoutFirst ? null : drawNode}
-            {v.matches.length > 0 ? (
-              <QuickMatchList
-                title={v.matchesTitle}
-                matches={v.matches}
-                versus={t("quickMatch.home.versus")}
-                waits={t("quickMatch.home.waits")}
-                liveLabel={t("quickMatch.home.live")}
-                notPlayedLabel={t("quickMatch.home.notPlayed")}
-                score={slots.score}
-                rowMenu={slots.rowMenu}
-              />
-            ) : null}
-            {v.addMatch && slots.addMatch ? <div className="min-w-0">{slots.addMatch(v.addMatch)}</div> : null}
-            <p data-testid="qm-anyone" className="text-xs text-[#8d7fc0]">
-              {t("quickMatch.home.anyoneCanScore")}
-            </p>
+          <div className="contents min-w-0 lg:flex lg:flex-col lg:gap-6">
+            {slots.stream ?? null}
+            <div className="order-6 mt-2 flex min-w-0 flex-col gap-6 lg:mt-0">
+              {/* A League + Knockout's bracket moves above the table once it has filled (§12): it is what people watch. */}
+              {v.knockoutFirst ? drawNode : null}
+              {v.standings ? <QuickMatchStandings view={v.standings} /> : null}
+              {v.knockoutFirst ? null : drawNode}
+              {v.matches.length > 0 ? (
+                <QuickMatchList
+                  title={v.matchesTitle}
+                  matches={v.matches}
+                  versus={t("quickMatch.home.versus")}
+                  waits={t("quickMatch.home.waits")}
+                  liveLabel={t("quickMatch.home.live")}
+                  notPlayedLabel={t("quickMatch.home.notPlayed")}
+                  score={slots.score}
+                  rowMenu={slots.rowMenu}
+                />
+              ) : null}
+              {v.addMatch && slots.addMatch ? <div className="min-w-0">{slots.addMatch(v.addMatch)}</div> : null}
+              <p data-testid="qm-anyone" className="text-xs text-[#8d7fc0]">
+                {t("quickMatch.home.anyoneCanScore")}
+              </p>
+            </div>
           </div>
         </div>
       </main>

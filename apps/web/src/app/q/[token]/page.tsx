@@ -47,6 +47,8 @@
 // `routes.quickMatchCutToss(token)`, with Back to the home's own path) and "Setting up the knockout"'s Refresh (the home's
 // own path). No advance runs here: the read itself retries the knockout's fill on every load (`readQuickMatchHome` step 0),
 // so a second phone whose answer was ALREADY_DECIDED lands on a home that shows the knockout filled.
+//
+// Quick match streaming, Task 3: the stream slot (`stream-slot.tsx`), the camera card with its first state read on the server.
 import type { Metadata } from "next";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { HtmlLang } from "@/components/i18n/html-lang";
@@ -78,6 +80,7 @@ import { levelWords } from "@/lib/score/levels";
 import { ADD_PICK_PARAMS } from "@/server/usecases/quick-match-add";
 import { readQuickMatchHome, resolveQuickMatchToken } from "@/server/usecases/quick-match-home";
 import { quickMatchFullTable } from "./full-table";
+import { quickMatchStreamSlot } from "./stream-slot";
 
 export const dynamic = "force-dynamic";
 
@@ -231,6 +234,8 @@ export default async function QuickMatchHomePage({
       />
     ),
     refresh: <QuickMatchRefreshLink href={routes.quickMatch(token)} label={copy.t("quickMatch.home.refresh")} />,
+    // The camera card, or nothing: a stream that cannot be read never takes the page down (stream-slot.tsx).
+    stream: await quickMatchStreamSlot({ home, token, copy, ui, pub }),
   };
   const viewerId = home.row.savedByUserId === null ? null : ((await getCurrentUser())?.id ?? null);
   return (

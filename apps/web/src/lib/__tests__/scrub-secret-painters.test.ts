@@ -546,6 +546,15 @@ const PAINTERS: Record<string, { verdict: true | string; handoff?: string | stri
       "components/quick-match/home.tsx",
     ],
   },
+  // Quick match streaming, Task 3: the page's camera slot builds the card's doors, `routes.quickMatchStream(token)`, and hands them over as
+  // one prop; its mail link names the quick match by its id (app/q/[token]/__tests__/stream-slot.test.tsx).
+  "app/q/[token]/stream-slot.tsx": {
+    verdict: "builds the card's `/q/<token>/stream` address inline into its `base` prop and paints nothing itself",
+    handoff: "components/quick-match/stream-card.tsx",
+  },
+  // The card: that address goes to `fetch` and to the player inside its `ph-no-capture` frame. What it paints that is secret is the camera's
+  // own credential, outside this scan's vocabulary: the QR (`sensitive`) and the app link beside it, both ph-no-capture (stream-card.test.tsx).
+  "components/quick-match/stream-card.tsx": { verdict: true },
   // The home's Share (plan 2 Task 7): the home link in its read-only field, handed to the share sheet; the QR is `sensitive`.
   "components/quick-match/share.tsx": { verdict: true },
   // The home's "Show on a TV" (hall TV court screens, plan Task 10): the quick match's `/tv/<code>` address in its read-only field and behind
@@ -598,6 +607,9 @@ const QUICK_MATCH_PAINTERS = [
   // Plan 5 Task 7: the tie at the cut's Pick and Toss posts and Back, and Setting up's Refresh.
   "components/quick-match/cut-prompt.tsx",
   "components/quick-match/home.tsx",
+  // Quick match streaming, Task 3: the camera slot's `/q/<token>/stream`, and the card that hands it to the player.
+  "app/q/[token]/stream-slot.tsx",
+  "components/quick-match/stream-card.tsx",
 ];
 
 describe("every element that paints a scrubbed secret carries ph-no-capture, or its file says why not", () => {

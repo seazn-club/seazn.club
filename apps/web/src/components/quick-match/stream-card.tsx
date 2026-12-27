@@ -1,0 +1,532 @@
+"use client";
+// The camera card on the quick match page (spec docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md, layout option B): one
+// card from the first look at streaming to the replay. A guest sees their match with the score on it, scans one code with the phone that
+// films, goes live, and everyone with the link watches here.
+//
+// WHICH STEP is `streamCardView`'s (lib/quick-match-stream-view.ts); the doors and the read loop are `quick-match-stream-client.ts`'s; the
+// player is the public match page's own (`SeaznVideoIsland`), reading this quick match's route on its own schedule. This file asks, draws
+// and moves the focus.
+//
+//   - WHO ASKS HOW OFTEN. `control` is true once this person opened the set-up or tapped Go live or Stop: they ask at the organiser
+//     panel's rate. A page that only watches asks a third as often. A page with nothing to wait for asks nothing.
+//   - THE CARD MOVES above the match while a stream is live (`first`). On this person's own tap it moves at once; for anyone else, and when
+//     the time runs out, it waits until the page has been left alone (`whenQuiet`). It is one node placed by `order` (home.tsx lays out the
+//     column), so the player is never rebuilt by a move.
+//   - THE FOCUS goes to the step's heading on a step change, for the person in control and only from inside the card or from nowhere: it is
+//     never taken from the Score button. Everyone else hears the new step from the status line.
+//
+// Two credentials pass through and neither is painted: `base` holds the home token (the quick match's scoring credential, O3) and goes to
+// `fetch` and the player only; the QR's text is a live camera credential, on screen as the code itself and in the app link, both
+// `ph-no-capture` (scrub-secret-painters.test.ts).
+import dynamic from "next/dynamic";
+import { Component, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import type { SeaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
+import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import Link from "@/components/ui/console-link";
+import { useOpenInAppGate } from "@/components/v2/open-in-app";
+import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/components/v2/seazn-qr-image";
+import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
+import { QUICK_MATCH_STREAM_MAX } from "@/lib/quick-match-constants";
+import { StreamDoorError, startStreamPoll, streamDoors } from "@/lib/quick-match-stream-client";
+import { streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
+import type { SeaznQr } from "@/lib/seazn-qr";
+import { STREAM_POLL_MS } from "@/lib/stream-pair";
+import { whenQuiet } from "@/lib/when-quiet";
+import type { GuestStream } from "@/server/usecases/quick-match-stream";
+import { FOCUS, GHOST } from "./ghost-button";
+import { quickMatchHeroButton } from "./score-form";
+
+/** A match as the card names it, in the viewer's language. */
+export interface StreamMatchWords {
+  /** "Match 2", or its round in a knockout. */
+  label: string;
+  home: string;
+  away: string;
+  /** "Ravi v Sam". */
+  sides: string;
+}
+
+/** Strings and ids only: nothing of the page's read crosses to the browser. */
+export interface QuickMatchStreamCardProps {
+  /** `routes.quickMatchStream(token)`. */
+  base: `/q/${string}`;
+  /** The state as the page read it. */
+  initial: GuestStream;
+  /** The match the page offers to score, or null. */
+  upNext: string | null;
+  /** The words for the matches the card may name: the one up next, the one on air, the one with the video. */
+  matches: Readonly<Record<string, StreamMatchWords>>;
+  /** How long one stream may last, in the viewer's words ("1 hour"). */
+  duration: string;
+  /** The Seazn credits a Community club is given each month, or null when they could not be read. */
+  credits: number | null;
+  /** The /start wizard. */
+  createHref: string;
+  /** "Report this video": a mail link that names the quick match by its id. */
+  reportHref: string;
+  videoLabels: SeaznVideoLabels;
+}
+
+/** A page that only watches asks no faster than this. */
+const WATCH_POLL_MS = 15_000;
+/** How long the page must be left alone before the card moves by itself. */
+const QUIET_MS = 3_000;
+const STEPS = 2;
+
+// The player and the QR encoder are code a page that never streams should not load.
+const SeaznVideoIsland = dynamic(() => import("@/components/public-site/match-centre/seazn-video-island").then((m) => m.SeaznVideoIsland), {
+  ssr: false,
+  loading: () => <div aria-hidden="true" className="aspect-video w-full rounded-xl bg-black/40" />,
+});
+const encodeQr = async (text: string): Promise<SeaznQr> => (await import("@/lib/seazn-qr")).renderSeaznQr(text);
+
+/** The player's own error boundary: a script that does not load (a page left open over a release) throws as it renders, and would take the
+ *  whole page, Score button included, with it. */
+class PlayerBoundary extends Component<{ failed: string; children: ReactNode }, { broke: boolean }> {
+  override state = { broke: false };
+
+  static getDerivedStateFromError(): { broke: boolean } {
+    return { broke: true };
+  }
+
+  override render() {
+    return this.state.broke ? picture(null, this.props.failed) : this.props.children;
+  }
+}
+
+/** The QR code of one match's camera, or that it did not load. Not here yet: null. */
+type Code = { fixtureId: string; loaded: { text: string; qr: SeaznQr } | null };
+
+const ENDING: ReadonlySet<string> = new Set(["ending", "completed", "failed"]);
+
+export function QuickMatchStreamCard({ base, initial, upNext, matches, duration, credits, createHref, reportHref, videoLabels }: QuickMatchStreamCardProps) {
+  const msg = useMsg();
+  const msgPlural = useMsgPlural();
+  const canOpenApp = useOpenInAppGate();
+  const titleId = useId();
+
+  const [state, dispatch] = useReducer(streamCardReducer, { stream: initial, ended: null, setupOpen: false });
+  const { stream, setupOpen } = state;
+  const { active, phone } = stream;
+  const view = streamCardView({ stream, upNext, setupOpen, ended: state.ended?.fixtureId ?? null });
+  const { step } = view;
+  const [openedAt] = useState(step);
+
+  const [control, setControl] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState<Code | null>(null);
+  const [codeTry, setCodeTry] = useState(0);
+  const [notice, setNotice] = useState<{ refusal: StreamRefusal; step: StreamCardStep } | null>(null);
+  /** The stream whose Stop is being asked about, or did not work. */
+  const [stopping, setStopping] = useState<{ sessionId: string; failed: boolean } | null>(null);
+  const [first, setFirst] = useState(view.first);
+
+  const root = useRef<HTMLElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const question = useRef<HTMLHeadingElement>(null);
+  const ownTap = useRef(false);
+  const acting = useRef(false);
+  const reads = useRef({ asked: 0, shown: 0 });
+  const doors = useMemo(() => streamDoors(base), [base]);
+
+  /** Read the state and show it, unless a read asked later has already been shown. `move`: the card goes to its place at once. */
+  const read = useCallback(async (fixtureId: string | null, { signal, move = false }: { signal?: AbortSignal; move?: boolean } = {}) => {
+    const mine = ++reads.current.asked;
+    const next = await doors.state(fixtureId, signal);
+    if (mine > reads.current.shown) {
+      reads.current.shown = mine;
+      dispatch({ type: "read", stream: next, nowMs: Date.now() });
+      if (move) setFirst(streamCardView({ stream: next, upNext: null, setupOpen: false }).first);
+    }
+    return next;
+  }, [doors]);
+
+  // ── the read loop ──
+  const settingUp = step === "setup" || step === "ready" ? view.fixtureId : null;
+  const waiting = active !== null || state.ended !== null;
+  const everyMs = settingUp !== null || (control && active !== null) ? STREAM_POLL_MS : waiting ? WATCH_POLL_MS : null;
+  useEffect(() => {
+    if (everyMs === null) return;
+    return startStreamPoll({ everyMs, read: async (signal) => void (await read(settingUp, { signal })) });
+  }, [everyMs, settingUp, read]);
+
+  // ── the code to scan ──
+  useEffect(() => {
+    if (settingUp === null) return;
+    let gone = false;
+    const show = (loaded: Code["loaded"]) => {
+      if (!gone) setCode({ fixtureId: settingUp, loaded });
+    };
+    doors.code(settingUp).then(async (text) => show({ text, qr: await encodeQr(text) })).catch(() => show(null));
+    return () => {
+      gone = true;
+    };
+  }, [doors, settingUp, codeTry]);
+
+  // ── where the card is ──
+  useEffect(() => {
+    if (first === view.first) return;
+    return whenQuiet(() => setFirst(view.first), QUIET_MS);
+  }, [first, view.first]);
+
+  // ── where the focus is ──
+  const asking = stopping !== null && !stopping.failed && stopping.sessionId === active?.sessionId;
+  const focusOn = `${step} ${asking}`;
+  const focusedOn = useRef(focusOn);
+  useEffect(() => {
+    if (focusedOn.current === focusOn) return;
+    focusedOn.current = focusOn;
+    const own = ownTap.current;
+    ownTap.current = false;
+    const to = asking ? question.current : title.current;
+    const at = document.activeElement;
+    if (!control || to === null || (at !== null && at !== document.body && !root.current?.contains(at))) return;
+    // Their own tap brings the new step into view; a step that came by itself does not scroll the page.
+    to.focus({ preventScroll: !own });
+  }, [focusOn, asking, control]);
+
+  if (step === "hidden") return null;
+
+  // ── what a tap does ──
+  /** One action at a time, however fast the taps. */
+  const act = async (run: () => Promise<void>) => {
+    if (acting.current) return;
+    acting.current = true;
+    ownTap.current = true;
+    setControl(true);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await run();
+    } finally {
+      acting.current = false;
+      setBusy(false);
+    }
+  };
+  /** The state after an action, or null when that read failed: the card then waits for the loop's next one. */
+  const readAfter = (fixtureId: string | null) => read(fixtureId, { move: true }).catch(() => null);
+  const refuse = (refusal: StreamRefusal | null, after: GuestStream | null) => {
+    if (refusal !== null) setNotice({ refusal, step: after === null ? step : streamCardView({ stream: after, upNext, setupOpen: true }).step });
+  };
+
+  const openSetup = () => act(async () => {
+    const fixtureId = view.next;
+    if (fixtureId === null) return;
+    setCode(null);
+    dispatch({ type: "setup", open: true });
+    const after = await readAfter(fixtureId);
+    // Another match went live since this page was drawn: the card turns to it, and says why it did.
+    if (after?.active) refuse(streamRefusal(null, after, fixtureId), after);
+  });
+  const cancelSetup = () => {
+    ownTap.current = true;
+    setNotice(null);
+    dispatch({ type: "setup", open: false });
+  };
+  const goLive = () => act(async () => {
+    const fixtureId = view.fixtureId!;
+    const refused = await doors.start(fixtureId).then(() => null, (err: unknown) => ({ code: err instanceof StreamDoorError ? err.code : null }));
+    const after = await readAfter(fixtureId);
+    if (refused !== null) refuse(streamRefusal(refused.code, after, fixtureId), after);
+  });
+  const askToStop = (ask: boolean) => {
+    ownTap.current = true;
+    setControl(true);
+    setStopping(ask && active !== null ? { sessionId: active.sessionId, failed: false } : null);
+  };
+  const stop = () => act(async () => {
+    if (active === null) return;
+    const { fixtureId, sessionId } = active;
+    const failed = await doors.stop(fixtureId, sessionId).then(() => false, () => true);
+    await readAfter(null);
+    setStopping(failed ? { sessionId, failed } : null);
+  });
+
+  // ── what it says ──
+  const about = view.fixtureId === null ? undefined : matches[view.fixtureId];
+  const onAir = active !== null && active.endsAt !== null;
+  const playing = (step === "live" && onAir) || step === "preparing" || step === "replay" || (step === "used" && view.fixtureId !== null);
+  const refusal = notice !== null && notice.step === step ? notice.refusal : null;
+  const phoneSilent = phone.standing === "silent" && (step === "setup" || (step === "live" && control));
+  const shownCode = code !== null && code.fixtureId === settingUp ? code : null;
+  const appHref = shownCode?.loaded && canOpenApp ? streamAppLink(clientOrigin() ?? "", shownCode.loaded.text) : null;
+  const left = stream.available && stream.left > 0 ? msgPlural("quickMatch.stream.left", stream.left) : null;
+  const usedTitle = msgPlural("quickMatch.stream.used.title", QUICK_MATCH_STREAM_MAX);
+  const stepOf = (n: number) => msg("quickMatch.stream.step", { n, total: STEPS });
+  const replayTitle = about === undefined ? msg("quickMatch.stream.replay.untitled") : msg("quickMatch.stream.replay.title", { match: about.label });
+
+  const heading = (text: string, aside: string | null) => (
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+      <h2 ref={title} id={titleId} tabIndex={-1} data-testid="qm-stream-title" className={`min-w-0 text-base font-semibold leading-snug text-cream [overflow-wrap:anywhere] ${FOCUS}`}>
+        {text}
+      </h2>
+      {aside === null ? null : <p className="text-[13px] font-medium text-[color:var(--mk-lime)]">{aside}</p>}
+    </div>
+  );
+  const body = (text: string) => <p className="mt-1 text-[13px] leading-relaxed text-[#b7aede] [overflow-wrap:anywhere]">{text}</p>;
+  const openButton = view.next === null ? null : (
+    <button type="button" data-testid="qm-stream-open" aria-disabled={busy} onClick={() => void openSetup()} className={`${GHOST} relative mt-5 w-full`}>
+      {msg("quickMatch.stream.button")}
+      <span className="absolute -top-2.5 right-2.5 rounded-full bg-[color:var(--mk-lime)] px-2 py-1 font-sans text-xs font-bold normal-case leading-none tracking-normal text-night">
+        {msg("quickMatch.stream.beta")}
+      </span>
+    </button>
+  );
+  const report = (className: string) => (
+    <a data-testid="qm-stream-report" href={reportHref} className={className}>
+      {msg("quickMatch.stream.report")}
+    </a>
+  );
+  const quietReport = report(`mt-1 inline-flex min-h-11 items-center text-[13px] text-[#b7aede] underline decoration-[#4a3885] underline-offset-4 hover:text-cream ${FOCUS}`);
+  const footage = (
+    <p data-testid="qm-stream-notice" className="mt-4 border-l-[3px] border-[color:var(--mk-lime)] pl-2.5 text-[13px] leading-relaxed text-[#d9d2f2]">
+      {msg("quickMatch.stream.notice")}
+    </p>
+  );
+  const cancel = (
+    <button type="button" data-testid="qm-stream-cancel" onClick={cancelSetup} className={`${GHOST} mt-3 w-full`}>
+      {msg("quickMatch.stream.cancel")}
+    </button>
+  );
+
+  /** The line for a tap that did not do what it says, once, whether the server or the phone's own state says it. */
+  const alertText = refusal !== null ? msg(`quickMatch.stream.refused.${refusal}`)
+    : phoneSilent ? msg("quickMatch.stream.refused.phoneSilent")
+    : stopping?.failed && stopping.sessionId === active?.sessionId ? msg("quickMatch.stream.stopFailed")
+    : null;
+
+  // Plain functions, not components, as home.tsx's parts are: the card's own tree holds what it draws.
+  const steps: Record<Exclude<StreamCardStep, "hidden">, () => { title: string; picture: ReactNode; body: ReactNode }> = {
+    idle: () => ({
+      title: msg("quickMatch.stream.idle.title"),
+      picture: picture(about, msg("quickMatch.stream.preview.title"), msg("quickMatch.stream.preview.body")),
+      body: (
+        <>
+          {heading(msg("quickMatch.stream.idle.title"), left)}
+          {body(msg("quickMatch.stream.idle.body", { duration }))}
+          {openButton}
+        </>
+      ),
+    }),
+    setup: () => ({
+      title: msg("quickMatch.stream.setup.title"),
+      picture: picture(about, msg("quickMatch.stream.setup.waiting"), msg("quickMatch.stream.setup.waitingHint")),
+      body: (
+        <>
+          {heading(msg("quickMatch.stream.setup.title"), stepOf(1))}
+          <div className="mt-3 grid min-w-0 gap-x-5 gap-y-3 @md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] @md:items-center">
+            <div className="mx-auto w-full max-w-[24rem] rounded-xl bg-white p-3">
+              {shownCode?.loaded ? (
+                <SeaznQrImage qr={shownCode.loaded.qr} alt={msg("stream.phone.qr.alt")} testId="qm-stream-qr" sensitive maxSize={PHONE_HANDOVER_QR_MAX_PX} />
+              ) : shownCode === null ? (
+                <SeaznQrPlaceholder maxSize={PHONE_HANDOVER_QR_MAX_PX} modules={null} />
+              ) : (
+                <div role="alert" className="grid justify-items-center gap-3 px-2 py-8 text-center text-sm text-slate-700">
+                  <p>{msg("quickMatch.stream.setup.codeFailed")}</p>
+                  <button
+                    type="button"
+                    data-testid="qm-stream-code-retry"
+                    onClick={() => {
+                      setCode(null);
+                      setCodeTry((n) => n + 1);
+                    }}
+                    className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 font-semibold text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500"
+                  >
+                    {msg("quickMatch.stream.retry")}
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 text-center @md:text-left">
+              <p className="text-base font-semibold leading-snug text-cream">{msg("quickMatch.stream.setup.scan")}</p>
+              <p className="mt-1 text-sm leading-relaxed text-[#d9d2f2] @md:hidden">{msg("quickMatch.stream.setup.hint")}</p>
+              <ol className="mt-2 hidden list-decimal space-y-2 pl-5 text-sm leading-relaxed text-[#d9d2f2] @md:block">
+                <li>{msg("quickMatch.stream.setup.steps.open")}</li>
+                <li>{msg("quickMatch.stream.setup.steps.tap")}</li>
+                <li>{msg("quickMatch.stream.setup.steps.place")}</li>
+              </ol>
+              {appHref === null ? null : (
+                // The code itself, for the phone that is already in the hand: a live credential, so never recorded.
+                <a
+                  data-testid="qm-stream-open-app"
+                  href={appHref}
+                  rel="noreferrer"
+                  className={`ph-no-capture mt-1 inline-flex min-h-11 items-center text-sm text-[color:var(--mk-lime)] underline underline-offset-4 hover:text-cream ${FOCUS}`}
+                >
+                  {msg("quickMatch.stream.setup.openApp")}
+                </a>
+              )}
+            </div>
+          </div>
+          {footage}
+          {cancel}
+        </>
+      ),
+    }),
+    ready: () => ({
+      title: msg("quickMatch.stream.ready.title"),
+      picture: picture(about, msg("quickMatch.stream.ready.phone"),
+        phone.model === null ? null : phone.battery === null ? phone.model : msg("quickMatch.stream.ready.battery", { model: phone.model, battery: phone.battery })),
+      body: (
+        <>
+          {heading(msg("quickMatch.stream.ready.title"), stepOf(2))}
+          {body(msgPlural("quickMatch.stream.uses", QUICK_MATCH_STREAM_MAX, { n: 1, duration }))}
+          <button type="button" data-testid="qm-stream-go" aria-disabled={busy} onClick={() => void goLive()} className={`${quickMatchHeroButton("lime")} mt-3`}>
+            {msg("quickMatch.stream.goLive")}
+          </button>
+          {footage}
+          {cancel}
+        </>
+      ),
+    }),
+    live: () => {
+      const now = msg(onAir ? "quickMatch.stream.live.title" : ENDING.has(active?.state ?? "") ? "quickMatch.stream.live.stopping" : "quickMatch.stream.live.starting");
+      return {
+        title: now,
+        picture: picture(about, videoLabels.startingLive),
+        body: (
+          <>
+            {heading(now, left)}
+            {/* The match above may have moved on to the next one: say whose this is. */}
+            {about !== undefined && view.fixtureId !== upNext ? body(about.sides) : null}
+            {asking ? (
+              <div data-testid="qm-stream-stop-confirm" role="group" aria-labelledby={`${titleId}-stop`} className="mt-3 rounded-xl border border-[#4a3885] p-3">
+                <h3 ref={question} id={`${titleId}-stop`} tabIndex={-1} className={`text-[15px] font-semibold text-cream ${FOCUS}`}>{msg("stream.phone.stop.title")}</h3>
+                <p className="mt-1 text-[13px] leading-relaxed text-[#d9d2f2]">{msg("stream.phone.stop.body")}</p>
+                <div className="mt-3 grid gap-2 @sm:grid-cols-2">
+                  <button type="button" data-testid="qm-stream-stop-yes" aria-disabled={busy} onClick={() => void stop()} className={`${GHOST} ${STOP} w-full`}>
+                    {msg("quickMatch.stream.stop")}
+                  </button>
+                  <button type="button" data-testid="qm-stream-stop-keep" onClick={() => askToStop(false)} className={`${GHOST} w-full`}>
+                    {msg("stream.phone.stop.keep")}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-3 grid auto-cols-fr grid-flow-col gap-2">
+                <button type="button" data-testid="qm-stream-stop" onClick={() => askToStop(true)} className={`${GHOST} ${STOP}`}>
+                  {msg("quickMatch.stream.stop")}
+                </button>
+                {onAir ? report(GHOST) : null}
+              </div>
+            )}
+          </>
+        ),
+      };
+    },
+    preparing: () => ({
+      title: msg("quickMatch.stream.preparing.title"),
+      picture: null,
+      body: (
+        <>
+          {heading(msg("quickMatch.stream.preparing.title"), view.next === null ? null : left)}
+          {body(msg("quickMatch.stream.preparing.body"))}
+          {openButton}
+        </>
+      ),
+    }),
+    replay: () => ({
+      title: replayTitle,
+      picture: null,
+      body: (
+        <>
+          {heading(replayTitle, view.next === null ? null : left)}
+          {body(msg("quickMatch.stream.replay.kept"))}
+          {quietReport}
+          {openButton}
+        </>
+      ),
+    }),
+    used: () => {
+      const over = (
+        <>
+          <p className="mt-1 text-sm leading-relaxed text-[#d9d2f2]">
+            {credits === null || credits < 1 ? msg("quickMatch.stream.used.bodyPlain") : msgPlural("quickMatch.stream.used.body", credits)}
+          </p>
+          <Link href={createHref} data-testid="qm-stream-create" className={`${quickMatchHeroButton("lime")} mt-3`}>
+            {msg("quickMatch.stream.used.create")}
+          </Link>
+        </>
+      );
+      if (view.fixtureId === null) return { title: usedTitle, picture: null, body: <div data-testid="qm-stream-used">{heading(usedTitle, null)}{over}</div> };
+      return {
+        title: replayTitle,
+        picture: null,
+        body: (
+          <>
+            {heading(replayTitle, null)}
+            {body(msg("quickMatch.stream.replay.kept"))}
+            {quietReport}
+            <div data-testid="qm-stream-used" className="mt-3 rounded-xl border border-[color:var(--mk-lime)] p-4">
+              <h3 className="text-base font-semibold leading-snug text-cream">{usedTitle}</h3>
+              {over}
+            </div>
+          </>
+        ),
+      };
+    },
+  };
+  const drawn = steps[step]();
+
+  return (
+    <section
+      ref={root}
+      data-testid="qm-stream"
+      data-step={step}
+      data-first={first}
+      aria-labelledby={titleId}
+      className={`@container relative min-w-0 rounded-2xl border border-[#3b2a6e] bg-night-2 p-2.5 pb-4 ${first ? "order-2" : "order-4"}`}
+    >
+      {/* What a page that only watches hears when the step changes: its focus is left where it is. */}
+      <p role="status" className="sr-only">{control || step === openedAt ? "" : drawn.title}</p>
+      {playing && view.fixtureId !== null ? (
+        // The island draws its own rule and margin above itself for the match page's column; here it opens the card.
+        <div key={view.fixtureId} data-testid="qm-stream-player" className="min-w-0 [&>section]:mt-0 [&>section]:border-t-0 [&>section]:pt-0">
+          <PlayerBoundary failed={videoLabels.unavailable}>
+            <SeaznVideoIsland fixtureId={view.fixtureId} endpoint={base} labels={videoLabels} reserve liveExpected={step === "live"} cfPlayer />
+          </PlayerBoundary>
+        </div>
+      ) : (
+        drawn.picture
+      )}
+      <div className={`min-w-0 px-1.5 ${playing || drawn.picture !== null ? "pt-3" : "pt-1.5"}`}>
+        {drawn.body}
+        {alertText === null ? null : (
+          <p role="alert" data-testid="qm-stream-alert" className="mt-3 rounded-xl border border-[rgb(239_68_68/0.55)] bg-[rgb(239_68_68/0.14)] px-3 py-2.5 text-sm leading-snug text-cream [overflow-wrap:anywhere]">
+            {alertText}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const STOP = "border-[#f87171] text-[#fecaca] hover:border-[#fecaca]";
+
+/** The video as it will look: a court in the dark, the score on it, and what is being waited for. It grows with its words (`overflow-clip`
+ *  is no scroll box, so the ratio is a minimum): a long translation on a 320px phone is never cut. On a tablet's wide card it is a strip,
+ *  so the step under it stays in sight. */
+function picture(sides: Pick<StreamMatchWords, "home" | "away"> | null | undefined, line: string, hint: string | null = null): ReactNode {
+  return (
+    <div className="relative grid aspect-video w-full min-w-0 place-items-center overflow-clip @xl:aspect-[21/9] rounded-xl bg-[#0d2b22] px-4 pb-4 pt-16 text-center">
+      <svg aria-hidden="true" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" fill="none" stroke="currentColor" strokeWidth="2" className="absolute inset-0 h-full w-full text-cream opacity-15">
+        {/* The net stands above the words, never through them. */}
+        <path d="M92 30h136l58 132H34zM74 70h172M160 30v40" />
+      </svg>
+      {sides ? (
+        <div aria-hidden="true" className="app-display absolute left-2.5 top-2.5 max-w-[62%] overflow-hidden rounded-md bg-night text-left text-[13px] font-semibold leading-tight text-cream">
+          {[sides.home, sides.away].map((name, i) => (
+            <div key={i} className="flex min-w-32 items-stretch justify-between gap-2.5">
+              <span className="min-w-0 truncate py-1 pl-2">{name}</span>
+              <span className="grid w-7 flex-none place-items-center bg-[color:var(--mk-lime)] text-night">0</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="relative min-w-0 max-w-full">
+        <p className="text-[17px] font-semibold leading-snug text-cream [overflow-wrap:anywhere]">{line}</p>
+        {hint === null ? null : <p className="mt-0.5 text-[13px] leading-snug text-[#d9d2f2] [overflow-wrap:anywhere]">{hint}</p>}
+      </div>
+    </div>
+  );
+}

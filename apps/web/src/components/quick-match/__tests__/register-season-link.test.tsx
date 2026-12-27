@@ -187,14 +187,14 @@ describe("the door's href: /start with the sport, or plain /start", () => {
   });
 
   it("a quick match surface names itself: the campaign after the sport, or alone when /start takes no sport from it", () => {
-    const from = ["setup", "home-playing", "home-finished"] as const;
+    const from = ["setup", "home-playing", "home-finished", "home-stream"] as const;
     for (const medium of from) {
       const tags = `utm_source=quick-match&utm_medium=${medium}&utm_campaign=plg`;
       expect(startHrefForSport("nl", "tennis", medium)).toBe(`/nl/start?sport=tennis&${tags}`);
       expect(startHrefForSport("nl", null, medium)).toBe(`/nl/start?${tags}`);
       expect(arrival(startHrefForSport("nl", "tennis", medium)).sport, `${medium}: /start still opens on it`).toBe("tennis");
     }
-    expect(from).toHaveLength(3);
+    expect(from).toHaveLength(4);
   });
 
   it("renders a quiet 44px link with the words it is given", () => {

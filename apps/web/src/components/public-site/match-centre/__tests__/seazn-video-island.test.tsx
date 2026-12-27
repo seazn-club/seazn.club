@@ -720,6 +720,38 @@ describe("the route: URL, the read, and a guard on what comes back", () => {
     expect(seaznVideoUrl("a/b c", "public")).toBe("/api/v1/public/fixtures/a%2Fb%20c/video");
   });
 
+  it("reads a quick match's own route beneath the address it is given (quick match streaming, Task 3), the id encoded, the other two as they were", () => {
+    expect(seaznVideoUrl("abc", "/q/qm_token/stream")).toBe("/q/qm_token/stream/abc/video");
+    expect(seaznVideoUrl("a/b c", "/q/qm_token/stream")).toBe("/q/qm_token/stream/a%2Fb%20c/video");
+    expect([seaznVideoUrl("abc", "public"), seaznVideoUrl("abc", "org")]).toEqual(["/api/v1/public/fixtures/abc/video", "/api/v1/fixtures/abc/video"]);
+  });
+
+  it("mounted on a quick match's address: a page that draws again with the same address starts no second loop, and a failed read's report names no address", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    beaconsSent();
+    const token = `qm_${"T".repeat(43)}`;
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify({ ok: false, error: "no" }), { status: 500 });
+    }));
+    // The address is built anew on every draw, as a page does.
+    const draw = () => ({ fixtureId: "f1", labels: { ...labels }, reserve: true, endpoint: `/q/${token}/stream` as const });
+    try {
+      const island = renderIsland(SeaznVideoIsland, draw());
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 5; i++) island.rerender(draw());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(urls, "one loop, one read").toEqual([`/q/${token}/stream/f1/video`]);
+      island.unmount();
+      expect(beacons.sent.length, "PREMISE: the failure was reported").toBe(1);
+      expect(JSON.stringify(beacons.sent)).not.toContain("qm_");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fetchSeaznVideo reads the envelope's data, never from the browser's cache, and aborts with the loop's signal", async () => {
     const body = answer({ live: signed("live"), replay: [part(1)] });
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, data: body }), { status: 200, headers: { "content-type": "application/json" } }));

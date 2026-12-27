@@ -35,7 +35,7 @@
 //
 // WHEN to ask again is the schedule's (seazn-video-schedule.ts), the loop's is seazn-video-poll.ts, and how an address reaches the
 // element is seazn-playback.ts; this file is the wiring and the markup. `endpoint` picks the route: the public one (the match page) or
-// the organiser's (Match Day's fixture panel, Task 17).
+// the organiser's (Match Day's fixture panel, Task 17), or a quick match's own (quick match streaming, Task 3).
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { api } from "@/lib/client";
 import { interpolate } from "@/lib/i18n-runtime";
@@ -52,11 +52,15 @@ import { startVideoPoll, type VideoPoll } from "./seazn-video-poll";
 import { reconnectingAfterAnswer } from "./seazn-video-reconnecting";
 import { BadVideoAnswer, beaconVideoReport, createVideoReporter, type PlayerFatal } from "./seazn-video-report";
 
-export type SeaznVideoEndpoint = "public" | "org";
+/** The two API routes by name, or a quick match's own address (`/q/<token>/stream`, whose matches no public page serves). A string in every
+ *  case, so a page that draws again hands over an equal value and the read loop, keyed on it, carries on. */
+export type SeaznVideoEndpoint = "public" | "org" | `/q/${string}`;
 
 export function seaznVideoUrl(fixtureId: string, endpoint: SeaznVideoEndpoint): string {
   const id = encodeURIComponent(fixtureId);
-  return endpoint === "public" ? `/api/v1/public/fixtures/${id}/video` : `/api/v1/fixtures/${id}/video`;
+  if (endpoint === "public") return `/api/v1/public/fixtures/${id}/video`;
+  if (endpoint === "org") return `/api/v1/fixtures/${id}/video`;
+  return `${endpoint}/${id}/video`;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -298,7 +302,7 @@ export interface SeaznVideoIslandProps {
   cfPlayer?: boolean;
   /** The org's brand colour (hex) for the Cloudflare player's controls (the page's `publicAccent`). */
   accent?: string;
-  /** `public` (default): the match page's route. `org`: the organiser's (Match Day, Task 17). */
+  /** `public` (default): the match page's route. `org`: the organiser's (Match Day, Task 17). `/q/<token>/stream`: a quick match's. */
   endpoint?: SeaznVideoEndpoint;
   labels: SeaznVideoLabels;
   /** An answer to show before the first read (the server markup of a test); the page passes none. */

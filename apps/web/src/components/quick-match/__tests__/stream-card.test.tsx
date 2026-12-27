@@ -1,0 +1,688 @@
+// Quick match streaming, Task 3 (spec docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md; approved layout option B): the camera
+// card on the quick match page. No DOM here (vitest `environment: "node"`), so the card is driven through the no-DOM `renderIsland` harness
+// (its own state, effects and timers) and read as the markup it draws; the browser is Task 5's walkthrough.
+//
+// Expected words are the brief's copy table, typed here. Which step a state leads to is quick-match-stream-view.test.ts; how the doors are
+// asked is quick-match-stream-client.test.ts; the player's own behaviour is the video island's.
+//
+// THE HOME TOKEN IS A SCORING CREDENTIAL, and the card is handed an address that holds it: it goes to `fetch` and to the player, and
+// never into what the card draws.
+//
+// Sport: not applicable (the card is handed names and ids).
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { DictProvider } from "@/components/i18n/dict-provider";
+import enPublic from "@/dictionaries/en/public.json";
+import { LOCALES, type Dict } from "@/lib/i18n-constants";
+import { renderSeaznQr } from "@/lib/seazn-qr";
+import { seaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
+import type { GuestStream } from "@/server/usecases/quick-match-stream";
+
+// The player loads only when there is something to play. Its stand-in records what it was handed.
+const player = vi.hoisted(() => ({ props: [] as Record<string, unknown>[] }));
+vi.mock("next/dynamic", () => ({
+  default: () => function Player(props: Record<string, unknown>) {
+    player.props.push(props);
+    return <div data-testid="the-player" data-fixture={String(props.fixtureId)} />;
+  },
+}));
+import { QuickMatchStreamCard, type QuickMatchStreamCardProps } from "../stream-card";
+
+const TOKEN = `qm_${"T".repeat(43)}`;
+const BASE = `/q/${TOKEN}/stream` as const;
+const ORIGIN = "https://seazn.example";
+const M1 = "00000000-0000-4000-8000-000000000001";
+const M2 = "00000000-0000-4000-8000-000000000002";
+const SESSION = "00000000-0000-4000-9000-000000000001";
+const QR_TEXT = "https://seazn.example/c/ABCDEFGH#tok_secret";
+const ENDS = "2026-12-27T11:00:00.000Z";
+const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36";
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1";
+const DESKTOP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126 Safari/537.36";
+const SEC = 1000;
+
+const stream = (over: Partial<GuestStream> = {}): GuestStream => ({
+  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null, ...over,
+});
+const READY: GuestStream["phone"] = { standing: "ready", model: "Pixel 8", battery: 84 };
+const SILENT: GuestStream["phone"] = { standing: "silent", model: "Pixel 8", battery: null };
+const onAir = (fixtureId = M1, state: "warming" | "live" | "ending" = "live"): GuestStream["active"] => ({
+  fixtureId, sessionId: SESSION, state, endsAt: state === "warming" ? null : ENDS,
+});
+const LONG = "Bartholomew-Featherstonehaugh & Wilhelmina-Constantinopoulos";
+const props = (over: Partial<QuickMatchStreamCardProps> = {}): QuickMatchStreamCardProps => ({
+  base: BASE,
+  initial: stream(),
+  upNext: M1,
+  matches: {
+    [M1]: { label: "Match 2", home: "Ravi", away: LONG, sides: `Ravi v ${LONG}` },
+    [M2]: { label: "Match 3", home: "Mia", away: "Noor", sides: "Mia v Noor" },
+  },
+  duration: "1 hour",
+  credits: 5,
+  createHref: "/en/start?sport=badminton",
+  reportHref: "mailto:help@seazn.example?subject=Video%20report%20for%20quick%20match%20qm-id-1",
+  videoLabels: seaznVideoLabels(enPublic),
+  ...over,
+});
+
+// ── the browser, as far as the card touches it ───────────────────────────────────────────────────────────────────────
+
+/** What the doors answer next. `state` is the server's state; a refusal is `[status, code, headers]`. */
+type Refusal = [status: number, code?: string, headers?: Record<string, string>];
+let server: { state: GuestStream | Refusal; code: string | Refusal; start: "ok" | Refusal; stop: "ok" | Refusal; after?: () => void };
+let sent: { method: string; door: string; body: unknown }[];
+/** Ms the next answers of a door take, by its first words; the rest answer at once. */
+let slow: (door: string) => number;
+let page: EventTarget & { hidden: boolean; activeElement: null };
+let win: EventTarget & { location: { origin: string } };
+
+const envelope = (data: unknown, status = 200) => new Response(JSON.stringify({ ok: true, data }), { status });
+const refuse = ([status, code, headers]: Refusal) => new Response(JSON.stringify({ ok: false, error: "x", ...(code ? { code } : {}) }), { status, headers });
+
+function browser(userAgent: string) {
+  vi.stubGlobal("navigator", { userAgent });
+  page = Object.assign(new EventTarget(), { hidden: false, activeElement: null });
+  win = Object.assign(new EventTarget(), { location: { origin: ORIGIN } });
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("window", win);
+}
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse("2026-12-27T10:00:00.000Z") });
+  vi.stubEnv("NEXT_PUBLIC_OPEN_IN_APP", "1");
+  browser(DESKTOP);
+  player.props.length = 0;
+  sent = [];
+  server = { state: stream(), code: QR_TEXT, start: "ok", stop: "ok" };
+  slow = () => 0;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+    if (!url.startsWith(BASE)) return new Response(null, { status: 404 });   // the QR's own logo
+    const door = url.slice(BASE.length);
+    sent.push({ method: init.method ?? "GET", door, body: init.body === undefined ? null : JSON.parse(String(init.body)) });
+    // What the server knew when it was asked, handed over later.
+    const known = structuredClone(server.state);
+    const wait = slow(door);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    if (door.endsWith("/code")) return Array.isArray(server.code) ? refuse(server.code) : envelope({ text: server.code });
+    if (door.endsWith("/start")) {
+      if (Array.isArray(server.start)) return refuse(server.start);
+      server.after?.();
+      return envelope({ sessionId: SESSION }, 201);
+    }
+    if (door.endsWith("/stop")) {
+      if (Array.isArray(server.stop)) return refuse(server.stop);
+      server.after?.();
+      return new Response(null, { status: 204 });
+    }
+    return Array.isArray(known) ? refuse(known) : envelope(known);
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+// ── reading the card ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+type Card = ReturnType<typeof renderIsland<QuickMatchStreamCardProps>>;
+const mount = (over: Partial<QuickMatchStreamCardProps> = {}): Card => renderIsland(QuickMatchStreamCard, props(over), undefined, { clientMount: true });
+const pass = async (ms: number) => {
+  await vi.advanceTimersByTimeAsync(ms);
+  await vi.dynamicImportSettled();
+  await vi.advanceTimersByTimeAsync(0);
+};
+const settle = () => pass(0);
+const html = (c: Card): string => renderToStaticMarkup(c.tree()[0] ?? null);
+const said = (c: Card): string =>
+  html(c).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const find = (c: Card, id: string): ReactElement | undefined => c.tree().find((el) => propsOf(el)["data-testid"] === id);
+const has = (c: Card, id: string): boolean => html(c).includes(`data-testid="${id}"`);
+const root = (c: Card) => propsOf(find(c, "qm-stream")!);
+const step = (c: Card) => root(c)["data-step"];
+const first = (c: Card) => root(c)["data-first"];
+const tap = async (c: Card, id: string) => {
+  const el = find(c, id);
+  expect(el, `${id} is on the card`).toBeDefined();
+  (propsOf(el!).onClick as () => void)();
+  await settle();
+};
+const states = () => sent.filter((r) => r.method === "GET");
+const doorsTapped = () => sent.filter((r) => r.method === "POST").map((r) => r.door);
+/** Set-up open, the code on screen. */
+const open = async (over: Partial<QuickMatchStreamCardProps> = {}) => {
+  const c = mount(over);
+  await tap(c, "qm-stream-open");
+  expect(step(c), "PREMISE: set-up is open").toMatch(/^(setup|ready)$/);
+  return c;
+};
+
+describe("before streaming", () => {
+  it("offers the next match: the preview with its two names, the free streams, the time, Live Stream and Beta", () => {
+    const c = mount();
+    expect(step(c)).toBe("idle");
+    const words = said(c);
+    for (const line of [
+      "See your match like this", "Film with an Android phone. The live score is added for you.", "Stream it live", "3 free streams left",
+      "Up to 1 hour each. Anyone with this link can watch.", "Live Stream", "Beta", "Ravi", LONG,
+    ]) expect(words, line).toContain(line);
+    expect(has(c, "qm-stream-qr"), "no code yet").toBe(false);
+    expect(player.props, "no player").toHaveLength(0);
+  });
+
+  it("one stream left is one stream", () => {
+    expect(said(mount({ initial: stream({ left: 1 }) }))).toContain("1 free stream left");
+  });
+
+  it("asks nothing of the server until someone acts, however long the page stays open", async () => {
+    const c = mount();
+    await pass(10 * 60 * SEC);
+    expect(sent).toEqual([]);
+    c.unmount();
+  });
+
+  it("the empty case: nothing to film and nothing to watch draws nothing at all", () => {
+    expect(mount({ upNext: null }).tree()).toEqual([]);
+    expect(mount({ initial: stream({ available: false }) }).tree()).toEqual([]);
+  });
+});
+
+describe("setting up", () => {
+  it("one tap shows the code to scan, what to do with it, and who can watch; the QR is the door's own text", async () => {
+    const c = await open();
+    expect(doorsTapped()).toEqual([`/${M1}/code`]);
+    expect(step(c)).toBe("setup");
+    const words = said(c);
+    for (const line of [
+      "Waiting for your phone", "This changes when it connects", "Set up the camera", "Step 1 of 2", "Scan with the Seazn Sports Mobile app",
+      "Use the Android phone that will film. In the app, tap Live Stream.",
+      "Anyone with this quick match link can watch. Make sure the people you film are happy with that.",
+    ]) expect(words, line).toContain(line);
+    const img = /<img data-testid="qm-stream-qr"[^>]*>/.exec(html(c))?.[0] ?? "";
+    expect(img).toContain(`src="${(await renderSeaznQr(QR_TEXT)).src.replaceAll("&", "&amp;")}"`);
+    expect(img, "a live credential: never in a recording").toContain("ph-no-capture");
+    expect(html(c), "the code is never written out").not.toContain("tok_secret");
+  });
+
+  it("on an Android phone with the app link on, and only there: a small link that opens the app with the same code", async () => {
+    const rows: [string, string, string, boolean][] = [
+      ["an Android phone", ANDROID, "1", true],
+      ["an iPhone", IPHONE, "1", false],
+      ["a computer", DESKTOP, "1", false],
+      ["Android, the link turned off", ANDROID, "", false],
+    ];
+    for (const [who, agent, flag, offered] of rows) {
+      browser(agent);
+      vi.stubEnv("NEXT_PUBLIC_OPEN_IN_APP", flag);
+      const c = await open();
+      const link = find(c, "qm-stream-open-app");
+      expect(link !== undefined, who).toBe(offered);
+      expect(has(c, "qm-stream-qr"), `${who}: the QR code is the main way everywhere`).toBe(true);
+      if (link) {
+        // base64url of the QR's text, after `#`: never sent to a server.
+        expect(propsOf(link).href).toBe(`${ORIGIN}/app/stream#${Buffer.from(QR_TEXT).toString("base64url")}`);
+        expect(propsOf(link).className).toContain("ph-no-capture");
+        expect(said(c)).toContain("Filming with this phone? Open the app");
+      }
+      c.unmount();
+    }
+    expect(rows).toHaveLength(4);
+  });
+
+  it("asks about THIS match's phone at the organiser panel's rate, and turns to Go live when the phone answers", async () => {
+    const c = await open();
+    expect(states().map((r) => r.door)).toEqual([`?fixture=${M1}`]);
+    await pass(15 * SEC);
+    // The organiser's panel asks every five seconds.
+    expect(states()).toHaveLength(4);
+    server.state = stream({ phone: READY });
+    await pass(5 * SEC);
+    expect(step(c)).toBe("ready");
+    const words = said(c);
+    for (const line of ["Phone ready", "Pixel 8, battery 84%", "Go live when you are ready", "Step 2 of 2", "Uses 1 of your 3 free streams. Stops after 1 hour.", "Go live"]) {
+      expect(words, line).toContain(line);
+    }
+    expect(words).toContain("Anyone with this quick match link can watch.");
+    c.unmount();
+  });
+
+  it("a phone that has already been connected goes straight to Go live; one with no battery or model to tell says less, never null", async () => {
+    server.state = stream({ phone: READY });
+    expect(step(await open())).toBe("ready");
+    server.state = stream({ phone: { standing: "ready", model: "Pixel 8", battery: null } });
+    const some = said(await open());
+    expect(some).toContain("Pixel 8");
+    expect(some).not.toContain("battery");
+    server.state = stream({ phone: { standing: "ready", model: null, battery: 84 } });
+    const none = said(await open());
+    expect(none).toContain("Phone ready");
+    expect(none).not.toMatch(/null|undefined|\{/);
+  });
+
+  it("a phone that goes silent says so and brings the code back", async () => {
+    const c = await open();
+    server.state = stream({ phone: SILENT });
+    await pass(5 * SEC);
+    expect(step(c)).toBe("setup");
+    expect(said(c)).toContain("Your phone stopped answering. Open the app on it again.");
+    expect(has(c, "qm-stream-qr")).toBe(true);
+    c.unmount();
+  });
+
+  it("a code that does not load says so and is asked for again on a tap", async () => {
+    server.code = [503, "stream_unavailable"];
+    const c = await open();
+    expect(has(c, "qm-stream-qr")).toBe(false);
+    expect(said(c)).toContain("The QR code did not load.");
+    server.code = QR_TEXT;
+    await tap(c, "qm-stream-code-retry");
+    expect(has(c, "qm-stream-qr")).toBe(true);
+    expect(said(c)).not.toContain("The QR code did not load.");
+    expect(doorsTapped()).toEqual([`/${M1}/code`, `/${M1}/code`]);
+  });
+
+  it("the match up next changes while the code is on screen: the old match's code goes at once, and coming late it does not stay in the way", async () => {
+    slow = (door) => (door.startsWith(`/${M1}/`) ? 5_500 : door.startsWith(`/${M2}/`) ? 1_000 : 0);
+    const late = mount();
+    await tap(late, "qm-stream-open");
+    late.rerender(props({ upNext: M2 }));
+    await pass(1_000);
+    expect(has(late, "qm-stream-qr"), "the new match's code").toBe(true);
+    await pass(6_000);
+    expect(has(late, "qm-stream-qr"), "the first match's code came after it").toBe(true);
+    late.unmount();
+
+    slow = () => 0;
+    const c = await open();
+    expect(has(c, "qm-stream-qr"), "PREMISE").toBe(true);
+    slow = (door) => (door.endsWith("/code") ? 1_000 : 0);
+    c.rerender(props({ upNext: M2 }));
+    expect(has(c, "qm-stream-qr"), "a phone must not be sent to the match before").toBe(false);
+    await pass(1_000);
+    expect(has(c, "qm-stream-qr")).toBe(true);
+    expect(doorsTapped().at(-1)).toBe(`/${M2}/code`);
+    c.unmount();
+  });
+
+  it("Cancel puts the offer back and stops asking", async () => {
+    const c = await open();
+    await tap(c, "qm-stream-cancel");
+    expect(step(c)).toBe("idle");
+    const asked = sent.length;
+    await pass(60 * SEC);
+    expect(sent).toHaveLength(asked);
+  });
+
+  it("a hidden tab asks nothing, and a 429 leaves the code on screen until its Retry-After is over", async () => {
+    const c = await open();
+    page.hidden = true;
+    page.dispatchEvent(new Event("visibilitychange"));
+    const asked = states().length;
+    await pass(120 * SEC);
+    expect(states()).toHaveLength(asked);
+    server.state = [429, undefined, { "retry-after": "60" }];
+    page.hidden = false;
+    page.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(states()).toHaveLength(asked + 1);
+    expect(has(c, "qm-stream-qr"), "still there").toBe(true);
+    await pass(59 * SEC);
+    expect(states()).toHaveLength(asked + 1);
+    await pass(1 * SEC);
+    expect(states()).toHaveLength(asked + 2);
+    c.unmount();
+  });
+});
+
+describe("going live, watching, stopping", () => {
+  const goLive = async () => {
+    server.state = stream({ phone: READY });
+    const c = await open();
+    server.after = () => void (server.state = stream({ left: 2, active: onAir(M1, "warming"), phone: READY }));
+    await tap(c, "qm-stream-go");
+    return c;
+  };
+
+  it("Go live moves the card above the match at once, says it is starting, then plays", async () => {
+    const c = await goLive();
+    expect(doorsTapped()).toEqual([`/${M1}/code`, `/${M1}/start`]);
+    expect([step(c), first(c)]).toEqual(["live", true]);
+    expect(said(c)).toContain("Starting the stream");
+    expect(said(c)).toContain("The live video will start here shortly");
+    expect(player.props, "nothing to play yet").toHaveLength(0);
+    server.state = stream({ left: 2, active: onAir(), phone: READY, videoFixtureId: M1 });
+    await pass(5 * SEC);
+    expect(said(c)).toContain("Live now");
+    expect(said(c)).toContain("2 free streams left");
+    expect(has(c, "the-player")).toBe(true);
+    expect(player.props.at(-1)).toMatchObject({ fixtureId: M1, endpoint: BASE });
+    c.unmount();
+  });
+
+  it("an answer that was on its way before Go live never puts the old step back", async () => {
+    server.state = stream({ phone: READY });
+    const c = await open();
+    // The loop's read leaves just before the tap and is answered after it.
+    slow = (door) => (door.startsWith("?") ? 3_000 : 0);
+    await pass(5 * SEC);
+    slow = () => 0;
+    server.after = () => void (server.state = stream({ left: 2, active: onAir(M1, "warming"), phone: READY }));
+    await tap(c, "qm-stream-go");
+    expect(step(c)).toBe("live");
+    const asked = states().length;
+    await pass(3_500);
+    expect(states(), "PREMISE: nothing newer was read").toHaveLength(asked);
+    expect(step(c)).toBe("live");
+    c.unmount();
+  });
+
+  it("a phone that stops answering on air is told to the person running the stream, not to everyone watching", async () => {
+    server.state = stream({ left: 2, active: onAir(), phone: SILENT, videoFixtureId: M1 });
+    const c = mount({ initial: server.state });
+    const line = "Your phone stopped answering. Open the app on it again.";
+    expect(said(c)).not.toContain(line);
+    await tap(c, "qm-stream-stop");
+    await tap(c, "qm-stream-stop-keep");
+    expect(said(c)).toContain(line);
+    c.unmount();
+  });
+
+  it("Stop asks first: one tap stops nothing, Keep streaming closes the question, the second yes stops THAT stream", async () => {
+    const c = await goLive();
+    server.state = stream({ left: 2, active: onAir(), videoFixtureId: M1 });
+    await pass(5 * SEC);
+    const before = doorsTapped().length;
+    await tap(c, "qm-stream-stop");
+    expect(said(c)).toContain("Stop the stream?");
+    expect(said(c)).toContain("The broadcast ends for everyone watching.");
+    await tap(c, "qm-stream-stop-keep");
+    expect(has(c, "qm-stream-stop-confirm")).toBe(false);
+    expect(doorsTapped()).toHaveLength(before);
+    await tap(c, "qm-stream-stop");
+    server.after = () => void (server.state = stream({ left: 2 }));
+    await tap(c, "qm-stream-stop-yes");
+    expect(sent.filter((r) => r.door.endsWith("/stop"))).toEqual([{ method: "POST", door: `/${M1}/stop`, body: { sessionId: SESSION } }]);
+    expect(step(c)).toBe("preparing");
+    expect(said(c)).toContain("Your replay is on its way");
+    expect(said(c)).toContain("It appears here when it is ready.");
+    c.unmount();
+  });
+
+  it("a Stop that fails says so and leaves the stream on", async () => {
+    const c = mount({ initial: stream({ left: 2, active: onAir(), videoFixtureId: M1 }) });
+    server.state = stream({ left: 2, active: onAir(), videoFixtureId: M1 });
+    server.stop = [503, "stream_unavailable"];
+    await tap(c, "qm-stream-stop");
+    await tap(c, "qm-stream-stop-yes");
+    expect(step(c)).toBe("live");
+    expect(said(c)).toContain("The stream did not stop. Try again.");
+    c.unmount();
+  });
+
+  it("the hour runs out while people watch: the card turns to the replay by itself, in the same player", async () => {
+    const c = mount({ initial: stream({ left: 2, active: onAir(), videoFixtureId: M1 }), upNext: M2 });
+    const keyOf = () => c.tree().find((el) => propsOf(el).fixtureId === M1)?.key;
+    const parents = () => c.tree().filter((el) => el.key !== null).map((el) => el.key);
+    const keys = parents();
+    expect(has(c, "the-player")).toBe(true);
+    server.state = stream({ left: 2 });
+    await pass(15 * SEC);
+    expect(step(c)).toBe("preparing");
+    expect(has(c, "the-player"), "the player holds its place").toBe(true);
+    server.state = stream({ left: 2, videoFixtureId: M1 });
+    await pass(15 * SEC);
+    expect(step(c)).toBe("replay");
+    expect(said(c)).toContain("Match 2 replay");
+    expect(said(c)).toContain("Kept for as long as this quick match is.");
+    expect(has(c, "the-player")).toBe(true);
+    expect(parents(), "no part of the player was rebuilt").toEqual(keys);
+    expect(keyOf()).toBe(keyOf());
+    expect(has(c, "qm-stream-open"), "and the next match can be streamed").toBe(true);
+    const asked = sent.length;
+    await pass(5 * 60 * SEC);
+    expect(sent, "nothing left to wait for").toHaveLength(asked);
+  });
+
+  it("the match ends and the next one comes up while it still streams: the card stays on the streamed match and names it", () => {
+    const c = mount({ initial: stream({ left: 2, active: onAir(M1), videoFixtureId: M1 }), upNext: M1 });
+    expect(said(c), "the match above is the one on air").not.toContain(`Ravi v ${LONG}`);
+    c.rerender(props({ initial: stream({ left: 2, active: onAir(M1), videoFixtureId: M1 }), upNext: M2 }));
+    expect(step(c)).toBe("live");
+    expect(player.props.length + 1).toBeGreaterThan(0);
+    expect(html(c)).toContain(`data-fixture="${M1}"`);
+    expect(said(c)).toContain(`Ravi v ${LONG}`);
+    c.unmount();
+  });
+
+  it("Report this video is on the page while there is a video, live or replay, and names the quick match, never its token", () => {
+    for (const [why, initial] of [
+      ["live", stream({ left: 2, active: onAir(), videoFixtureId: M1 })],
+      ["replay", stream({ left: 2, videoFixtureId: M1 })],
+      ["used, with a replay", stream({ left: 0, videoFixtureId: M1 })],
+    ] as const) {
+      const c = mount({ initial });
+      const link = find(c, "qm-stream-report");
+      expect(link, why).toBeDefined();
+      expect(propsOf(link!).href).toBe(props().reportHref);
+      expect(said(c), why).toContain("Report this video");
+      c.unmount();
+    }
+    for (const [why, initial] of [
+      ["before any stream", stream()],
+      ["starting: no picture yet", stream({ left: 2, active: onAir(M1, "warming") })],
+    ] as const) {
+      const none = mount({ initial });
+      expect(step(none), `PREMISE: ${why} is drawn`).toEqual(expect.any(String));
+      expect(has(none, "qm-stream-report"), why).toBe(false);
+      none.unmount();
+    }
+  });
+});
+
+describe("a page that only watches", () => {
+  const LIVE = stream({ left: 2, active: onAir(), videoFixtureId: M1 });
+
+  it("asks no faster than every fifteen seconds; the person who takes control asks faster", async () => {
+    server.state = LIVE;
+    const c = mount({ initial: LIVE });
+    await pass(14 * SEC);
+    expect(sent).toHaveLength(0);
+    await pass(46 * SEC);
+    expect(sent.length).toBe(4);
+    await tap(c, "qm-stream-stop");
+    await pass(15 * SEC);
+    expect(sent.length).toBe(7);
+    c.unmount();
+  });
+
+  it("a live stream found on opening the page is above the match from the first paint", () => {
+    expect(first(mount({ initial: LIVE }))).toBe(true);
+    expect(first(mount())).toBe(false);
+  });
+
+  it("the card does not move under a finger: it waits until the page is left alone", async () => {
+    server.state = stream({ left: 2 });
+    const c = mount({ initial: LIVE });
+    await pass(15 * SEC);
+    expect(step(c)).toBe("preparing");
+    for (let i = 0; i < 10; i++) {
+      win.dispatchEvent(new Event("pointerdown"));
+      await pass(1 * SEC);
+      expect(first(c), "someone is tapping").toBe(true);
+    }
+    await pass(3 * SEC);
+    expect(first(c), "left alone").toBe(false);
+    c.unmount();
+  });
+});
+
+describe("all free streams used", () => {
+  it("says so, shows what a free club gives in the number it was handed, and links to the start of a club", () => {
+    const c = mount({ initial: stream({ left: 0 }), credits: 7 });
+    expect(step(c)).toBe("used");
+    expect(said(c)).toContain("You have used your 3 free streams");
+    expect(said(c)).toContain("Create your club to keep streaming. Community is free and includes 7 Seazn credits every month.");
+    expect(html(c)).toMatch(/<a[^>]*href="\/en\/start\?sport=badminton"[^>]*>Create your club<\/a>/);
+    expect(has(c, "qm-stream-open"), "nothing left to start").toBe(false);
+    expect(has(c, "the-player")).toBe(false);
+  });
+
+  it("one credit is one credit, and a number that could not be read is not made up", () => {
+    expect(said(mount({ initial: stream({ left: 0 }), credits: 1 }))).toContain("includes 1 Seazn credit every month.");
+    const none = said(mount({ initial: stream({ left: 0 }), credits: null }));
+    expect(none).toContain("Create your club to keep streaming. Community is free.");
+    expect(none).not.toMatch(/null|credit/);
+  });
+
+  it("the last replay stays above it", () => {
+    const c = mount({ initial: stream({ left: 0, videoFixtureId: M2 }) });
+    expect(said(c)).toContain("Match 3 replay");
+    expect(said(c)).toContain("You have used your 3 free streams");
+    expect(html(c).indexOf("the-player")).toBeLessThan(html(c).indexOf("qm-stream-used"));
+  });
+});
+
+describe("refusals: the reason that applies to the person who tapped", () => {
+  const FULL = "All free trial streams are in use. Try again in a few minutes.";
+  const OTHER = "Another match in this quick match is streaming. Stop it first.";
+  const SAID_SILENT = "Your phone stopped answering. Open the app on it again.";
+  const GENERIC = "The stream did not start. Try again.";
+  const ALL = [FULL, OTHER, SAID_SILENT, GENERIC];
+
+  it("each refusal of Go live, in its own words and no other's (counted)", async () => {
+    const rows: [why: string, refusal: Refusal, after: Partial<GuestStream>, line: string | null, step: string][] = [
+      ["the site is full", [409, "courts_at_once"], { phone: READY }, FULL, "ready"],
+      ["no room for recordings", [409, "storage_exhausted"], { phone: READY }, FULL, "ready"],
+      ["full, but this quick match has none left", [409, "courts_at_once"], { phone: READY, left: 0 }, null, "used"],
+      ["full, but another match of it is live", [409, "courts_at_once"], { left: 1, active: onAir(M2), videoFixtureId: M2 }, OTHER, "live"],
+      ["another match is live", [409, "trial_busy"], { left: 1, active: onAir(M2), videoFixtureId: M2 }, OTHER, "live"],
+      ["it is already on", [409, "active_session"], { left: 2, active: onAir(M1), videoFixtureId: M1 }, null, "live"],
+      ["the phone does not answer", [409, "phone_not_responding"], { phone: SILENT }, SAID_SILENT, "setup"],
+      ["the phone does not answer, says only the start", [409, "phone_not_responding"], { phone: READY }, SAID_SILENT, "ready"],
+      ["not available", [503, "stream_unavailable"], { phone: READY }, GENERIC, "ready"],
+      ["too many taps", [429, undefined, { "retry-after": "60" }], { phone: READY }, GENERIC, "ready"],
+      ["no code at all", [403], { phone: READY }, GENERIC, "ready"],
+    ];
+    for (const [why, refusal, after, line, want] of rows) {
+      server.state = stream({ phone: READY });
+      server.start = refusal;
+      const c = await open();
+      server.state = stream(after);
+      await tap(c, "qm-stream-go");
+      expect(step(c), why).toBe(want);
+      const words = said(c);
+      expect(ALL.filter((l) => words.includes(l)), why).toEqual(line === null ? [] : [line]);
+      expect(words.split(line ?? "\u0000").length - 1, `${why}: said once`).toBe(line === null ? 0 : 1);
+      c.unmount();
+    }
+    expect(rows).toHaveLength(11);
+  });
+
+  it("Live Stream on a page drawn before another match went live: the card turns to that stream and says why", async () => {
+    server.state = stream({ left: 2, active: onAir(M2), videoFixtureId: M2 });
+    const c = mount();
+    await tap(c, "qm-stream-open");
+    expect(step(c)).toBe("live");
+    expect(said(c)).toContain("Mia v Noor");
+    expect(said(c)).toContain(OTHER);
+    c.unmount();
+    // Its own match, started from another phone: that is what they asked for.
+    server.state = stream({ left: 2, active: onAir(M1), videoFixtureId: M1 });
+    const own = mount();
+    await tap(own, "qm-stream-open");
+    expect(step(own)).toBe("live");
+    expect(ALL.filter((l) => said(own).includes(l))).toEqual([]);
+    own.unmount();
+  });
+
+  it("the words go when what they were about is over", async () => {
+    server.state = stream({ phone: READY });
+    server.start = [409, "trial_busy"];
+    const c = await open();
+    server.state = stream({ left: 1, active: onAir(M2), videoFixtureId: M2 });
+    await tap(c, "qm-stream-go");
+    expect(said(c)).toContain(OTHER);
+    server.state = stream({ left: 1, videoFixtureId: M2 });
+    await pass(5 * SEC);
+    expect(step(c)).toBe("replay");
+    expect(said(c)).not.toContain(OTHER);
+    c.unmount();
+  });
+
+  it("two quick taps on Go live start one stream", async () => {
+    server.state = stream({ phone: READY });
+    const c = await open();
+    const go = propsOf(find(c, "qm-stream-go")!).onClick as () => void;
+    go();
+    go();
+    await settle();
+    expect(doorsTapped().filter((d) => d.endsWith("/start"))).toHaveLength(1);
+    c.unmount();
+  });
+});
+
+describe("what is drawn", () => {
+  const SHOWN: [string, Partial<QuickMatchStreamCardProps>][] = [
+    ["idle", {}],
+    ["starting", { initial: stream({ left: 2, active: onAir(M1, "warming") }) }],
+    ["live", { initial: stream({ left: 2, active: onAir(), videoFixtureId: M1 }) }],
+    ["stopping", { initial: stream({ left: 2, active: onAir(M1, "ending") }) }],
+    ["replay", { initial: stream({ left: 2, videoFixtureId: M1 }), upNext: M2 }],
+    ["used", { initial: stream({ left: 0, videoFixtureId: M1 }) }],
+  ];
+
+  it("no step writes the home token, a balance or a destination into the page, and every step has its named region (counted)", async () => {
+    let checked = 0;
+    const cards = [...SHOWN.map(([why, over]) => [why, mount(over)] as const), ["set-up", await open()] as const];
+    for (const [why, c] of cards) {
+      const out = html(c);
+      expect(out, why).not.toContain("qm_");
+      expect(out, why).not.toMatch(/balance|destination|YouTube/i);
+      expect(out, why).toMatch(/aria-labelledby="[^"]+"/);
+      expect(out, why).not.toContain("quickMatch.stream.");
+      checked++;
+      c.unmount();
+    }
+    expect(checked).toBe(7);
+  });
+
+  it("server-rendered in every language it says its own words, never a key or English left over (counted)", async () => {
+    let checked = 0;
+    const seen = new Map<string, Set<string>>();
+    for (const locale of LOCALES) {
+      const dict = (await import(`@/dictionaries/${locale}/ui.json`)).default as Dict;
+      for (const [why, over] of SHOWN) {
+        const out = renderToStaticMarkup(<DictProvider dict={dict} locale={locale}><QuickMatchStreamCard {...props(over)} /></DictProvider>);
+        expect(out, `${locale} ${why}`).not.toMatch(/quickMatch\.|\{\w+\}/);
+        const title = /data-testid="qm-stream-title"[^>]*>([^<]+)</.exec(out)?.[1];
+        expect(title, `${locale} ${why} has a title`).toEqual(expect.stringMatching(/\S/));
+        if (!seen.has(why)) seen.set(why, new Set());
+        seen.get(why)!.add(title!);
+        checked++;
+      }
+    }
+    expect(checked).toBe(LOCALES.length * SHOWN.length);
+    for (const [why, titles] of seen) expect(titles.size, `${why}: a title per language`).toBeGreaterThanOrEqual(3);
+  });
+
+  it("every button and link is at least 44px tall and shows its focus (counted)", async () => {
+    server.state = stream({ phone: READY });
+    let checked = 0;
+    const cards = [...SHOWN.map(([why, over]) => [why, mount(over)] as const), ["ready", await open()] as const];
+    server.state = stream();
+    browser(ANDROID);
+    cards.push(["set-up", await open()] as const);
+    for (const [why, c] of cards) {
+      for (const el of c.tree().filter((e) => e.type === "button" || (typeof propsOf(e).href === "string"))) {
+        const cls = String(propsOf(el).className);
+        expect(cls, `${why} ${String(propsOf(el)["data-testid"])}`).toMatch(/\bmin-h-1[1-4]\b/);
+        expect(cls, `${why} ${String(propsOf(el)["data-testid"])}`).toContain("focus-visible:outline");
+        checked++;
+      }
+      c.unmount();
+    }
+    expect(checked).toBeGreaterThanOrEqual(12);
+  });
+});
