@@ -293,6 +293,9 @@ describe("who is off", () => {
     expect(block(html).lines.map(({ text }) => text)).toEqual(["#9 1:40 #9 is off", "#12 1:40 #12 is off +2"]);
     expect(block(html, 1).lines.map(({ text }) => text)).toEqual(["#9 1:40 #9 is off", ""]);
     expect(html).not.toContain('data-role="phone-marks"');
+    const awayOnly = draw(boardOf({}, {}, { running: ONE }));
+    expect([block(awayOnly).lines.map(({ text }) => text), block(awayOnly, 1).lines.map(({ text }) => text)], "only the away team has it").toEqual([["", ""], ["#9 1:40 #9 is off", ""]]);
+    expect(awayOnly).not.toContain('data-role="phone-marks"');
     const home = html.slice(html.indexOf('data-side="home"'), html.indexOf('data-side="away"'));
     const places = ["phone-column-name", "phone-running", 'data-key="main-home"'].map((part) => home.indexOf(part));
     expect(places).toEqual([...places].sort((a, b) => a - b));
@@ -381,6 +384,7 @@ describe("the two strengths", () => {
 // ------------------------------------------------------------------------------------------------------------------------------- the correction, alone
 
 describe("correct the clock", () => {
+  const DOWN: PhoneClockFace = { ...FACE, face: (played) => `<${Math.max(0, 1200 - played)}>`, countsDownFrom: 1200 };
   function mount({ elapsed = 100, floor = 0, face = FACE }: { elapsed?: number; floor?: number; face?: PhoneClockFace } = {}) {
     const clock = { elapsed, floor };
     const sent: number[] = [];
@@ -434,9 +438,41 @@ describe("correct the clock", () => {
     sheet.at({ floor: 95 });
     expect(sheet.text(), "never a time that would not be taken").toContain("<95>");
     sheet.tap("10");
-    expect(sheet.text()).toContain("<100>");
+    expect(sheet.text(), "ten more than it showed").toContain("<105>");
     sheet.at({ floor: 130 });
     expect([sheet.off("10"), sheet.off("60"), sheet.off("-10")], "later than this clock: only forwards").toEqual([false, false, true]);
+  });
+
+  it.each([
+    ["up", FACE, "-10", [95, 105, 95], 5],
+    ["down", DOWN, "10", [1105, 1095, 1105], 5],
+  ] as const)("counting %s, another scorer's entry while it is open: each step starts at the time shown, and Done sends what is shown", (_way, face, back, [shown, further, again], ahead) => {
+    const on = back === "10" ? "-10" : "10";
+    const sheet = mount({ elapsed: 100, floor: 40, face });
+    sheet.tap(back);
+    sheet.at({ floor: 95 });
+    expect(sheet.text()).toContain(`<${shown}>`);
+    sheet.tap(on);
+    expect(sheet.text()).toContain(`<${further}>`);
+    sheet.tap(back);
+    expect(sheet.text()).toContain(`<${again}>`);
+    sheet.tap(on);
+    sheet.tap("phone-clock-done");
+    expect(sheet.sent).toEqual([ahead]);
+  });
+
+  it("another scorer's entry has caught up with the time here: there and back from it is nothing, and so is a step it overtook", () => {
+    const same = mount({ elapsed: 90, floor: 95 });
+    same.tap("10");
+    expect(same.text()).toContain("<105>");
+    same.tap("-10");
+    same.tap("phone-clock-done");
+    const overtaken = mount({ elapsed: 100, floor: 40 });
+    overtaken.tap("-10");
+    overtaken.at({ floor: 100 });
+    expect(overtaken.text()).toContain("<100>");
+    overtaken.tap("phone-clock-done");
+    expect([same.sent, same.closed(), overtaken.sent, overtaken.closed()]).toEqual([[], 1, [], 1]);
   });
 
   it("a step is one of the face: it adds to the seconds played where the clock counts up, and takes from them where it counts down", () => {
@@ -451,8 +487,6 @@ describe("correct the clock", () => {
   });
 
   describe("on a clock that counts down", () => {
-    const DOWN: PhoneClockFace = { ...FACE, face: (played) => `<${Math.max(0, 1200 - played)}>`, countsDownFrom: 1200 };
-
     it("a step that would go back past the last entry is one that adds time: it is off, the sheet says why, and a smaller one works", () => {
       const sheet = mount({ elapsed: 330, floor: 300, face: DOWN });
       expect(sheet.text()).toContain("<870>");
@@ -487,6 +521,27 @@ describe("correct the clock", () => {
       expect(sheet.text()).toContain("<60>");
       sheet.tap("phone-clock-done");
       expect(sheet.sent).toEqual([1140 - 1230]);
+    });
+
+    it.each([[["60", "-60"]], [["10", "-10"]], [["60", "-10", "-10", "-10", "-10", "-10", "-10"]]])("past 0:00 there and back is nothing: %s", (steps) => {
+      const sheet = mount({ elapsed: 1230, face: DOWN });
+      for (const step of steps) {
+        sheet.tap(step);
+        sheet.at({ elapsed: 1230 });
+      }
+      expect(sheet.text()).toContain("<0>");
+      sheet.at({ elapsed: 1234 });
+      sheet.tap("phone-clock-done");
+      expect([sheet.sent, sheet.closed()]).toEqual([[], 1]);
+    });
+
+    it("past 0:00 another scorer's entry takes the minute back: the steps under 0:00 are off, and so is one that would go before it", () => {
+      const sheet = mount({ elapsed: 1235, face: DOWN });
+      sheet.tap("60");
+      expect(sheet.text()).toContain("<60>");
+      sheet.at({ floor: 1230 });
+      expect([sheet.text().includes("<0>"), ...["60", "10", "-10", "-60"].map(sheet.off)]).toEqual([true, true, true, true, true]);
+      expect(sheet.text()).toContain("not before 1230");
     });
 
     it("runs on while it is open, as the board does", () => {

@@ -1055,33 +1055,25 @@ describe("the correction row is a disclosure, and stays out of the way until it 
 // 4. The React shell, which nothing above can execute
 // ---------------------------------------------------------------------------
 //
-// READ THIS BEFORE TRUSTING IT. These four assertions are a SOURCE AUDIT, and
-// a source audit is a mirror: it proves the wiring is written, never that it
-// runs. They are here because the alternative is nothing at all. `PadHostV3`
-// renders seven independently-stateful nested primitives and apps/web vitest is
-// `environment: "node"` with no jsdom, so a `send` that quietly stopped calling
-// `stampFor` would leave every test above green (the exact "inert seam" shape
-// this file's header quotes). Mutation-checked like everything else: deleting
-// the `stampFor` call from `send` reds the first of these.
+// READ THIS BEFORE TRUSTING IT. These assertions are a SOURCE AUDIT, and a
+// source audit is a mirror: it proves the wiring is written, never that it
+// runs.
+//
+// The one that mattered most, that `send` stamps an entry before it goes, is
+// not here any more: clock-stamp-host.test.ts mounts the real host and reads
+// the time in what the server is sent.
 //
 // R6/task C DISCHARGED THE FIRST HALF OF THE OBLIGATION THIS USED TO CARRY.
 // `skins/hockey.tsx` and `skins/icehockey.tsx` declare `clock()`, so the bar is
 // now reachable in the running product and `__tests__/period-pair.test.ts`
 // drives the whole loop — the skin's own clock spec, `reseatClock`, `stampFor`,
 // and the real kernel folding the stamp into `state.asOf` — with no
-// hand-written fixture at either end. What these four still cannot see is the
+// hand-written fixture at either end. What these still cannot see is the
 // React shell around it, and the BROWSER e2e for that is R6/task E's.
 describe("the host's own wiring, audited at the source (a mirror — see the note above)", () => {
   const src = readFileSync(join(process.cwd(), "src/components/v2/scorepad/v3/pad-host.tsx"), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/\/\/.*$/gm, "");
-
-  it("routes THE send through stampFor with the shared floor, so there is exactly one place `at` enters an event", () => {
-    expect(src).toContain("const stamped = stampFor(props.module, type, payload, clock, Date.now(), floor);");
-    expect(src).toContain("void dispatch(type, stamped)");
-    // The old, unstamped call must be gone — not merely joined by a new one.
-    expect(src).not.toContain("void dispatch(type, payload)");
-  });
 
   it("consults the SKIN for the clock spec and reconciles it through reconcileClock", () => {
     expect(src).toContain("props.skin.clock?.(view)");

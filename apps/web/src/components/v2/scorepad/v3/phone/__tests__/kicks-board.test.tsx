@@ -19,7 +19,7 @@ import { KNOCKOUT, numbered, say } from "../../skins/__tests__/_football-phone";
 import { fitClockBoard, fitKicksBoard, kicksRowMin } from "../fit-clock-board";
 import { KICK_REST_MS, KicksBoard } from "../kicks-board";
 import { PhonePad } from "../phone-pad";
-import type { PhoneBoardKey, PhoneKickMark, PhoneKickRow, PhoneKicksBoard } from "../types";
+import type { PhoneBoardKey, PhoneClockBoard, PhoneKickMark, PhoneKickRow, PhoneKicksBoard } from "../types";
 import type { Payload, Spec } from "./_ledger";
 import { lineOf, seenOf } from "./_last-line";
 import { all, classes, keyIn, mount as mountPad, one, pass, plain, takeDown, undo, type Match } from "./_pad-rig";
@@ -652,6 +652,25 @@ describe("a key of the bottom row in the rest", () => {
     expect(told).toEqual([false, true]);
     await pass(1);
     expect(told, "after it").toEqual([false, true, false]);
+  });
+
+  it("rests only with the two keys: on a board that comes in the middle of the rest it works, then and later", async () => {
+    let next = false;
+    const column = (side: "home" | "away") => ({ side, name: side, score: "1", note: null, marks: [], main: null, small: [] });
+    const clock: PhoneClockBoard = { kind: "clock", clock: { face: String, shown: null, words: "Another board", started: true, button: null, atFloor: String }, columns: [column("home"), column("away")] };
+    const pad = await mount({ skin: { ...skin, phoneBoard: (view, t) => ({ ...skin.phoneBoard!(view, t)!, ...(next ? { board: clock } : {}) }) } });
+    await pad.first("home");
+    await pad.key("scored");
+    expect(pad.off("data-key", "rests"), "rig: the rest is on").toBe(true);
+    next = true;
+    pad.server.theirs("football.card", { by: "A", color: "yellow" });
+    await pad.refresh();
+    expect(pad.has("data-key", "scored"), "rig: another board").toBe(false);
+    expect(pad.off("data-key", "rests")).toBe(false);
+    await pass(500);
+    await pad.key("rests");
+    await pass(KICK_REST_MS * 2);
+    expect([pad.off("data-key", "rests"), cards(pad)]).toEqual([false, ["A", "H"]]);
   });
 
   it("a press on it starts no rest", async () => {

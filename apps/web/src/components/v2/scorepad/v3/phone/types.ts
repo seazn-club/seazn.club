@@ -287,7 +287,8 @@ export interface PhoneFollowUp {
   adds?: { label: string; event: TapEvent; asks: boolean };
   /** What is asked after *skip*. Asked again with every answer given there, and with the match, as `phoneFollowUp` is. Absent, or null: the entry goes. */
   afterSkip?: (payload: Record<string, unknown>, view: PadHostView) => PhoneFollowUp | null;
-  /** The first question about an entry does not open by itself, only from *Add detail*. The entry waits for it as for a panel. */
+  /** The first question about an entry does not open by itself, only from *Add detail*. The entry waits for it as for a panel. With another device in the
+   *  match it goes at once, and *Add detail* is there for as long as it is the last entry: the answers are corrections. */
   opens?: "asked";
 }
 

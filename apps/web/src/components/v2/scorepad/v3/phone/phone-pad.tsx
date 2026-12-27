@@ -86,7 +86,7 @@ export interface PhonePadProps {
   detail: ReactNode | null;
   /** The question that opened by itself after an entry. `onClose` leaves it: nothing is answered, and nothing is sent. */
   followUp: { spec: PhoneFollowUp; onAnswer: (answer: PhoneAnswer) => void; onStep: (value: number) => void; onAdd: () => void; onSkip: () => void; onClose: () => void } | null;
-  /** Opens that question again for the held tap, in place of `detail`. Null when there is none. */
+  /** Opens that question again, in place of `detail`: for the held tap, or for one that was sent at once and is still the last. Null when there is none. */
   onAsk: (() => void) | null;
   activity: (onAmend: (eventId: string) => void) => ReactNode;
   /** The question a key opened that had no answer when the scorer left the pad, by its id, and how the pad says which that would be. */
@@ -274,9 +274,11 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return slots.length > 0 && slots.length === question.slots.length ? { question, slots, pool: context.pool } : null;
   };
   /** The held tap can still take its detail, from the question about it or from its dock. */
-  const canAddDetail = held !== null && (props.detail !== null || props.onAsk !== null || props.followUp !== null);
+  const heldTakesDetail = held !== null && (props.detail !== null || props.onAsk !== null || props.followUp !== null);
+  /** One that was sent can too, for as long as its question can be opened (`onAsk`). */
+  const canAddDetail = heldTakesDetail || props.onAsk !== null;
   /** The question the skin asks. A tap still held here can take its detail first. */
-  const asked = spec === null || spec.question === null || canAddDetail ? null : answerable(spec.question);
+  const asked = spec === null || spec.question === null || heldTakesDetail ? null : answerable(spec.question);
   const extraActions = (spec?.extraActions ?? []).filter((extra) => !("question" in extra) || answerable(extra.question) !== null);
   const moreKeys = (spec?.more ?? []).filter((key) => !isGone(key));
   const canCorrect = clockFace !== null && props.clock !== null && clockFace.started && clockFace.button !== null;
@@ -665,7 +667,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
                 {spec?.last ?? props.last}
               </p>
               {canAddDetail && (
-                <button type="button" data-role="phone-add-detail" onClick={props.onAsk ?? (() => setDetailFor(held.id))} className={`min-h-11 shrink-0 rounded-lg ${framed ? "min-w-min max-w-13 px-0" : "max-w-24 px-1"} font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press`}>
+                <button type="button" data-role="phone-add-detail" onClick={props.onAsk ?? (() => setDetailFor(held?.id ?? null))} className={`min-h-11 shrink-0 rounded-lg ${framed ? "min-w-min max-w-13 px-0" : "max-w-24 px-1"} font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press`}>
                   {t("pad.phone.addDetail")}
                 </button>
               )}

@@ -2181,6 +2181,8 @@ interface HeldTap {
   late?: true;
 }
 
+type Tap = Pick<HeldTap, "id" | "eventType" | "tapped" | "payload">;
+
 /** The entry the phone pad's question is open about (`SkinDefV3.phoneFollowUp`). Not a `HeldTap`: the question outlives the hold. */
 interface Asking {
   id: string;
@@ -2343,6 +2345,8 @@ export function PadHostV3(props: PadHostV3Props) {
   const [phase, setPhase] = useState<PadPhase>("live");
   const [held, setHeld] = useState<HeldTap | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
+  /** The last entry that was sent at once and whose question did not open by itself. *Add detail* opens it for as long as the entry is the last. */
+  const [unasked, setUnasked] = useState<Tap | null>(null);
   /** The entry last taken back with a void of its own. */
   const undoneRef = useRef<string | null>(null);
   const [choosing, setChoosing] = useState<PendingChoice | null>(null);
@@ -2722,12 +2726,14 @@ export function PadHostV3(props: PadHostV3Props) {
   /** Every entry this scorer recorded, with those from before a reload. With no phone pad, the pipeline's own set as it is. */
   const ownEntries = useOwnEntries(phone !== undefined ? ownEntriesKey(props.fixtureId, props.identity) : null, pipeline.events, pipeline.ownEventIds);
   const othersHere = phoneAsks && othersHaveWritten(pipeline.events, ownEntries);
-  /** For an entry with a question about it, and for each answer. Another device's next entry can carry a later time than this one, and the server then
-   *  refuses this one: so it does not wait for the answers, which are corrections once it is sent. An entry with a dock waits as ever, on the phone as on
-   *  the wide pad: a dock can only change what is on hold. */
+  /** For an entry the phone has a question about, or records without one (`quiet`), and for each answer. Another device's next entry can carry a later
+   *  time than this one, and the server then refuses this one: so it does not wait for the answers, which are corrections once it is sent. An entry with
+   *  only a dock waits as ever, on the phone as on the wide pad: a dock can only change what is on hold. True: it was sent. */
   const sendUnlessAlone = useCallback(
-    (heldId: string, payload: unknown): void => {
-      if (othersHere && hasTime(payload)) void releaseHeld(pipeline.queueStore, heldId);
+    (heldId: string, payload: unknown): boolean => {
+      const sent = othersHere && hasTime(payload);
+      if (sent) void releaseHeld(pipeline.queueStore, heldId);
+      return sent;
     },
     [othersHere, pipeline.queueStore],
   );
@@ -2761,9 +2767,10 @@ export function PadHostV3(props: PadHostV3Props) {
         return;
       }
       const entry = await heldSubmit(type, payload);
-      if (question === null || question.opens === "asked" || entry === null) return;
-      setAsking({ id: entry.heldId, eventType: type, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
-      sendUnlessAlone(entry.heldId, tap);
+      if (entry === null || (question === null && !quiet)) return;
+      const opens = question !== null && question.opens !== "asked";
+      if (opens) setAsking({ id: entry.heldId, eventType: type, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
+      if (sendUnlessAlone(entry.heldId, tap) && !opens) setUnasked({ id: entry.heldId, eventType: type, tapped: tap, payload: tap });
     },
     [heldSubmit, props.skin, asksFirst, asksAbout, sendUnlessAlone, view, pipeline, padEvents, phoneAsks, heldId],
   );
@@ -3204,6 +3211,7 @@ export function PadHostV3(props: PadHostV3Props) {
   const go = (about: Asking, was: string = about.id) => {
     const next = questionAbout(about);
     setAsking((open) => (open?.id !== was ? open : next === null ? null : { ...about, writing: null, behind: undefined }));
+    setUnasked((entry) => (entry?.id === was ? about : entry));
     if (next === null) void dockStore.releaseHeld(about.id);
   };
   /** On hold an answer changes the entry, and starts the hold again. False: the hold is over. */
@@ -3267,6 +3275,7 @@ export function PadHostV3(props: PadHostV3Props) {
       .then((corrected) => {
         if (corrected === null) return its((open) => ({ ...open, writing: null }));
         its(() => ({ ...about, id: corrected.heldId, writing: null, behind: undefined }));
+        setUnasked((entry) => (entry?.id === about.id ? { ...about, id: corrected.heldId } : entry));
         if (stays) void dockStore.releaseHeld(corrected.heldId);
       })
       .catch(answerLost);
@@ -3311,8 +3320,8 @@ export function PadHostV3(props: PadHostV3Props) {
     closeFollowUp();
     send(adds.event.type, adds.event.payload, { quiet: !adds.asks });
   };
-  /** Opens the question about an entry on hold. Null: there is none about it. */
-  const asker = ({ id, eventType, tapped, payload }: Pick<HeldTap, "id" | "eventType" | "tapped" | "payload">): (() => void) | null => {
+  /** Opens the question about an entry. Null: there is none about it. */
+  const asker = ({ id, eventType, tapped, payload }: Tap): (() => void) | null => {
     const about: Asking = { id, eventType, ask: asksAbout(eventType), tapped: (tapped ?? {}) as Record<string, unknown>, payload: (payload ?? {}) as Record<string, unknown>, writing: null };
     return questionAbout(about) === null ? null : () => setAsking(about);
   };
@@ -3827,7 +3836,7 @@ export function PadHostV3(props: PadHostV3Props) {
           held={held}
           detail={dockSpec === null ? null : detailBody}
           followUp={followUp === null ? null : { spec: followUp, onAnswer: answerFollowUp, onStep: stepFollowUp, onAdd: addFromFollowUp, onSkip: skipFollowUp, onClose: closeFollowUp }}
-          onAsk={held === null || asking !== null ? null : asker(held)}
+          onAsk={asking !== null ? null : held !== null ? asker(held) : unasked !== null && lateAnswerTarget(unasked.id, activityEvents, pipeline.serverIds) !== null ? asker(unasked) : null}
           unanswered={unanswered}
           onUnanswered={setUnanswered}
           activity={(onAmend) => activityPanel(false, onAmend, false)}
