@@ -19,6 +19,7 @@ Success is that organiser going on to create a club.
 | S3 | No sign-up to stream (approach A). |
 | S4 | One stream runs for at most **1 hour**. |
 | S5 | At most **3 streams per quick match**, counted by the quick match's id. |
+| S6 | The button reads **Live Stream** and carries a **Beta** tag on its top-right corner. |
 
 ## 3. Goals, non-goals, anti-goals
 
@@ -46,7 +47,7 @@ bounds our cost, not S5.
 
 ## 5. The flow
 
-1. The quick match page shows **Stream this match** under the match up next, with "Free trial · 3 streams left · up to 1 hour each".
+1. The quick match page shows **Live Stream** (tagged Beta, S6) under the match up next, with "Free trial · 3 streams left · up to 1 hour each".
 2. The tap opens a sheet:
    - On an **Android phone**: "Open in the Seazn app", with the Play Store link as the fallback.
    - On **any other device**: a QR to scan from the Seazn app on an Android phone.
@@ -66,7 +67,7 @@ bounds our cost, not S5.
  Up next · match 2 of 3
  Ravi v Sam
  [ Score this match ]
- [ Stream this match ]  Free trial · 2 streams left · up to 1 hour each
+ [ Live Stream    Beta ]  Free trial · 2 streams left · up to 1 hour each
 ```
 
 **Android only.** The capture app has only a Play Store listing in the product and help pages today, so an organiser with
