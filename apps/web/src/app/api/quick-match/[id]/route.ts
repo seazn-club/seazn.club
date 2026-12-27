@@ -17,8 +17,10 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { handler, HttpError } from "@/lib/http";
+import { baseUrl } from "@/lib/oauth";
 import { QUICK_MATCH_ERRORS } from "@/lib/quick-match-constants";
 import { deleteSavedQuickMatch, renameSavedQuickMatch } from "@/server/usecases/quick-match-owner";
+import { defaultDeps } from "@/server/usecases/stream-sessions";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -37,7 +39,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   });
 }
 
-export async function DELETE(_req: Request, { params }: Ctx) {
+export async function DELETE(req: Request, { params }: Ctx) {
   return handler(async () => {
     const session = await getCurrentSession();
     if (!session) throw new HttpError(401, "Sign in to delete a quick match.", QUICK_MATCH_ERRORS.SIGNED_OUT);
@@ -45,7 +47,7 @@ export async function DELETE(_req: Request, { params }: Ctx) {
       throw new HttpError(403, "A staff view cannot delete this person's quick match.", QUICK_MATCH_ERRORS.DELETE_IMPERSONATED);
     }
     const { id } = await params;
-    await deleteSavedQuickMatch(session.user.id, id);
+    await deleteSavedQuickMatch(session.user.id, id, defaultDeps(baseUrl(req)));
     return new NextResponse(null, { status: 204 });
   });
 }

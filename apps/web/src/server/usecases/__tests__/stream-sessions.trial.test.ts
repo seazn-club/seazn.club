@@ -7,8 +7,8 @@
 // recording minutes left for clubs, 0 credits. A club's 180 minutes and 1 credit are the rules it had before. Never read from
 // the module under test.
 //
-// Every quick match shares ONE organisation, so a stream left running by one test takes a place from the next: `afterEach`
-// ends whatever this file started.
+// Every quick match shares ONE organisation, so a stream left running by one test takes a place from the next, in this file or in
+// another: every test takes its turn (_guest-stream-rig.ts), and `afterEach` ends whatever this file started, a club's too.
 //
 // ONE SPORT, on purpose (TEST-STRATEGY rule 6): the start path never reads a sport rule; every quick match here is badminton.
 import { randomBytes, randomUUID } from "node:crypto";
@@ -33,6 +33,7 @@ import {
 } from "../stream-sessions";
 import { trialUse } from "../stream-sessions/trial";
 import { phoneId } from "./_capture-rig";
+import { takeGuestStreamTurn } from "./_guest-stream-rig";
 import { seedOrg, startedDivisionWithFixture } from "./_rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -58,10 +59,8 @@ beforeAll(async () => {
     select id from org_stream_targets where org_id = ${SYSTEM_ORG} and kind = 'seazn' and archived_at is null`;
   if (!seazn) throw new Error("the quick match system org has no Seazn destination (V541)");
   trialTarget = seazn.id;
-  // A run killed before its `afterEach` leaves guest streams active, and each one holds a place on the whole site.
-  await sql`update fixture_stream_sessions set state = 'failed', ended_at = now()
-             where org_id = ${SYSTEM_ORG} and state in ${sql([...ACTIVE_STATES])} and created_at < now() - interval '10 minutes'`;
 });
+takeGuestStreamTurn();
 beforeEach(() => {
   vi.stubEnv("SEAZN_HOSTED_LIVE", "true");
   vi.stubEnv("SEAZN_VIDEO_ORIGINS", "seazn.club");
@@ -362,5 +361,19 @@ describe.skipIf(!HAS_DB)("the free trial — what it leaves for clubs", () => {
     } finally {
       await sql`update org_stream_targets set archived_at = now() where id = ${targetId}`;
     }
+  });
+
+  it("a trial start that is not the phone's own picture is refused before anything is made: a composed one runs a paid server", async () => {
+    vi.stubEnv("RELAY_IMAGE", "registry.fly.io/seazn-relay:trial");   // the deployment could run one: the refusal is the trial's own
+    const r = relay();
+    const qm = await quickMatch();
+    await pairPresentPhone(qm.matches[0]!, { at: r.deps.now() });
+    const asked = vi.spyOn(r.ingest, "storageUsage");
+    const composed = createSession(systemAuth(), qm.matches[0]!, { mode: "composed", targetId: trialTarget }, r.deps);
+    expect(await refusalOf(composed)).toMatchObject({ status: 503, code: "composed_unavailable", message: expect.stringMatching(/quick match/) });
+    expect(asked, "nothing asked of the relay").not.toHaveBeenCalled();
+    expect((r.deps.drivers.runner as FakeRunner).created, "no server").toEqual([]);
+    expect(await sessionsOn(qm.matches[0]!), "no session").toBe(0);
+    expect(await row(await goLive(r, qm.matches[0]!)), "the phone's own picture starts").toMatchObject({ max_duration_minutes: 60 });
   });
 });

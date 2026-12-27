@@ -240,6 +240,10 @@ export const routes = {
   quickMatchTv: (token: string) => `/q/${token}/tv`,
   quickMatchTvLink: (token: string, linkId: string) => `/q/${token}/tv/${linkId}`,
   quickMatchTvRegenerate: (token: string, linkId: string) => `/q/${token}/tv/${linkId}/regenerate`,
+  /** A quick match home's streaming doors (quick match streaming, Task 2): GET reads the state (`?fixture=<id>` names the match whose phone
+   *  is asked about); the island appends `/<fixtureId>/code`, `/start`, `/stop` (POST) and `/video` (GET). The home token rides the path,
+   *  never a query string, under the same scrubbed `/q/` root. */
+  quickMatchStream: (token: string) => `/q/${token}/stream`,
   /** The quick match setup screen, `/<lang>/play` (plan 2 Task 4). Only the locale-PREFIXED path resolves (proxy.ts rewrites
    *  an unprefixed marketing path only when it is listed). A value that names no shipped locale builds the default's page,
    *  so this never builds a root path (`/join/play`) out of whatever it was handed. */

@@ -137,6 +137,13 @@ export async function seaznReplayPartNos(fixtureId: string, now: Date): Promise<
   return (await listedParts(fixtureId, null, now)).map((p) => p.partNo);
 }
 
+/** The same for the ORGANISER's read: this organisation's fixture, whatever its competition's visibility (a quick match is private, so
+ *  the public read lists none of its replay host's copies). */
+export async function seaznReplayPartNosForOrg(orgId: string, fixtureId: string, now: Date): Promise<number[]> {
+  if (!UUID.test(fixtureId) || !UUID.test(orgId)) return [];
+  return (await listedParts(fixtureId, orgId, now)).map((p) => p.partNo);
+}
+
 /** Review m2: when the replay host last failed to build, logged. A host that cannot be built fails on EVERY viewer read, so it is
  *  logged once per failure window per process (client-ip.ts's throttle; the window is the mint's own, SEAZN_TOKEN_FAILURE_CACHE_SECONDS),
  *  never once per read. */

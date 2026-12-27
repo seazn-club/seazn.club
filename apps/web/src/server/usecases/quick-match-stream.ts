@@ -1,0 +1,195 @@
+import "server-only";
+// Quick match streaming, Task 2 (spec docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md): what a guest holding a quick
+// match link may do with its free streams: show the code a phone scans, go live, stop, read the state, watch.
+//
+// WHO MAY DO WHAT. The guest has no session: the credential is the home token (`/q/<token>`), resolved by the caller into the row these
+// functions take. The stream usecases ask for an organiser, so they are driven as the quick match system user (`systemAuth`). Every quick
+// match lives in that ONE organisation, so neither they nor RLS can tell one guest from another. `ownFixture` can: it runs FIRST in every
+// function that takes a match, before any read, mint or provider call. Another quick match's match, a club's and an id that is no match at
+// all are the same 404.
+//
+// THE LIMITS are not here. Three streams a quick match, one at a time, three on the whole site, the recording minutes left for clubs, and
+// Seazn's own hosting of the phone's own picture are asked inside the one start path (stream-sessions/trial.ts), which the phone's own
+// start takes too. This module only says how many are left.
+//
+// WHAT A GUEST IS TOLD. The stream usecases answer an organiser: their refusals name the plan, the credits, the free minutes, and an
+// unexpected error's own message would reach the page. `guestSafe` turns all of that into the seven codes the page words, or one plain
+// `stream_unavailable`; the answers are fields named one by one. The inside goes on the log (ids and codes) and on the error's `cause`,
+// which `handler` reports for a fault. No token, stream code or signed address is ever logged or put in a message.
+//
+// RATE LIMIT. Code, Go live and Stop share one bucket per quick match, spent after the match is known to be the guest's own, so a guess at
+// someone else's match costs nobody anything. Its 429 passes through as it is, with its `Retry-After`.
+import { sql } from "@/lib/db";
+import { captureQrV2Text } from "@/lib/capture-qr";
+import { HttpError } from "@/lib/errors";
+import { systemAuth } from "@/lib/quick-match-auth";
+import { QUICK_MATCH_STREAM_MAX, QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
+import { DEVICE_LINK_MINT_LIMIT, rateLimit } from "@/lib/rate-limit";
+import { assertUuid } from "@/server/api-v1/auth";
+import type { PublicFixtureVideo, StreamSessionState } from "@/server/api-v1/schemas";
+import { log } from "@/server/logger";
+import { isTerminal } from "@/server/relay/domain/session";
+import { seaznOfferable } from "@/server/relay/seazn-offerable";
+import { seaznFixtureVideoForOrg, seaznReplayPartNosForOrg } from "@/server/video/seazn-video";
+import { touchQuickMatchActivityForFixture } from "./quick-match-activity";
+import type { QuickMatchRow } from "./quick-match-row";
+import { ensureStreamCode, startModeFor } from "./stream-codes";
+import { streamPhone } from "./stream-phone";
+import { ACTIVE_STATES, type SessionDeps, createSession, currentSession, stopSession } from "./stream-sessions";
+import { TRIAL_BUSY, TRIAL_USED, trialUse } from "./stream-sessions/trial";
+import { seaznOfferOf } from "./stream-targets";
+
+/** What the home's streaming card reads. Exactly these fields: nothing of the organisation's balance, destination or code. */
+export interface GuestStream {
+  /** Seazn hosting is on for this deployment and for the quick matches' organisation. */
+  available: boolean;
+  /** Free streams left, 0 to 3. One that is starting holds its place, and gives it back if it never goes live. */
+  left: number;
+  /** The stream running now, whichever match it is on. */
+  active: { fixtureId: string; sessionId: string; state: StreamSessionState; endsAt: string | null } | null;
+  /** The phone of the match asked about; with none asked about, the streaming match's. */
+  phone: { standing: "none" | "ready" | "silent"; model: string | null; battery: number | null };
+  /** The streamed match with something to play, newest first. */
+  videoFixtureId: string | null;
+}
+
+/** The match `fixtureId` belongs to THIS quick match, or 404. The only wall between two guests: every function asks it first. */
+async function ownFixture(qm: QuickMatchRow, fixtureId: string): Promise<void> {
+  assertUuid(fixtureId, "fixture");
+  const [own] = await sql`
+    select 1 from fixtures f join divisions d on d.id = f.division_id
+     where f.id = ${fixtureId} and d.competition_id = ${qm.competitionId}`;
+  if (!own) throw new HttpError(404, "fixture not found");
+}
+
+/** One tap: the match is the guest's own, then the quick match's bucket. */
+async function ownTap(qm: QuickMatchRow, fixtureId: string): Promise<void> {
+  await ownFixture(qm, fixtureId);
+  await rateLimit(`qm-stream:${qm.id}`, DEVICE_LINK_MINT_LIMIT);
+}
+
+/** The refusals the page tells apart, each worded for a guest. Any other is `stream_unavailable`. */
+const TOLD: Readonly<Record<string, string>> = {
+  [TRIAL_USED]: "this quick match has used all its free streams",
+  [TRIAL_BUSY]: "another match of this quick match is streaming",
+  courts_at_once: "every free stream on Seazn is in use right now",
+  storage_exhausted: "there is no room for a new free stream right now",
+  phone_not_paired: "no phone is connected to this match",
+  phone_not_responding: "the phone connected to this match is not answering",
+  active_session: "this match is already streaming",
+};
+
+/** Run what an organiser would ask, and answer a guest. */
+async function guestSafe<T>(qm: QuickMatchRow, fixtureId: string | null, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    const { status, code } = err instanceof HttpError ? err : { status: 500, code: undefined };
+    if (status === 404) throw new HttpError(404, "not found");
+    log.warn({ quickMatchId: qm.id, fixtureId, status, code }, "quick match stream: refused");
+    // `Object.hasOwn`: a code is a string from elsewhere, and `constructor` is on every object.
+    if (code !== undefined && Object.hasOwn(TOLD, code)) throw new HttpError(409, TOLD[code]!, code);
+    const plain = new HttpError(status >= 500 ? 503 : 409, "streaming is not available right now", "stream_unavailable");
+    plain.cause = err;
+    throw plain;
+  }
+}
+
+/** The text a phone scans to become this match's camera: its stream code, made now if it has none. Idempotent. */
+export async function showGuestStreamCode(qm: QuickMatchRow, fixtureId: string): Promise<{ text: string }> {
+  await ownTap(qm, fixtureId);
+  return guestSafe(qm, fixtureId, async () => ({ text: captureQrV2Text((await ensureStreamCode(systemAuth(), fixtureId)).qr) }));
+}
+
+/** Go live on the match's phone, to Seazn, and keep the quick match for another week. */
+export async function startGuestStream(qm: QuickMatchRow, fixtureId: string, deps: SessionDeps): Promise<{ sessionId: string }> {
+  await ownTap(qm, fixtureId);
+  const { sessionId } = await guestSafe(qm, fixtureId, async () => {
+    const [target] = await sql<{ id: string }[]>`
+      select id from org_stream_targets where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and kind = 'seazn' and archived_at is null`;
+    if (!target) throw new Error("the quick matches' organisation has no Seazn destination");
+    return createSession(systemAuth(), fixtureId, { mode: startModeFor(), targetId: target.id }, deps);
+  });
+  // The stream is running: a touch that fails must not answer an error the guest would retry into `active_session`.
+  await touchQuickMatchActivityForFixture(fixtureId, deps.now()).catch((err: unknown) =>
+    log.error({ err, quickMatchId: qm.id, fixtureId }, "quick match stream: the expiry was not moved; the stream is running"));
+  return { sessionId };
+}
+
+/** End the match's stream. Idempotent; a stream of any other match is a 404. */
+export async function stopGuestStream(qm: QuickMatchRow, fixtureId: string, sessionId: string, deps: SessionDeps): Promise<void> {
+  await ownTap(qm, fixtureId);
+  assertUuid(sessionId, "stream");
+  await guestSafe(qm, fixtureId, () => stopSession(systemAuth(), fixtureId, sessionId, deps));
+}
+
+/** The match's live or replay, as the player reads it (signed addresses included: they go nowhere else). */
+export async function guestFixtureVideo(qm: QuickMatchRow, fixtureId: string, now: Date): Promise<PublicFixtureVideo> {
+  await ownFixture(qm, fixtureId);
+  return guestSafe(qm, fixtureId, () => seaznFixtureVideoForOrg(QUICK_MATCH_SYSTEM_ORG_ID, fixtureId, now));
+}
+
+/** The streaming card's state. The page's poll is also what moves the stream along: reading an active one is its tick. */
+export async function readGuestStream(qm: QuickMatchRow, fixtureId: string | null, deps: SessionDeps): Promise<GuestStream> {
+  if (fixtureId !== null) await ownFixture(qm, fixtureId);
+  return guestSafe(qm, fixtureId, async () => {
+    const available = seaznOfferable() && (await seaznOfferOf(QUICK_MATCH_SYSTEM_ORG_ID)).offered;
+    const active = await activeOf(qm, deps);
+    const { used } = await trialUse(sql, qm.competitionId);   // after the tick, which may have just ended one
+    return {
+      available,
+      left: Math.max(0, QUICK_MATCH_STREAM_MAX - used),
+      active,
+      phone: await phoneOf(fixtureId ?? active?.fixtureId ?? null, deps),
+      videoFixtureId: await playableFixture(qm, deps.now()),
+    };
+  });
+}
+
+/** The quick match's running stream, ticked. Null once the tick ended it, and for one whose match was deleted: with no match to name,
+ *  the page can neither show nor stop it (it still counts, and ends by its own clock). */
+async function activeOf(qm: QuickMatchRow, deps: SessionDeps): Promise<GuestStream["active"]> {
+  const running = (await trialUse(sql, qm.competitionId)).active;
+  if (running === null || running.fixtureId === null) return null;
+  await currentSession(systemAuth(), running.fixtureId, deps);
+  const [s] = await sql<{ state: StreamSessionState; started_at: Date | null; max_duration_minutes: number }[]>`
+    select state, started_at, max_duration_minutes from fixture_stream_sessions where id = ${running.sessionId}`;
+  if (!s || isTerminal(s.state)) return null;
+  const endsAt = s.started_at === null ? null : new Date(new Date(s.started_at).getTime() + s.max_duration_minutes * 60_000).toISOString();
+  return { fixtureId: running.fixtureId, sessionId: running.sessionId, state: s.state, endsAt };
+}
+
+async function phoneOf(fixtureId: string | null, deps: SessionDeps): Promise<GuestStream["phone"]> {
+  const phone = fixtureId === null ? null : (await streamPhone(systemAuth(), fixtureId, deps)).phone;
+  if (phone === null) return { standing: "none", model: null, battery: null };
+  // A silent phone's last battery is old news.
+  if (phone.silent) return { standing: "silent", model: phone.model, battery: null };
+  return { standing: "ready", model: phone.model, battery: phone.beat.battery?.percent ?? null };
+}
+
+/** The match whose stream went live last and still has something to play: it is live, or a recording of it is ready. */
+async function playableFixture(qm: QuickMatchRow, now: Date): Promise<string | null> {
+  const streamed = await sql<{ fixture_id: string; live: boolean }[]>`
+    select fixture_id, bool_or(state = 'live') as live
+      from fixture_stream_sessions
+     where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${qm.competitionId}
+       and fixture_id is not null and started_at is not null
+     group by fixture_id order by max(started_at) desc`;
+  for (const f of streamed) {
+    if (f.live || (await seaznReplayPartNosForOrg(QUICK_MATCH_SYSTEM_ORG_ID, f.fixture_id, now)).length > 0) return f.fixture_id;
+  }
+  return null;
+}
+
+/** End every stream of the quick match, before it is deleted: a stream loses its match with the delete, and `stopSession` can no longer
+ *  find it. A stop that fails is logged and holds nothing back: the stream ends by its own clock. */
+export async function stopQuickMatchStreams(competitionId: string, deps: SessionDeps): Promise<void> {
+  const running = await sql<{ id: string; fixture_id: string }[]>`
+    select id, fixture_id from fixture_stream_sessions
+     where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${competitionId}
+       and fixture_id is not null and state in ${sql([...ACTIVE_STATES])}`;
+  for (const s of running) {
+    await stopSession(systemAuth(), s.fixture_id, s.id, deps).catch((err: unknown) =>
+      log.error({ err, competitionId, sessionId: s.id }, "quick match stream: a stream was not stopped before its quick match was deleted"));
+  }
+}

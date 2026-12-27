@@ -50,7 +50,7 @@ import { targetHolderFor, tearDownPriorMachines, releasePriorOutputs, targetInUs
 import { refuse, unreadableRefusal, refuseUnreadableTarget, pooledKeyRefusal, seaznUnavailable, seaznVideoUnconfigured, isSerializationFailure, refuseRaceLoss } from "./refusals";
 import { provisionSession } from "./provision";
 import { countCourtSessions, courtsAtOnceMax } from "./courts";
-import { assertTrialStart, isTrialOrg, trialDestinationRefused } from "./trial";
+import { assertTrialStart, isTrialOrg, trialDestinationRefused, trialModeRefused } from "./trial";
 import { endOtherCourtSessions } from "../court-stream-sessions";
 
 /** T11 (TEST-STRATEGY rule 4): the destination's source decides whether a broadcast was prepared, so a mismatch at the insert is
@@ -321,6 +321,7 @@ export async function startBroadcast(
   }
   // The trial is Seazn's own hosting and nothing else. A target this org cannot start on has no kind, and stays `admit`'s 404.
   if (trial && target.kind !== null && !seazn) throw trialDestinationRefused();
+  if (trial && body.mode !== "passthrough") throw trialModeRefused();
   // R2001: a composed start on a deployment with no compositor runner is refused HERE — admission's FIRST gate, asked
   // alone (`admitMode`) because nothing later on the ladder can change its answer. No session row, input, credit or
   // runner is created: it comes before the expiry, the destination teardown, the monthly grant, the storage read, the

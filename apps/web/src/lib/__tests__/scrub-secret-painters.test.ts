@@ -621,7 +621,7 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
     // its two answers to a tie at the knockout's cut, `/q/<token>/cut/toss` and `/q/<token>/cut/pick` (plan 5 Task 1); tv: a hall TV
     // screen, `/tv/<code>` (hall TV court screens, Task 7), whose code opens a live scoring link while the court's switch is on;
     // quickMatchTv, quickMatchTvLink and quickMatchTvRegenerate: a quick match's "Show on a TV" doors, `/q/<token>/tv` and the link
-    // by id beneath it (Task 10).
+    // by id beneath it (Task 10); quickMatchStream: its streaming doors, `/q/<token>/stream` (quick match streaming, Task 2).
     expect(secretBuilderNames().sort()).toEqual([
       "checkin",
       "claim",
@@ -634,6 +634,7 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
       "quickMatchSaveConfirm",
       "quickMatchScore",
       "quickMatchSkip",
+      "quickMatchStream",
       "quickMatchTv",
       "quickMatchTvLink",
       "quickMatchTvRegenerate",

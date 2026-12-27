@@ -45,3 +45,8 @@ export async function assertTrialStart(tx: Tx, a: { competitionId: string; fixtu
 /** A trial streams to Seazn only: any other destination is refused with the code the phone and the automatic start already map. */
 export const trialDestinationRefused = (): HttpError =>
   new HttpError(422, "a quick match streams to Seazn only", DESTINATION_NOT_ALLOWED);
+
+/** A trial sends the phone's own picture: a composed one runs a paid server for a stream that costs no credit. Refused with the code a
+ *  deployment that cannot compose answers, which the phone and the automatic start already map. */
+export const trialModeRefused = (): HttpError =>
+  new HttpError(503, "a quick match streams the phone's own picture only", "composed_unavailable");

@@ -23,6 +23,8 @@ import { CreateQuickMatch } from "@/server/api-v1/schemas";
 import { hardDeleteQuickMatchCompetition } from "./quick-match-delete";
 import { quickMatchStageCount, type QuickMatchFormat } from "./quick-match-preview";
 import { announceQuickMatchDeleted, deletedFactsSql, type QuickMatchDeletedFacts } from "./quick-match-deleted-event";
+import { stopQuickMatchStreams } from "./quick-match-stream";
+import type { SessionDeps } from "./stream-sessions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -64,17 +66,21 @@ export async function renameSavedQuickMatch(userId: string, quickMatchId: string
   });
 }
 
-/** Delete, for everyone, the quick match `quickMatchId` that `userId` saved: the hard delete, its saver read again under the row's
- *  lock. 404 NOT_IN_ACCOUNT when this person does not hold it (a second delete included). */
-export async function deleteSavedQuickMatch(userId: string, quickMatchId: string): Promise<void> {
+/** Delete, for everyone, the quick match `quickMatchId` that `userId` saved: its running stream is stopped (quick match streaming, Task
+ *  2: a stream loses its match with the delete, and nobody could stop it after), then the hard delete, its saver read again under the
+ *  row's lock. 404 NOT_IN_ACCOUNT when this person does not hold it (a second delete included). */
+export async function deleteSavedQuickMatch(userId: string, quickMatchId: string, deps: SessionDeps): Promise<void> {
   if (!UUID.test(quickMatchId)) throw notInAccount();
-  // Which competition the id names, whoever holds it: the saver is checked once, by the delete's own guard, under the lock.
+  // Which competition the id names. The saver is asked here, before the stream is stopped (nobody else may stop it), and again by the
+  // delete's own guard, under the lock.
   // With what `quick_match_deleted` carries, read before the delete removes it: the row's OWN id (the uuid as stored, never the
   // caller's spelling of it, which may differ in case), its sport and its kind.
   const [row] = await sql<({ id: string; competition_id: string } & QuickMatchDeletedFacts)[]>`
     select q.id, q.competition_id, ${deletedFactsSql()}
-      from quick_matches q where q.id = ${quickMatchId} and q.org_id = ${QUICK_MATCH_SYSTEM_ORG_ID}`;
+      from quick_matches q
+     where q.id = ${quickMatchId} and q.org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and q.saved_by_user_id = ${userId}`;
   if (!row) throw notInAccount();
+  await stopQuickMatchStreams(row.competition_id, deps);
   const { deleted } = await hardDeleteQuickMatchCompetition(row.competition_id, { savedBy: userId });
   if (!deleted) throw notInAccount();
   announceQuickMatchDeleted("saver", row.id, row, userId);
