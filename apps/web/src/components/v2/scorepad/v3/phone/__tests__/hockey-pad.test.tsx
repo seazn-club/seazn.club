@@ -84,6 +84,70 @@ type Pad = Awaited<ReturnType<typeof mount>>;
 const clockAt = (period: string, elapsed: number, running: boolean): Spec => ["hockey.clock", { running, at: { period, elapsed } }];
 const cardOf = (side: "home" | "away", shirt: number, classKey: string, elapsed: number): Spec => ["hockey.suspension.start", { by: side === "home" ? "H" : "A", class: classKey, person: no(side, shirt), at: { period: "Q1", elapsed } }];
 
+describe("More while it is open", () => {
+  // At 1:00: the greens end at 2:20 and 2:40, the yellow at 5:45.
+  const RUNNING: Spec[] = [["core.start"], clockAt("Q1", 0, true), cardOf("home", 7, "green", 20), cardOf("home", 9, "green", 40), cardOf("away", 5, "yellow", 45), clockAt("Q1", 60, true)];
+  const ASKED = ["stroke-home", "stroke-away", "shot-home", "shot-away", "swap-home", "swap-away"];
+  const [SEVEN, NINE, FIVE] = ["end-home-green-6", "end-home-green-8", "end-away-yellow-4"] as const;
+  const rowText = (pad: Pad, id: string) => plain(one(pad.html(), "data-more", id).inside.replace(/<span class="sr-only">[^<]*<\/span>/g, ""));
+  const openMore = async (pad: Pad) => {
+    await pad.key("more");
+    await pass(400);
+    expect(pad.sheet()).toBe("More actions");
+  };
+
+  it("a card whose time runs out keeps its row, switched off, so the next one is where it was; closed and opened again the row is gone", async () => {
+    const pad = await mount({ opened: RUNNING });
+    await openMore(pad);
+    const rows = [...ASKED, SEVEN, NINE, FIVE, "clock"];
+    expect(pad.more().rows).toEqual(rows);
+    expect(rowText(pad, SEVEN)).toBe("End a card early Green card, #7 Alves, Westbrook");
+    await pass(80_000);
+    expect(pad.offNow(), "rig: his two minutes are over").toEqual(["#9 0:20", "#5 3:25"]);
+    expect([pad.more().rows, rowText(pad, SEVEN)]).toEqual([rows, "End a card early Green card, #7 Alves, Westbrook"]);
+    expect([SEVEN, NINE, FIVE].map((id) => pad.off("data-more", id))).toEqual([true, false, false]);
+    await pad.tap("data-more", SEVEN);
+    expect([pad.sheet(), pad.fromHost().held], "a tap on it does nothing").toEqual(["More actions", null]);
+
+    await pad.outside();
+    await openMore(pad);
+    expect(pad.more().rows).toEqual([...ASKED, NINE, FIVE, "clock"]);
+    await pad.tap("data-more", NINE);
+    await pass(HOLD_MS * 2);
+    expect(pad.server.standing()).toEqual([{ type: "hockey.suspension.end", payload: expect.objectContaining({ by: "H", class: "green", person: no("home", 9) }) as Payload }]);
+  });
+
+  it("another scorer's card comes at the end of the open list and moves no row; the next time it is among the cards", async () => {
+    const pad = await mount({ opened: RUNNING });
+    await openMore(pad);
+    const [, card] = cardOf("home", 7, "yellow", 62);
+    pad.server.theirs("hockey.suspension.start", { ...card, person: no("away", 3), by: "A" });
+    await pad.refresh();
+    const theirs = "end-away-yellow-2";
+    expect(pad.more().rows).toEqual([...ASKED, SEVEN, NINE, FIVE, "clock", theirs]);
+    expect(pad.off("data-more", theirs), "and can be used").toBe(false);
+    await pad.outside();
+    await openMore(pad);
+    expect(pad.more().rows).toEqual([...ASKED, SEVEN, NINE, FIVE, theirs, "clock"]);
+  });
+
+  it("on the board no key moves either when a card runs out, or when the last one does: the two lines are there with nobody on them", async () => {
+    const pad = await mount({ opened: RUNNING });
+    /** Everything but who is off, the time, and how many each team has. */
+    const rest = () =>
+      pad.html().replace(/(<div data-role="phone-running"[^>]*>)[\s\S]*?<\/div>/g, (_, tag: string) => tag).replace(/(data-role="phone-clock-(?:digits|words)"[^>]*>)[\s\S]*?<\/p>/g, "$1");
+    const lines = () => [...pad.html().matchAll(/data-role="phone-running"[^>]*>([\s\S]*?)<\/div>/g)].map(([, inside]) => inside!.match(/<p [^>]*>/g));
+    const [before, height] = [rest(), lines()];
+    const seen = [pad.offNow()];
+    for (const seconds of [80, 20, 185]) {
+      await pass(seconds * 1000);
+      seen.push(pad.offNow());
+      expect([rest() === before, lines()], `${seconds} seconds on`).toEqual([true, height]);
+    }
+    expect(seen).toEqual([["#7 1:20 #9 1:40", "#5 4:45"], ["#9 0:20", "#5 3:25"], ["", "#5 3:05"], ["", ""]]);
+  });
+});
+
 describe("a whole match", () => {
   /** The board and its keys, without the line of the last tap: what an Undo has to bring back. */
   const look = (pad: Pad) => {

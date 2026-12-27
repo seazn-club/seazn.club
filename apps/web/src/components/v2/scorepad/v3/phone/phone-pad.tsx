@@ -230,6 +230,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const [askingFor, setAskingFor] = useState(props.unanswered);
   /** The correction of the clock is open, for the period of these words. */
   const [correcting, setCorrecting] = useState<string | null>(null);
+  /** More's own rows since it was opened. Until it is closed one that goes keeps its place, switched off, and one that comes is at the end of the list:
+   *  nothing moves under the thumb. `first`: how many there were. */
+  const [moreList, setMoreList] = useState<{ rows: readonly PhoneBoardKey[]; first: number } | null>(null);
   /** The rest of the keys of a shoot-out, as its board tells it. */
   const [kickRest, setKickRest] = useState<KickRest | null>(null);
 
@@ -280,9 +283,16 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   /** The question the skin asks. A tap still held here can take its detail first. */
   const asked = spec === null || spec.question === null || heldTakesDetail ? null : answerable(spec.question);
   const extraActions = (spec?.extraActions ?? []).filter((extra) => !("question" in extra) || answerable(extra.question) !== null);
-  const moreKeys = (spec?.more ?? []).filter((key) => !isGone(key));
+  const moreNow = (spec?.more ?? []).filter((key) => !isGone(key));
+  const moreRows = moreList?.rows.map((was) => moreNow.find(({ id }) => id === was.id) ?? { ...was, press: null }) ?? [];
+  moreRows.push(...moreNow.filter(({ id }) => !moreRows.some((row) => row.id === id)));
+  const first = moreList?.first ?? moreRows.length;
+  const sameRows = moreList?.rows.length === moreRows.length && moreRows.every(({ says }, i) => says === moreList.rows[i]!.says);
+  const moreIsOpen = props.openSheet !== null && props.guided === null;
+  if (moreIsOpen ? !sameRows : moreList !== null) setMoreList(moreIsOpen ? { rows: moreRows, first } : null);
+  const [moreKeys, lateKeys] = [moreRows.slice(0, first), moreRows.slice(first)];
   const canCorrect = clockFace !== null && props.clock !== null && clockFace.started && clockFace.button !== null;
-  const hasMore = placed.more.length + moreActions.length + extraActions.length + moreKeys.length > 0 || canCorrect;
+  const hasMore = placed.more.length + moreActions.length + extraActions.length + moreRows.length > 0 || canCorrect;
   // It was for the period that was on when it was opened.
   if (correcting !== null && !(canCorrect && clockFace.words === correcting)) setCorrecting(null);
   // The skin has no More key once the match is over, but cricket still takes a player's scorecard there.
@@ -407,6 +417,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       {/* The list says "nothing here yet" when it is empty, which is only true when the rows above are empty too. */}
       {(moreActions.length > 0 || !hasMore) && borrowed(props.moreList(nextStep))}
       {placed.more.filter((tile) => tile.disabled === true).map(moreTile)}
+      {lateKeys.map(moreKey)}
       {closeButton(props.onCloseSheet)}
     </div>
   );
