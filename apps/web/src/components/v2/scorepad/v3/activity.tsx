@@ -143,10 +143,22 @@ export function isVoidableEventType(type: string): boolean {
 }
 
 /**
+ * A substitution may be taken back too, but only as the newest entry that stands: with nothing after it, the match folds to what it was
+ * before it (`substitution-take-back.test.ts`, every sport that takes one). An older one stays: a later entry may name the player who came
+ * on. The other `core.*` types keep the rule above.
+ */
+const VOIDABLE_WHEN_NEWEST: ReadonlySet<string> = new Set(["core.lineup.substitution"]);
+
+/** The type half of the pad's void rule, for one entry of this ledger. */
+export function isVoidableEntry(event: ActivityEvent, all: readonly ActivityEvent[]): boolean {
+  return isVoidableEventType(event.type) || (VOIDABLE_WHEN_NEWEST.has(event.type) && isNewestFoldingEvent(event, all));
+}
+
+/**
  * Ported from `timeline.tsx:259-261`.
  *
  * `deviceLinkId === null` means "not a device link" — the in-app console
- * scorer, who may void anything (subject to `isVoidableEventType` above).
+ * scorer, who may void anything (subject to `isVoidableEntry` above).
  * A device link may void ONLY events it recorded itself, and those the
  * server marks for it, which is why `ownEventIds` (the pipeline's own set of
  * locally-submitted ids, plus the host's marked ones: `PadHostV3.screenEntryIds`)
@@ -172,7 +184,7 @@ export function activityRowState(
       voidingEnabled &&
       !voided &&
       !wicketBehindBall &&
-      (authority ? event.type !== "core.void" : isVoidableEventType(event.type)) &&
+      (authority ? event.type !== "core.void" : isVoidableEntry(event, all)) &&
       ownedByMe,
   };
 }

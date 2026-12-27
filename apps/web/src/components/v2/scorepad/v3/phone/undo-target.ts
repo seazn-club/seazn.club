@@ -9,7 +9,7 @@ import { activityRowState, isNewestFoldingEvent, orderedActivity, type ActivityE
  * Without one it is the newest entry still standing, and only when this scorer recorded it. If somebody else did, the answer is
  * `null` and not the scorer's own older entry, because taking that one back would change the score under the newer one.
  * Ownership is asked here because `activityRowState` answers "mine" for every row when there is no device link.
- * `canVoid` also refuses the types Undo must not touch (`isVoidableEventType`), such as the start of the match.
+ * `canVoid` also refuses the types Undo must not touch (`isVoidableEntry`), such as the start of the match.
  */
 export function phoneUndoTarget(
   events: readonly ActivityEvent[],

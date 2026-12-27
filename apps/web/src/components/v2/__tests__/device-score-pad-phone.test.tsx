@@ -505,6 +505,16 @@ describe("scoring and the result", () => {
     expect(rowIn(open().phone()!.activityTop, "device-void-mine"), "the pad's own Undo takes it back").toBeUndefined();
   });
 
+  it("a substitution is the pad's to take back while it is the newest entry that stands, and this page's again once another came after it", () => {
+    accept("core.start");
+    accept("core.lineup.substitution", {}, { id: "sub" });
+    view.remembered = ["sub"];
+    const offered = () => rowIn(open().phone()!.activityTop, "device-void-mine");
+    expect(offered(), "the pad's own Undo takes it back").toBeUndefined();
+    accept("football.goal", {}, { id: "theirs", device_link_id: "another-link" });
+    expect(offered(), "the pad's Undo stops at somebody else's entry").toBeDefined();
+  });
+
   it("a take-back the server refuses says so where it was pressed, and among the match details", async () => {
     accept("core.start");
     const page = open();

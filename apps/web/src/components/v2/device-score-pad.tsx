@@ -41,7 +41,7 @@ import { timeCallOffer, type TimeCallOffer } from "@/lib/time-call-offer";
 import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
 import { RulesChangedBanner } from "@/components/v2/scorepad/v3/rules-changed-banner";
 import { StartTossQuestion, useStartWithToss, type CatchUp } from "@/components/v2/scorepad/v3/start-match-control";
-import { isVoidableEventType } from "@/components/v2/scorepad/v3/activity";
+import { isVoidableEntry, type ActivityEvent } from "@/components/v2/scorepad/v3/activity";
 import { ownEntriesKey, useRememberedEntries } from "@/components/v2/scorepad/v3/phone/own-entries";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link";
@@ -170,6 +170,9 @@ interface Props {
  *  exactly that width (the row's `max-md:-ml-4`) — see the scorebug's comment;
  *  change both together. From md up, the natural " · " the line had before. */
 const SCOREBUG_SEP = "whitespace-pre max-md:inline-block max-md:w-4 max-md:shrink-0 max-md:text-center";
+
+/** A row of this page's ledger as the pad's own rules read it. */
+const rowOf = (e: PadEventIn): ActivityEvent => ({ id: e.id, seq: e.seq, type: e.type, payload: e.payload, voids: e.voids_event_id });
 
 /** The entry an undo takes back, in the ledger's own words (`lib/event-copy`): its name and, where the sentence is a short one,
  *  the sentence. A ball, an innings summary and an interruption write out their raw fields, so their name has to do. */
@@ -881,7 +884,7 @@ export function DeviceScorePad({
 
   // The phone frame's own parts. The pad's Undo takes back what this scorer recorded on this phone. It never takes back the Start, and
   // it does not know what the same link recorded on another phone, so those two are offered above its activity, by name.
-  const padUndoes = started && lastVoidable !== undefined && isVoidableEventType(lastVoidable.type) && (voidsScreenEntry || rememberedHere.includes(lastVoidable.id));
+  const padUndoes = started && lastVoidable !== undefined && isVoidableEntry(rowOf(lastVoidable), events.map(rowOf)) && (voidsScreenEntry || rememberedHere.includes(lastVoidable.id));
   const phoneVoid = (className: string) =>
     lastVoidable &&
     !padUndoes && (
