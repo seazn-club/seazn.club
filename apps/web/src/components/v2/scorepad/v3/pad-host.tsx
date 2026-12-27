@@ -58,7 +58,6 @@ import { useReloadMatch, useReportPlayersChanged } from "@/components/v2/players
 import { useLocalStorageItem, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import { foldClientFacts } from "../module-client";
-import { deepEqual } from "../pipeline";
 import { isDoublePress, refusalText } from "../refusal-copy";
 import { terminalRefusalOf, type PadAuthMode, type PadTransport } from "../transport";
 import type { OwnIdentity, PendingEvent } from "../types";
@@ -1664,11 +1663,12 @@ export function takeBackAction<T>(questionOpen: boolean, undoTarget: T | null): 
  * Football's own `ownGoal`/`penalty` are documented as skippable MODIFIERS
  * ("the dock closes on its own and the goal is already recorded") — an
  * ordinary goal that is neither is not "less than the scorer did", it is
- * the scorer correctly reporting an ordinary goal. Every dock chip shipped
- * to date sets its own field unconditionally (never a toggle), so
- * re-applying one to the settled payload and finding NO CHANGE is exactly
- * "this chip's own answer is already in the payload" — no chip needs to
- * declare an "already selected" flag of its own for this to work.
+ * the scorer correctly reporting an ordinary goal. A chip asks for something
+ * only while it would fill in a field the payload lacks (`fillsGap`): a list is
+ * made from the match as it is now, and the player an entry has booked or sent
+ * off is no longer in it, so "one of the chips is the answer" cannot be asked
+ * of the list. A dock whose answers only add to a complete entry says so
+ * itself (`DockSpec.optional`).
  */
 /**
  * R7/task D — does the chassis render its `data-role="v3-headline"` bar?
@@ -1693,6 +1693,12 @@ export function shouldRenderHeadline(
   return !(skin.ownsHeadline?.(view) ?? false);
 }
 
+/** Whether this chip would fill in something the entry lacks, and not only put one answer in the place of another. */
+function fillsGap(chip: DockChip, payload: Record<string, unknown>): boolean {
+  const filled = chip.mutate(payload);
+  return Object.keys(filled).some((field) => payload[field] === undefined && filled[field] !== undefined);
+}
+
 export function isPartialDockAnswer(
   skin: SkinDefV3,
   eventType: string,
@@ -1700,7 +1706,7 @@ export function isPartialDockAnswer(
   view: PadHostView,
 ): boolean {
   const spec = skin.dock(eventType, view, payload);
-  if (spec === null) return false;
+  if (spec === null || spec.optional === true) return false;
   // W2d T18 fix round 1 (I1, m1). A dock that still REQUIRES an answer this stored payload lacks is a row recorded
   // BEFORE the requirement existed — an untyped hockey goal from before the deploy. It is not partial: the rule that
   // reads the answer already reads its absence (B3: an untyped goal is a field goal), and every live write carries it.
@@ -1709,7 +1715,7 @@ export function isPartialDockAnswer(
   if (spec.requires !== undefined && payload[spec.requires] === undefined) return false;
   const attribution = spec.chips.filter((chip) => chip.kind !== "flag");
   if (attribution.length === 0) return false;
-  return attribution.every((chip) => !deepEqual(chip.mutate(payload), payload));
+  return attribution.every((chip) => fillsGap(chip, payload));
 }
 
 /** R8/#675 — the two events an amendment IS. See `amendPlan` below. */

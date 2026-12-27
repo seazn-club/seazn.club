@@ -1185,8 +1185,8 @@ describe("answers about an entry on hold", () => {
   // The answer is in the match at once, and the match is what the list is made of: a man just sent off is no longer on the pitch, and one just shown a
   // card has one already.
   it.each([
-    ["football, a yellow card", football, "card-home", { by: "H", color: "yellow" }],
-    ["football, a red card", football, "card-home", { by: "H", color: "red" }],
+    ["football, a yellow card", football, "card-home", { by: "H", color: "yellow", reason: "dissent" }],
+    ["football, a red card", football, "card-home", { by: "H", color: "red", reason: "dissent" }],
     ["hockey, a green card", field, "suspension-home", { by: "H", class: "green" }],
     ["ice hockey, a minor penalty", ice, "suspension-home", { by: "H", class: "minor" }],
   ] as [string, PadRig, string, object][])("the player picked stays in the list he was picked from, ticked, under the same question: %s", async (_name, rig, tile, card) => {

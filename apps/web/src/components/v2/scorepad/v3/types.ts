@@ -426,6 +426,11 @@ export interface DockSpec {
    * `softCommitPlan` refuses that dock by name. Absent (every other dock) means nothing is required, as before.
    */
   requires?: string;
+  /**
+   * The entry is complete without these answers, so it does not read *Partial* for want of one (`isPartialDockAnswer`): a missed penalty's offence, once
+   * its people are named. Absent: what the chips ask for is missing until it is there.
+   */
+  optional?: boolean;
 }
 
 /**

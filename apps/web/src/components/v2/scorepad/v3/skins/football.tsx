@@ -1522,9 +1522,9 @@ export function buildDock(
     // step: an assist step with no one but the scorer on the pitch is a roster that exists, not one that is missing.
     const noScorersToPick =
       side !== null && view.band >= 2 && typeof payload?.scorer !== "string" && squadOf(state, side).onPitch.length === 0;
-    return noScorersToPick
-      ? { title: goalTitle, chips, emptyNote: t("scorepad.attribution.noRoster") }
-      : { title: goalTitle, chips };
+    if (noScorersToPick) return { title: goalTitle, chips, emptyNote: t("scorepad.attribution.noRoster") };
+    // A penalty has no assist (the phone does not ask for one), so with its scorer it is complete.
+    return { title: goalTitle, chips, optional: payload?.penalty === true && typeof payload.scorer === "string" };
   }
 
   // R3 review round — THE PENALTY'S OFFENCE, restored to the v3 pad.
@@ -1544,18 +1544,27 @@ export function buildDock(
   // enrichment of an event that has ALREADY committed (`ownGoal`/`penalty` on
   // a goal, the scorer, the card's person), it closes on its own, and skipping
   // it costs nothing. Band >=2 exactly like the card's `reason` step.
+  //
+  // So the offence is not what a penalty lacks. Its taker or goalkeeper is, where that team has anybody the sheet could offer.
   if (eventType === "football.penalty") {
     if (view.band < 2) return null;
+    const named = (role: "taker" | "goalkeeper", of: Side | null) => typeof payload?.[role] === "string" || (of !== null && squadOf(state, of).onPitch.length === 0);
     const chips = footballPadRules.penaltyOffences.map((offence) => ({
       id: `offence:${offence}`,
       label: vocabKey("offence", offence) ?? offence,
       mutate: (p: Record<string, unknown>) => ({ ...p, offence }),
     }));
-    return { title: t("pad.football.dock.penalty.title"), chips };
+    return { title: t("pad.football.dock.penalty.title"), chips, optional: named("taker", side) && named("goalkeeper", side === null ? null : otherSide(side)) };
   }
 
   if (eventType === "football.card") {
     if (side === null) return null;
+    // One question at a time, as a goal's: who, then what for. The wide pad's sheet asks the offence first, so there only who is left. A card named on
+    // the phone can lack the offence.
+    if (typeof payload?.person === "string" && payload.reason === undefined && view.band >= 2) {
+      const chips = footballPadRules.cardReasons.map((reason): DockChip => ({ id: `reason:${reason}`, label: vocabKey("reason", reason) ?? reason, mutate: (p) => ({ ...p, reason }) }));
+      return { title: t("pad.football.sheet.card.reason.title"), chips };
+    }
     // `cardPool` is the SAME list the card sheet blocks its colour step
     // against — see its doc for why one implementation rather than two.
     const { pitch, bench, sinBin } = cardPool(state, side, payload?.color as CardColor);

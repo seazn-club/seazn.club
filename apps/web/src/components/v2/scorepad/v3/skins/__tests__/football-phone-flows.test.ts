@@ -6,9 +6,10 @@ import { football, type FootballState } from "@seazn/engine/sports/football";
 import { describe, expect, it } from "vitest";
 import es from "@/dictionaries/es/ui.json";
 import { footballCfg, lineupsFor } from "../../__tests__/_football-fold";
+import { isPartialDockAnswer } from "../../pad-host";
 import type { PhoneBoardKey, PhoneFollowUp } from "../../phone/types";
 import type { GuidedSheetSpec, SwapSlot } from "../../types";
-import { buildTiles, footballSkinV3 } from "../football";
+import { buildSheets, buildTiles, footballSkinV3 } from "../football";
 import { answered, at, BANDS, card, clock, goal, keyOf, KNOCKOUT, NO_LINEUP, numbered, say, sheetOf, SIDES, specOf, sub, t, viewOf, whistle, type Entry, type Over } from "./_football-phone";
 
 const NAMES = { "H-p4": "Reid", "H-p8": "Novak", "H-p9": "Silva", "H-p10": "Hughes", "H-b1": "Kaya", "A-p6": "Costa" };
@@ -398,5 +399,43 @@ describe("everybody by shirt number", () => {
     }
     expect(asked(entries, goal("H"), [], { cfg: BINS }).open!.groups[0]!.rows.map(({ id }) => id).slice(0, -1)).toEqual(PITCH);
     expect(checked).toBe(5);
+  });
+});
+
+describe("Partial in the history, on the phone and on the wide pad", () => {
+  /** Whether this entry still reads Partial, once it is in the match. */
+  const partial = (entry: Entry, before: readonly Entry[] = [], over?: Over) => isPartialDockAnswer(skin, entry[0], entry[1]!, match([...before, entry], over));
+
+  it("a card with its player and offence is complete; without one of the two it is not", () => {
+    const named = answered(sheetOf(match([]), "yellow-home"), "H-p4");
+    const complete: Entry = ["football.card", asked([], named, ["dissent"]).payload];
+    expect(complete[1]).toEqual({ by: "H", color: "yellow", person: "H-p4", reason: "dissent" });
+    const second: Entry = ["football.card", { by: "H", color: "second_yellow", person: "H-p4", reason: "dissent" }];
+    const red: Entry = ["football.card", { by: "A", color: "red", person: "A-p6", reason: "spitting" }];
+    expect([partial(complete), partial(second, [complete]), partial(red)]).toEqual([false, false, false]);
+    expect(partial(named), "no offence").toBe(true);
+    const nameless = answered(buildSheets(match([]), t)["card-home"]!, "yellow", "dissent");
+    expect(partial(nameless), "the wide pad's, before anybody is named").toBe(true);
+    const chip = skin.dock("football.card", match([nameless]), nameless[1])!.chips.find(({ id }) => id === "person:H-p4")!;
+    expect(partial(["football.card", chip.mutate(nameless[1]!)]), "and once he is").toBe(false);
+  });
+
+  it("a card with a player and no offence has the offences behind its badge", () => {
+    const named = answered(sheetOf(match([]), "yellow-home"), "H-p4");
+    const list = skin.dock("football.card", match([named]), named[1])!;
+    expect(list.title).toBe("What was the offence?");
+    expect(partial(["football.card", list.chips.find(({ id }) => id === "reason:dissent")!.mutate(named[1]!)])).toBe(false);
+  });
+
+  it("a missed penalty with taker, goalkeeper and result is complete; without a person there was to name it is not", () => {
+    const saved = (...who: [taker: string, goalkeeper: string]) => answered(sheetOf(match([]), keyOf(match([]), "penalty-away").id), ...who, "saved");
+    expect([partial(saved("A-p6", "H-p1")), partial(saved("", "H-p1")), partial(saved("A-p6", ""))]).toEqual([false, true, true]);
+    const over = { lineups: without("home") };
+    const bare = answered(sheetOf(match([], over), keyOf(match([], over), "penalty-away").id), "A-p6", "saved");
+    expect(partial(bare, [], over), "their goalkeeper's team gave no line-up").toBe(false);
+  });
+
+  it("a goal from a penalty has no assist to name", () => {
+    expect([partial(goal("H", { scorer: "H-p9", penalty: true })), partial(goal("H", { penalty: true })), partial(goal("H"))]).toEqual([false, true, true]);
   });
 });
