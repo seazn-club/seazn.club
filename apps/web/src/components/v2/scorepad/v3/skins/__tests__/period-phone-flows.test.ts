@@ -20,8 +20,8 @@ import { interpolate, lookup } from "@/lib/i18n-runtime";
 import type { GameTimeShape } from "@/lib/period-clock";
 import { latestClockAnchor, reconcileClock, stampOf, stampPayload, stampStillGood, type PadClock } from "../../clock";
 import { coveredBy, placeKeys } from "../../phone/place-keys";
-import { answerStep, backStep, currentStep, initialSheetState, stepTitle, type GuidedSheetState } from "../../guided-sheet";
-import { claimPadClockDedicated, dedicatedEventTypes, moreActions } from "../../pad-host";
+import { answerStep, backStep, currentStep, initialSheetState, resolveInitial, stepTitle, type GuidedSheetState } from "../../guided-sheet";
+import { claimPadClockDedicated, dedicatedEventTypes, isPartialDockAnswer, moreActions } from "../../pad-host";
 import { withSideWords } from "../../side-words";
 import type { GuidedSheetSpec, GuidedSheetStep, PadHostView } from "../../types";
 import { hockey, icehockey, lineupsFor, periodCfg, shippedVariantCfgs, shootoutCfgOf, summaryOf, type PeriodStateLike } from "../../__tests__/_period-fold";
@@ -234,12 +234,26 @@ class Phone {
     for (const word of words) {
       const chosen = this.options.filter(({ text, value }) => value !== null && (text === word || text.replace(/^\d+ /, "") === word));
       expect(chosen, `"${word}" in ${JSON.stringify(this.offers)}`).toHaveLength(1);
-      const next = answerStep(this.sheet!, this.open!.state, chosen[0]!.value!);
-      if (next.done) {
-        this.open = null;
-        this.send(next.event.type, next.event.payload as Payload);
-      } else this.open = { ...this.open!, state: next.state };
+      this.say(chosen[0]!.value!);
     }
+    return this;
+  }
+  private say(value: string): void {
+    const next = answerStep(this.sheet!, this.open!.state, value);
+    if (next.done) {
+      this.open = null;
+      this.send(next.event.type, next.event.payload as Payload);
+    } else this.open = { ...this.open!, state: next.state };
+  }
+  /** A step that asks for a number: the one it opens at, and how far it goes. */
+  get number(): readonly [opensAt: number, min: number | undefined, max: number | undefined] {
+    const { step } = this;
+    if (step.kind !== "number") throw new Error(`a ${step.kind} step`);
+    return [resolveInitial(step, this.open!.state.answers), step.min, step.max];
+  }
+  /** The number it opens at, changed by this much, is the answer. */
+  count(by: number): this {
+    this.say(String(this.number[0] + by));
     return this;
   }
   back(): this {
@@ -300,6 +314,25 @@ class Phone {
     const { question } = this;
     expect(question, "a question to answer").not.toBeNull();
     return question!;
+  }
+  private get skin() {
+    return makePeriodSkin(this.sport.spec)(t);
+  }
+  /** The names in the pad's own panel about the entry. It opens where there is no question. */
+  get panel(): readonly string[] {
+    const { chips = [] } = this.skin.dock(this.about!.type, this.view, this.entry) ?? {};
+    return chips.flatMap(({ kind, labelText }) => (kind === "flag" || labelText === undefined ? [] : [labelText]));
+  }
+  /** What the list of entries says of it. */
+  get partial(): boolean {
+    return isPartialDockAnswer(this.skin, this.about!.type, this.entry, this.view);
+  }
+  /** A tap on a name in that panel. */
+  name(word: string): this {
+    const { chips = [] } = this.skin.dock(this.about!.type, this.view, this.entry) ?? {};
+    const chosen = chips.filter(({ labelText }) => labelText === word);
+    expect(chosen, `"${word}" in ${JSON.stringify(this.panel)}`).toHaveLength(1);
+    return this.put(chosen[0]!.mutate(this.entry) as Payload);
   }
   private put(payload: Payload): this {
     this.about = { ...this.about!, payload: Object.freeze(payload) };
@@ -476,19 +509,68 @@ describe("each tap of the design's table, with the clock at 5:00", () => {
     expect(lists()).toEqual([false, false, false]);
   });
 
-  it("Card, Yellow, Don't know: recorded without a name, and still asked what for", () => {
+  it("Card, Yellow, Don't know: the rest is asked before it is recorded, and what is left is the name", () => {
     const phone = fiveMinutesIn().press("card-away").pick("Yellow card · 5 min");
     expect(phone.offers.at(-1)).toBe("Don't know");
     phone.pick("Don't know");
+    expect([phone.title, phone.offers]).toEqual(["What for?", ["No reason", "Tripping", "Hooking", "Obstruction", "Dangerous play", "Dissent", "Time-wasting", "Other"]]);
+    phone.pick("Tripping");
+    expect([phone.title, phone.number]).toEqual(["Minutes", [5, 1, 10]]);
+    phone.count(1);
+    expect(phone.entry).toEqual({ by: "A", class: "yellow", at: AT_5, reason: "tripping", minutes: 6 });
+    expect([phone.strength, phone.question, phone.partial]).toEqual(["11 v 10", null, true]);
+    phone.name("Reid");
+    expect(phone.partial).toBe(false);
+    expect(phone.done().entry).toEqual({ by: "A", class: "yellow", at: AT_5, reason: "tripping", minutes: 6, person: id("Reid") });
+    expect(phone.ends).toEqual([at("Q1", 660)]);
+  });
+
+  it("Yellow, Don't know, No reason, the usual minutes: nothing of either in the entry, no question, and names in what opens", () => {
+    const phone = fiveMinutesIn().press("card-away").pick("Yellow card · 5 min", "Don't know", "No reason").count(0);
     expect(phone.entry).toEqual({ by: "A", class: "yellow", at: AT_5 });
-    expect([phone.strength, phone.question?.title, phone.question?.note]).toEqual(["11 v 10", "What for?", "Yellow card, Eastfield. The card is recorded."]);
+    expect(phone.question).toBeNull();
+    expect(phone.partial).toBe(true);
+    expect(phone.panel).toContain("Reid");
+    expect(phone.panel, "a player on the bench too").toContain("Novak");
+    expect(phone.name("Novak").partial).toBe(false);
     phone.done();
+  });
+
+  it("Green or Red, Don't know: what for, and no minutes", () => {
+    for (const [card, key] of [["Green card · 2 min", "green"], ["Red card · Rest of match", "red"]] as const) {
+      const phone = fiveMinutesIn().press("card-away").pick(card, "Don't know", "Dissent");
+      expect(phone.entry, card).toEqual({ by: "A", class: key, at: AT_5, reason: "dissent" });
+      expect([phone.question, phone.partial]).toEqual([null, true]);
+      phone.done();
+    }
+  });
+
+  it("Don't know, a reason, and back to a name: the sheet ends at him, and the question after it asks what for", () => {
+    const phone = fiveMinutesIn().press("card-away").pick("Yellow card · 5 min", "Don't know", "Tripping").back().back();
+    expect(phone.title).toBe("Who was carded?");
+    phone.pick("Reid");
+    expect(phone.entry).toEqual({ by: "A", class: "yellow", person: id("Reid"), at: AT_5 });
+    expect(phone.question).toMatchObject({ title: "What for?", stepper: { value: 5 } });
   });
 
   it("Corner: one tap, the pad's own time, and no question", () => {
     const phone = fiveMinutesIn().press("corner-home");
     expect(phone.entry).toEqual({ by: "H", kind: "pc", at: AT_5 });
     expect(phone.question).toBeNull();
+  });
+
+  it("at level 2, the first with names, the same is asked", () => {
+    const level2 = () => fiveMinutesIn({ band: 2 });
+    const goal = level2().press("goal-home").pick("Penalty corner");
+    expect([goal.question?.title, goal.answers.includes("9 Silva"), goal.answers.includes("12 Kaya")]).toEqual(["Who scored?", true, true]);
+    expect(goal.answer("Silva").done().entry).toEqual({ by: "H", kind: "pc", at: AT_5, person: id("Silva") });
+    expect(level2().press("goal-home").pick("Own goal, by Eastfield").answer("Costa").entry).toMatchObject({ by: "A", kind: "og", person: id("Costa") });
+    const card = level2().press("card-away").pick("Yellow card · 5 min", "Reid");
+    expect(card.question).toMatchObject({ title: "What for?", stepper: { value: 5 } });
+    expect(card.minutes(1).answer("Tripping").done().entry).toEqual({ by: "A", class: "yellow", person: id("Reid"), at: AT_5, minutes: 6, reason: "tripping" });
+    expect(level2().press("card-away").pick("Red card · Rest of match", "Reid").question).toMatchObject({ title: "What for?" });
+    expect(level2().press("card-away").pick("Green card · 2 min", "Don't know", "Hooking").entry).toEqual({ by: "A", class: "green", at: AT_5, reason: "hooking" });
+    expect(level2().press("stroke-home").pick("Saved").question?.title).toBe("Who took it?");
   });
 
   it("End Q1: one question, then the break", () => {
@@ -552,28 +634,64 @@ describe("who can be named", () => {
     expect(there()).toBe(true);
   });
 
-  it("every name offered is one the engine takes", () => {
-    let tried = 0;
+  it("a player on the bench with a red card is in none of them either, and the other bench players are", () => {
+    const phone = fiveMinutesIn();
+    const lists = () => [phone.press("card-away").pick("Green card · 2 min").offers, phone.press("goal-away").pick("Field goal").answers, phone.press("goal-home").pick("Own goal, by Eastfield").answers];
+    const listed = (word: string) => lists().map((names) => names.includes(word));
+    expect([listed("12 Novak"), listed("13 Eastfield 13")]).toEqual([[true, true, true], [true, true, true]]);
+    phone.press("card-away").pick("Red card · Rest of match", "Novak").done();
+    expect([listed("12 Novak"), listed("13 Eastfield 13")]).toEqual([[false, false, false], [true, true, true]]);
+  });
+
+  it("with a card, whoever the sheet offers, and with a stroke, whoever the question offers: nothing is missing once he is named", () => {
+    let checked = 0;
+    const bare = (names: readonly string[]) => names.filter((name) => !name.startsWith("[") && name !== "Don't know").map((name) => name.replace(/^\d+ /, ""));
     for (const side of ["home", "away"] as const) {
-      const other = side === "home" ? "Eastfield" : "Westbrook";
-      for (const kind of ["Field goal", `Own goal, by ${other}`]) {
-        const { answers } = fiveMinutesIn().press(`goal-${side}`).pick(kind);
-        for (const name of answers.filter((one) => !one.startsWith("["))) {
-          fiveMinutesIn().press(`goal-${side}`).pick(kind).answer(name.replace(/^\d+ /, "")).done();
-          tried++;
+      for (const card of ["Green card · 2 min", "Yellow card · 5 min", "Red card · Rest of match"]) {
+        for (const name of bare(fiveMinutesIn().press(`card-${side}`).pick(card).offers)) {
+          const phone = fiveMinutesIn().press(`card-${side}`).pick(card, name);
+          expect([phone.partial, phone.panel.includes(name)], `${card}, ${name}`).toEqual([false, true]);
+          checked++;
         }
       }
-      for (const card of ["Green card · 2 min", "Red card · Rest of match"]) {
-        const { offers } = fiveMinutesIn().press(`card-${side}`).pick(card);
-        for (const name of offers.filter((one) => !one.startsWith("["))) {
-          fiveMinutesIn().press(`card-${side}`).pick(card, name.replace(/^\d+ /, "")).done();
-          tried++;
+      for (const name of bare(fiveMinutesIn().press(`stroke-${side}`).pick("Saved").answers)) {
+        const phone = fiveMinutesIn().press(`stroke-${side}`).pick("Saved");
+        expect(phone.partial, "nobody named yet").toBe(true);
+        expect(phone.answer(name).partial, `stroke, ${name}`).toBe(false);
+        checked++;
+      }
+    }
+    console.info(`named and complete: ${checked}`);
+    expect(checked).toBe(2 * 4 * 13);
+  });
+
+  it("the names offered are the team's own players, all of them, less those with a red card", () => {
+    let tried = 0;
+    const bare = (names: readonly string[]) => names.filter((name) => !name.startsWith("[") && name !== "Don't know");
+    const inShirtOrder = (names: readonly string[]) => names.toSorted((a, b) => parseInt(a, 10) - parseInt(b, 10));
+    for (const side of ["home", "away"] as const) {
+      const other: Side = side === "home" ? "away" : "home";
+      const NAME = { home: "Westbrook", away: "Eastfield" };
+      // One who plays and one on the bench.
+      for (const gone of [[], [5], [13], [5, 13]]) {
+        const phone = fiveMinutesIn();
+        for (const shirt of gone) phone.press(`card-${side}`).pick("Red card · Rest of match", called(side, shirt)).done();
+        const squad = names(side, range(1, 13).filter((shirt) => !gone.includes(shirt)));
+        const lists: Record<string, readonly string[]> = {
+          goal: phone.press(`goal-${side}`).pick("Field goal").answers,
+          "own goal": phone.press(`goal-${other}`).pick(`Own goal, by ${NAME[side]}`).answers,
+          card: phone.press(`card-${side}`).pick("Green card · 2 min").offers,
+          stroke: phone.press(`stroke-${side}`).pick("Saved").answers,
+          shot: phone.press(`shot-${side}`).pick("Blocked").answers,
+        };
+        for (const [list, offered] of Object.entries(lists)) {
+          expect(inShirtOrder(bare(offered)), `${side}, ${list}, without ${gone.join(" and ") || "nobody"}`).toEqual(squad);
+          tried += squad.length;
         }
       }
     }
-    console.info(`names offered and folded: ${tried}`);
-    // 13 players a side in four lists, and Don't know in the two of the cards.
-    expect(tried).toBe(2 * (4 * 13 + 2));
+    console.info(`names offered and compared: ${tried}`);
+    expect(tried).toBe(2 * 5 * (13 + 12 + 12 + 11));
   });
 
   it("no question has a player's id in what it says or in the id of a row", () => {
@@ -733,7 +851,7 @@ describe("More", () => {
 
   describe("its rows", () => {
     it("in the design's order, each with its team, and nothing of the pad's own left over", () => {
-      const phone = fiveMinutesIn().press("card-away").pick("Yellow card · 5 min", "Reid").done().press("card-home").pick("Green card · 2 min", "Don't know").done();
+      const phone = fiveMinutesIn().press("card-away").pick("Yellow card · 5 min", "Reid").done().press("card-home").pick("Green card · 2 min", "Don't know", "No reason").done();
       expect(phone.more).toEqual([...ASKING, "End a card early | Green card, Westbrook", "End a card early | Yellow card, #7 Reid, Eastfield", "Correct the clock"]);
       const said = phone.board.more!.map(({ says }) => says);
       expect(said).toEqual([
@@ -1011,7 +1129,7 @@ describe("R2: an entry has the time of its first tap", () => {
     { name: "an own goal", key: "goal-home", picks: ["Own goal, by Eastfield"], then: (phone) => phone.answer("Costa") },
     { name: "a card", key: "card-away", picks: ["Yellow card · 5 min", "Reid"], then: (phone) => phone.minutes(1).answer("Dissent") },
     { name: "a red card", key: "card-away", picks: ["Red card · Rest of match", "Reid"], then: (phone) => phone.answer("Dissent") },
-    { name: "a card for nobody", key: "card-home", picks: ["Green card · 2 min", "Don't know"] },
+    { name: "a card for nobody", key: "card-home", picks: ["Green card · 2 min", "Don't know", "No reason"] },
     { name: "a card without a line-up", key: "card-away", picks: ["Yellow card · 5 min"], match: { lineups: without("away") } },
     { name: "the end of a quarter", key: "period-end", picks: ["End Q1"] },
     { name: "a penalty stroke", key: "stroke-home", picks: ["Saved"], then: (phone) => phone.answer("Park") },
@@ -1151,6 +1269,23 @@ describe("the question before a period ends", () => {
     expect(new Phone([START, ["hockey.goal", { by: "H", kind: "fg" }]]).press("period-end").says).toEqual(["1st quarter", "1–0"]);
   });
 
+  it("says in a break that the whole period is left, once a clock was read in the match", () => {
+    const whistle = (to: string, time: GameTimeShape): Entry => ["hockey.period.advance", { to, at: time }];
+    const afterQ1 = () => new Phone([...RUNNING, whistle("Q2", at("Q1", 900))]).wait(60);
+    const says = (phone: Phone) => phone.press("period-end").says;
+    expect(says(afterQ1())).toEqual(["2nd quarter", "0–0", "15:00 left to play"]);
+    // The last one ends the match, and says that too.
+    expect(says(new Phone([START, clock(true, at("H1", 0)), whistle("H2", at("H1", 2100))], { cfg: HALVES }))).toEqual(["2nd half", "0–0", "35:00 left to play", "The match ends level."]);
+    // A card and a corner are things of a break.
+    expect(says(afterQ1().theirs("hockey.suspension.start", { by: "H", class: "green", at: at("Q2", 0) }))).toEqual(["2nd quarter", "0–0", "15:00 left to play"]);
+    // A goal without a time: play is on, and nobody knows how much of it is left.
+    expect(says(afterQ1().theirs("hockey.goal", { by: "H", kind: "fg" }))).toEqual(["2nd quarter", "1–0"]);
+    // The goal of the last second, saved after the whistle, is the first quarter's.
+    expect(says(afterQ1().theirs("hockey.goal", { by: "H", kind: "fg", at: at("Q1", 900) }))).toEqual(["2nd quarter", "1–0", "15:00 left to play"]);
+    // Nobody reads a clock in this match.
+    expect(says(new Phone([START, whistle("Q2", at("Q1", 0))]))).toEqual(["2nd quarter", "0–0"]);
+  });
+
   it("asks about the period it ends", () => {
     const asks = (cfg: unknown, whistles: readonly string[]) => new Phone([START, ["hockey.set_piece", { by: "H", kind: "pc" }], ...whistles.map((to): Entry => ["hockey.period.advance", { to }])], { cfg }).press("period-end");
     const words = (phone: Phone) => [phone.title, ...phone.offers];
@@ -1223,6 +1358,7 @@ describe("a sport that saves the penalty first and asks after it", () => {
       goal: { kindFirst: false, switches: [] },
       cardSavedAt: "class",
       sendsOff: ["match"],
+      noMoreCards: [],
       minutesChange: "all",
       servedByOf: ["bench_minor"],
     },
@@ -1255,6 +1391,30 @@ describe("a sport that saves the penalty first and asks after it", () => {
     expect(phone.entry).toEqual({ by: "A", class: "bench_minor", at: P1_5, servedBy: iceId("Reid") });
     expect(phone.question?.title).toBe("What for?");
     phone.done();
+  });
+
+  it("a player sent off can get another penalty where the sport says so, and is asked about nowhere else", () => {
+    const phone = ice();
+    const lists = () => {
+      const carded = phone.press("card-away").pick("Minor · 2 min").answers;
+      const serves = phone.press("card-away").pick("Bench minor · 2 min").answers;
+      const scored = phone.press("goal-away").answers;
+      return [carded, serves, scored].map((names) => names.some((name) => name.startsWith("7 Reid")));
+    };
+    expect(lists()).toEqual([true, true, true]);
+    phone.press("card-away").pick("Match penalty · 5 min").answer("Reid").done();
+    expect(lists()).toEqual([true, false, false]);
+  });
+
+  it("whoever the question offers is one the pad's panel has too, also from the bench", () => {
+    let checked = 0;
+    for (const name of ice().press("card-away").pick("Minor · 2 min").answers.filter((one) => !one.startsWith("["))) {
+      const phone = ice().press("card-away").pick("Minor · 2 min").answer(name.replace(/^\d+ /, ""));
+      expect([phone.partial, phone.panel.includes(name.replace(/^\d+ /, ""))], name).toEqual([false, true]);
+      checked++;
+    }
+    const slots = teams(ICE, periodCfg(ICE.module)).away.slots.length;
+    expect([checked, slots > 6], "all of the team, more than the six on the ice").toEqual([slots, true]);
   });
 
   it("without a line-up, or below level 2, nobody is asked for", () => {

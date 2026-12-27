@@ -203,8 +203,10 @@ export interface PeriodPhoneFacts {
   goal: { kindFirst: boolean; switches: readonly "emptyNet"[] };
   /** What saves a card: its player, who is asked on the sheet, or its class. Then the player is asked after it. */
   cardSavedAt: "person" | "class";
-  /** Classes whose player is not offered again in this match. */
+  /** Classes whose player is not offered again in this match: he scores, takes and serves nothing, and does not come on. */
   sendsOff: readonly string[];
+  /** Those whose player can get no further card either. */
+  noMoreCards: readonly string[];
   /** Classes whose minutes the scorer can change, of those that have any. */
   minutesChange: "all" | readonly string[];
   /** Classes that ask who serves in place of who it was. Read only where `cardSavedAt` is "class". */
@@ -700,13 +702,21 @@ function goalSheet(pad: Pad, side: Side, pressedAt: GameTimeStamp | undefined): 
 /** The minutes of a class in this match. Null: for the rest of it. */
 const minutesOf = ({ view }: Pad, classKey: string): number | null => asCfg(view.cfg).suspensions?.classes?.[classKey]?.minutes ?? null;
 
+const minutesCanChange = (pad: Pad, classKey: string): boolean => {
+  const { minutesChange } = pad.facts;
+  return minutesOf(pad, classKey) !== null && (minutesChange === "all" || minutesChange.includes(classKey));
+};
+
+/** The answer that is none. No reason of the engine's is called this. */
+const NO_REASON = "none";
+
 function cardSheet(pad: Pad, side: Side, pressedAt: GameTimeStamp | undefined): GuidedSheetSpec {
   const { spec, facts, view, t } = pad;
   const types = eventTypesOf(spec);
   const at = suspensionStamp(view, pressedAt);
   // The board can still show the break while the card gets a later time, or none: then its time does not start with the period.
   const waits = breakAfter(view, types, phasesOf(pad)) !== null && at?.elapsed === 0;
-  const groups = facts.cardSavedAt === "person" ? peopleOf(pad, side) : [];
+  const groups = facts.cardSavedAt === "person" ? peopleOf(pad, side, facts.noMoreCards) : [];
   const shirts = shirtNumbersOf(view.squads);
   const carded = escalatingOf(view);
   const steps: GuidedSheetStep[] = [
@@ -739,12 +749,43 @@ function cardSheet(pad: Pad, side: Side, pressedAt: GameTimeStamp | undefined): 
       optional: true,
       noneLabel: "pad.phone.ask.dontKnow",
     });
+    // A card without a name has no question after it (`cardQuestion`), so the rest of it is asked here.
+    const unnamed = ({ person }: Readonly<Record<string, string>>) => person === "";
+    const { min, max } = spec.rules.suspensionMinutes(view.cfg);
+    steps.push(
+      {
+        id: "reason",
+        kind: "choice",
+        title: `pad.${spec.key}.sheet.suspension.reason.title`,
+        options: [{ id: NO_REASON, label: "pad.phone.ask.noReason" }, ...spec.rules.suspensionReasons.map((one) => ({ id: one, label: vocabKey("reason", one) ?? one }))],
+        when: unnamed,
+      },
+      {
+        id: "minutes",
+        kind: "number",
+        title: `pad.${spec.key}.action.suspensionStart.field.minutes`,
+        initial: ({ class: classKey = "" }) => minutesOf(pad, classKey) ?? min,
+        min,
+        max,
+        when: (answers) => unnamed(answers) && minutesCanChange(pad, answers.class ?? ""),
+      },
+    );
   }
   return {
     event: types.suspStart,
     steps,
-    // `person` is "" for *Don't know*.
-    buildPayload: ({ class: classKey, person }) => withStamp({ by: entrantOf(asState(view.state), side), class: classKey, ...(person ? { person } : {}) }, at),
+    // `person` is "" for *Don't know*. The last two are only there with it.
+    buildPayload: ({ class: classKey = "", person, reason, minutes }) =>
+      withStamp(
+        {
+          by: entrantOf(asState(view.state), side),
+          class: classKey,
+          ...(person ? { person } : {}),
+          ...(reason === undefined || reason === NO_REASON ? {} : { reason }),
+          ...(minutes === undefined ? {} : awardedMinutes(view.cfg, classKey, Number(minutes))),
+        },
+        at,
+      ),
   };
 }
 
@@ -769,7 +810,10 @@ function endSheet(pad: Pad, label: string, to: string, pressedAt: GameTimeStamp 
   // Not the entry's own time, which is 0:00 where nobody reads a clock: that would say there is all of the period left.
   const played = pressStamp(view, pressedAt)?.elapsed;
   const time = played === undefined ? [] : [formatClock(faceSeconds(played, length, facts.direction))];
-  const left = played === undefined || length === undefined ? 0 : length - played;
+  // In a break of a match with a clock the board knows that nothing of it is played yet. Then all of it is said to be left: a second tap out of habit
+  // would end the period that has just begun.
+  const since = played ?? nowOf(view)?.elapsed;
+  const left = since === undefined || length === undefined ? 0 : length - since;
   const { ends, says } = afterWhistle(pad, to);
   const lines = [
     [periodName(phase, t), ...time].join(" · "),
@@ -954,29 +998,29 @@ export function endKeys(pad: Pad, cards: readonly EndRow[]): readonly PhoneBoard
 // Who can be named
 // ---------------------------------------------------------------------------
 
-/** Who was sent off for good and not brought back by a card taken back. The engine leaves them in the team. */
-function sentOff({ spec, facts, view }: Pad): ReadonlySet<string> {
+/** Who has a card of these classes, less those taken back. The engine leaves them in the team. */
+function whoHas({ spec, view }: Pad, classes: readonly string[]): ReadonlySet<string> {
   const { suspStart } = eventTypesOf(spec);
   return new Set(
     standingOf(view).flatMap(({ type, payload }) => {
       const { class: classKey, person } = payload as { class?: string; person?: string };
-      return type === suspStart && classKey !== undefined && person !== undefined && facts.sendsOff.includes(classKey) ? [person] : [];
+      return type === suspStart && classKey !== undefined && person !== undefined && classes.includes(classKey) ? [person] : [];
     }),
   );
 }
 
-/** A team's players in shirt order, those who play and the bench, without whoever was sent off. */
-function squadOf(pad: Pad, side: Side): { playing: readonly string[]; bench: readonly string[] } {
-  const gone = sentOff(pad);
+/** A team's players in shirt order, those who play and the bench, without whoever was sent off. `without`: the classes that do it. */
+function squadOf(pad: Pad, side: Side, without: readonly string[] = pad.facts.sendsOff): { playing: readonly string[]; bench: readonly string[] } {
+  const gone = whoHas(pad, without);
   const shirts = shirtNumbersOf(pad.view.squads);
   const listed = (ids: readonly string[]) => byShirt(ids.filter((id) => !gone.has(id)), shirts);
   return { playing: listed(onFieldOf(pad.view, side)), bench: listed(benchOf(pad.view, side)) };
 }
 
 /** Those who play, then the bench under its heading. None below the level that records players, and none for a team without a line-up. */
-function peopleOf(pad: Pad, side: Side): readonly CandidateGroup[] {
+function peopleOf(pad: Pad, side: Side, without?: readonly string[]): readonly CandidateGroup[] {
   if (pad.view.band < 2) return [];
-  const { playing, bench } = squadOf(pad, side);
+  const { playing, bench } = squadOf(pad, side, without);
   const groups: readonly CandidateGroup[] = [{ ids: playing }, { heading: pad.t("pad.phone.bench"), ids: bench }];
   return groups.filter(({ ids }) => ids.length > 0);
 }
@@ -985,11 +1029,11 @@ function peopleOf(pad: Pad, side: Side): readonly CandidateGroup[] {
 const placesOf = (view: PadHostView, side: Side): ReadonlyMap<string, number> => new Map(view.squads[side].members.map(({ personId }, i) => [personId, i]));
 
 /** The same, as the answers of a question. */
-function peopleRows(pad: Pad, side: Side, field: "person" | "servedBy"): PhoneFollowUp["groups"] {
+function peopleRows(pad: Pad, side: Side, field: "person" | "servedBy", without?: readonly string[]): PhoneFollowUp["groups"] {
   const { view } = pad;
   const shirts = shirtNumbersOf(view.squads);
   const place = placesOf(view, side);
-  return peopleOf(pad, side).map(({ heading, ids }) => ({
+  return peopleOf(pad, side, without).map(({ heading, ids }) => ({
     ...(heading === undefined ? {} : { heading }),
     rows: ids.map((id): PhoneFollowUpRow => ({
       id: `player-${place.get(id)}`,
@@ -1071,7 +1115,8 @@ function attemptQuestion(pad: Pad, side: Side, payload: Record<string, unknown>)
   return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups: [{ rows }], skip: t("pad.phone.ask.dontKnow"), opens: "asked" };
 }
 
-/** Who it was, where the sheet did not ask, then what for, with the minutes. The minutes alone below the level that records players. */
+/** Who it was, where the sheet did not ask, then what for, with the minutes. The minutes alone below the level that records players. A card without a
+ *  name was asked for the rest on its sheet, and has no question here: what it lacks is the name, and the names are in the pad's own panel. */
 function cardQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneFollowUp | null {
   const { spec, facts, view, t } = pad;
   const { class: classKey, person, servedBy, reason } = payload;
@@ -1082,14 +1127,13 @@ function cardQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): P
 
   if (facts.cardSavedAt === "class" && person === undefined && servedBy === undefined) {
     const serves = facts.servedByOf.includes(classKey);
-    const groups = peopleRows(pad, side, serves ? "servedBy" : "person");
+    const groups = serves ? peopleRows(pad, side, "servedBy") : peopleRows(pad, side, "person", facts.noMoreCards);
     const title = t(serves ? `pad.${spec.key}.action.suspensionStart.field.servedBy` : `pad.${spec.key}.dock.suspension.title`);
     if (groups.length > 0) return { id: serves ? "servedBy" : "person", title, note, switches: [], groups, skip: t("pad.phone.ask.dontKnow") };
   }
 
-  if (reason !== undefined) return null;
-  const canChange = facts.minutesChange === "all" || facts.minutesChange.includes(classKey);
-  const stepper = minutes === null || !canChange ? null : minutesStep(pad, classKey, minutes, payload.minutes);
+  if (reason !== undefined || (facts.cardSavedAt === "person" && person === undefined && peopleOf(pad, side, facts.noMoreCards).length > 0)) return null;
+  const stepper = minutes === null || !minutesCanChange(pad, classKey) ? null : minutesStep(pad, classKey, minutes, payload.minutes);
   const shared = { note, switches: [], ...(stepper === null ? {} : { stepper }) };
   if (view.band < 2) return stepper === null ? null : { ...shared, id: "minutes", title: stepper.label, groups: [], skip: t("pad.phone.clock.done") };
   const rows = spec.rules.suspensionReasons.map((one): PhoneFollowUpRow => ({ id: one, label: enumLabel("reason", one, t), answer: (given) => ({ ...given, reason: one }) }));

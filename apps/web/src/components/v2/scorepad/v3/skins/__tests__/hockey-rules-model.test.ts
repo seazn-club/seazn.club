@@ -161,6 +161,27 @@ describe("field hockey: quarters, breaks and the result", () => {
   quarter("the first goal does", [START, field.whistle("Q2"), field.goal("A")], null, { stage: "play", score: { home: 0, away: 1 } });
   quarter("and that goal taken back is the break again", [START, field.whistle("Q2"), field.goal("A"), undo(2)], null, { stage: "break", score: { home: 0, away: 0 } });
   quarter("the whistle taken back is the first quarter again", [START, field.whistle("Q2"), undo(1)], null, { period: "Q1", stage: "play" });
+  // Which quarter an entry is of its own time says, wherever it stands. Without one it is of the quarter it was saved in.
+  const PLAYED = [START, field.clock(true, "Q1 0:00"), field.card("A", "yellow", "Q1 14:00", "A7"), field.whistle("Q2", "Q1 15:00")];
+  const seen = (board: RuleBoard) => [board.period, board.stage, board.score, marksOf(board.marks.away)];
+  fieldIs("a goal of the last second, saved after the whistle: still quarter-time", [...PLAYED, field.goal("H", "Q1 15:00")], null, (board) =>
+    expect(seen(board)).toEqual(["Q2", "break", { home: 1, away: 0 }, ["A7 yellow 4:00"]]));
+  fieldIs("a goal without a time after it: play is on, and nobody reads a clock", [...PLAYED, field.goal("H")], null, (board) =>
+    expect(seen(board)).toEqual(["Q2", "play", { home: 1, away: 0 }, ["A7 yellow -"]]));
+  const AGAIN = [undo(3), field.whistle("Q2")];
+  fieldIs("the whistle taken back and blown again after a goal of the second quarter: play is on", [...PLAYED, field.goal("H", "Q2 0:05"), ...AGAIN], null, (board) =>
+    expect(seen(board)).toEqual(["Q2", "play", { home: 1, away: 0 }, ["A7 yellow -"]]));
+  fieldIs("the same after the clock's start: play is on, and its time counts", [...PLAYED, field.clock(true, "Q2 0:00"), ...AGAIN], time("Q2 0:30"), (board) =>
+    expect(seen(board)).toEqual(["Q2", "play", { home: 0, away: 0 }, ["A7 yellow 3:30"]]));
+  fieldIs("blown again with nothing in between: quarter-time as before", [...PLAYED, ...AGAIN], null, (board) =>
+    expect(seen(board)).toEqual(["Q2", "break", { home: 0, away: 0 }, ["A7 yellow 4:00"]]));
+  // The start taken back, and no other clock entry of this quarter stands: the design's R1.
+  const corner = (at: string): RuleEntry => ["hockey.set_piece", { by: "H", kind: "pc", ...stamped(at) }];
+  for (const [at, left] of [["Q2 0:20", "-"], ["Q2 0:00", "4:00"]] as const)
+    fieldIs(`the start taken back after a corner at ${at}: quarter-time, and the card's time is ${left}`, [...PLAYED, field.clock(true, "Q2 0:00"), corner(at), undo(4)], null, (board) =>
+      expect(seen(board)).toEqual(["Q2", "break", { home: 0, away: 0 }, [`A7 yellow ${left}`]]));
+  fieldIs("the start taken back in the first quarter, after a corner: play, and no time", [...PLAYED.slice(0, 3), corner("Q1 14:30"), undo(1)], null, (board) =>
+    expect(seen(board)).toEqual(["Q1", "play", { home: 0, away: 0 }, ["A7 yellow -"]]));
   quarter("the last quarter ends with Full time", TO_Q4, null, { period: "Q4", stage: "break", endsWith: "FT" });
   quarter("two halves", [START, ["hockey.period.advance", { to: "H2" }]], null, { period: "H2", endsWith: "FT" }, { ...FIH_OUTDOOR, periods: 2, minutes: 30 });
   quarter("ahead at full time has won, and nobody is off any more", [...TO_Q4, field.goal("A"), field.card("H", "red", null, "H2"), field.whistle("FT")], null, { period: "Q4", stage: "over", endsWith: null, winner: "away", score: { home: 0, away: 1 }, marks: { home: [], away: [] }, strength: null });
@@ -552,6 +573,10 @@ describe("ice hockey: periods, the face and the result", () => {
   period("a second played", [START], time("P1 0:01"), { face: 1199 });
   period("the face stands at 0:00", [START], time("P1 21:30"), { face: 0 });
   period("the intermission shows the next period's time", [START, ice.whistle("P2")], null, { period: "P2", stage: "break", endsWith: "P2", face: 1200 });
+  iceIs("a goal of the first period, saved after the whistle: still the intermission, and it ended the minor", [START, ice.card("A", "2", "P1 19:30", "A15"), ice.whistle("P2"), ice.goal("H", "P1 19:50")], null, (board) =>
+    expect([board.period, board.stage, board.score, boxOf(board.marks.away), board.face]).toEqual(["P2", "break", { home: 1, away: 0 }, "", 1200]));
+  iceIs("the whistle taken back and blown again after a goal of the second period: play is on", [START, ice.whistle("P2"), ice.goal("H", "P2 0:05"), undo(1), ice.whistle("P2")], null, (board) =>
+    expect([board.period, board.stage, board.score, board.face]).toEqual(["P2", "play", { home: 1, away: 0 }, 1195]));
   period("the third period ends with Full time", TO_P3, null, { period: "P3", endsWith: "FT" });
   period("level: overtime of five minutes", [...TO_P3, ice.whistle("FT")], null, { period: "OT", stage: "break", endsWith: "OT", face: 300 });
   period("of ten in a knockout", [...TO_P3, ice.whistle("FT")], null, { period: "OT", face: 600 }, IIHF_KNOCKOUT);
@@ -602,6 +627,9 @@ describe("what the models will not answer", () => {
       [() => fieldBoard([START, field.goal("H", "Q1 15:30"), field.goal("H", "Q1 15:20")], FIH_OUTDOOR, null), /goes back/],
       [() => fieldBoard([START, field.whistle("Q2"), field.goal("H", "Q2 0:05"), field.goal("H", "Q1 14:00")], FIH_OUTDOOR, null), /goes back/],
       [() => fieldBoard([START, field.goal("H", "Q2 0:10")], FIH_OUTDOOR, null), /Q2 has not begun/],
+      // A whistle after it does not make it right: nobody took one back.
+      [() => fieldBoard([START, field.goal("H", "Q2 0:10"), field.whistle("Q2")], FIH_OUTDOOR, null), /Q2 has not begun/],
+      [() => fieldBoard([START, field.whistle("Q2"), field.goal("H", "Q2 0:10"), undo(1)], FIH_OUTDOOR, null), /whistle was taken back/],
       [() => fieldBoard([START], FIH_OUTDOOR, time("P2 0:10")), /clock of P2 in Q1/],
       [() => fieldBoard([START, field.whistle("Q2")], FIH_OUTDOOR, time("Q1 15:00")), /clock of Q1 in Q2/],
       // One player: two penalties of one stoppage are answered, and nothing else about him.
@@ -612,11 +640,11 @@ describe("what the models will not answer", () => {
       [() => iceBoard([START, ice.card("A", "2", null, "A15"), ice.card("A", "2", "P1 3:00", "A15")], IIHF, null), /A15 is already in the box/],
     ];
     for (const [ask, why] of refusals) expect(ask).toThrow(why);
-    expect(refusals).toHaveLength(21);
+    expect(refusals).toHaveLength(23);
   });
 });
 
 it("every example was checked", () => {
   console.log(`hockey rules by hand, checked: ${JSON.stringify(checked)}`);
-  expect(checked).toEqual({ field: 64, table14: 63, goals: 74, table15: 29, ice: 104 });
+  expect(checked).toEqual({ field: 72, table14: 63, goals: 74, table15: 29, ice: 106 });
 });

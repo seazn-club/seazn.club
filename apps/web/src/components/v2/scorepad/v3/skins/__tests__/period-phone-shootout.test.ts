@@ -16,7 +16,7 @@ import type { Dict } from "@/lib/i18n-constants";
 import { interpolate, lookup } from "@/lib/i18n-runtime";
 import { hockey, icehockey, lineupsFor, nextAdvanceOf, periodCfg, shootoutCfgOf, shootoutNextOf, summaryOf, type PeriodStateLike } from "../../__tests__/_period-fold";
 import { answerStep, currentStep, initialSheetState } from "../../guided-sheet";
-import { claimPadClockDedicated, dedicatedEventTypes, moreActions, softCommitPlan } from "../../pad-host";
+import { claimPadClockDedicated, dedicatedEventTypes, isPartialDockAnswer, moreActions, softCommitPlan } from "../../pad-host";
 import { coveredBy, placeKeys } from "../../phone/place-keys";
 import type { PhoneBoardKey, PhoneBoardSpec, PhoneFollowUp } from "../../phone/types";
 import { withSideWords } from "../../side-words";
@@ -627,6 +627,18 @@ describe("the result", () => {
     const won = new Phone().theirs("+ + + + + - - - -").theirs("-");
     expect([won.phase, won.spec.result, won.board.rows.map(({ score }) => score)]).toEqual(["done", "Westbrook won 3–2 in the shootout", ["3", "2"]]);
     expect(new Phone().theirs("+ + + + - + - - -").spec.result).toBe("Eastfield won 3–2 in the shootout");
+  });
+
+  it("whoever the list names, from the bench too, the attempt is complete", () => {
+    const of = () => new Phone().press("first-home").press("scored");
+    const complete = (phone: Phone, payload: Payload) => !isPartialDockAnswer(makePeriodSkin(phone.sport.spec)(t), "hockey.shootout.attempt", payload, phone.view);
+    const rows = of().question!.groups.flatMap((group) => group.rows);
+    expect(rows).toHaveLength(13);
+    expect(complete(of(), of().entry), "nobody named yet").toBe(false);
+    for (const { label, answer } of rows) {
+      const phone = of();
+      expect(complete(phone, answer(phone.entry)), label).toBe(true);
+    }
   });
 
   it("the deciding attempt without a taker: the result is there at once, and Add detail still opens the list", () => {

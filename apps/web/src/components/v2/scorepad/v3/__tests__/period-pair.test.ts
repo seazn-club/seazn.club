@@ -22,7 +22,7 @@ import { initSquads } from "@seazn/engine/core";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import { CLOCK_NUDGE_SECONDS, adjustClock, initClock, startClock, reseatClock, elapsedOf, stampOf, latestClockAnchor, reconcileClock } from "../clock";
 import { interpolate } from "@/lib/i18n-runtime";
-import { buildTopRibbon, dockFor, softCommitPlan, stampFor } from "../pad-host";
+import { buildTopRibbon, dockFor, isPartialDockAnswer, softCommitPlan, stampFor } from "../pad-host";
 import { withSideWords } from "../side-words";
 import { answerStep, backStep, currentStep, initialSheetState, resolveInitial } from "../guided-sheet";
 import type { GuidedSheetState } from "../guided-sheet";
@@ -1373,6 +1373,58 @@ describe("what each sport's goal dock offers", () => {
             "accepted",
           );
         }
+      }
+    }
+  });
+});
+
+describe("who a card can be given to in its panel", () => {
+  /** The match with a coach in a starting place and staff on the bench, as the line-up editor lets them be. */
+  const withStaff = (view: PadHostView): PadHostView => {
+    const { members } = view.squads.home;
+    const like = (personId: string, role: "coach" | "staff", onField: boolean) => ({ ...members.find((one) => one.onField === onField)!, personId, role });
+    return { ...view, squads: { ...view.squads, home: { ...view.squads.home, members: [like("H-coach", "coach", true), ...members, like("H-staff", "staff", false)] } } };
+  };
+
+  it("those who play, then the bench, for every class; a coach and staff are not in it, as before", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const view = withStaff(viewFor(sport, cfg, livePhaseState(sport, cfg)));
+      const players = view.squads.home.members.filter(({ role }) => role === "player");
+      const plays = players.filter(({ onField }) => onField).map(({ personId }) => personId);
+      const bench = players.filter(({ onField }) => !onField).map(({ personId }) => personId);
+      expect([plays.length > 0, bench.length > 0], `${sport.key}: both to list`).toEqual([true, true]);
+      const type = eventTypesOf(sport.spec).suspStart;
+      for (const classKey of Object.keys((cfg as { suspensions: { classes: object } }).suspensions.classes)) {
+        const payload = { by: "H", class: classKey };
+        const { chips } = sport.factory(T).dock(type, view, payload)!;
+        expect(chips.map((chip) => (chip.mutate(payload) as { person?: string }).person), `${sport.key} ${classKey}`).toEqual([...plays, ...bench]);
+        // Once he is named the entry is complete, whoever he is.
+        for (const person of [...plays, ...bench]) {
+          expect(isPartialDockAnswer(sport.factory(T), type, { ...payload, person }, view), `${sport.key} ${classKey} ${person}`).toBe(false);
+          checked++;
+        }
+        expect(isPartialDockAnswer(sport.factory(T), type, payload, view)).toBe(true);
+      }
+    }
+    console.info(`cards given and complete: ${checked}`);
+    expect(checked).toBeGreaterThanOrEqual(80);
+  });
+
+  it("the panels of a set piece and of an attempt offer no bench player, and keep the one the phone named", () => {
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const view = viewFor(sport, cfg, livePhaseState(sport, cfg));
+      const { setPiece, attempt } = eventTypesOf(sport.spec);
+      const bench = view.squads.home.members.filter(({ onField }) => !onField).map(({ personId }) => personId);
+      for (const type of [setPiece, attempt]) {
+        const people = (payload: Record<string, unknown>) =>
+          sport.factory(T).dock(type, view, payload)!.chips.flatMap((chip) => (chip.id.startsWith("person:") ? [chip.id.slice("person:".length)] : []));
+        const offered = people({ by: "H" });
+        expect(offered.length, `${sport.key} ${type}`).toBeGreaterThan(0);
+        expect(offered.filter((id) => bench.includes(id))).toEqual([]);
+        expect(people({ by: "H", person: bench[0] })).toEqual([...offered, bench[0]]);
       }
     }
   });

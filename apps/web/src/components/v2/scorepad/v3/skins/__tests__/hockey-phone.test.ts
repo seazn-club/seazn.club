@@ -62,6 +62,8 @@ interface Match {
   watching?: boolean;
   /** The pad was opened after the newest entry. Otherwise it was there for all of them. */
   openedNow?: boolean;
+  /** A whistle was taken back and blown again. What was saved in between stands before it now, and the strict rules would refuse it there. */
+  blownAgain?: boolean;
   lineups?: LineupPair;
   sport?: Sport;
   personNames?: Record<string, string>;
@@ -89,19 +91,18 @@ function madeAt(entries: readonly Entry[], phases: readonly string[]): number[] 
   });
 }
 
+const envelopesOf = (entries: readonly Entry[]) => entries.map(([type, payload = {}, takesBack], seq) => makeEnvelope(seq, { type, payload }, takesBack === undefined ? undefined : `e-${takesBack}`));
+
 /** The match on a pad, with the clock that pad holds: the same three functions in the same order as `pad-host.tsx`, after each entry. */
 function padOf(entries: readonly Entry[], match: Match = {}): { view: PadHostView; running: boolean } {
-  const { cfg = OUTDOOR, band = 3, sport = FIELD, lineups = teams(sport, cfg), clockAt, later = 0, watching = false, openedNow = false, personNames = {} } = match;
+  const { cfg = OUTDOOR, band = 3, sport = FIELD, lineups = teams(sport, cfg), clockAt, later = 0, watching = false, openedNow = false, blownAgain = false, personNames = {} } = match;
   const seconds = madeAt(entries, sport.module.playPhases!(cfg));
-  const ledger: EventEnvelope[] = entries.map(([type, payload = {}, takesBack], seq) => ({
-    ...makeEnvelope(seq, { type, payload }, takesBack === undefined ? undefined : `e-${takesBack}`),
-    recordedAt: new Date(seconds[seq]! * 1000).toISOString(),
-  }));
+  const ledger: EventEnvelope[] = envelopesOf(entries).map((event, seq) => ({ ...event, recordedAt: new Date(seconds[seq]! * 1000).toISOString() }));
   const own = new Set(watching ? [] : ledger.map(({ id }) => id));
   const viewAfter = (count: number): PadHostView => {
     const events = ledger.slice(0, count);
     // The server holds the newest entry to the strict rules. Opened now there is no walk through the older ones, so all are held to them here.
-    const state = foldMatch(sport.module as never, cfg as never, lineups, events, { strictFromSeq: openedNow ? 0 : count - 1 }) as PeriodStateLike;
+    const state = foldMatch(sport.module as never, cfg as never, lineups, events, { strictFromSeq: openedNow && !blownAgain ? 0 : count - 1 }) as PeriodStateLike;
     return {
       cfg,
       state,
@@ -767,18 +768,20 @@ describe("against the rulebook written out by hand", () => {
     name: string;
     book: FieldFormat;
     cfg: unknown;
+    lineups: LineupPair;
   }
-  const FORMATS: readonly Format[] = [
+  const FORMATS: readonly Format[] = ([
     { name: "outdoor", book: FIH_OUTDOOR, cfg: OUTDOOR },
     { name: "with a shoot-out", book: FIH_SHOOTOUT, cfg: SHOOTOUT },
     { name: "youth", book: FIH_YOUTH, cfg: YOUTH },
     { name: "two halves", book: { ...FIH_OUTDOOR, periods: 2, minutes: 35 }, cfg: HALVES },
-  ];
+  ] satisfies Omit<Format, "lineups">[]).map((format) => ({ ...format, lineups: teams(FIELD, format.cfg) }));
   const periodsOf = ({ book }: Format) => (book.periods === 4 ? ["Q1", "Q2", "Q3", "Q4"] : ["H1", "H2"]);
 
-  /** The match as whoever scores it knows it. */
+  /** The match as whoever scores it knows it, from the entries that stand. */
   interface Known {
     period: number;
+    /** Seconds on his clock, or of the newest entry in this period. */
     now: number;
     /** Somebody has read a clock in this period; it runs. */
     read: boolean;
@@ -787,6 +790,16 @@ describe("against the rulebook written out by hand", () => {
     over: boolean;
     /** Players with a card. The book and the engine differ on a second card for a player who is off (the model's F1), so nobody gets two. */
     carded: readonly string[];
+    /** An entry of this period, or of a later one, has a time. */
+    stamped: boolean;
+    ahead: boolean;
+    /** The clock stopped before the newest entry. */
+    behind: boolean;
+    /** Nobody reads a clock in this period, and an entry with a time in it stands before the whistle that opened it. */
+    hidden: boolean;
+    /** The newest second of the period before, and whether somebody read a clock in it. */
+    before: number;
+    readBefore: boolean;
   }
 
   interface Ledger {
@@ -794,72 +807,148 @@ describe("against the rulebook written out by hand", () => {
     entries: readonly Entry[];
     clock: GameTimeShape | null;
     undone: number;
+    /** How often: an older entry was taken back; a goal was saved after the whistle of its period; a whistle was taken back and blown again. */
+    older: number;
+    late: number;
+    again: number;
+  }
+
+  const isWhistle = ([type]: Entry) => type === "hockey.period.advance";
+  const standingIn = (entries: readonly Entry[]) => entries.map((entry, place) => ({ entry, place })).filter(({ entry: [type], place }) => type !== "core.void" && !entries.some(([, , takesBack]) => takesBack === place));
+
+  function knownFrom(entries: readonly Entry[], periods: readonly string[]): Known {
+    const standing = standingIn(entries).map(({ entry }) => entry);
+    const whistles = standing.filter(isWhistle).length;
+    const period = Math.min(whistles, periods.length - 1);
+    const times = standing.flatMap(([type, payload], saved) => {
+      const time = payload?.at as GameTimeShape | undefined;
+      return time === undefined ? [] : [{ type, saved, place: periods.indexOf(time.period), elapsed: time.elapsed, running: payload?.running === true }];
+    });
+    const own = times.filter(({ place }) => place === period);
+    const opened = standing.findLastIndex(isWhistle);
+    const clocks = own.filter(({ type }) => type === "hockey.clock");
+    const scored = standing.filter(([type]) => type === "hockey.goal").map(([, payload]) => ((payload!.kind === "og") === (payload!.by === "H") ? "away" : "home"));
+    const before = times.filter(({ place }) => place === period - 1);
+    return {
+      period,
+      now: Math.max(0, ...own.map(({ elapsed }) => elapsed)),
+      read: clocks.length > 0,
+      runs: clocks.at(-1)?.running === true,
+      goals: { home: scored.filter((side) => side === "home").length, away: scored.filter((side) => side === "away").length },
+      over: whistles === periods.length,
+      carded: standing.flatMap(([type, payload]) => (type === "hockey.suspension.start" && payload?.person !== undefined ? [String(payload.person)] : [])),
+      stamped: own.length > 0,
+      ahead: times.some(({ place }) => place > period),
+      hidden: clocks.length === 0 && own.some(({ saved, elapsed }) => saved < opened && elapsed > 0),
+      behind: clocks.at(-1)?.running === false && own.some(({ elapsed }) => elapsed > clocks.at(-1)!.elapsed),
+      before: Math.max(0, ...before.map(({ elapsed }) => elapsed)),
+      readBefore: before.some(({ type }) => type === "hockey.clock"),
+    };
+  }
+
+  /** Whether the match can still be told without this entry. Not without the start or a whistle that is not the newest; not a card a later early end
+   *  can have been for; and nothing that would leave an entry of a period that has not begun: the model refuses that match, the board has no clock in it.
+   *  Nor the Start after a stop, with entries since: every pad's clock then goes back to the stop and stands behind the newest entry (`clock.ts`, not
+   *  this board's), and the book knows of no such clock. */
+  function canGo(entries: readonly Entry[], place: number, periods: readonly string[]): boolean {
+    const standing = standingIn(entries);
+    const [type, payload] = entries[place]!;
+    if (type === "core.start" || (isWhistle(entries[place]!) && standing.findLast(({ entry }) => isWhistle(entry))?.place !== place)) return false;
+    if (type === "hockey.suspension.start" && standing.some(({ entry: [later, other], place: after }) => later === "hockey.suspension.end" && other?.by === payload?.by && after > place)) return false;
+    const { ahead, behind, hidden } = knownFrom([...entries, undo(place)], periods);
+    // `hidden`: the board takes that time for none. An open fault, and the next commit's.
+    return !ahead && !behind && !hidden;
   }
 
   /** Not in here, because the model says the engine or the board differs there, by its own names: F1; F2 and F4, the shoot-out (its board has
    *  tests of its own); F3, a red with minutes; F5, an entry timed after its period's end. Where the two are compared, nothing is left out.
    *
-   *  Not played either: an older entry taken back, a substitution, and a recording level below 3. */
+   *  Not played either: what `canGo` says, a substitution, and a recording level below 3. */
   function play(random: () => number): Ledger {
     const int = (below: number) => Math.floor(random() * below);
     const format = FORMATS[int(FORMATS.length)]!;
     const periods = periodsOf(format);
     const length = format.book.minutes * 60;
     const usesClock = random() < 0.75;
-    let known: Known = { period: 0, now: 0, read: false, runs: false, goals: { home: 0, away: 0 }, over: false, carded: [] };
     const entries: Entry[] = [START];
-    const standing: { place: number; before: Known }[] = [];
-    let undone = 0;
-    const record = (type: string, payload: Record<string, unknown>, after: Partial<Known>) => {
-      standing.push({ place: entries.length, before: known });
-      entries.push([type, payload]);
-      known = { ...known, ...after };
+    let known = knownFrom(entries, periods);
+    let [undone, older, late, again] = [0, 0, 0, 0];
+    const record = (...made: readonly Entry[]) => {
+      for (const entry of made) {
+        entries.push(entry);
+        // The engine holds a new entry to its strict rules at the moment it is saved. Without a whistle blown again the last fold of all does it.
+        if (again > 0) foldMatch(FIELD.module as never, format.cfg as never, format.lineups, envelopesOf(entries), { strictFromSeq: entries.length - 1 });
+      }
+      known = knownFrom(entries, periods);
     };
     for (let step = 4 + int(30); step > 0 && !known.over; step--) {
       const period = periods[known.period]!;
       if (known.runs) known = { ...known, now: Math.min(length, known.now + int(240)) };
       const time = at(period, known.now);
-      const stamp = known.read ? { at: time } : {};
+      // The pad takes the newest time in the period for its clock's, also when the clock's start was taken back since.
+      const stamp = known.read || known.now > 0 ? { at: time } : {};
       const side: Side = random() < 0.5 ? "home" : "away";
       const by = side === "home" ? "H" : "A";
       const roll = random();
+      // The goal of the last seconds, saved by somebody else after the whistle. Not once this period has a time: the engine takes no older one then.
+      if (known.readBefore && !known.stamped && random() < 0.3) {
+        record(["hockey.goal", { by, kind: "fg", at: at(periods[known.period - 1]!, Math.min(length, known.before + int(20))) }]);
+        late++;
+        continue;
+      }
       if (usesClock && (!known.read ? roll < 0.25 : roll < 0.08)) {
-        record("hockey.clock", { running: !known.runs, at: time }, { read: true, runs: !known.runs });
-      } else if (roll < 0.7) {
+        record(["hockey.clock", { running: !known.runs, at: time }]);
+      } else if (roll < 0.6) {
         const colour = random() < 0.5 ? "green" : random() < 0.75 ? "yellow" : "red";
-        const player = teams(FIELD, format.cfg)[side].slots.map(({ personId }) => personId).find((id) => !known.carded.includes(id));
+        const player = format.lineups[side].slots.map(({ personId }) => personId).find((id) => !known.carded.includes(id));
         const person = random() < 0.7 ? player : undefined;
         const minutes = colour !== "red" && random() < 0.2 ? { minutes: 1 + int(6) } : {};
         // Without a clock a card is given at 0:00 or has no time at all.
-        const given = known.read ? stamp : random() < 0.7 ? { at: at(period, 0) } : {};
-        record("hockey.suspension.start", { by, class: colour, ...(person === undefined ? {} : { person }), ...minutes, ...given }, person === undefined ? {} : { carded: [...known.carded, person] });
-      } else if (roll < 0.76) {
+        const given = "at" in stamp ? stamp : random() < 0.7 ? { at: at(period, 0) } : {};
+        record(["hockey.suspension.start", { by, class: colour, ...(person === undefined ? {} : { person }), ...minutes, ...given }]);
+      } else if (roll < 0.66) {
         const kind = random() < 0.2 ? "og" : ["fg", "pc", "stroke"][int(3)]!;
-        const scorer = (kind === "og") === (side === "home") ? "away" : "home";
-        record("hockey.goal", { by, kind, ...stamp }, { goals: { ...known.goals, [scorer]: known.goals[scorer] + 1 } });
-      } else if (roll < 0.8) {
-        record("hockey.set_piece", { by, kind: "pc", ...stamp }, {});
-      } else if (roll < 0.87) {
-        const { suspensions } = viewOf(entries, { cfg: format.cfg, openedNow: true }).state as { suspensions: { side: string; classKey: string; person?: string; permanent?: boolean }[] };
+        record(["hockey.goal", { by, kind, ...stamp }]);
+      } else if (roll < 0.7) {
+        record(["hockey.set_piece", { by, kind: "pc", ...stamp }]);
+      } else if (roll < 0.76) {
+        const { suspensions } = foldMatch(FIELD.module as never, format.cfg as never, format.lineups, envelopesOf(entries), { strictFromSeq: entries.length - 1 }) as unknown as { suspensions: { side: string; classKey: string; person?: string; permanent?: boolean }[] };
         const held = suspensions.filter((one) => one.permanent !== true);
         if (held.length === 0) continue;
         const { side: its, classKey, person } = held[int(held.length)]!;
-        record("hockey.suspension.end", { by: its === "home" ? "H" : "A", class: classKey, ...(person === undefined ? {} : { person }), ...stamp }, {});
-      } else if (roll < 0.93) {
-        const last = standing.pop();
-        if (last === undefined) continue;
-        entries.push(["core.void", {}, last.place]);
-        known = last.before;
+        record(["hockey.suspension.end", { by: its === "home" ? "H" : "A", class: classKey, ...(person === undefined ? {} : { person }), ...stamp }]);
+      } else if (roll < 0.86) {
+        const places = standingIn(entries).map(({ place }) => place).filter((place) => canGo(entries, place, periods));
+        // The newest one, any one, or an entry of the clock.
+        const [which, clocks] = [random(), places.filter((one) => entries[one]![0] === "hockey.clock")];
+        const place = which < 0.4 ? places.at(-1) : which < 0.7 || clocks.length === 0 ? places[int(places.length)] : clocks[int(clocks.length)];
+        if (place === undefined) continue;
+        if (place < standingIn(entries).at(-1)!.place) older++;
+        record(undo(place));
         undone++;
+      } else if (roll < 0.92) {
+        // Blown too early, taken back, and blown again. Once the new period has a time the pad knows none for the old one.
+        const whistled = standingIn(entries).findLast(({ entry }) => isWhistle(entry));
+        if (whistled === undefined || (!known.read && known.now > 0)) continue;
+        const { stamped, before } = known;
+        again++;
+        record(undo(whistled.place), ["hockey.period.advance", { to: period, ...(stamped ? {} : { at: at(periods[known.period - 1]!, before) }) }]);
       } else {
         const ends = known.period === periods.length - 1;
         if (ends && known.goals.home === known.goals.away && format.book.shootout !== null) continue;
-        record("hockey.period.advance", { to: ends ? "FT" : periods[known.period + 1]!, at: time }, { period: known.period + (ends ? 0 : 1), now: 0, read: false, runs: false, over: ends });
+        record(["hockey.period.advance", { to: ends ? "FT" : periods[known.period + 1]!, at: time }]);
       }
+    }
+    // The last thing that happens: the only Start of this period is taken back.
+    const starts = standingIn(entries).filter(({ entry: [type, payload] }) => type === "hockey.clock" && (payload!.at as GameTimeShape).period === periods[known.period]);
+    if (known.period > 0 && !known.over && known.now > 0 && starts.length === 1 && canGo(entries, starts[0]!.place, periods) && random() < 0.5) {
+      record(undo(starts[0]!.place));
+      undone++;
+      older++;
     }
     // The clock goes on after the last entry, also past the end of the period.
     const clockNow = known.read && !known.over ? at(periods[known.period]!, known.now + (known.runs ? int(330) : 0)) : null;
-    return { format, entries, clock: clockNow, undone };
+    return { format, entries, clock: clockNow, undone, older, late, again };
   }
 
   const SHAPE: Record<string, string> = { green: "triangle", yellow: "square", red: "circle" };
@@ -867,13 +956,13 @@ describe("against the rulebook written out by hand", () => {
 
   it("strength, cards with their order and time left, the break's word, the end key, the face and the score", () => {
     const random = mulberry32(SEED);
-    const seen = { ledgers: 0, withCards: 0, timed: 0, untimed: 0, more: 0, ordered: 0, short: 0, breaks: 0, over: 0, undone: 0 };
-    const rare = { ranOver: 0, unread: 0 };
+    const seen = { ledgers: 0, withCards: 0, timed: 0, untimed: 0, more: 0, ordered: 0, short: 0, breaks: 0, over: 0, undone: 0, older: 0, late: 0, again: 0 };
+    const rare = { ranOver: 0, unread: 0, lateInBreak: 0, startGone: 0 };
     const different = new Set<string>();
     for (let i = 0; i < LEDGERS; i++) {
-      const { format, entries, clock: reading, undone } = play(random);
+      const { format, entries, clock: reading, undone, older, late, again } = play(random);
       const rules = fieldBoard(entries.map(([type, payload = {}, takesBack]): RuleEntry => (takesBack === undefined ? [type, payload] : [type, payload, `e-${takesBack}`])), format.book, reading);
-      const lineups = teams(FIELD, format.cfg);
+      const { lineups } = format;
       const shirt = (person: string) => [...lineups.home.slots, ...lineups.away.slots].find(({ personId }) => personId === person)!.squadNumber;
       const column = (side: Side) => {
         const marks = rules.marks[side];
@@ -894,8 +983,9 @@ describe("against the rulebook written out by hand", () => {
         face: over ? undefined : mmss(rules.face),
         score: [String(rules.score.home), String(rules.score.away)],
       };
-      // On a pad opened now. One that was there all along keeps a clock running whose Start was taken back: "a Start taken back", above.
-      const spec = boardOf(entries, { cfg: format.cfg, lineups, openedNow: true, ...(reading === null ? {} : { clockAt: reading }) });
+      // On a pad opened now. One that was there all along is in "a Start taken back", above.
+      const view = viewOf(entries, { cfg: format.cfg, lineups, openedNow: true, blownAgain: again > 0, ...(reading === null ? {} : { clockAt: reading }) });
+      const spec = drawn(view)!;
       const face = spec.board.clock;
       const actual = {
         home: marksOf(spec, "home"),
@@ -903,7 +993,7 @@ describe("against the rulebook written out by hand", () => {
         strength: face.beside?.says,
         shown: face.shown,
         end: endKeyOf(spec)?.label,
-        face: over ? undefined : face.face(reading?.elapsed ?? 0),
+        face: over ? undefined : face.face(view.clockAt?.elapsed ?? 0),
         score: spec.board.columns.map(({ score }) => score),
       };
       const ledger = JSON.stringify([format.name, reading, entries]);
@@ -915,10 +1005,16 @@ describe("against the rulebook written out by hand", () => {
       if (rules.stage === "break") seen.breaks++;
       if (over) seen.over++;
       if (undone > 0) seen.undone++;
+      if (older > 0) seen.older++;
+      if (late > 0) seen.late++;
+      if (again > 0) seen.again++;
       // The two this comparison once left out: a card that runs when the clock is past the last period's end, and one in a period nobody has
       // read a clock in, after a period that had one.
       const carded = [...rules.marks.home, ...rules.marks.away].filter(({ classKey }) => classKey !== "red");
       if (rules.endsWith === "FT" && reading !== null && reading.elapsed > format.book.minutes * 60 && carded.length > 0) rare.ranOver++;
+      if (rules.stage === "break" && carded.length > 0 && standingIn(entries).at(-1)!.entry[0] === "hockey.goal") rare.lateInBreak++;
+      // The clock's start taken back after an entry with a time: the word of the break, and no number.
+      if (rules.stage === "break" && reading === null && rules.face > 0 && carded.length > 0) rare.startGone++;
       if (rules.stage === "play" && reading === null && carded.length > 0 && entries.some(([type], place) => type === "hockey.clock" && !entries.some(([, , takesBack]) => takesBack === place))) rare.unread++;
     }
     console.info(`field hockey's board against the rulebook: ${JSON.stringify({ ...seen, ...rare, different: different.size })}`);

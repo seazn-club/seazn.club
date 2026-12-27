@@ -6,8 +6,11 @@
 //   FIH Rules of Hockey 2026, Rule 14.1: green "2 minutes of playing time", yellow "a minimum of 5 minutes", red for the rest of the match.
 //   FIH Outdoor Tournament Regulations 2026, articles 3 and 4 (a second card for a player who is off) and Appendix 12 (the shoot-out).
 // Not in a rulebook, and taken from the design of the phone pad (its R1 and R4, and section 6 for the break): what an entry without a time
-// means, when a break ends on the screen, which card an entry that names no player ends, and when a card shows its time left: in play once
-// somebody has read a clock in that period, in a break once somebody has in the match.
+// means, when a break ends on the screen, which card an entry that names no player ends, and when a card shows its time left: once somebody has
+// read a clock in that period; and in a break too once somebody has in the match, while no entry has a later time than 0:00 of the period that comes.
+// And which period an entry is of, for all of that: the one its own time says, wherever it stands. One of the last second can be saved after the
+// whistle. One of the next period can stand before it, when the whistle was taken back and blown again. Without a time the whistles that stand before
+// it say so, and only entries that still stand decide. So a goal without a time, saved before a whistle was blown again, counts for the period before.
 //
 // WHERE THE ENGINE (13.0.0) OR THE APPROVED BOARD IS KNOWN TO DIFFER. This model follows the book, and each place is marked DIFFERS below. The
 // comparison may leave out these, by name, and nothing else. A difference that is not here is a finding, not one more thing to leave out.
@@ -26,7 +29,8 @@
 // not refused and not corrected, here and in the engine.
 // NOT MODELLED: a division that gives one period a length of its own. Every period of a format has one length here.
 // REFUSED, with a thrown error, so that a wrong input is not compared: an entry of another sport or stage, a time that goes back or is of a
-// period that has not begun, an early end that fits no card given, and a `clock` that is not of the period being played.
+// period that has not begun, one of a period whose whistle was taken back and not blown again, an early end that fits no card given, and a
+// `clock` that is not of the period being played.
 
 export type RuleEntry = readonly [type: string, payload: Record<string, unknown>, voids?: string];
 /** `left`: seconds still to serve. Null: for the rest of the match, or nobody knows (no clock read, or a card without a time). */
@@ -264,15 +268,50 @@ const BELONGS: Readonly<Record<string, readonly Stage[]>> = {
   "shootout.attempt": ["shootout"],
 };
 
+interface Standing {
+  type: string;
+  payload: Record<string, unknown>;
+  /** Whistles that had been blown, and not taken back, when it was saved. */
+  begun: number;
+}
+
 /** Without the entries that were taken back. The third part of an entry is the id of the one it takes back: `e-4` is the fifth. */
-function standing(ledger: readonly RuleEntry[]): readonly RuleEntry[] {
+function standing(ledger: readonly RuleEntry[]): readonly Standing[] {
   const back = new Set<string>();
-  for (const [, , voids] of ledger) {
-    if (voids === undefined) continue;
-    if (!ledger.some((_, i) => voids === `e-${i}`)) throw new Error(`an entry takes back ${voids}, which is not there`);
-    back.add(voids);
-  }
-  return ledger.filter(([, , voids], i) => voids === undefined && !back.has(`e-${i}`));
+  const saved: Standing[] = [];
+  const whistles = new Set<string>();
+  ledger.forEach(([type, payload, voids], i) => {
+    if (voids !== undefined && !ledger.some((_, at) => voids === `e-${at}`)) throw new Error(`an entry takes back ${voids}, which is not there`);
+    if (voids !== undefined) back.add(voids);
+    whistles.delete(voids ?? "");
+    saved.push({ type, payload, begun: whistles.size });
+    if (type.endsWith(".period.advance")) whistles.add(`e-${i}`);
+  });
+  return saved.filter((_, i) => ledger[i]![2] === undefined && !back.has(`e-${i}`));
+}
+
+/** The standing entries in the order of play: all of a period, then the whistle that ends it. `placeOf` is the period of a time. */
+function inOrderOfPlay(entries: readonly Standing[], placeOf: (time: Time) => number): readonly Standing[] {
+  let whistles = 0;
+  let latest = { order: -1, elapsed: 0 };
+  const placed = entries.map((entry) => {
+    const { type, payload, begun } = entry;
+    const stamp = payload.at as Time | undefined;
+    if (stamp !== undefined) {
+      const order = placeOf(stamp);
+      if (order > begun) throw new Error(`${type} has a time of ${stamp.period}, and ${stamp.period} has not begun`);
+      if (order < latest.order || (order === latest.order && stamp.elapsed < latest.elapsed)) throw new Error(`${type} at ${stamp.period} ${stamp.elapsed} goes back in time`);
+      latest = { order, elapsed: stamp.elapsed };
+    }
+    if (type.endsWith(".period.advance")) return { entry, period: whistles++, last: 1 };
+    if (stamp !== undefined) return { entry, period: Math.max(0, placeOf(stamp)), last: 0 };
+    // Of a goal without a time nobody can say more than the whistles it stands between. Cards and their ends keep the order they were entered in: an
+    // early end is for the first that fits.
+    return { entry, period: type.endsWith(".goal") ? whistles : Math.max(whistles, latest.order), last: 0 };
+  });
+  const lost = placed.find(({ period, last }) => last === 0 && period > whistles);
+  if (lost !== undefined) throw new Error(`${lost.entry.type} is of a period whose whistle was taken back`);
+  return placed.sort((a, b) => a.period - b.period || a.last - b.last).map(({ entry }) => entry);
 }
 
 function sideOf(by: unknown): Side {
@@ -299,9 +338,8 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
   let stage: Stage = "before";
   let at = -1;
   let shootout = false;
-  /** The newest time entered in this period, the newest of the match, and whether anybody has read a clock: in this period, in the match. */
+  /** The newest time entered in this period, and whether anybody has read a clock: in this period, in the match. */
   let newest = 0;
-  let latest = { order: -1, elapsed: 0 };
   let readHere = false;
   let readEver = false;
   let winner: RuleBoard["winner"] = null;
@@ -309,18 +347,17 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
   const score = { home: 0, away: 0 };
   const attempts: Record<Side, boolean[]> = { home: [], away: [] };
 
-  for (const [type, payload] of standing(ledger)) {
+  const placeOf = ({ period }: Time) => {
+    const place = period === "pre" ? -1 : period === "SHOOTOUT" ? names.length : names.indexOf(period);
+    if (place < 0 && period !== "pre") throw new Error(`no period ${period} in this format`);
+    return place;
+  };
+  for (const { type, payload } of inOrderOfPlay(standing(ledger), placeOf)) {
     const name = type.startsWith(`${course.sport}.`) ? type.slice(course.sport.length + 1) : type;
     if (BELONGS[name]?.includes(stage) !== true) throw new Error(`${type} does not belong in ${stage}`);
     const stamp = payload.at as Time | undefined;
     const when = stamp === undefined ? null : secondsAt(stamp);
-    if (stamp !== undefined) {
-      const order = stamp.period === "pre" ? -1 : stamp.period === "SHOOTOUT" ? names.length : names.indexOf(stamp.period);
-      if (order > (shootout ? names.length : at)) throw new Error(`${type} has a time of ${stamp.period}, and ${stamp.period} has not begun`);
-      if (order < latest.order || (order === latest.order && stamp.elapsed < latest.elapsed)) throw new Error(`${type} at ${stamp.period} ${stamp.elapsed} goes back in time`);
-      latest = { order, elapsed: stamp.elapsed };
-      if (order === at) newest = stamp.elapsed;
-    }
+    if (stamp !== undefined && placeOf(stamp) === at) newest = stamp.elapsed;
     const moment = stamp === undefined ? null : `${stamp.period} ${when}`;
     if (name === "suspension.end") {
       box.end(sideOf(payload.by), payload.person, payload.class, when ?? box.now);
@@ -384,8 +421,9 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
   if (clock !== null && clock.period !== period) throw new Error(`a clock of ${clock.period} in ${period}`);
   const elapsed = Math.max(newest, clock?.elapsed ?? 0);
   if (running) box.pass(startOf(at) + Math.min(elapsed, lengthOf(at)));
-  // R1: play is on and nobody reads a clock, so nobody knows how much is served. In a break nothing has been played yet: all of it is left.
-  const timed = clock !== null || (stage === "play" ? readHere : readEver);
+  // R1: play is on and nobody reads a clock, so nobody knows how much is served. In a break nothing has been played yet, so all of it is left; but not
+  // once an entry says that time has passed, as one does that was made before the clock's start was taken back.
+  const timed = clock !== null || readHere || (stage === "break" && readEver && newest === 0);
   const taken = attempts.home.length + attempts.away.length;
   const series = 2 * (course.attempts ?? 0);
   const inOvertime = at === periods.length;

@@ -51,6 +51,7 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
   goal: { kindFirst: true, switches: ["emptyNet"] },
   cardSavedAt: "person",
   sendsOff: ["red"],
+  noMoreCards: ["red"],
   // A green is always its two minutes; a yellow is five or more.
   minutesChange: ["yellow"],
   servedByOf: [],
