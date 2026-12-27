@@ -1,5 +1,5 @@
 // v3/skins/period-phone.ts — the phone pad's boards of a period sport: a clock over two teams, each with its running cards and its keys, and the
-// shoot-out. One builder for all of them. It names no sport: what only one of them has comes in as `PeriodPhoneFacts` (`hockey-phone.ts`), and what it has to
+// shoot-out. One builder for all of them. It names no sport: what only one of them has comes in as `PeriodPhoneFacts` (`<sport>-phone.ts`), and what it has to
 // ask "which sport is this?" for is a fact that is missing. No rule is typed here either: periods, lengths, classes and who is short come from the
 // engine, the skin's spec and the match's config. Pure data: nothing here sends an entry.
 //
@@ -132,6 +132,8 @@ export interface PeriodPhoneFacts {
   breakIs: "word" | "digits";
   strengthColoured: boolean;
   words: {
+    /** Under the clock while the phase is played, and at the top of the question that ends it. */
+    phaseName: (phase: string, t: TFn) => string;
     /** The break between these two phases. Null: it has no word of its own. */
     breakWord: (after: string, next: string, t: TFn) => string | null;
     /** The phase that comes: under a break's word, where `breakIs` is "word", and in the question before overtime. */
@@ -142,12 +144,12 @@ export interface PeriodPhoneFacts {
     endOf: (phase: string, t: TFn) => string;
     /** The question before this phase ends. One that ends play has a question every sport shares. */
     endAsk: (phase: string, t: TFn) => string;
-    /** Beside a player who has a card already, where the engine says so (`escalatingOf`). */
-    hasCard: (t: TFn) => string;
+    /** Beside a player who has a card already, where the engine says so (`escalatingOf`). Absent in a sport where a second card is no worse than a first. */
+    hasCard?: (t: TFn) => string;
     /** After a card for good. */
     offForRest: (t: TFn) => string;
-    /** On the sheet of a shot or a set piece: the engine counts no goal for it, a scored one neither. */
-    noGoalAdded: (t: TFn) => string;
+    /** On the sheet of a shot or a set piece: the engine counts no goal for it, a scored one neither. Absent in a sport that says it another way. */
+    noGoalAdded?: (t: TFn) => string;
     /** A row of More that ends a card before its time. */
     endEarly: (t: TFn) => string;
     /** In the shoot-out, once each team has had the attempts of its first series: in place of the attempt's number. */
@@ -155,7 +157,7 @@ export interface PeriodPhoneFacts {
     /** Beside a player who has taken one in this series. */
     hasTaken: (t: TFn) => string;
     /** Beside one with a card of `outOfShootout`. */
-    outOfShootout: (t: TFn) => string;
+    outOfShootout?: (t: TFn) => string;
     /** Why the clock cannot be put back past the last entry. `time`: what the face read then. */
     atFloor: (time: string, t: TFn) => string;
     /** How the match was won. Null: the words every sport has for it. */
@@ -235,7 +237,7 @@ function clockFace(pad: Pad): PhoneClockFace {
   const after = breakAfter(view, eventTypesOf(spec), order);
   const word = after === null ? null : facts.words.breakWord(after, phase, t);
   const large = facts.breakIs === "word" ? word : null;
-  const line = after !== null && facts.breakIs === "word" ? facts.words.next(phase, t) : (word ?? periodName(phase, t));
+  const line = after !== null && facts.breakIs === "word" ? facts.words.next(phase, t) : (word ?? facts.words.phaseName(phase, t));
   // None while an entry of a later period stands, after a whistle was taken back. Then no digits either: 0:00 is not the time.
   const noClock = buildClock(view) === null;
   const started = after === null && view.clockAt !== undefined;
@@ -426,7 +428,7 @@ function takersOf(pad: Pad, side: Side, before = false): readonly Taker[] {
   const gone = takersGone(view, side, before);
   const out = cardedInShootout(pad, facts.outOfShootout);
   const people = byShirt([...playing, ...bench], shirts).map((id): Taker => {
-    const tag = out.has(id) ? facts.words.outOfShootout(t) : gone.has(id) ? facts.words.hasTaken(t) : undefined;
+    const tag = out.has(id) ? facts.words.outOfShootout?.(t) : gone.has(id) ? facts.words.hasTaken(t) : undefined;
     return { id, ...(shirts[id] === undefined ? {} : { lead: shirts[id] }), ...(tag === undefined ? {} : { tag }) };
   });
   return [...people.filter(({ id }) => !gone.has(id)), ...people.filter(({ id }) => gone.has(id))];
@@ -672,7 +674,7 @@ function cardSheet(pad: Pad, side: Side, pressedAt: GameTimeStamp | undefined): 
       side,
       groups,
       candidateMeta: Object.fromEntries(
-        groups.flatMap(({ ids }) => ids).map((id) => [id, { ...(shirts[id] === undefined ? {} : { lead: shirts[id] }), ...(carded.has(id) ? { tag: facts.words.hasCard(t) } : {}) }]),
+        groups.flatMap(({ ids }) => ids).map((id) => [id, { ...(shirts[id] === undefined ? {} : { lead: shirts[id] }), ...(carded.has(id) && facts.words.hasCard !== undefined ? { tag: facts.words.hasCard(t) } : {}) }]),
       ),
       optional: true,
       noneLabel: "pad.phone.ask.dontKnow",
@@ -744,7 +746,7 @@ function endSheet(pad: Pad, label: string, to: string, pressedAt: GameTimeStamp 
   const left = since === undefined || length === undefined ? 0 : length - since;
   const { ends, says } = afterWhistle(pad, to);
   const lines = [
-    [periodName(phase, t), ...time].join(" · "),
+    [facts.words.phaseName(phase, t), ...time].join(" · "),
     `${officialScoreOf(view, "home")}–${officialScoreOf(view, "away")}`,
     ...(left > 0 ? [t("pad.phone.end.left", { time: formatClock(left) })] : []),
     ...(says === null ? [] : [says]),
@@ -846,6 +848,7 @@ const attemptName = ({ spec, t }: Pad, type: string, kind: unknown): string => t
 
 /** How it ended, which saves it. The engine keeps a scored one and the goal apart, and the sheet says so. */
 function outcomeSheet({ spec, facts, view, t }: Pad, type: string, title: string, entry: Record<string, unknown>, pressedAt: GameTimeStamp | undefined): GuidedSheetSpec {
+  const text = facts.words.noGoalAdded?.(t);
   return {
     event: type,
     steps: [
@@ -856,7 +859,7 @@ function outcomeSheet({ spec, facts, view, t }: Pad, type: string, title: string
         title: `pad.${spec.key}.sheet.setPiece.outcome.title`,
         titleText: title,
         options: padEnumValues(facts.module.padSpec!(view.cfg), type, "outcome").map((outcome) => ({ id: outcome, label: vocabKey("outcome", outcome) ?? outcome })),
-        context: () => [{ text: facts.words.noGoalAdded(t) }],
+        ...(text === undefined ? {} : { context: () => [{ text }] }),
       },
     ],
     buildPayload: ({ outcome }) => withStamp({ ...entry, outcome }, pressStamp(view, pressedAt)),

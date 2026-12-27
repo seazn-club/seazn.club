@@ -30,6 +30,10 @@ import { PhoneShell } from "../phone/phone-shell";
 import { PlayersSheet } from "../phone/players-sheet";
 import { QuestionSheet } from "../phone/question-sheet";
 import { hasPhoneBoard, resolvePad } from "../registry";
+import { icehockeySpec } from "../skins/icehockey";
+import { icehockeyPhoneFacts } from "../skins/icehockey-phone";
+import { makePeriodPhone } from "../skins/period-phone";
+import { makePeriodSkin } from "../skins/period-shared";
 import { TileGrid } from "../tile-grid";
 import { MORE_SHEET_KEY, type SkinDefV3, type TileSpec } from "../types";
 
@@ -770,6 +774,57 @@ describe("field hockey's pad on a phone", () => {
       { event: "scoring_pad_opened", properties: { ...HOCKEY, height: "810_up" } },
       { event: "scoring_pad_first_entry", properties: HOCKEY },
       { event: "scoring_pad_action", properties: { ...HOCKEY, action: "more_opened" } },
+    ]);
+  });
+});
+
+describe("ice hockey's pad on a phone", () => {
+  // Its goal is recorded at the tap and asks afterwards, so the names come with the answers. The board is handed in: ice hockey's own skin gets it once all
+  // of it is built.
+  const ICE = { sport_key: "icehockey", layout: "phone", surface: "courtside" };
+
+  it("opened once, the first entry once, More once; the goal, the penalty, the scorer and the link are in none of it", async () => {
+    accepted();
+    const pad = mountPhone({ sport: "icehockey", over: { skin: makePeriodSkin(icehockeySpec, makePeriodPhone(icehockeySpec, icehockeyPhoneFacts))(en) as SkinDefV3 } });
+    await settle();
+    const pressKey = async (side: 0 | 1, id: string) => {
+      const { board, off, onPress } = propsOf(pad.find(ClockBoard)!) as unknown as Parameters<typeof ClockBoard>[0];
+      const { main, small } = board.columns[side];
+      const key = [main, ...small].find((one) => one?.id === id)!;
+      expect(off(key), "it can be tapped").toBe(false);
+      onPress(key);
+      await settle();
+    };
+    /** The questions about an entry one after the other, each without an answer. */
+    const skipTheRest = async () => {
+      for (let asked = 0; pad.props().followUp !== null; asked++) {
+        expect(asked, "the questions come to an end").toBeLessThan(5);
+        pad.props().followUp!.onSkip();
+        await vi.advanceTimersByTimeAsync(400);
+        await settle();
+      }
+    };
+    await pressKey(0, "goal-home");
+    const { spec: whoScored, onAnswer } = pad.props().followUp!;
+    onAnswer(whoScored.groups[0]!.rows[2]!.answer);
+    await vi.advanceTimersByTimeAsync(400);
+    await settle();
+    await skipTheRest();
+    await pressKey(1, "card-away");
+    const sheet = renderIsland(GuidedSheet as (p: never) => ReactNode, propsOf(pad.find(GuidedSheet)!) as never);
+    press(by(sheet.tree(), "data-choice-option-id", "minor"));
+    sheet.unmount();
+    await vi.advanceTimersByTimeAsync(400);
+    await settle();
+    await skipTheRest();
+    pad.key("more");
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    await settle();
+    expect(pad.sent, "premise: a goal and a penalty were recorded").toEqual(["icehockey.goal", "icehockey.suspension.start"]);
+    expect(posthog.heard).toEqual([
+      { event: "scoring_pad_opened", properties: { ...ICE, height: "810_up" } },
+      { event: "scoring_pad_first_entry", properties: ICE },
+      { event: "scoring_pad_action", properties: { ...ICE, action: "more_opened" } },
     ]);
   });
 });

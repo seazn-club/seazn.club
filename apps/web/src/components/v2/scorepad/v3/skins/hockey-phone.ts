@@ -49,6 +49,7 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
   breakIs: "word",
   strengthColoured: false,
   words: {
+    phaseName: periodName,
     breakWord(after, _next, t) {
       const word = BREAKS[after];
       return word === undefined ? null : t(word);
