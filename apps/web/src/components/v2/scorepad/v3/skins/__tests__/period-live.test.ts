@@ -266,6 +266,7 @@ describe.each(SPORTS)("$key: a card's time left, where the clock was used in the
   const lateGoal = [...firstPeriod(s), goal(s, at(s.first, s.length)), card(s, short, at(second, 0), { person: "H-p5" })];
   const setPiece: Entry = [`${s.key}.set_piece`, { by: "H", kind: s.setPiece }];
   const shot: Entry = [`${s.key}.shot`, { by: "H", outcome: "saved" }];
+  const timed = ([type, payload]: Entry, when: GameTimeShape): Entry => [type, { ...(payload as object), at: when }];
   const rows: readonly (readonly [name: string, ledger: readonly Entry[], clockAt: GameTimeShape | undefined, left: number | null])[] = [
     ["the card, in the break", inBreak, undefined, 120],
     ["then a goal: play is on, and nobody reads a clock", [...inBreak, goal(s)], undefined, null],
@@ -278,7 +279,8 @@ describe.each(SPORTS)("$key: a card's time left, where the clock was used in the
     ["then Start, taken back", [...inBreak, clock(s, true, at(second, 0)), undo(5)], undefined, 120],
     // The short team's own goal: the other team's would end a minor (IIHF 16.2).
     ["then Start and a goal at 0:20, and Start taken back", [...inBreak, clock(s, true, at(second, 0)), goal(s, at(second, 20), { by: "H" }), undo(5)], undefined, null],
-    ["then Start and a shot at 0:20, and Start taken back", [...inBreak, clock(s, true, at(second, 0)), [shot[0], { ...(shot[1] as object), at: at(second, 20) }], undo(5)], undefined, null],
+    ["then Start and a shot at 0:20, and Start taken back", [...inBreak, clock(s, true, at(second, 0)), timed(shot, at(second, 20)), undo(5)], undefined, null],
+    ["then Start and a goal at 0:20, and both taken back", [...inBreak, clock(s, true, at(second, 0)), goal(s, at(second, 20), { by: "H" }), undo(5), undo(6)], undefined, 120],
     ["then Start, and another scorer's substitution at 0:50, ahead of this pad's clock", [...inBreak, clock(s, true, at(second, 0)), swap(s, at(second, 50))], at(second, 30), 70],
     ["then the clock set to 1:00, not started", [...inBreak, clock(s, false, at(second, 60))], at(second, 60), 60],
     ["the only clock of the match taken back", [START, clock(s, true, at(s.first, 0)), whistle(s, second, at(s.first, 0)), card(s, short, at(second, 0), { person: "H-p5" }), undo(1)], undefined, null],
@@ -295,6 +297,26 @@ describe.each(SPORTS)("$key: a card's time left, where the clock was used in the
     const view = padOf(s, ledger, clockAt);
     expect(boxOf(view).map(({ remaining }) => remaining), "the strip").toEqual([left]);
     expect(shown(cardsIn(s, view)), "the board").toEqual([[short, "H-p5", left]]);
+  });
+
+  it("a shot, a set piece or a goal of this period, and the whistle taken back and given again: a word, and never a number that stands still", () => {
+    const { first, length, long } = s;
+    // The card is a minute old at the whistle, entry 3. Start is entry 4, and somebody took it back.
+    const carried = [START, clock(s, true, at(first, 0)), card(s, long, at(first, length - 60), { person: "H-p4" }), whistle(s, second, at(first, length)), clock(s, true, at(second, 0))];
+    const again: readonly Entry[] = [undo(3), [`${s.key}.period.advance`, { to: second }]];
+    const made = { shot, "set piece": setPiece, goal: goal(s, null, { by: "H" }) };
+    for (const [name, entry] of Object.entries(made)) {
+      const ledger = [...carried, timed(entry, at(second, 5))];
+      for (const [how, entries, clockAt, left] of [
+        ["with its Start", [...ledger, ...again], at(second, 5), 235],
+        ["Start taken back", [...ledger, undo(4)], undefined, null],
+        ["Start taken back, and the whistle given again", [...ledger, undo(4), ...again], undefined, null],
+      ] as const) {
+        const view = padOf(s, entries, clockAt);
+        expect(boxOf(view).map(({ remaining }) => remaining), `${name}, ${how}: the strip`).toEqual([left]);
+        expect(shown(cardsIn(s, view)), `${name}, ${how}: the board`).toEqual([[long, "H-p4", left]]);
+      }
+    }
   });
 
   it("a card carried over the whistle keeps its time on the board when a goal of the last second is saved late", () => {

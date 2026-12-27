@@ -486,31 +486,28 @@ export function pressStamp(view: PadHostView, pressedAt: GameTimeShape | undefin
   return clockReadInPhase(view) ? newestStamp(view) : undefined;
 }
 
-/** The sport's own entries that stand since the whistle that opened this phase. */
-function sinceOpened(view: PadHostView): readonly EventEnvelope[] {
+/** The sport's own standing entries of this phase. Which phase an entry is of its own time says, wherever it stands: one of the last second can be
+ *  saved after the whistle, and one of this phase stands before a whistle that was taken back and given again. Without a time it is of the phase it
+ *  was saved in. */
+function ofThisPhase(view: PadHostView): readonly EventEnvelope[] {
+  const phase = readPhase(view.state);
   const standing = standingOf(view);
   const opened = standing.findLastIndex(({ type }) => type === "core.start" || type.endsWith(".period.advance"));
-  return standing.slice(opened + 1).filter(({ type }) => !type.startsWith("core."));
+  return standing.filter(({ type, payload }, place) => !type.startsWith("core.") && (gameTimeOf(payload)?.period ?? (place > opened ? phase : null)) === phase);
 }
 
-/** Whether nothing in this phase says that time has passed: of the sport's own entries since the whistle that opened it, none is
- *  stamped above 0:00, and one without a time says so only where nobody reads a clock in this match. */
+/** Whether nothing in this phase says that time has passed: of the sport's own entries in it none is stamped above 0:00, and one
+ *  without a time says so only where nobody reads a clock in this match. */
 function untouched(view: PadHostView): boolean {
-  const phase = readPhase(view.state);
   const clockRead = standingOf(view).some(isClockEntry);
-  return sinceOpened(view).every(({ payload }) => {
+  return ofThisPhase(view).every(({ payload }) => {
     const at = gameTimeOf(payload);
-    return at === null ? clockRead : (stampIn(at, phase)?.elapsed ?? 0) === 0;
+    return at === null ? clockRead : at.elapsed === 0;
   });
 }
 
-/** Whether a goal has been scored in this phase. Which phase a goal is of its own time says, wherever it stands: one of the last second can be
- *  saved after the whistle. Without a time it is of the phase it was saved in. */
-function goalInPhase(view: PadHostView): boolean {
-  const phase = readPhase(view.state);
-  const since = new Set(sinceOpened(view));
-  return standingOf(view).some((entry) => entry.type.endsWith(".goal") && (gameTimeOf(entry.payload)?.period ?? (since.has(entry) ? phase : null)) === phase);
-}
+/** Whether a goal has been scored in this phase. */
+const goalInPhase = (view: PadHostView): boolean => ofThisPhase(view).some(({ type }) => type.endsWith(".goal"));
 
 /**
  * Whether a card's time left can be shown: the strip here (`boxOf`) and the
@@ -541,8 +538,13 @@ export function showsTimeLeft(view: PadHostView): boolean {
  * The time of a card or penalty. Without one the engine can not end it, and the
  * team stays short for the rest of the match, so a card in a break, or before
  * anybody has started a clock, starts at 0:00 of the phase it is given in.
- * None where time has passed and nobody can say how much: 0:00 would end the
- * card too early. The shoot-out has no clock, so everything in it is at 0:00.
+ * Nobody reads a clock, and an entry of this phase has a time (the clock's
+ * start was taken back after it): the newest such time, where the pad's own
+ * clock then stands (`buildClock`), so that is the press. The card may have been
+ * given later, but nobody knows when: the engine refuses an earlier time, and
+ * never ends a card without one.
+ * None where no entry says how much time has passed: 0:00 would end the card
+ * too early. The shoot-out has no clock, so everything in it is at 0:00.
  * None after the match, or while an entry of a later phase stands.
  */
 export function suspensionStamp(view: PadHostView, pressedAt: GameTimeShape | undefined): GameTimeShape | undefined {

@@ -30,7 +30,7 @@ import { hockeyPhoneFacts } from "../hockey-phone";
 import { icehockeySpec } from "../icehockey";
 import type { PhoneFollowUp } from "../../phone/types";
 import { makePeriodPhone, phoneText, type PeriodBoardSpec, type PeriodPhoneFacts } from "../period-phone";
-import { buildClock, buildSwap, makePeriodSkin, swapPayload, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
+import { buildClock, buildSwap, makePeriodSkin, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
 
 // ---------------------------------------------------------------------------
 // A match, and a phone beside it
@@ -1010,9 +1010,9 @@ describe("More", () => {
       const phone = new Phone([...RUNNING, ...level, ["hockey.shootout.attempt", { by: "H", scored: true }]], { cfg: SHOOTOUT });
       const { more, sheets } = makePeriodPhone(FIELD.spec, FIELD.facts).board(phone.view, t)!;
       expect(more!.map(({ label, note }) => `${label} | ${note}`), "no stroke and no shot there").toEqual(["Card | Westbrook", "Card | Eastfield", "Substitution | Westbrook", "Substitution | Eastfield"]);
-      const payload = sheets!(phone.view.clockAt)["swap:home"]!.buildPayload({ off: id("Silva"), on: id("Kaya") }) as Payload;
-      expect(payload).toEqual(swapPayload(phone.view, "home", id("Silva"), id("Kaya")));
-      expect(payload).not.toHaveProperty("at");
+      const [silva, kaya] = [TEAMS.home.slots[8]!, TEAMS.home.slots[11]!];
+      const payload = sheets!(phone.view.clockAt)["swap:home"]!.buildPayload({ off: silva.personId, on: kaya.personId }) as Payload;
+      expect(payload).toStrictEqual({ side: "H", off: silva.personId, on: { personId: kaya.personId, slot: "starting", orderNo: kaya.orderNo, positionKey: silva.positionKey } });
       phone.theirs("core.lineup.substitution", payload);
       const { members } = phone.view.squads.home;
       expect(["Silva", "Kaya"].map((name) => members.find(({ personId }) => personId === id(name))?.onField)).toEqual([false, true]);

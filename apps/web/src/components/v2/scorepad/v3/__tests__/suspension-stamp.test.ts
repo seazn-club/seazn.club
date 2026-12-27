@@ -186,6 +186,12 @@ const firstPeriod = (s: Sport): readonly Entry[] => [
   clock(s, false, at(s.first, s.length), s.length),
   whistle(s, at(s.first, s.length), s.length + 5),
 ];
+/** The second period's clock started, a set piece at 0:05, and that Start taken back. */
+const startTakenBack = (s: Sport): readonly Entry[] => {
+  const before = firstPeriod(s);
+  const setPiece: Entry = [`${s.key}.set_piece`, { by: "A", kind: s.setPiece, at: at(s.second, 5) }, s.length + 65];
+  return [...before, clock(s, true, at(s.second, 0), s.length + 60), setPiece, ["core.void", {}, s.length + 70, before.length]];
+};
 /** The match up to the shoot-out, by whistles alone. */
 function toShootout(s: Sport): readonly Entry[] {
   const all = playedOut(s, [start]);
@@ -293,6 +299,23 @@ const ROWS: readonly Row[] = [
     press: () => null,
     stamp: (s) => at(s.second, 0),
     ends: (s) => at(s.second, 120),
+  },
+  // Nobody reads a clock, and the newest entry has a time: the earliest one the engine still takes.
+  {
+    state: "the clock's Start taken back, after a set piece at 0:05",
+    ledger: startTakenBack,
+    sec: (s) => s.length + 100,
+    press: (s) => at(s.second, 5),
+    stamp: (s) => at(s.second, 5),
+    ends: (s) => at(s.second, 125),
+  },
+  {
+    state: "and then the whistle taken back too, and given again",
+    ledger: (s) => [...startTakenBack(s), ["core.void", {}, s.length + 80, firstPeriod(s).length - 1], whistle(s, undefined, s.length + 85)],
+    sec: (s) => s.length + 100,
+    press: (s) => at(s.second, 5),
+    stamp: (s) => at(s.second, 5),
+    ends: (s) => at(s.second, 125),
   },
   {
     state: "the shoot-out",
@@ -406,7 +429,7 @@ describe("the time on a card or a penalty", () => {
 
   it("checked every state in both sports", () => {
     console.info(`[suspension-stamp] states checked: ${checked}`);
-    expect(ROWS.length).toBe(18);
+    expect(ROWS.length).toBe(20);
     expect(checked).toBe(ROWS.length * SPORTS.length);
   });
 

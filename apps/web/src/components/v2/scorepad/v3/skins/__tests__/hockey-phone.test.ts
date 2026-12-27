@@ -795,8 +795,6 @@ describe("against the rulebook written out by hand", () => {
     ahead: boolean;
     /** The clock stopped before the newest entry. */
     behind: boolean;
-    /** Nobody reads a clock in this period, and an entry with a time in it stands before the whistle that opened it. */
-    hidden: boolean;
     /** The newest second of the period before, and whether somebody read a clock in it. */
     before: number;
     readBefore: boolean;
@@ -820,12 +818,11 @@ describe("against the rulebook written out by hand", () => {
     const standing = standingIn(entries).map(({ entry }) => entry);
     const whistles = standing.filter(isWhistle).length;
     const period = Math.min(whistles, periods.length - 1);
-    const times = standing.flatMap(([type, payload], saved) => {
+    const times = standing.flatMap(([type, payload]) => {
       const time = payload?.at as GameTimeShape | undefined;
-      return time === undefined ? [] : [{ type, saved, place: periods.indexOf(time.period), elapsed: time.elapsed, running: payload?.running === true }];
+      return time === undefined ? [] : [{ type, place: periods.indexOf(time.period), elapsed: time.elapsed, running: payload?.running === true }];
     });
     const own = times.filter(({ place }) => place === period);
-    const opened = standing.findLastIndex(isWhistle);
     const clocks = own.filter(({ type }) => type === "hockey.clock");
     const scored = standing.filter(([type]) => type === "hockey.goal").map(([, payload]) => ((payload!.kind === "og") === (payload!.by === "H") ? "away" : "home"));
     const before = times.filter(({ place }) => place === period - 1);
@@ -839,7 +836,6 @@ describe("against the rulebook written out by hand", () => {
       carded: standing.flatMap(([type, payload]) => (type === "hockey.suspension.start" && payload?.person !== undefined ? [String(payload.person)] : [])),
       stamped: own.length > 0,
       ahead: times.some(({ place }) => place > period),
-      hidden: clocks.length === 0 && own.some(({ saved, elapsed }) => saved < opened && elapsed > 0),
       behind: clocks.at(-1)?.running === false && own.some(({ elapsed }) => elapsed > clocks.at(-1)!.elapsed),
       before: Math.max(0, ...before.map(({ elapsed }) => elapsed)),
       readBefore: before.some(({ type }) => type === "hockey.clock"),
@@ -855,9 +851,8 @@ describe("against the rulebook written out by hand", () => {
     const [type, payload] = entries[place]!;
     if (type === "core.start" || (isWhistle(entries[place]!) && standing.findLast(({ entry }) => isWhistle(entry))?.place !== place)) return false;
     if (type === "hockey.suspension.start" && standing.some(({ entry: [later, other], place: after }) => later === "hockey.suspension.end" && other?.by === payload?.by && after > place)) return false;
-    const { ahead, behind, hidden } = knownFrom([...entries, undo(place)], periods);
-    // `hidden`: the board takes that time for none. An open fault, and the next commit's.
-    return !ahead && !behind && !hidden;
+    const { ahead, behind } = knownFrom([...entries, undo(place)], periods);
+    return !ahead && !behind;
   }
 
   /** Not in here, because the model says the engine or the board differs there, by its own names: F1; F2 and F4, the shoot-out (its board has
@@ -880,6 +875,14 @@ describe("against the rulebook written out by hand", () => {
         if (again > 0) foldMatch(FIELD.module as never, format.cfg as never, format.lineups, envelopesOf(entries), { strictFromSeq: entries.length - 1 });
       }
       known = knownFrom(entries, periods);
+    };
+    /** Blown too early, taken back, and blown again. Once the new period has a time the pad knows none for the old one. */
+    const blowAgain = () => {
+      const whistled = standingIn(entries).findLast(({ entry }) => isWhistle(entry));
+      if (whistled === undefined) return;
+      const { period, stamped, before } = known;
+      again++;
+      record(undo(whistled.place), ["hockey.period.advance", { to: periods[period]!, ...(stamped ? {} : { at: at(periods[period - 1]!, before) }) }]);
     };
     for (let step = 4 + int(30); step > 0 && !known.over; step--) {
       const period = periods[known.period]!;
@@ -927,27 +930,23 @@ describe("against the rulebook written out by hand", () => {
         record(undo(place));
         undone++;
       } else if (roll < 0.92) {
-        // Blown too early, taken back, and blown again. Once the new period has a time the pad knows none for the old one.
-        const whistled = standingIn(entries).findLast(({ entry }) => isWhistle(entry));
-        if (whistled === undefined || (!known.read && known.now > 0)) continue;
-        const { stamped, before } = known;
-        again++;
-        record(undo(whistled.place), ["hockey.period.advance", { to: period, ...(stamped ? {} : { at: at(periods[known.period - 1]!, before) }) }]);
+        blowAgain();
       } else {
         const ends = known.period === periods.length - 1;
         if (ends && known.goals.home === known.goals.away && format.book.shootout !== null) continue;
         record(["hockey.period.advance", { to: ends ? "FT" : periods[known.period + 1]!, at: time }]);
       }
     }
-    // The last thing that happens: the only Start of this period is taken back.
+    // The last thing that happens: the only Start of this period is taken back, and then the whistle too, which is blown again.
     const starts = standingIn(entries).filter(({ entry: [type, payload] }) => type === "hockey.clock" && (payload!.at as GameTimeShape).period === periods[known.period]);
     if (known.period > 0 && !known.over && known.now > 0 && starts.length === 1 && canGo(entries, starts[0]!.place, periods) && random() < 0.5) {
       record(undo(starts[0]!.place));
       undone++;
       older++;
+      if (random() < 0.5) blowAgain();
     }
     // The clock goes on after the last entry, also past the end of the period.
-    const clockNow = known.read && !known.over ? at(periods[known.period]!, known.now + (known.runs ? int(330) : 0)) : null;
+    const clockNow = known.read && !known.over ? at(periods[known.period]!, known.now + (known.runs ? int(330) + (random() < 0.2 ? length - known.now : 0) : 0)) : null;
     return { format, entries, clock: clockNow, undone, older, late, again };
   }
 
@@ -957,7 +956,7 @@ describe("against the rulebook written out by hand", () => {
   it("strength, cards with their order and time left, the break's word, the end key, the face and the score", () => {
     const random = mulberry32(SEED);
     const seen = { ledgers: 0, withCards: 0, timed: 0, untimed: 0, more: 0, ordered: 0, short: 0, breaks: 0, over: 0, undone: 0, older: 0, late: 0, again: 0 };
-    const rare = { ranOver: 0, unread: 0, lateInBreak: 0, startGone: 0 };
+    const rare = { ranOver: 0, unread: 0, lateInBreak: 0, startGone: 0, bothGone: 0 };
     const different = new Set<string>();
     for (let i = 0; i < LEDGERS; i++) {
       const { format, entries, clock: reading, undone, older, late, again } = play(random);
@@ -1014,7 +1013,10 @@ describe("against the rulebook written out by hand", () => {
       if (rules.endsWith === "FT" && reading !== null && reading.elapsed > format.book.minutes * 60 && carded.length > 0) rare.ranOver++;
       if (rules.stage === "break" && carded.length > 0 && standingIn(entries).at(-1)!.entry[0] === "hockey.goal") rare.lateInBreak++;
       // The clock's start taken back after an entry with a time: the word of the break, and no number.
-      if (rules.stage === "break" && reading === null && rules.face > 0 && carded.length > 0) rare.startGone++;
+      if (rules.stage === "break" && reading === null && rules.face > 0 && carded.length > 0) {
+        rare.startGone++;
+        if (isWhistle(entries.at(-1)!)) rare.bothGone++;
+      }
       if (rules.stage === "play" && reading === null && carded.length > 0 && entries.some(([type], place) => type === "hockey.clock" && !entries.some(([, , takesBack]) => takesBack === place))) rare.unread++;
     }
     console.info(`field hockey's board against the rulebook: ${JSON.stringify({ ...seen, ...rare, different: different.size })}`);
