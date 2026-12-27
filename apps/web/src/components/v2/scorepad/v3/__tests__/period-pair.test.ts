@@ -1428,6 +1428,25 @@ describe("who a card can be given to in its panel", () => {
       }
     }
   });
+
+  it("a bench player is said to be one, in both sports: in the card's panel, and where a set piece or an attempt has named him", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const view = viewFor(sport, cfg, livePhaseState(sport, cfg));
+      const { suspStart, setPiece, attempt } = eventTypesOf(sport.spec);
+      const onBench = new Set(view.squads.home.members.filter(({ onField }) => !onField).map(({ personId }) => personId));
+      for (const type of [suspStart, setPiece, attempt]) {
+        const { chips } = sport.factory(T).dock(type, view, { by: "H", class: Object.keys((cfg as { suspensions: { classes: object } }).suspensions.classes)[0], person: [...onBench][0] })!;
+        const people = chips.filter(({ id }) => id.startsWith("person:"));
+        const tagged = people.filter(({ labelText }) => labelText!.endsWith(" · pad.phone.bench")).map(({ id }) => id.slice("person:".length));
+        expect(tagged, `${sport.key} ${type}`).toEqual(type === suspStart ? [...onBench] : [[...onBench][0]]);
+        expect(people.length, "those who play have no tag").toBeGreaterThan(tagged.length);
+        checked += tagged.length;
+      }
+    }
+    expect(checked).toBe(8);
+  });
 });
 
 describe("the FIH escalation hint — hockey's alone, and the S13 sentence reused", () => {

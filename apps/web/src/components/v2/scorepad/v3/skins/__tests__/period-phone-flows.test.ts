@@ -325,10 +325,10 @@ class Phone {
   private get skin() {
     return makePeriodSkin(this.sport.spec)(t);
   }
-  /** The names in the pad's own panel about the entry. It opens where there is no question. */
+  /** The names in the pad's own panel about the entry, without the word that says who sits on the bench. It opens where there is no question. */
   get panel(): readonly string[] {
     const { chips = [] } = this.skin.dock(this.about!.type, this.view, this.entry) ?? {};
-    return chips.flatMap(({ kind, labelText }) => (kind === "flag" || labelText === undefined ? [] : [labelText]));
+    return chips.flatMap(({ kind, labelText }) => (kind === "flag" || labelText === undefined ? [] : [labelText.replace(/ · Bench$/, "")]));
   }
   /** What the list of entries says of it. */
   get partial(): boolean {
@@ -337,7 +337,7 @@ class Phone {
   /** A tap on a name in that panel. */
   name(word: string): this {
     const { chips = [] } = this.skin.dock(this.about!.type, this.view, this.entry) ?? {};
-    const chosen = chips.filter(({ labelText }) => labelText === word);
+    const chosen = chips.filter(({ labelText }) => labelText?.replace(/ · Bench$/, "") === word);
     expect(chosen, `"${word}" in ${JSON.stringify(this.panel)}`).toHaveLength(1);
     return this.put(chosen[0]!.mutate(this.entry) as Payload);
   }

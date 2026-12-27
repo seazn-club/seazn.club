@@ -1684,6 +1684,15 @@ function onFieldAnd(view: PadHostView, side: Side, named: unknown): readonly str
   return [...onFieldOf(view, side), ...benchOf(view, side).filter((id) => id === named)];
 }
 
+/** A panel's names. A bench player is said to be one. */
+function peopleChips(spec: PeriodSkinSpec, view: PadHostView, side: Side, ids: readonly string[], t: TFn): DockChip[] {
+  const bench = new Set(benchOf(view, side));
+  return ids.map((id) => {
+    const name = personName(view, id, t);
+    return personChip(spec, `person:${id}`, "person", id, bench.has(id) ? `${name} · ${t("pad.phone.bench")}` : name);
+  });
+}
+
 export function buildDock(
   spec: PeriodSkinSpec,
   eventType: string,
@@ -1790,7 +1799,7 @@ export function buildDock(
     const offender = typeof payload?.person === "string" ? payload.person : undefined;
     // The bench too: a card is given to whoever earned it, and the phone's sheet offers them all. A name that is not here would leave a finished card
     // "Partial" for ever.
-    const chips = [...onFieldOf(view, side), ...benchOf(view, side)].map((id) => personChip(spec, `person:${id}`, "person", id, personName(view, id, t)));
+    const chips = peopleChips(spec, view, side, [...onFieldOf(view, side), ...benchOf(view, side)], t);
     if (chips.length === 0) return null;
     // The FIH escalation hint, reusing the sentence S13 already shipped in four
     // locales (`pad.pp.escalation`) rather than minting a second one. It fires
@@ -1808,9 +1817,7 @@ export function buildDock(
     // Picked on the phone before the attempt, he leaves nothing to ask: it goes out at once. Named on the entry itself, as every wider pad does it, the
     // goalkeeper can still be picked, and a wrong name put right.
     if (side === null || view.band < 2 || pickedToTake(view, payload?.person)) return null;
-    const chips: DockChip[] = onFieldAnd(view, side, payload?.person).map((id) =>
-      personChip(spec, `person:${id}`, "person", id, personName(view, id, t)),
-    );
+    const chips = peopleChips(spec, view, side, onFieldAnd(view, side, payload?.person), t);
     // R6 fix pass 4, finding 4. `void` (the shoot-out retake flag,
     // kernel.ts:2002-2006 — a defender foul during the one-on-one sends it to
     // a retake rather than a real attempt) and `goalkeeper` (the OTHER
@@ -1832,9 +1839,7 @@ export function buildDock(
 
   if (eventType === e.setPiece) {
     if (side === null || view.band < 2) return null;
-    const chips: DockChip[] = onFieldAnd(view, side, payload?.person).map((id) =>
-      personChip(spec, `person:${id}`, "person", id, personName(view, id, t)),
-    );
+    const chips = peopleChips(spec, view, side, onFieldAnd(view, side, payload?.person), t);
     // R6 fix pass 4, finding 4 — the defending goalkeeper (kernel.ts:2032),
     // same reasoning as the shoot-out attempt's above.
     for (const id of onFieldOf(view, otherSide(side))) {
