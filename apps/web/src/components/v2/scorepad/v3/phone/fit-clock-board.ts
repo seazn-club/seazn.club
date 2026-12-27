@@ -58,10 +58,15 @@ export function nameLetters(length: number, place: number): { size: 20 | 16; lin
   return length <= most ? { size: 20, line: large } : { size: 16, line: small };
 }
 
+/** From the top of a column down to its tall key: its name and its marks, where no key is. */
+export function columnHead({ edge, top, name, marks, gap }: ColumnParts): number {
+  return edge + top + name + gap + marks + gap;
+}
+
 /** The least a column can be, with its tall key at `GOAL_MIN`: a screen too short for that scrolls. `has`: the rows it draws. */
 export function columnMin(parts: ColumnParts, has: { small: boolean; note: boolean }): number {
-  const { edge, top, name, marks, small, note, bottom, gap } = parts;
-  return edge + top + name + gap + marks + gap + GOAL_MIN + (has.small ? gap + small : 0) + (has.note ? gap + note : 0) + bottom;
+  const { small, note, bottom, gap } = parts;
+  return columnHead(parts) + GOAL_MIN + (has.small ? gap + small : 0) + (has.note ? gap + note : 0) + bottom;
 }
 
 /** What is left for the tall key, in px, with every other part there: the note too, though it seldom is. */

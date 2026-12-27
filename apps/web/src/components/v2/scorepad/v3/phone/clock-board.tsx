@@ -6,7 +6,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { ArrowLeftRight, Pause, Play } from "lucide-react";
 import type { TFn } from "../context-strip";
-import { CLOCK_TOP, CLOCK_WORDS, columnMin, columnParts, faceFontSize, GOAL_MIN, nameLetters, type ClockBoardFit, type ColumnParts } from "./fit-clock-board";
+import { CLOCK_TOP, CLOCK_WORDS, columnHead, columnMin, columnParts, faceFontSize, GOAL_MIN, nameLetters, type ClockBoardFit, type ColumnParts } from "./fit-clock-board";
 import { PhoneCard } from "./phone-card";
 import type { PhoneBoardKey, PhoneClockBoard, PhoneClockControls, PhoneClockFace, PhoneColumn, PhoneMark } from "./types";
 
@@ -32,7 +32,7 @@ export function Said({ text, says, className }: { text: ReactNode; says: string;
   );
 }
 
-function Clock({ face, fit, clock, notice, covered, t }: { face: PhoneClockFace; fit: ClockBoardFit; clock: PhoneClockControls | null; notice: ReactNode; covered: boolean; t: TFn }): ReactNode {
+function Clock({ face, fit, clock, covered, t }: { face: PhoneClockFace; fit: ClockBoardFit; clock: PhoneClockControls | null; covered: boolean; t: TFn }): ReactNode {
   const running = clock?.running === true;
   const text = face.shown ?? face.face(clock?.read().elapsed ?? 0);
   const paused = clock !== null && !running && face.started && face.button !== null && face.shown === null;
@@ -40,7 +40,7 @@ function Clock({ face, fit, clock, notice, covered, t }: { face: PhoneClockFace;
   const beside = fit.buttonBeside;
   return (
     <div data-role="phone-clock" role="group" aria-label={t("scorepad.clock.label")} className={`flex flex-[1_0_auto] ${beside ? "items-center" : "flex-col justify-center text-center"}`} style={{ gap: fit.gap, paddingTop: CLOCK_TOP }}>
-      <div className={`relative min-w-0 ${beside ? "flex-1" : ""}`}>
+      <div className={`min-w-0 ${beside ? "flex-1" : ""}`}>
         <div className="[container-type:inline-size]">
           <p data-role="phone-clock-digits" className={`whitespace-nowrap font-phone font-bold ${paused ? "text-phone-ink-2" : "text-phone-led"}`} style={{ ...FIGURES, fontSize: faceFontSize(text, fit.digits), lineHeight: `${fit.digits}px` }}>
             {text}
@@ -52,7 +52,6 @@ function Clock({ face, fit, clock, notice, covered, t }: { face: PhoneClockFace;
           </span>
           {paused && <span className="shrink-0 rounded-md border-[1.5px] border-phone-led px-[7px] font-phone text-[15px] font-semibold leading-[19px] text-phone-led">{t("pad.phone.clock.paused")}</span>}
         </div>
-        {notice}
       </div>
       {face.button !== null && (
         <button
@@ -187,7 +186,8 @@ export function ClockBoard({
   clock: PhoneClockControls | null;
   /** The line that says how the match ended, once it has. */
   result: ReactNode;
-  /** What lies over the time (`PhoneNotice`). It may reach over the names under that on the lowest screens, never down to a key. */
+  /** What lies under the clock (`PhoneNotice`), over the two names and their marks, where no key is. One of five lines or more reaches
+   *  down over the top of the tall keys on a small screen: they stay where they are, and high enough to press. */
   notice?: ReactNode;
   t: TFn;
 }): ReactNode {
@@ -196,11 +196,13 @@ export function ClockBoard({
   return (
     <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${CLOCK_BOARD_EDGE}`} style={{ gap: fit.gap }}>
       {result}
-      <Clock face={face} fit={fit} clock={clock} notice={notice} covered={press.covered} t={t} />
-      <div className="flex shrink" style={{ gap: fit.gap, minHeight: columnMin(parts, has) }}>
+      <Clock face={face} fit={fit} clock={clock} covered={press.covered} t={t} />
+      <div className="relative flex shrink" style={{ gap: fit.gap, minHeight: columnMin(parts, has) }}>
         {columns.map((column) => (
           <Column key={column.side} column={column} parts={parts} nameLines={fit.nameLines} has={has} {...press} />
         ))}
+        {/* It takes the space under the clock as well, all but the last 2 px. */}
+        <div style={{ top: 2 - fit.gap, height: columnHead(parts) + fit.gap - 2 }} className="absolute inset-x-0">{notice}</div>
       </div>
     </div>
   );

@@ -114,11 +114,11 @@ const LOOK_CLASS: Record<PhoneKeyLook | "control", string> = {
   plain: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   control: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
 };
-/** Where a long notice lies on a board whose keys it may not move. With a clock: over the time. In a shoot-out: over its two rows. With two halves:
+/** Where a long notice lies on a board whose keys it may not move. With a clock: under it, over the names. In a shoot-out: over its two rows. With two halves:
  *  over the last-tap line and the row of keys under it, as high as the two at least; once the match is over, over the halves, which take no tap then,
  *  so Undo and Back stay free. */
 const NOTICE_OVER = {
-  time: "inset-x-0 top-0 min-h-full",
+  framed: "inset-x-0 top-0 min-h-full",
   keys: "inset-x-1.5 top-0 min-h-[104px] [@media(max-height:500px)]:min-h-[92px]",
   halves: "inset-x-1.5 bottom-full",
 };
@@ -168,7 +168,7 @@ interface BoardFrame {
   clock: PhoneClockControls | null;
   clockFit: ClockBoardFit;
   kicksFit: KicksBoardFit;
-  /** What the board with a clock has over its time, and that of a shoot-out over its rows. */
+  /** What the board with a clock has over its names, and that of a shoot-out over its rows. */
   notice: ReactNode;
   off: (key: PhoneBoardKey) => boolean;
   onPress: (key: PhoneBoardKey) => void;
@@ -540,7 +540,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   // On those boards and on the two halves a notice may not move a key.
   const notice = (!framed && !halves) || covered ? null : props.refusal;
   const overBoard = notice !== null && (hasResult || notice.text.length > NOTICE_ON_LINE);
-  const place = NOTICE_OVER[!halves ? "time" : hasResult ? "halves" : "keys"];
+  const place = NOTICE_OVER[!halves ? "framed" : hasResult ? "halves" : "keys"];
   const boardNotice = notice !== null && <PhoneNotice {...notice} over={overBoard ? place : null} t={t} />;
   const lineRefusal = covered || overBoard ? false : boardNotice || refusal(undoOnLine);
   /** On a short screen the line gives its place up, but never while it holds a refusal or something to tap. */

@@ -679,7 +679,7 @@ describe("a notice", () => {
     expect(checked).toBe(28);
   });
 
-  it("a short one is in the last-tap line, which is no higher for it; a longer one lies over the time, where no key is", async () => {
+  it("a short one is in the last-tap line, which is no higher for it; a longer one lies under the clock, over the names, where no key is", async () => {
     const { fromHost } = await mount();
     const drawn = (text: string, over: Partial<PhonePadProps> = {}) => renderToStaticMarkup(<PhonePad {...fromHost()} {...over} refusal={{ text, onDismiss: () => {} }} />);
     const words = (html: string) => classes(one(html, "data-role", "v3-rejection").tag);
@@ -692,8 +692,9 @@ describe("a notice", () => {
     expect(short).not.toContain("phone-notice");
 
     expect(line(long)).not.toContain('role="alert"');
-    const places = ['data-role="phone-clock-digits"', 'data-role="phone-notice"', 'data-role="phone-clock-toggle"'].map((part) => long.indexOf(part));
-    expect(places).toEqual([...places].sort((a, b) => a - b));
+    const clock = long.slice(long.indexOf('data-role="phone-clock"'), long.indexOf('data-role="phone-column"'));
+    expect(clock).toContain('data-role="phone-clock-toggle"');
+    expect(clock, "not over the time").not.toContain("phone-notice");
     expect(classes(long.match(/<div data-role="phone-notice"[^>]*>/)![0])).toEqual(expect.arrayContaining(["absolute", "top-0", "min-h-full"]));
     for (const html of [short, long]) {
       expect(words(html).filter((name) => /clamp|truncate|overflow/.test(name)), "nothing cuts it").toEqual([]);
@@ -706,6 +707,18 @@ describe("a notice", () => {
     const over = drawn(TWICE, { spec: { ...fromHost().spec!, result: "Nobody won" } });
     expect(line(over)).not.toContain('role="alert"');
     expect(one(over, "data-role", "v3-rejection").text).toBe(TWICE);
+  });
+
+  it.each([440, 568, 664, 844])("on a screen of %i px its place is from under the clock to the tall key", (height) => {
+    const fit = fitClockBoard(height);
+    const html = draw(boardOf(), { fit, notice: <i data-role="phone-notice" /> });
+    const place = html.match(/<div style="([^"]*)"[^>]*><i data-role="phone-notice"/)![1]!;
+    const of = (tag: string, name: string) => Number(tag.match(new RegExp(`(?:^|"|;)${name}:(-?[\\d.]+)px`))![1]);
+    const tagOf = (role: string) => html.match(new RegExp(`<[^>]*data-role="${role}"[^>]*>`))![0];
+    const column = tagOf("phone-column");
+    const tallKey = of(column, "border-top-width") + of(column, "padding-top") + of(tagOf("phone-column-name"), "height") + of(tagOf("phone-marks"), "height") + 2 * of(column, "gap");
+    expect(of(place, "top") + of(place, "height"), "it ends where the key begins").toBe(tallKey);
+    expect(-of(place, "top"), "and begins in the space under the clock").toBeLessThan(fit.gap);
   });
 
   it("the server refuses a tap: it is said, the cross takes it away, and the next tap counts", async () => {
