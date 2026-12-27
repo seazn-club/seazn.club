@@ -40,6 +40,8 @@
 
 import { hockeyPadRules } from "@seazn/engine/pad";
 import type { SportTone } from "../sport-theme";
+import { hockeyPhoneFacts } from "./hockey-phone";
+import { makePeriodPhone } from "./period-phone";
 import { makePeriodSkin, type PeriodSkinSpec, type TFn } from "./period-shared";
 import type { PadHostView, SkinDefV3 } from "../types";
 
@@ -61,4 +63,4 @@ export const hockeySpec: PeriodSkinSpec = {
   rules: hockeyPadRules,
 };
 
-export const hockeySkinV3: (t: TFn) => SkinDefV3<PadHostView> = makePeriodSkin(hockeySpec);
+export const hockeySkinV3: (t: TFn) => SkinDefV3<PadHostView> = makePeriodSkin(hockeySpec, makePeriodPhone(hockeySpec, hockeyPhoneFacts));

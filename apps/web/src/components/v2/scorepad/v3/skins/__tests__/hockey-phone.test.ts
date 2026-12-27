@@ -12,19 +12,25 @@ import { hockeyPadRules } from "@seazn/engine/pad";
 import type { AnySportModule, FidelityBand } from "@seazn/engine/sport";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import uiEn from "@/dictionaries/en/ui.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import uiNl from "@/dictionaries/nl/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { interpolate, lookup } from "@/lib/i18n-runtime";
 import type { GameTimeShape } from "@/lib/period-clock";
 import { latestClockAnchor, reconcileClock, stampOf, type PadClock } from "../../clock";
-import { coveredBy, placeKeys } from "../../phone/place-keys";
+import { claimPadClockDedicated, dedicatedEventTypes, filterTilesByBand, moreActions } from "../../pad-host";
+import { boardKeys, coveredBy, placeKeys } from "../../phone/place-keys";
+import { resolvePad } from "../../registry";
 import { withSideWords } from "../../side-words";
-import type { PadHostView } from "../../types";
+import { tilesForPhase } from "../../tile-grid";
+import { MORE_SHEET_KEY, type PadHostView } from "../../types";
 import { hockey, icehockey, lineupsFor, nextAdvanceOf, periodCfg, shippedVariantCfgs, shootoutCfgOf, summaryOf, type PeriodStateLike } from "../../__tests__/_period-fold";
 import { hockeySpec } from "../hockey";
-import { HOCKEY_PHONE_TEXT, hockeyPhoneFacts } from "../hockey-phone";
+import { hockeyPhoneFacts } from "../hockey-phone";
 import { icehockeySpec } from "../icehockey";
-import { makePeriodPhone, PERIOD_PHONE_TEXT, type PeriodBoardSpec, type PeriodPhone, type PeriodPhoneFacts } from "../period-phone";
-import { buildClock, buildTiles, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
+import { makePeriodPhone, type PeriodBoardSpec, type PeriodPhone, type PeriodPhoneFacts } from "../period-phone";
+import { buildClock, buildTiles, resolvePhase, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
 import { FIH_OUTDOOR, FIH_SHOOTOUT, FIH_YOUTH, fieldBoard, type FieldFormat, type RuleEntry } from "./_hockey-rules";
 
 // ---------------------------------------------------------------------------
@@ -154,7 +160,7 @@ function endKeyOf(spec: PeriodBoardSpec) {
 /** The marks of a side as drawn: shape and text of each line, then what the second line ends in. */
 function marksOf(spec: PeriodBoardSpec, side: Side): (string | null)[] {
   const { lines, rest } = columnOf(spec, side).running!;
-  return [...lines.map((mark) => mark && [mark.shape, mark.text].filter(Boolean).join(" ")), rest];
+  return [...lines.map((mark) => mark && [mark.shape, mark.text, mark.time].filter(Boolean).join(" ")), rest];
 }
 /** Every key of the board, in reading order. */
 const keysOf = (spec: PeriodBoardSpec) => [
@@ -408,8 +414,8 @@ describe("the running cards", () => {
   it("each class the engine has: its shape, its look and what is read out", () => {
     const of = (colour: string) => columnOf(boardOf([...RUNNING, card("home", colour, 7, at("Q1", 60))], { clockAt: at("Q1", 108) }), "home").running!.lines[0]!;
     const expected: Record<string, object> = {
-      green: { shape: "triangle", look: "advisory", text: "#7 1:12", says: "Green card, number 7, 1:12 left" },
-      yellow: { shape: "square", look: "caution", text: "#7 4:12", says: "Yellow card, number 7, 4:12 left" },
+      green: { shape: "triangle", look: "advisory", text: "#7", time: "1:12", says: "Green card, number 7, 1:12 left" },
+      yellow: { shape: "square", look: "caution", text: "#7", time: "4:12", says: "Yellow card, number 7, 4:12 left" },
       red: { shape: "circle", look: "dismissal", text: "#7", says: "Red card, #7, Rest of match" },
     };
     for (const colour of hockeyPadRules.suspensionClassKeys) expect(of(colour), colour).toEqual(expected[colour]);
@@ -445,13 +451,13 @@ describe("the running cards", () => {
   it("without a shirt number have the name; without a player only the time", () => {
     const entries = [...RUNNING, card("home", "green", 7, at("Q1", 0)), card("home", "yellow", null, at("Q1", 0))];
     const { lines } = columnOf(boardOf(entries, { clockAt: at("Q1", 0), lineups: teams(FIELD, OUTDOOR, "without numbers"), personNames: { [no("home", 7)]: "Silva" } }), "home").running!;
-    expect(lines.map((mark) => [mark?.text, mark?.says])).toEqual([["Silva 2:00", "Green card, Silva, 2:00"], ["5:00", "Yellow card, 5:00"]]);
+    expect(lines.map((mark) => [mark?.text, mark?.time, mark?.says])).toEqual([["Silva", "2:00", "Green card, Silva, 2:00"], ["", "5:00", "Yellow card, 5:00"]]);
   });
 
   it("of a class an organiser added: its name, and no card nobody holds up", () => {
     const own = periodCfg(FIELD.module, { suspensions: { classes: { blue: { minutes: 3, teamShort: true } } } });
     const [mark] = columnOf(boardOf([...RUNNING, card("home", "blue", 7, at("Q1", 0))], { cfg: own, clockAt: at("Q1", 0) }), "home").running!.lines;
-    expect(mark).toEqual({ look: "plain", text: "blue #7 3:00", says: "blue, number 7, 3:00 left" });
+    expect(mark).toEqual({ look: "plain", text: "blue #7", time: "3:00", says: "blue, number 7, 3:00 left" });
   });
 });
 
@@ -551,6 +557,115 @@ describe("the keys", () => {
     expect(tiles).toEqual(expect.arrayContaining(["release", "sub-home", "sub-away", "set-piece"]));
     expect(placed.more).toEqual([]);
     expect(placed.rows).toHaveLength(1);
+  });
+
+  /** The tiles and the entries of today's pad that a key or a row does the work of. From the design, not from what the key says it `covers`. */
+  const standsFor = (id: string): readonly string[] => {
+    const [what, side] = id.split("-");
+    const kinds: Record<string, readonly string[]> = {
+      goal: [`goal-${side}`, "hockey.goal"],
+      card: [`suspension-${side}`, "hockey.suspension.start"],
+      corner: ["set-piece", "hockey.set_piece"],
+      stroke: ["set-piece", "hockey.set_piece"],
+      shot: ["hockey.shot"],
+      swap: [`sub-${side}`, "core.lineup.substitution"],
+      end: ["release", "hockey.suspension.end"],
+      period: ["advance", "hockey.period.advance"],
+    };
+    // Each is for whichever team is next. Before the first attempt the names of the teams are in the place of two of them.
+    const attempts = ["first", "scored", "missed", "retake"];
+    return attempts.includes(what!) ? ["attempt-home", "attempt-away", "hockey.shootout.attempt"] : (kinds[what!] ?? []);
+  };
+
+  it("nothing is lost and nothing is twice: every tile and every entry of the engine is a key, or stood for by one, or in More, once", () => {
+    const skin = resolvePad("hockey", t)!;
+    const nobody: LineupPair = { home: { ...TEAMS.home, slots: [] }, away: { ...TEAMS.away, slots: [] } };
+    /** Hidden: what the sport leaves out, a substitution where nobody can go on, and the end of a card once every card's time is up. */
+    const seen = { views: 0, placed: 0, hidden: { "left out": 0, "nobody to change": 0, "no card to end": 0 }, inMore: 0, phases: new Set<string>() };
+    const formats = [
+      ...shippedVariantCfgs(FIELD.module).map(({ variant, cfg }) => ({ name: variant, cfg })),
+      { name: "two halves", cfg: HALVES },
+      { name: "overtime, then the shoot-out", cfg: periodCfg(FIELD.module, { overtime: { kind: "sudden_death", minutes: 5, skaters: 7 }, shootout: { attempts: 5 } }) },
+      { name: "no cards and no set pieces", cfg: periodCfg(FIELD.module, { suspensions: null, setPieceKinds: [] }) },
+    ];
+    for (const { name, cfg } of formats) {
+      const padSpec = hockey.padSpec!(cfg as never);
+      const phases = FIELD.module.playPhases!(cfg).filter((phase) => phase !== "pre");
+      const cards = (cfg as { suspensions: unknown }).suspensions !== null;
+      for (const lineups of [teams(FIELD, cfg), nobody]) {
+        const who = (side: Side, shirt: number) => (lineups === nobody ? {} : { person: teams(FIELD, cfg)[side].slots[shirt - 1]!.personId });
+        const carded = (side: Side, colour: string, shirt: number, time?: GameTimeShape): Entry => ["hockey.suspension.start", { by: side === "home" ? "H" : "A", class: colour, ...who(side, shirt), ...timed(time) }];
+        const states: { entries: readonly Entry[]; clockAt?: GameTimeShape }[] = [{ entries: [] }, { entries: [START] }];
+        for (const phase of [...phases, "over"]) {
+          const there = playOn(cfg, [START], phase === "over" ? undefined : reaches(phase));
+          states.push({ entries: there });
+          if (phase === "over") continue;
+          if (cards) states.push({ entries: [...there, carded("home", "green", 3), carded("away", "red", 4)] });
+          if (phase === "SHOOTOUT") states.push({ entries: [...there, ["hockey.shootout.attempt", { by: "H", scored: true }]] });
+        }
+        // Ten minutes after a green card, with nothing recorded since: his time is up, and the engine has not been told.
+        if (cards) states.push({ entries: [START, clock(true, at(phases[0]!, 0)), carded("home", "green", 3, at(phases[0]!, 0))], clockAt: at(phases[0]!, 600) });
+        for (const { entries, clockAt } of states) {
+          const shootout = reaches("SHOOTOUT")(viewOf(entries, { cfg, lineups }).state as PeriodStateLike);
+          const picks: Record<string, string>[] = shootout ? [{}, { firstKicker: "away" }] : [{}];
+          for (const contextOverrides of picks) {
+            for (const band of [0, 1, 2, 3] as const) {
+              const view: PadHostView = { ...viewOf(entries, { cfg, lineups, band, ...(clockAt === undefined ? {} : { clockAt }) }), contextOverrides };
+              const phase = resolvePhase(view);
+              const inPhase = String((view.state as PeriodStateLike).phase);
+              const where = `${name}, ${lineups === nobody ? "no line-up" : "line-ups"}, ${inPhase}, ${entries.length} entries, level ${band}`;
+              const spec = skin.phoneBoard!(view, t);
+              seen.phases.add(inPhase);
+              if (phase === "pre") {
+                expect(spec, where).toBeNull();
+                continue;
+              }
+              const [sheets, swaps] = [skin.sheets!(view), skin.swap!(view)];
+              const tiles = filterTilesByBand(skin.tiles(view), sheets, swaps, padSpec.fidelity, band);
+              const dedicated = claimPadClockDedicated(dedicatedEventTypes(tiles, sheets, swaps, skin.scorebug(view)), skin, padSpec.fidelity);
+              const actions = moreActions(padSpec, { state: view.state, summary: view.summary, phase, band }, dedicated, new Set(skin.refusedEventTypes!(view))).map(({ type }) => type);
+              const offered = tilesForPhase(tiles, phase).filter(({ action }) => !("sheet" in action && action.sheet === MORE_SHEET_KEY));
+
+              const [hidden, covered, keys] = [new Set(spec!.hidden), coveredBy(spec), boardKeys(spec!)];
+              const inMore = [...placeKeys(spec!.rows, offered, covered).more.map(({ id }) => id), ...actions.filter((type) => !covered.has(type))];
+              const named = [...new Set(keys.flatMap(({ id }) => standsFor(id)))];
+              for (const id of [...offered.map((tile) => tile.id), ...actions]) {
+                const times = [...inMore, ...named].filter((one) => one === id).length;
+                if (!hidden.has(id)) {
+                  expect(times, `${where}: ${id}`).toBe(1);
+                  seen.placed++;
+                  if (inMore.includes(id)) seen.inMore++;
+                  continue;
+                }
+                expect(times, `${where}: ${id} is hidden, and somewhere as well`).toBe(0);
+                if (/^(retire-(home|away)|core\.lineup\.retirement)$/.test(id)) seen.hidden["left out"]++;
+                else if (/^(sub-(home|away)|core\.lineup\.substitution)$/.test(id)) {
+                  expect(lineups, `${where}: ${id}`).toBe(nobody);
+                  seen.hidden["nobody to change"]++;
+                } else {
+                  expect(id, where).toBe("release");
+                  seen.hidden["no card to end"]++;
+                }
+              }
+              // The other way round: what a key sends, or its sheet, is what it stands for.
+              for (const { id, press } of keys) {
+                if (press === null) continue;
+                if ("sheet" in press) expect(standsFor(id), `${where}: ${id}`).toContain(spec!.sheets!(undefined)[press.sheet]?.event);
+                else if ("event" in press) expect(standsFor(id), `${where}: ${id}`).toContain(press.event.type);
+                else if ("select" in press) expect(press.select.slotId, `${where}: ${id}`).toBe("firstKicker");
+                else if ("question" in press) expect(spec!.context!.slots.map((slot) => slot.id), `${where}: ${id}`).toEqual(press.question.slots);
+                else throw new Error(`${id} presses something this test does not know`);
+              }
+              seen.views++;
+            }
+          }
+        }
+      }
+    }
+    console.info(`[hockey-phone] boards: ${seen.views}; placed once: ${seen.placed}, of them in More as they are: ${seen.inMore}; hidden: ${JSON.stringify(seen.hidden)}; phases: ${[...seen.phases].join(" ")}`);
+    expect(seen.placed).toBeGreaterThan(0);
+    expect(Object.entries(seen.hidden).filter(([, times]) => times === 0), "each reason was met").toEqual([]);
+    expect([...seen.phases].sort()).toEqual(["H1", "H2", "OT", "Q1", "Q2", "Q3", "Q4", "SHOOTOUT", "done", "pre"]);
   });
 
   it("no key takes a name of the frame's own, and no two have one name", () => {
@@ -663,15 +778,34 @@ it("no board has a field without a value, or a player's id anywhere in it", () =
   expect([...who]).toEqual(["triangle #7 2:00, circle #9, ", "triangle Unknown 2:00, circle Unknown, "]);
 });
 
-it("the texts not in a dictionary yet are used only where it has none", () => {
-  const tables = { ...PERIOD_PHONE_TEXT, ...HOCKEY_PHONE_TEXT };
-  const keys = Object.keys(tables);
-  expect(keys.length).toBeGreaterThan(0);
-  expect(keys.filter((key) => lookup(uiEn as Dict, key) !== undefined), "in the dictionary, so no longer here").toEqual([]);
-  const translated: TFn = (key, vars) => (key in tables ? `[${key}]` : t(key, vars));
-  const spec = makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(viewOf(FIRST_QUARTER), translated) as PeriodBoardSpec;
-  expect(spec.board.clock).toMatchObject({ shown: "Quarter-time", words: "[pad.hockey.phone.next]", button: { stopped: "[pad.hockey.phone.start]" } });
-  expect([columnOf(spec, "home").small[1]?.label, endKeyOf(spec)?.label]).toEqual(["[pad.hockey.phone.corner]", "[pad.phone.periodEnd]"]);
+// A quarter, a half and a period do not take the same article in every language, and the same three sentences are said of all of them.
+it("the period that starts or ends is said in each language's own grammar", () => {
+  const LANGUAGES = {
+    en: [uiEn, "Start the 3rd quarter", "Start the 2nd half", "End the 1st half?", "Its time starts with the 3rd quarter."],
+    es: [uiEs, "Empezar el 3.er cuarto", "Empezar la 2.ª parte", "¿Terminar la 1.ª parte?", "Su tiempo empieza con el 3.er cuarto."],
+    fr: [uiFr, "Commencer le 3e quart-temps", "Commencer la 2e mi-temps", "Terminer la 1re mi-temps ?", "Son temps commence avec le 3e quart-temps."],
+    nl: [uiNl, "Start het 3e kwart", "Start de 2e helft", "Wil je de 1e helft beëindigen?", "De tijd begint met het 3e kwart."],
+  } as const;
+  let checked = 0;
+  for (const [language, [dictionary, ...said]] of Object.entries(LANGUAGES)) {
+    const spoken: TFn = (key, vars) => {
+      const words = lookup(dictionary as Dict, key);
+      if (typeof words !== "string") throw new Error(`${language} has no ${key}`);
+      return interpolate(words, vars);
+    };
+    const spec = (entries: readonly Entry[], cfg: unknown = OUTDOOR) => makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(viewOf(entries, { cfg }), spoken) as PeriodBoardSpec;
+    const quarters: Entry[] = [START, ["hockey.period.advance", { to: "Q2" }], ["hockey.period.advance", { to: "Q3", at: at("Q2", 900) }]];
+    const [first] = spec([START, goal("H")], HALVES).sheets!(undefined)["period-end:H1"]!.steps;
+    const [card] = spec(quarters).sheets!(undefined)["card:home"]!.steps as readonly { context?: (answers: object) => readonly { text: string }[] }[];
+    expect([
+      spec(quarters).board.clock.button?.stopped,
+      spec([START, ["hockey.period.advance", { to: "H2" }]], HALVES).board.clock.button?.stopped,
+      (first as { titleText?: string }).titleText,
+      card!.context!({}).map(({ text }) => text).join(" "),
+    ], language).toEqual(said);
+    checked++;
+  }
+  expect(checked).toBe(4);
 });
 
 // ---------------------------------------------------------------------------
@@ -746,7 +880,7 @@ describe("the builder names no sport", () => {
     const spec = makePeriodPhone(ICE.spec, ICE.facts).board(playing, (key, vars) => (asked.push(key), t(key, vars))) as PeriodBoardSpec;
     expect(spec.board.clock.words).toBe("OT");
     expect(asked.length).toBeGreaterThan(10);
-    expect(asked.filter((key) => key.startsWith("pad.phone.period.") && !(key in PERIOD_PHONE_TEXT)), "a text nobody has is a warning on every drawing").toEqual([]);
+    expect(asked.filter((key) => /^pad\.phone\.(the)?[Pp]eriod\./.test(key) && lookup(uiEn as Dict, key) === undefined), "a text nobody has is a warning on every drawing").toEqual([]);
   });
 
   it("its injured player is not left out, and its result can have a second line", () => {

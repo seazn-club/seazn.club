@@ -43,6 +43,7 @@ import { laterAsOf, type GameTimeShape } from "@/lib/period-clock";
 import type { SportTone } from "../sport-theme";
 import type { PadClockSpec } from "../clock";
 import { ownGoalPayload } from "./own-goal";
+import type { PeriodPhone } from "./period-phone";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
 import { numberedName } from "../shirt-numbers";
 import {
@@ -1965,8 +1966,10 @@ function wordsOf(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | und
  * Both R6 skins, from one spec. A FACTORY of a factory: `V3_SKINS` holds
  * `(t) => SkinDefV3` and never a resolved skin, because module-eval time has no
  * live locale.
+ *
+ * `phone`: the sport's own screen for a phone (`makePeriodPhone`, ./period-phone.ts). Without it a phone gets this pad too.
  */
-export function makePeriodSkin(spec: PeriodSkinSpec): (t: TFn) => SkinDefV3<PadHostView> {
+export function makePeriodSkin(spec: PeriodSkinSpec, phone?: PeriodPhone): (t: TFn) => SkinDefV3<PadHostView> {
   return (t: TFn) => ({
     key: spec.key,
     // "T" — every tile here is a hold-then-refine tap, and the goal dock is the
@@ -2009,5 +2012,15 @@ export function makePeriodSkin(spec: PeriodSkinSpec): (t: TFn) => SkinDefV3<PadH
     clock: buildClock,
     // Who goes first and who takes it are kept from attempt to attempt, and over the end: an Undo of the last one brings both back.
     contextOverridesSurvive: (prev, next) => hasShootout(prev) && hasShootout(next),
+    ...(phone === undefined
+      ? {}
+      : {
+          phoneBoard: (view) => phone.board(view, t),
+          phoneFollowUp: (eventType, view, payload) => {
+            const asks = phone.followUp(eventType, view, payload, t);
+            return asks === "nothing" ? null : asks;
+          },
+          phoneAsksNothing: (eventType, view, payload) => phone.followUp(eventType, view, payload, t) === "nothing",
+        }),
   });
 }

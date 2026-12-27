@@ -8,11 +8,10 @@
 import { playingSquad } from "@seazn/engine/core";
 import { padEnumValues } from "@seazn/engine/pad";
 import type { AnySportModule } from "@seazn/engine/sport";
-import { interpolate } from "@/lib/i18n-runtime";
 import { enumLabel } from "@/lib/scoring-vocab";
 import { formatClock, type GameTimeStamp } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
-import type { PhoneAsks, PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneKey, PhoneKickMark, PhoneKickRow, PhoneKicksBoard, PhoneMark, PhonePress, PhoneQuestion, PhoneRow } from "../phone/types";
+import type { PhoneAsks, PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneKickMark, PhoneKickRow, PhoneKicksBoard, PhoneMark, PhonePress, PhoneQuestion, PhoneRow } from "../phone/types";
 import { RETIREMENT_TYPE, retireSlotId } from "../retirement-slot";
 import { byShirt, numberedName, shirtNumbersOf } from "../shirt-numbers";
 import { SIDE_WORD_KEY } from "../side-words";
@@ -65,103 +64,17 @@ import {
 } from "./period-shared";
 import { faceSeconds, periodLengths } from "./period-time";
 
-// ---------------------------------------------------------------------------
-// Tasks 7 and 8 put these fields into ../phone/types.ts, each on the type it extends here. The wiring then deletes this block.
-// ---------------------------------------------------------------------------
-
-export interface PeriodMark extends Omit<PhoneMark, "look"> {
-  look: PhoneMark["look"] | "advisory";
-  /** Absent: the little card. */
-  shape?: "triangle" | "square" | "circle";
-}
-export interface PeriodKey extends PhoneBoardKey {
-  /** The end of the period, once its time is played. */
-  lit?: true;
-}
-export interface PeriodClockFace extends PhoneClockFace {
-  /** After the words, once: "11 v 10". `coloured`: each number in its team's colour. */
-  beside?: { home: string; away: string; coloured: boolean; says: string };
-  /** The period's length: the face goes down from it, and so do the steps of Correct the clock. */
-  countsDownFrom?: number;
-}
-export interface PeriodColumn extends PhoneColumn {
-  /** Two lines of fixed height between the name and the main key, drawn also when empty. `rest`: at the end of the second. `marks` is [] then. */
-  running?: { lines: readonly [PeriodMark | null, PeriodMark | null]; rest: string | null };
-}
-export type PeriodRow = Omit<PhoneRow, "keys"> & { keys: readonly (Exclude<PhoneKey, { board: PhoneBoardKey }> | { board: PeriodKey })[] };
-export interface PeriodClockBoard extends PhoneClockBoard {
-  clock: PeriodClockFace;
-  columns: readonly [PeriodColumn, PeriodColumn];
-}
-export interface PeriodBoardSpec extends PhoneBoardSpec {
-  board: PeriodClockBoard;
-  rows: readonly PeriodRow[];
-  /** A second line under the result. */
-  resultNote?: string;
-}
-export interface PeriodKicksSpec extends PhoneBoardSpec {
-  board: PhoneKicksBoard;
-}
-
-// ---------------------------------------------------------------------------
-// Words
-// ---------------------------------------------------------------------------
-
-/** Texts the dictionaries do not have yet, by the key they will have. Task 9's wiring moves them to the four dictionaries and deletes this table and
- *  `textsOf`. */
-export const PERIOD_PHONE_TEXT: Readonly<Record<string, string>> = {
-  "pad.phone.period.Q1": "1st quarter",
-  "pad.phone.period.Q2": "2nd quarter",
-  "pad.phone.period.Q3": "3rd quarter",
-  "pad.phone.period.Q4": "4th quarter",
-  "pad.phone.period.H1": "1st half",
-  "pad.phone.period.H2": "2nd half",
-  "pad.phone.period.P1": "1st period",
-  "pad.phone.period.P2": "2nd period",
-  "pad.phone.period.P3": "3rd period",
-  "pad.phone.period.P4": "4th period",
-  "pad.phone.periodEnd": "End {period}",
-  "pad.phone.strength": "{a} v {b}",
-  "pad.phone.more": "+{n}",
-  "pad.phone.mark.says": "{class}, number {n}, {time} left",
-  "pad.phone.won": "{team} won {score}",
-  "pad.phone.ownGoalBy": "Own goal, by {team}",
-  "pad.phone.startsWith": "Its time starts with the {period}.",
-  "pad.phone.minutes.time": "{n} min",
-  "pad.phone.minutes.usual": "Usually {n} min",
-  "pad.phone.minutes.usualTime": "The usual time",
-  "pad.phone.end.match": "End the match?",
-  "pad.phone.end.period": "End the {period}?",
-  "pad.phone.end.left": "{time} left to play",
-  "pad.phone.end.wins": "{team} wins.",
-  "pad.phone.end.level": "The match ends level.",
-  "pad.phone.end.shootoutNext": "The score is level, so the shoot-out comes next.",
-  "pad.phone.note.attemptRecorded": "{what}, {outcome}. It is recorded.",
-  "pad.phone.endAgain": "If it stays, end it again",
-  "pad.phone.endThen": "Then: {class}",
-  "pad.phone.shootout.matchScore": "Shoot-out, match score {score}",
-  "pad.phone.shootout.attemptOf": "Attempt {n} of {total}",
-  "pad.phone.shootout.whoFirst": "Which team goes first?",
-  "pad.phone.shootout.next": "Next: {team}",
-  "pad.phone.shootout.firstNow": "{team} goes first now",
-  "pad.phone.shootout.hasTaken": "Has taken one",
-};
-
-/** `t`, and `table`'s text for a key it has none for: `t` gives the key back then. */
-export const textsOf =
-  (table: Readonly<Record<string, string>>) =>
-  (t: TFn, key: string, vars?: Record<string, string | number>): string => {
-    const said = t(key, vars);
-    const text = table[key];
-    return said === key && text !== undefined ? interpolate(text, vars) : said;
-  };
-export const phoneText = textsOf(PERIOD_PHONE_TEXT);
+/** The board of a match in play, and that of a shoot-out. */
+export type PeriodBoardSpec = PhoneBoardSpec & { board: PhoneClockBoard };
+export type PeriodKicksSpec = PhoneBoardSpec & { board: PhoneKicksBoard };
 
 const NAMED_PERIODS: readonly string[] = ["Q1", "Q2", "Q3", "Q4", "H1", "H2", "P1", "P2", "P3", "P4"];
 
 /** "2nd quarter". A phase with no name of its own is its scoreboard token, which a scorer reads as it is: OT. `t` is not asked for one that is
  *  not there: it would write a warning on every drawing. */
-export const periodName = (phase: string, t: TFn): string => (NAMED_PERIODS.includes(phase) ? phoneText(t, `pad.phone.period.${phase}`) : phase);
+export const periodName = (phase: string, t: TFn): string => (NAMED_PERIODS.includes(phase) ? t(`pad.phone.period.${phase}`) : phase);
+/** "the 2nd quarter", for a sentence: a quarter, a half and a period do not take the same article in every language. */
+export const thePeriod = (phase: string, t: TFn): string => (NAMED_PERIODS.includes(phase) ? t(`pad.phone.thePeriod.${phase}`) : phase);
 
 // ---------------------------------------------------------------------------
 // What a sport brings
@@ -198,7 +111,7 @@ export interface PeriodPhoneFacts {
   shootoutMore: readonly ("card" | "endEarly" | "swap")[];
   /** How a running card of a class is drawn. `word`: in front of the shirt number, for a sport whose classes are words. `minutes`: the class's own
    *  in this match, null for one that has none. */
-  mark: (classKey: string, minutes: number | null, t: TFn) => Pick<PeriodMark, "look" | "shape"> & { word: string | null };
+  mark: (classKey: string, minutes: number | null, t: TFn) => Pick<PhoneMark, "look" | "shape"> & { word: string | null };
   /** `kindFirst`: Goal asks what kind it was before anything is saved. Otherwise the tap is the goal. `switches`: beside *Who scored?*. */
   goal: { kindFirst: boolean; switches: readonly "emptyNet"[] };
   /** What saves a card: its player, who is asked on the sheet, or its class. Then the player is asked after it. */
@@ -310,7 +223,7 @@ function clockSpec(pad: Pad): PeriodBoardSpec {
   };
 }
 
-function clockFace(pad: Pad): PeriodClockFace {
+function clockFace(pad: Pad): PhoneClockFace {
   const { spec, facts, view, t } = pad;
   const phase = readPhase(view.state);
   const order = phasesOf(pad);
@@ -344,7 +257,7 @@ function clockFace(pad: Pad): PeriodClockFace {
             home: String(strength.home),
             away: String(strength.away),
             coloured: facts.strengthColoured,
-            says: phoneText(t, "pad.phone.strength", { a: strength.home, b: strength.away }),
+            says: t("pad.phone.strength", { a: strength.home, b: strength.away }),
           },
         }),
     ...(facts.direction === "down" && length !== undefined ? { countsDownFrom: length } : {}),
@@ -352,7 +265,7 @@ function clockFace(pad: Pad): PeriodClockFace {
 }
 
 /** Named after the period it ends, never after where the match goes next: that is "FT" from overtime as well. */
-function endKey(pad: Pad): PeriodKey | null {
+function endKey(pad: Pad): PhoneBoardKey | null {
   const { spec, facts, view, t } = pad;
   const next = nextAdvanceOf(view);
   if (next === null || !offers(pad, eventTypesOf(spec).advance)) return null;
@@ -381,18 +294,18 @@ const nameOf = ({ view, t }: Pad, person: string): string => personName(view, pe
 
 const hasLineup = ({ view }: Pad, side: Side): boolean => playingSquad(view.squads[side]).length > 0;
 
-function column(pad: Pad, side: Side): PeriodColumn {
+function column(pad: Pad, side: Side): PhoneColumn {
   const { spec, facts, view, t } = pad;
   const types = eventTypesOf(spec);
   const team = teamOf(pad, side);
   const by = entrantOf(asState(view.state), side);
-  const key = (id: string, label: string, press: PhonePress): PeriodKey => ({
+  const key = (id: string, label: string, press: PhonePress): PhoneBoardKey => ({
     id: `${id}-${side}`,
     label,
     says: t("pad.phone.forTeam", { what: label, team }),
     press,
   });
-  const small = facts.small.flatMap((one): PeriodKey[] => {
+  const small = facts.small.flatMap((one): PhoneBoardKey[] => {
     if (one === "card") {
       if (!offers(pad, types.suspStart)) return [];
       return [{ ...key("card", t(`pad.${spec.key}.action.suspensionStart`), { sheet: `card:${side}` }), covers: [suspensionSheetKey(side)] }];
@@ -428,14 +341,14 @@ function setPieceTile({ facts, view }: Pad): Pick<PhoneBoardKey, "covers"> {
 }
 
 /** Nobody is off once the match is over, though the engine keeps a card for the rest of the match. */
-function running(pad: Pad, side: Side): NonNullable<PeriodColumn["running"]> {
+function running(pad: Pad, side: Side): NonNullable<PhoneColumn["running"]> {
   const { facts, view, t } = pad;
   const cards = isOver(pad) ? [] : runningCards(view, facts.module, nowOf(view)).filter((card) => card.side === side);
   const [first, second] = cards.map((card) => markOf(pad, card));
-  return { lines: [first ?? null, second ?? null], rest: cards.length > 2 ? phoneText(t, "pad.phone.more", { n: cards.length - 2 }) : null };
+  return { lines: [first ?? null, second ?? null], rest: cards.length > 2 ? t("pad.phone.more", { n: cards.length - 2 }) : null };
 }
 
-function markOf(pad: Pad, { classKey, person, permanent, left }: RunningCard): PeriodMark {
+function markOf(pad: Pad, { classKey, person, permanent, left }: RunningCard): PhoneMark {
   const { spec, facts, view, t } = pad;
   const { word, ...drawn } = facts.mark(classKey, asCfg(view.cfg).suspensions?.classes?.[classKey]?.minutes ?? null, t);
   const name = classLabel(spec, classKey, t);
@@ -447,10 +360,11 @@ function markOf(pad: Pad, { classKey, person, permanent, left }: RunningCard): P
   const join = (separator: string, ...parts: (string | undefined)[]) => parts.filter((part) => part !== undefined).join(separator);
   return {
     ...drawn,
-    text: join(" ", what, who, time),
+    text: join(" ", what, who),
+    ...(time === undefined ? {} : { time }),
     says:
       shirt !== undefined && time !== undefined
-        ? phoneText(t, "pad.phone.mark.says", { class: name, n: shirt, time })
+        ? t("pad.phone.mark.says", { class: name, n: shirt, time })
         : join(", ", name, who, permanent ? t(`pad.${spec.key}.strip.permanent`) : time),
   };
 }
@@ -584,21 +498,21 @@ function kicksSpec(pad: Pad): PeriodKicksSpec {
   const slot = next === null ? null : takerSlotOf(pad, next);
   const shared = {
     kind: "kicks",
-    title: phoneText(t, "pad.phone.shootout.matchScore", { score: `${officialScoreOf(view, "home")}–${officialScoreOf(view, "away")}` }),
+    title: t("pad.phone.shootout.matchScore", { score: `${officialScoreOf(view, "home")}–${officialScoreOf(view, "away")}` }),
     rows: [row("home"), row("away")],
     taken: taken.length,
   } as const;
-  const count = extra ? facts.words.extraAttempts(t) : phoneText(t, "pad.phone.shootout.attemptOf", { n: (next === null ? 0 : counts[next]) + 1, total: series });
+  const count = extra ? facts.words.extraAttempts(t) : t("pad.phone.shootout.attemptOf", { n: (next === null ? 0 : counts[next]) + 1, total: series });
   const board: PeriodKicksSpec["board"] = over
     ? { ...shared, count: null, ask: "", taker: null, keys: null, rest: false }
     : next === null
-      ? { ...shared, count, ask: phoneText(t, "pad.phone.shootout.whoFirst"), taker: null, keys: [firstKey(pad, "home"), firstKey(pad, "away")], rest: false }
+      ? { ...shared, count, ask: t("pad.phone.shootout.whoFirst"), taker: null, keys: [firstKey(pad, "home"), firstKey(pad, "away")], rest: false }
       : {
           ...shared,
           count,
-          ask: phoneText(t, "pad.phone.shootout.next", { team: teamOf(pad, next) }),
+          ask: t("pad.phone.shootout.next", { team: teamOf(pad, next) }),
           // The teams take turns, so one with two in a row opens the next round.
-          ...(taken.at(-1)?.side === next ? { note: phoneText(t, "pad.phone.shootout.firstNow", { team: teamOf(pad, next) }) } : {}),
+          ...(taken.at(-1)?.side === next ? { note: t("pad.phone.shootout.firstNow", { team: teamOf(pad, next) }) } : {}),
           taker: slot === null ? null : takerKey(pad, slot, teamOf(pad, next)),
           keys: [attemptKey(pad, next, slot, "scored"), attemptKey(pad, next, slot, "missed")],
           rest: true,
@@ -705,7 +619,7 @@ function goalSheet(pad: Pad, side: Side, pressedAt: GameTimeStamp | undefined): 
         titleText: t(`pad.${spec.key}.dock.goal.kind.title`),
         options: [
           ...kinds.filter((kind) => kind !== OWN_GOAL).map((kind) => ({ id: kind, label: `pad.${spec.key}.kind.${kind}` })),
-          ...(kinds.includes(OWN_GOAL) ? [{ id: OWN_GOAL, label: `pad.${spec.key}.dock.ownGoal`, labelText: phoneText(t, "pad.phone.ownGoalBy", { team: teamOf(pad, otherSide(side)) }) }] : []),
+          ...(kinds.includes(OWN_GOAL) ? [{ id: OWN_GOAL, label: `pad.${spec.key}.dock.ownGoal`, labelText: t("pad.phone.ownGoalBy", { team: teamOf(pad, otherSide(side)) }) }] : []),
         ],
       },
     ],
@@ -743,10 +657,10 @@ function cardSheet(pad: Pad, side: Side, pressedAt: GameTimeStamp | undefined): 
         const minutes = minutesOf(pad, classKey);
         const name = classLabel(spec, classKey, t);
         const tone = spec.classes[classKey] ?? [];
-        const time = minutes === null ? t(`pad.${spec.key}.strip.permanent`) : phoneText(t, "pad.phone.minutes.time", { n: minutes });
+        const time = minutes === null ? t(`pad.${spec.key}.strip.permanent`) : t("pad.phone.minutes.time", { n: minutes });
         return { id: classKey, label: name, labelText: `${name} · ${time}`, ...(tone.length === 0 ? {} : { tone }) };
       }),
-      ...(waits ? { context: () => [{ text: phoneText(t, "pad.phone.startsWith", { period: periodName(readPhase(view.state), t) }) }] } : {}),
+      ...(waits ? { context: () => [{ text: t("pad.phone.startsWith", { period: thePeriod(readPhase(view.state), t) }) }] } : {}),
     },
   ];
   if (groups.length > 0) {
@@ -809,10 +723,10 @@ function afterWhistle(pad: Pad, to: string): { ends: boolean; says: string | nul
   const order = phasesOf(pad);
   if (order.includes(to)) return { ends: false, says: null };
   const { home = 0, away = 0 } = asState(view.state).goals ?? {};
-  if (home !== away) return { ends: true, says: phoneText(t, "pad.phone.end.wins", { team: teamOf(pad, home > away ? "home" : "away") }) };
+  if (home !== away) return { ends: true, says: t("pad.phone.end.wins", { team: teamOf(pad, home > away ? "home" : "away") }) };
   const next = order[order.indexOf(readPhase(view.state)) + 1];
-  if (next === undefined) return { ends: true, says: phoneText(t, "pad.phone.end.level") };
-  if (next === SHOOTOUT_PHASE) return { ends: true, says: phoneText(t, "pad.phone.end.shootoutNext") };
+  if (next === undefined) return { ends: true, says: t("pad.phone.end.level") };
+  if (next === SHOOTOUT_PHASE) return { ends: true, says: t("pad.phone.end.shootoutNext") };
   return { ends: false, says: facts.words.next(next, t) };
 }
 
@@ -832,7 +746,7 @@ function endSheet(pad: Pad, label: string, to: string, pressedAt: GameTimeStamp 
   const lines = [
     [periodName(phase, t), ...time].join(" · "),
     `${officialScoreOf(view, "home")}–${officialScoreOf(view, "away")}`,
-    ...(left > 0 ? [phoneText(t, "pad.phone.end.left", { time: formatClock(left) })] : []),
+    ...(left > 0 ? [t("pad.phone.end.left", { time: formatClock(left) })] : []),
     ...(says === null ? [] : [says]),
   ];
   return {
@@ -843,7 +757,7 @@ function endSheet(pad: Pad, label: string, to: string, pressedAt: GameTimeStamp 
         kind: "choice",
         layout: "rows",
         title: `pad.${spec.key}.action.advance`,
-        titleText: ends ? phoneText(t, "pad.phone.end.match") : facts.words.endAsk(phase, t),
+        titleText: ends ? t("pad.phone.end.match") : facts.words.endAsk(phase, t),
         options: [{ id: "end", label: `pad.${spec.key}.action.advance`, labelText: label }],
         context: () => lines.map((text) => ({ text })),
       },
@@ -991,9 +905,9 @@ export function endKeys(pad: Pad, cards: readonly EndRow[]): readonly PhoneBoard
   return cards.flatMap(({ card: { id, side, classKey, person }, blockedBy, again }): PhoneBoardKey[] => {
     if (blockedBy !== null) return [];
     const who = person === null ? [] : [numberedName(nameOf(pad, person), person, shirts)];
-    const waiting = cards.filter((other) => other.blockedBy?.id === id).map(({ card }) => phoneText(t, "pad.phone.endThen", { class: classLabel(spec, card.classKey, t) }));
+    const waiting = cards.filter((other) => other.blockedBy?.id === id).map(({ card }) => t("pad.phone.endThen", { class: classLabel(spec, card.classKey, t) }));
     const label = facts.words.endEarly(t);
-    const note = [[classLabel(spec, classKey, t), ...who, teamOf(pad, side)].join(", "), ...(again ? [phoneText(t, "pad.phone.endAgain")] : []), ...waiting].join(". ");
+    const note = [[classLabel(spec, classKey, t), ...who, teamOf(pad, side)].join(", "), ...(again ? [t("pad.phone.endAgain")] : []), ...waiting].join(". ");
     return [
       {
         // Of the player his place in the squad, as in the rows of a question: a row's id gets into the page.
@@ -1106,7 +1020,7 @@ function takerQuestion(pad: Pad, side: Side, type: string, { kind, outcome, pers
   if (typeof outcome !== "string" || person !== undefined) return "nothing";
   const groups = peopleRows(pad, side, "person");
   if (groups.length === 0) return "nothing";
-  const note = phoneText(t, "pad.phone.note.attemptRecorded", { what: attemptName(pad, type, kind), outcome: enumLabel("outcome", outcome, t).toLowerCase() });
+  const note = t("pad.phone.note.attemptRecorded", { what: attemptName(pad, type, kind), outcome: enumLabel("outcome", outcome, t).toLowerCase() });
   return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups, skip: t("pad.phone.ask.dontKnow") };
 }
 
@@ -1161,12 +1075,14 @@ function cardQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): P
 function minutesStep({ spec, view, t }: Pad, classKey: string, usual: number, given: unknown): NonNullable<PhoneFollowUp["stepper"]> {
   const { min, max } = spec.rules.suspensionMinutes(view.cfg);
   const value = typeof given === "number" ? given : usual;
+  const inMinutes = (n: string) => t("pad.phone.minutes.time", { n });
   return {
     label: t(`pad.${spec.key}.action.suspensionStart.field.minutes`),
     value,
     min,
     max,
-    usual: value === usual ? phoneText(t, "pad.phone.minutes.usualTime") : phoneText(t, "pad.phone.minutes.usual", { n: usual }),
+    words: { less: inMinutes("−1"), value: inMinutes(String(value)), more: inMinutes("+1") },
+    usual: value === usual ? t("pad.phone.minutes.usualTime") : t("pad.phone.minutes.usual", { n: usual }),
     answer: (chosen) => (entry) => ({
       ...Object.fromEntries(Object.entries(entry).filter(([field]) => field !== "minutes")),
       ...awardedMinutes(view.cfg, classKey, chosen),

@@ -1,12 +1,13 @@
 // The courtside link on a phone (spec 2026-12-21, sections 5 and 6): a sport with a phone board starts, scores and ends in one
 // full-screen frame. The fake server below keeps a ledger and refuses a stale seq, and refuses a toss after the Start as the engine
 // does, so the order of the two writes is asserted from what it accepted and not from what was called.
-// Sport: cricket, the first with a phone board and the one that asks before the start. Football is one that asks nothing. Table tennis
+// Sport: cricket, the first with a phone board and the one that asks before the start. Football and field hockey ask nothing. Table tennis
 // stands for every sport without a board.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { football } from "@seazn/engine/sports/football";
+import { hockey } from "@seazn/engine/sports/hockey";
 import { DeviceScorePad, type PadEventIn } from "@/components/v2/device-score-pad";
 import { shouldMountPad, type SideInfo } from "@/components/v2/fixture-console";
 import { OpenInAppRow } from "@/components/v2/open-in-app";
@@ -18,8 +19,11 @@ import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/ph
 import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link";
 import { StartTossQuestion, tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
+import enPublic from "@/dictionaries/en/public.json";
 import en from "@/dictionaries/en/ui.json";
+import { rulesLineText } from "@/lib/rules-line";
 import { decidedKey } from "@/lib/scan-screen";
+import { matchRulesLine } from "@/server/public-site/describe-rules";
 
 const view = vi.hoisted(() => ({ mode: "phone" as "phone" | "wide" | "unknown", remembered: [] as string[], exit: null as (() => void) | null, said: null as string | null }));
 vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", () => ({ usePhonePad: () => view.mode }));
@@ -44,6 +48,7 @@ const T20 = cricket.configSchema.parse(cricket.variants.t20);
 const REAL: Record<string, { moduleVersion: string; resolvedConfig: Record<string, unknown> }> = {
   cricket: { moduleVersion: cricket.version, resolvedConfig: T20 },
   football: { moduleVersion: football.version, resolvedConfig: football.configSchema.parse({}) },
+  hockey: { moduleVersion: hockey.version, resolvedConfig: { ...hockey.configSchema.parse(hockey.variants["fih-outdoor"]) } },
 };
 const server = vi.hoisted(() => ({
   ledger: [] as { id: string; seq: number; type: string; payload: unknown; device_link_id: string; voids_event_id: string | null; screen_entry_voidable?: true }[],
@@ -129,6 +134,7 @@ function props(over: Partial<PadProps> = {}): PadProps {
   };
 }
 const FOOTBALL = { key: "football", config: {}, scorerLabel: "Referee", positionGroups: [], roles: [], lineupSize: 11, benchMax: 7 };
+const HOCKEY = { key: "hockey", config: {}, scorerLabel: "Umpire", positionGroups: [], roles: [], lineupSize: 11, benchMax: 5 };
 const tabletennis = { key: "tabletennis", config: {}, scorerLabel: "Umpire", positionGroups: [], roles: [], lineupSize: 2, benchMax: 1 };
 
 const settle = async () => {
@@ -388,6 +394,33 @@ describe("the way back", () => {
     page.phone()!.onBack();
     expect(page.phone(), "the pad is still there, with its queue").toMatchObject({ open: false });
     expect(page.startScreen()).toMatchObject({ stage: "live", result: null, place: PLACE });
+    await settle();
+    expect(server.asked).toEqual(["core.start"]);
+  });
+
+  it("field hockey: the match in words, its rules as the server writes them, and a Start that asks nothing; Back on the pad says Continue scoring and sends nothing", async () => {
+    const { resolvedConfig } = REAL.hockey!;
+    const line = matchRulesLine("hockey", hockey as never, resolvedConfig, resolvedConfig);
+    const page = open({ sport: HOCKEY, formatLine: rulesLineText(enPublic, line!) });
+    const before = page.startScreen()!;
+    expect(before).toMatchObject({ onBack: null, stage: "before", place: PLACE, sportKey: "hockey" });
+    const drawn = renderIsland(PhoneStart, before).tree().map(textOf);
+    expect([...PLACE, "Riverside", "Summit", "Start match"].filter((words) => !drawn.includes(words)), "all of it is there, each in a line of its own").toEqual([]);
+    const facts = within(before.card).filter((el) => el.type === "dt" || el.type === "dd").map(textOf);
+    expect(facts[facts.indexOf("Match rules") + 1]).toBe("4 quarters of 15 min");
+    before.start.press();
+    expect(page.startScreen()!.start.asking, "no toss").toBe(false);
+    await settle();
+    expect(server.asked).toEqual(["core.start"]);
+    expect(page.phone()).toMatchObject({ open: true });
+
+    page.phone()!.onBack();
+    expect(page.phone(), "the pad is still there, with its queue").toMatchObject({ open: false });
+    const back = page.startScreen()!;
+    expect(back).toMatchObject({ stage: "live", result: null, place: PLACE });
+    expect(renderIsland(PhoneStart, back).tree().filter((el) => el.type === "button").map(textOf)).toEqual(["Continue scoring"]);
+    back.onEnter();
+    expect(page.phone()).toMatchObject({ open: true });
     await settle();
     expect(server.asked).toEqual(["core.start"]);
   });

@@ -1,31 +1,17 @@
 // v3/skins/hockey-phone.ts — what is field hockey's alone on the phone pad. Everything else is `period-phone.ts`, which names no sport.
 //
-// It never imports `hockey.tsx`: that file will import this one.
+// It never imports `hockey.tsx`: that file imports this one.
 import { hockey } from "@seazn/engine/sports/hockey";
 import type { MessageKey } from "@/lib/messages";
 import { clockDirectionOf } from "@/lib/sport-clock";
+import type { PhoneMark } from "../phone/types";
 import { RETIREMENT_TYPE } from "../retirement-slot";
 import { SIDE_WORD_KEY } from "../side-words";
-import { periodName, phoneText, textsOf, type PeriodMark, type PeriodPhoneFacts } from "./period-phone";
+import { periodName, thePeriod, type PeriodPhoneFacts } from "./period-phone";
 import { asState, asSummary, officialScoreOf } from "./period-shared";
 
-/** Field hockey's texts the dictionaries do not have yet. They go the way of `PERIOD_PHONE_TEXT`. */
-export const HOCKEY_PHONE_TEXT: Readonly<Record<string, string>> = {
-  "pad.hockey.phone.next": "Next: {period}",
-  "pad.hockey.phone.start": "Start the {period}",
-  "pad.hockey.phone.corner": "Corner",
-  "pad.hockey.phone.end.quarter": "End the quarter?",
-  "pad.hockey.phone.greenBefore": "Has a green card",
-  "pad.hockey.phone.hasYellow": "Has a yellow card",
-  "pad.hockey.phone.offForRest": "Off for the rest of the match.",
-  "pad.hockey.phone.stroke.title": "How did the stroke end?",
-  "pad.hockey.phone.noGoalAdded": "This adds no goal. If it went in, tap Goal too.",
-  "pad.hockey.phone.endEarly": "End a card early",
-};
-const hockeyText = textsOf(HOCKEY_PHONE_TEXT);
-
 /** The three cards as an umpire holds them up. The shape tells them apart, not the colour: the yellow is close to the board's own. */
-const CARDS: Readonly<Record<string, Pick<PeriodMark, "look" | "shape">>> = {
+const CARDS: Readonly<Record<string, Pick<PhoneMark, "look" | "shape">>> = {
   green: { look: "advisory", shape: "triangle" },
   yellow: { look: "caution", shape: "square" },
   red: { look: "dismissal", shape: "circle" },
@@ -44,8 +30,8 @@ function ahead(home: number, away: number): { winner: "home" | "away"; score: st
 export const hockeyPhoneFacts: PeriodPhoneFacts = {
   module: hockey,
   direction: clockDirectionOf(hockey.key),
-  small: ["card", { id: "corner", kind: "pc", label: (t) => hockeyText(t, "pad.hockey.phone.corner") }],
-  more: [{ id: "stroke", kind: "stroke", title: (t) => hockeyText(t, "pad.hockey.phone.stroke.title") }, "shot", "swap"],
+  small: ["card", { id: "corner", kind: "pc", label: (t) => t("pad.hockey.phone.corner") }],
+  more: [{ id: "stroke", kind: "stroke", title: (t) => t("pad.hockey.phone.stroke.title") }, "shot", "swap"],
   shootoutMore: ["card", "endEarly", "swap"],
   mark: (classKey) => ({ ...(CARDS[classKey] ?? { look: "plain" }), word: null }),
   // The engine asks for the kind of every goal: level teams are ranked by their field goals.
@@ -67,17 +53,17 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
       const word = BREAKS[after];
       return word === undefined ? null : t(word);
     },
-    next: (next, t) => hockeyText(t, "pad.hockey.phone.next", { period: periodName(next, t) }),
-    startOf: (next, t) => hockeyText(t, "pad.hockey.phone.start", { period: periodName(next, t) }),
-    endOf: (phase, t) => phoneText(t, "pad.phone.periodEnd", { period: phase }),
-    endAsk: (phase, t) => (isQuarter(phase) ? hockeyText(t, "pad.hockey.phone.end.quarter") : phoneText(t, "pad.phone.end.period", { period: periodName(phase, t) })),
-    hasCard: (t) => hockeyText(t, "pad.hockey.phone.greenBefore"),
-    offForRest: (t) => hockeyText(t, "pad.hockey.phone.offForRest"),
-    noGoalAdded: (t) => hockeyText(t, "pad.hockey.phone.noGoalAdded"),
-    endEarly: (t) => hockeyText(t, "pad.hockey.phone.endEarly"),
+    next: (next, t) => t("pad.hockey.phone.next", { period: periodName(next, t) }),
+    startOf: (next, t) => t("pad.hockey.phone.start", { period: thePeriod(next, t) }),
+    endOf: (phase, t) => t("pad.phone.periodEnd", { period: phase }),
+    endAsk: (phase, t) => (isQuarter(phase) ? t("pad.hockey.phone.end.quarter") : t("pad.phone.end.period", { period: thePeriod(phase, t) })),
+    hasCard: (t) => t("pad.hockey.phone.greenBefore"),
+    offForRest: (t) => t("pad.hockey.phone.offForRest"),
+    noGoalAdded: (t) => t("pad.hockey.phone.noGoalAdded"),
+    endEarly: (t) => t("pad.hockey.phone.endEarly"),
     extraAttempts: (t) => t("pad.phone.shootout.suddenDeath"),
-    hasTaken: (t) => phoneText(t, "pad.phone.shootout.hasTaken"),
-    outOfShootout: (t) => hockeyText(t, "pad.hockey.phone.hasYellow"),
+    hasTaken: (t) => t("pad.phone.shootout.hasTaken"),
+    outOfShootout: (t) => t("pad.hockey.phone.hasYellow"),
     atFloor: (time, t) => t("pad.phone.clock.atFloor", { minute: time }),
     // Won by goals, or by attempts: then the score stays level. Anything else (a forfeit, an abandoned match, a draw) is no "won 3–2".
     result(view, t) {
@@ -85,7 +71,7 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
       if (outcome?.kind !== "win") return null;
       if (outcome.method === "regulation") {
         const { winner, score } = ahead(Number(officialScoreOf(view, "home")), Number(officialScoreOf(view, "away")));
-        return { line: phoneText(t, "pad.phone.won", { team: t(SIDE_WORD_KEY[winner]), score }) };
+        return { line: t("pad.phone.won", { team: t(SIDE_WORD_KEY[winner]), score }) };
       }
       const attempts = asSummary(view.summary).detail?.shootout;
       if (outcome.method !== "shootout" || attempts === undefined) return null;

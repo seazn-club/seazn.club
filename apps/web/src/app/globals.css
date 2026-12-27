@@ -2196,6 +2196,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   --phone-dim: color-mix(in srgb, color-mix(in srgb, var(--sport-board) 50%, black) 70%, transparent);
   --phone-line: color-mix(in srgb, var(--sport-ink) 72%, var(--sport-board));
   --phone-caution: color-mix(in srgb, var(--sport-caution) 80%, var(--sport-ink));
+  --color-slate-500: color-mix(in srgb, var(--sport-ink) 78%, var(--sport-board));
 }
 
 /* One look for every answer on a dark sheet. `.phone-borrowed` holds a part of the desktop pad (its guided sheets, the lineup

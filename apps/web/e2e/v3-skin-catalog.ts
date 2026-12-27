@@ -120,6 +120,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: SOLO,
     away: SOLO,
     note: "R6 — period-shared.ts, quarters; the FIRST skin to declare clock().",
+    phonePad: true,
   },
   {
     key: "icehockey",

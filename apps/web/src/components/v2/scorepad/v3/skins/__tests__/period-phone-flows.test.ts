@@ -29,7 +29,7 @@ import { hockeySpec } from "../hockey";
 import { hockeyPhoneFacts } from "../hockey-phone";
 import { icehockeySpec } from "../icehockey";
 import type { PhoneAsks, PhoneFollowUp } from "../../phone/types";
-import { makePeriodPhone, phoneText, type PeriodBoardSpec, type PeriodPhoneFacts } from "../period-phone";
+import { makePeriodPhone, type PeriodBoardSpec, type PeriodPhoneFacts } from "../period-phone";
 import { buildClock, buildSwap, makePeriodSkin, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
 
 // ---------------------------------------------------------------------------
@@ -224,7 +224,7 @@ class Phone {
         return { text: [lead, view.personNames[value], tag].filter((part) => part !== undefined).join(" "), value };
       }),
     ]);
-    return [...people, ...(step.optional === true && step.noneLabel !== undefined ? [{ text: phoneText(t, step.noneLabel), value: "" }] : [])];
+    return [...people, ...(step.optional === true && step.noneLabel !== undefined ? [{ text: t(step.noneLabel), value: "" }] : [])];
   }
   get offers(): readonly string[] {
     return this.options.map(({ text }) => text);
@@ -387,7 +387,7 @@ class Phone {
   /** The marks in a team's column. */
   marks(side: Side): readonly string[] {
     const { lines, rest } = this.board.board.columns[side === "home" ? 0 : 1].running!;
-    return [...lines.flatMap((mark) => (mark === null ? [] : [mark.text])), ...(rest === null ? [] : [rest])];
+    return [...lines.flatMap((mark) => (mark === null ? [] : [[mark.text, mark.time].filter(Boolean).join(" ")])), ...(rest === null ? [] : [rest])];
   }
   /** The cards the engine still holds, those too whose time is up: class, player and team. */
   get held(): readonly string[] {
