@@ -20,6 +20,8 @@ Success is that organiser going on to create a club.
 | S4 | One stream runs for at most **1 hour**. |
 | S5 | At most **3 streams per quick match**, counted by the quick match's id. |
 | S6 | The button reads **Live Stream** and carries a **Beta** tag on its top-right corner. |
+| S7 | Layout **B, the camera card**: one card on the page for preview, set-up, live and replay; it moves to the top while live. Mockup: `~/seazn-artifacts/2026-12-27_quick-match-stream_qms27a01/`. |
+| S8 | The app is called the **Seazn Sports Mobile app** in all copy. |
 
 ## 3. Goals, non-goals, anti-goals
 
@@ -48,12 +50,12 @@ bounds our cost, not S5.
 ## 5. The flow
 
 1. The quick match page shows **Live Stream** (tagged Beta, S6) under the match up next, with "Free trial · 3 streams left · up to 1 hour each".
-2. The tap opens a sheet:
-   - On an **Android phone**: "Open in the Seazn app", with the Play Store link as the fallback.
-   - On **any other device**: a QR to scan from the Seazn app on an Android phone.
+2. The tap turns the card into its set-up step:
+   - On an **Android phone**: "Open in the Seazn Sports Mobile app", with the Play Store link as the fallback.
+   - On **any other device**: a QR to scan from the Seazn Sports Mobile app on an Android phone.
    - A line above both: "Anyone with this quick match link can watch. Make sure the people you film are happy with that."
-3. The phone pairs. The sheet shows "Phone ready" and a **Go live** button.
-4. While live, the quick match page shows the player at the top, for everyone with the link. The sheet offers **Stop**.
+3. The phone pairs. The card shows "Phone ready" and a **Go live** button.
+4. While live, the quick match page shows the player at the top, for everyone with the link. The card offers **Stop**.
 5. The stream ends on Stop, at 1 hour, or by the existing rule after the result. The replay then plays on the same page.
 6. After the third stream the button is replaced by **"Create your club: free Seazn credits every month"**, linking to `/start`.
    The number shown is read from the Community plan, never typed.
@@ -71,7 +73,7 @@ bounds our cost, not S5.
 ```
 
 **Android only.** The capture app has only a Play Store listing in the product and help pages today, so an organiser with
-only an iPhone cannot film. Watching works on any phone. The sheet says this before they try.
+only an iPhone cannot film. Watching works on any phone. The card says this before they try.
 
 ## 6. Limits
 
@@ -149,5 +151,4 @@ page are updated in the same PR.
 
 ## 11. Left to the builder
 
-Exact route names, component split, polling intervals (reuse the panel's), and copy wording within the lines above. The look
-of the button, sheet and player is shown to the owner as two mockup options before the plan is written.
+Exact route names, component split, polling intervals (reuse the panel's), and copy wording within the lines above.
