@@ -6,11 +6,15 @@
 // written out by hand.
 //
 // Field hockey only, because these are its facts. "The builder names no sport" gives the same builder ice hockey's way of showing a match.
+import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { foldMatch, initSquads, mulberry32, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
 import { hockeyPadRules } from "@seazn/engine/pad";
 import type { AnySportModule, FidelityBand } from "@seazn/engine/sport";
 import { makeEnvelope } from "@seazn/engine/testkit";
+import { minContentWidth, openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
 import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
 import uiFr from "@/dictionaries/fr/ui.json";
@@ -20,6 +24,8 @@ import { interpolate, lookup } from "@/lib/i18n-runtime";
 import type { GameTimeShape } from "@/lib/period-clock";
 import { latestClockAnchor, reconcileClock, stampOf, type PadClock } from "../../clock";
 import { claimPadClockDedicated, dedicatedEventTypes, filterTilesByBand, moreActions } from "../../pad-host";
+import { ClockBoard } from "../../phone/clock-board";
+import { fitClockBoard } from "../../phone/fit-clock-board";
 import { boardKeys, coveredBy, placeKeys } from "../../phone/place-keys";
 import { resolvePad } from "../../registry";
 import { withSideWords } from "../../side-words";
@@ -323,6 +329,37 @@ describe("the breaks", () => {
   it("with no word of their own show the digits: a match of three periods", () => {
     const face = clockOf([START, whistle("P2", at("P1", 0))], { cfg: periodCfg(FIELD.module, { periods: { count: 3, minutes: 20 } }) });
     expect([face.shown, face.face(0), face.words, face.button?.stopped]).toEqual([null, "0:00", "Next: 2nd period", "Start the 2nd period"]);
+  });
+
+  it("on a short phone the key beside the clock holds its words whole, in four languages", () => {
+    // 118 px wide, less 8 at each side, the 18 of its picture and the 8 beside that. Its lines stand on each other without a gap.
+    const room = 118 - 2 * 8 - 18 - 8;
+    const type = openFace(join(process.cwd(), "assets/fonts/BarlowCondensed-Bold.ttf"), "Barlow Condensed");
+    const { board } = boardOf(FIRST_QUARTER);
+    const fit = fitClockBoard(568);
+    expect(fit.buttonBeside, "premise: beside the clock, not under it").toBe(true);
+    let checked = 0;
+    for (const dict of [uiEn, uiEs, uiFr, uiNl]) {
+      const words: TFn = (key, vars) => interpolate(lookup(dict as Dict, key) as string, vars);
+      for (const next of ["Q2", "Q3", "Q4", "H2"]) {
+        const label = hockeyPhoneFacts.words.startOf(next, words);
+        const face = { ...board.clock, button: { stopped: label, running: words("scorepad.clock.pause") } };
+        const clock = { running: false, onToggle: () => {}, read: () => ({ elapsed: 0, floor: 0 }), onCorrect: () => {} };
+        const html = renderToStaticMarkup(createElement(ClockBoard, { board: { ...board, clock: face }, fit, clock, covered: false, result: null, off: () => false, onPress: () => {}, t: words }));
+        const key = /<button[^>]*data-role="phone-clock-toggle"[^>]*>/.exec(html)![0];
+        const [, exact, height] = /(?:text-lg|text-\[(\d+)px\]).*height:(\d+)px/.exec(key)!;
+        const size = exact === undefined ? 18 : Number(exact);
+        expect(key).toContain("w-[118px]");
+        expect(minContentWidth(type, label, size), `${label}: its longest word`).toBeLessThanOrEqual(room);
+        const lines = label.split(" ").reduce<string[]>((so, word) => {
+          const longer = [...so.slice(-1), word].join(" ");
+          return so.length > 0 && textWidth(type, longer, size) <= room ? [...so.slice(0, -1), longer] : [...so, word];
+        }, []);
+        expect(lines.length * size, lines.join(" / ")).toBeLessThanOrEqual(Number(height));
+        checked++;
+      }
+    }
+    expect(checked).toBe(16);
   });
 
   it("keep every key of the board", () => {

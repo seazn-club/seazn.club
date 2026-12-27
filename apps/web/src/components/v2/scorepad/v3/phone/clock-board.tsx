@@ -56,6 +56,7 @@ function Clock({ face, fit, clock, covered, t }: { face: PhoneClockFace; fit: Cl
   const beside = fit.buttonBeside;
   // Beside its key the clock is 180 px wide on the narrowest phone, too little for the words, the tag and this. Under the key there is room.
   const underKey = beside && face.button !== null;
+  const label = face.button === null ? "" : running ? face.button.running : face.button.stopped;
   const strengths = face.beside !== undefined && (
     <span data-role="phone-clock-beside" className={`whitespace-nowrap font-phone text-base font-bold tabular-nums text-phone-ink ${underKey ? "absolute bottom-0 left-full w-[118px] text-center leading-[19px]" : "shrink-0"}`} style={underKey ? { marginLeft: fit.gap } : undefined}>
       {numbersOf(face.beside)}
@@ -84,11 +85,11 @@ function Clock({ face, fit, clock, covered, t }: { face: PhoneClockFace; fit: Cl
           data-key="clock"
           disabled={covered || clock === null}
           onClick={clock?.onToggle}
-          className={`${KEY} gap-2 rounded-xl bg-phone-led px-2 font-bold leading-none text-phone-ground active:enabled:opacity-80 ${beside ? "w-[118px] shrink-0 text-lg" : "w-full text-xl"} ${faded(clock === null)}`}
+          className={`${KEY} gap-2 rounded-xl bg-phone-led px-2 font-bold leading-none text-phone-ground active:enabled:opacity-80 ${!beside ? "w-full text-xl" : label.length > 12 ? "w-[118px] shrink-0 text-[15px]" : "w-[118px] shrink-0 text-lg"} ${faded(clock === null)}`}
           style={{ height: fit.bottom }}
         >
           <Icon aria-hidden size={18} fill="currentColor" className="shrink-0" />
-          <span className="min-w-0 break-words">{running ? face.button.running : face.button.stopped}</span>
+          <span className="min-w-0 break-words">{label}</span>
         </button>
       )}
     </div>
