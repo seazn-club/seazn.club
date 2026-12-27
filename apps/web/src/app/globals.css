@@ -75,6 +75,8 @@
   --color-phone-led: var(--phone-led);
   --color-phone-caution: var(--phone-caution);
   --color-phone-warn: var(--phone-warn);
+  --color-phone-home: var(--phone-home);
+  --color-phone-away: var(--phone-away);
 }
 
 html,
@@ -2134,7 +2136,8 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
    scope, so nothing here can reach a screen of 768px or more:
 
    1. `--phone-*`, what the phone's own components paint with (`bg-phone-raised`, `border-phone-line`, ...). They come from
-      `--sport-*`. The three literals are the approved mockup's, for the night board; a sport with a board of its own derives them.
+      `--sport-*`. The literals are the approved mockup's. A sport with a board of its own derives them, except
+      `home` and `away`, the edges of the two teams' columns: those are the same for all.
    2. The platform colours that the desktop pad's sheets are written in, turned to their dark counterparts. Tailwind's utilities
       read `var(--color-*)`, so `bg-white` inside this scope is the raised surface and `text-slate-700` is the ink.
 
@@ -2155,6 +2158,8 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   --phone-led: var(--sport-led);
   --phone-caution: var(--mk-orange);
   --phone-warn: color-mix(in srgb, var(--phone-caution) 12%, transparent);
+  --phone-home: #9ae600;
+  --phone-away: #b7aede;
   --ps-accent: var(--phone-led);
 
   --color-white: var(--phone-raised);
@@ -2184,6 +2189,8 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   --color-amber-700: var(--phone-caution);
   --color-amber-900: var(--phone-ink);
 }
+/* How long the two keys of a shoot-out still rest (`KICK_REST_MS`). */
+@keyframes phone-kick-rest { to { transform: scaleX(0); } }
 [data-sport-theme] .phone-night {
   --phone-raised: color-mix(in srgb, var(--sport-ink) 5%, var(--sport-board-2));
   --phone-dim: color-mix(in srgb, color-mix(in srgb, var(--sport-board) 50%, black) 70%, transparent);
@@ -2214,7 +2221,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   opacity: 1;
 }
 .phone-option small,
-.phone-borrowed button[data-blocked] > span + span {
+.phone-borrowed button[data-blocked] > span:last-child {
   max-width: 50%;
   font: 400 13px/1.2 var(--font-geist-sans);
   font-variant-numeric: tabular-nums;
@@ -2222,7 +2229,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   color: var(--phone-ink-2);
 }
 .phone-option[data-blocked] small,
-.phone-borrowed button[data-blocked] > span + span {
+.phone-borrowed button[data-blocked] > span:last-child {
   color: var(--phone-line);
 }
 .phone-option.phone-chosen,
@@ -2237,6 +2244,10 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 }
 .phone-option.phone-chosen small {
   color: var(--phone-raised);
+}
+/* Not one of the answers: a switch, Undo. */
+.phone-option.phone-outline {
+  border-color: var(--phone-line);
 }
 /* The way out without an answer: words only. */
 .phone-option.phone-quiet,
@@ -2291,6 +2302,28 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   justify-content: space-between;
   gap: 10px;
   text-align: left;
+}
+/* A shirt number before its name, in a column. The name beside it has the room up to the reason. */
+.phone-borrowed [data-candidate-lead] {
+  min-width: 25px;
+  margin: 0;
+  padding: 0;
+  background-color: transparent;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  color: var(--phone-led);
+}
+.phone-borrowed [data-blocked] > [data-candidate-lead] {
+  color: inherit;
+}
+.phone-borrowed [data-candidate-lead] + span {
+  flex: 1;
+  min-width: 0;
+}
+/* Words that say more than the name does, "Second yellow, sent off", wrap before the name has to. */
+.phone-borrowed [data-candidate-tag] {
+  max-width: 50%;
 }
 .phone-borrowed [data-role="v3-person-none"] {
   width: 100%;

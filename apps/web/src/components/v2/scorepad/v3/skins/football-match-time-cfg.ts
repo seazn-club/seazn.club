@@ -7,11 +7,10 @@
 // (`server/overlay/project.ts`) only; the overlay reads the parsed numbers
 // off the wire.
 import { FootballCfg } from "@seazn/engine/sports/football";
-import type { MatchTimeCfg } from "./football-match-time";
 
 /** A view's `cfg`, parsed as the engine parses it. A cfg the engine refuses
  *  reads as the engine's defaults (2 × 45), so the clock still shows a time. */
-export function matchTimeCfgOf(cfg: unknown): MatchTimeCfg {
+export function matchTimeCfgOf(cfg: unknown): FootballCfg {
   const parsed = FootballCfg.safeParse(cfg);
   return parsed.success ? parsed.data : FootballCfg.parse({});
 }

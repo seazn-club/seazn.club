@@ -64,6 +64,35 @@ describe("once the match has started", () => {
   });
 });
 
+describe("a double tap on Start, or on the first answer", () => {
+  it("answers nothing on the question that comes up, also when a busy page gets round to it late", () => {
+    vi.useFakeTimers();
+    const page = Object.assign(new EventTarget(), { event: undefined as Event | undefined });
+    vi.stubGlobal("window", page);
+    try {
+      vi.advanceTimersByTime(5_000);
+      const screen = draw({ start: startOf({ asking: true }) });
+      /** A keyboard's or a screen reader's press, made at `madeAt`: does the screen let it reach its buttons? */
+      const lets = (madeAt: number) => {
+        page.event = Object.defineProperties(new Event("click"), { timeStamp: { value: madeAt }, detail: { value: 0 } });
+        let stopped = false;
+        const over = screen.island.tree().find((el) => propsOf(el).onClickCapture !== undefined);
+        (propsOf(over!).onClickCapture as (e: object) => void)({ preventDefault() {}, stopPropagation: () => void (stopped = true) });
+        return !stopped;
+      };
+      for (const wonBy of [null, "H"]) {
+        screen.island.rerender({ ...screen.props, start: startOf({ asking: true, wonBy }) });
+        const up = performance.now();
+        vi.advanceTimersByTime(500);
+        expect([lets(up + 80), lets(up + 400)], wonBy === null ? "who won the toss" : "bat or bowl").toEqual([false, true]);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("before the question", () => {
   it("shows both teams, the page's card, what went wrong, and Start; Start goes to the hook", () => {
     const page = draw({ notice: createElement("p", { role: "alert" }, "Not saved") });

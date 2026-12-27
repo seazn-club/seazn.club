@@ -616,6 +616,8 @@ export interface ActionFormListProps {
    *  the skin's own sheet for this type, so the row neither submits nor expands its generic form. Optional because
    *  only the pad host has a skin to ask; absent, every entry behaves exactly as before. */
   onOpenSheet?: (type: string) => boolean;
+  /** Called when an action's form takes the place of its button: a second tap of a double lands on the form. */
+  onStep?: () => void;
 }
 
 /**
@@ -631,7 +633,7 @@ export interface ActionFormListProps {
  * its OWN expand/values independently — collapsing one action never
  * discards another's in-progress entry.
  */
-export function ActionFormList({ actions, t, submittingType, onSubmit, squads, lineups, personNames, onOpenSheet }: ActionFormListProps) {
+export function ActionFormList({ actions, t, submittingType, onSubmit, squads, lineups, personNames, onOpenSheet, onStep }: ActionFormListProps) {
   const [expandedTypes, setExpandedTypes] = useState<ReadonlySet<string>>(() => new Set());
   const [valuesByType, setValuesByType] = useState<Readonly<Record<string, ActionFormValues>>>({});
 
@@ -677,6 +679,7 @@ export function ActionFormList({ actions, t, submittingType, onSubmit, squads, l
               return;
             }
             setExpandedTypes((prev) => new Set(prev).add(action.type));
+            onStep?.();
           },
           onChange: (path, value) => {
             setValuesByType((prev) => ({ ...prev, [action.type]: { ...valuesFor(action), [path]: value } }));

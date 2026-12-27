@@ -5,6 +5,7 @@
 // points are as big as that lets them be, so nothing here has to be counted as the innings board's lines are (fit-board.ts).
 import { useState, type ReactNode } from "react";
 import type { TapEvent } from "../types";
+import { PhoneCard } from "./phone-card";
 import type { PhoneHalf, PhoneHalvesBoard } from "./types";
 
 const FIGURES = { fontVariantNumeric: "tabular-nums" } as const;
@@ -26,8 +27,6 @@ function Names({ names }: { names: readonly string[] }): ReactNode {
     </span>
   );
 }
-
-const CARD_TONE = { caution: "pad-tone-caution", dismissal: "pad-tone-dismissal" } as const;
 
 function Half({ half, periodsLabel, covered, onTap }: { half: PhoneHalf; periodsLabel: string; covered: boolean; onTap: (tap: TapEvent) => void }): ReactNode {
   const { won, tap, card, hint, periods } = half;
@@ -52,11 +51,7 @@ function Half({ half, periodsLabel, covered, onTap }: { half: PhoneHalf; periods
             {half.serving}
           </span>
         )}
-        {card !== null && (
-          <span data-role="phone-card" className={`${CARD_TONE[card.tone]} mt-[3px] h-[17px] w-3 shrink-0 rounded-sm border border-phone-line bg-[var(--pad-tone)]`}>
-            <span className="sr-only">{card.label}</span>
-          </span>
-        )}
+        {card !== null && <PhoneCard look={card.tone} says={card.label} className="mt-[3px] h-[17px] w-3" />}
       </span>
       <span className="flex min-h-8 w-full flex-1 items-center justify-center [container-type:size] [@media(max-height:500px)]:min-h-6">
         <span data-role="phone-points" className="text-[length:min(180px,90cqh)] font-bold leading-none text-phone-led" style={FIGURES}>

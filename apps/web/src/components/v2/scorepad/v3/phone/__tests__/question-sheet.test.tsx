@@ -6,7 +6,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
-import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
@@ -28,6 +28,7 @@ import { PhoneSheet } from "../phone-sheet";
 import { PhoneShell } from "../phone-shell";
 import { PlayersSheet } from "../players-sheet";
 import { QuestionSheet } from "../question-sheet";
+import { QuestionTitle } from "../question-title";
 import { TapGuard } from "../tap-guard";
 import type { PhoneInningsBoard } from "../types";
 
@@ -154,6 +155,13 @@ describe("the question sheet", () => {
     expect(sheet.picked).toEqual([["striker", "c"], ["nonStriker", "b"]]);
   });
 
+  it("a number stands before its name and a word of the slot's own beside it, but for what the board knows of him; a slot without them has neither", () => {
+    const sheet = mountQuestion([slot("bowler", { candidateMeta: { a: { lead: "7", tag: "Second go" }, c: { lead: "10", tag: "Second go" } }, blocked: { b: "Not now" } })]);
+    const texts = (from: typeof sheet) => ["a", "b", "c"].map((id) => textOf(from.row(id)!).replace(/\s+/g, " ").trim());
+    expect(texts(sheet)).toEqual(["7 Ada Second go", "Bea Not now", "10 Cid 1.0-4-0"]);
+    expect(texts(mountQuestion([slot("bowler")]))).toEqual(["Ada", "Bea", "Cid 1.0-4-0"]);
+  });
+
   it("Undo is on it, and is disabled when there is nothing of this scorer's to take back", () => {
     const back = vi.fn();
     press(mountQuestion([slot("bowler")], {}, back).control("phone-question-undo"));
@@ -177,6 +185,28 @@ describe("a question the scorer opened", () => {
     const asked = mountQuestion([slot("bowler")]);
     expect(asked.control("phone-question-close")).toBeUndefined();
     expect(asked.html()).toContain("<h2");
+  });
+
+  it("a pick nobody has to make is taken off by a tap on it, once, and says so; one that is needed is answered again, as before", () => {
+    const free = mountQuestion([slot("bowler", { personId: "c", required: false })], {}, () => {}, () => {});
+    expect(textOf(free.row("c")!), "in the place of what he has done").toMatch(/Cid\s*Clear$/);
+    expect(["a", "b"].map((id) => textOf(free.row(id)!))).toEqual(["Ada", "Bea"]);
+    press(free.row("c"));
+    press(free.row("c"));
+    expect(free.picked).toEqual([["bowler", ""]]);
+
+    const needed = mountQuestion([slot("bowler", { personId: "c" })], {}, () => {}, () => {});
+    expect(textOf(needed.row("c")!)).not.toContain("Clear");
+    press(needed.row("c"));
+    expect(needed.picked).toEqual([["bowler", "c"]]);
+  });
+
+  it("the second tap of a double on another name does not take him off again", () => {
+    const sheet = mountQuestion([slot("bowler", { personId: "a", required: false })], {}, () => {}, () => {});
+    press(sheet.row("b"));
+    sheet.update([slot("bowler", { personId: "b", required: false })]);
+    press(sheet.row("b"));
+    expect(sheet.picked).toEqual([["bowler", "b"]]);
   });
 
   it("does not mark a pick that may no longer be one", () => {
@@ -257,11 +287,13 @@ function mountCricket(initialEvents: EventEnvelope[] = [START], cfg?: PadHostV3P
     if (el === undefined) return null;
     const own = renderIsland(QuestionSheet as (p: never) => ReactNode, propsOf(el) as never);
     undo.push(() => own.unmount());
-    return { title: (propsOf(el).question as { title: string }).title, row: (id: string) => by(own.tree(), "data-candidate-id", id), tap: (attr: string, value: string) => press(by(own.tree(), attr, value)) };
+    // Its top is a part of its own, with nothing to remember.
+    const parts = () => own.tree().flatMap((e) => (e.type === QuestionTitle ? walk(QuestionTitle(e.props as Parameters<typeof QuestionTitle>[0])) : [e]));
+    return { title: (propsOf(el).question as { title: string }).title, row: (id: string) => by(own.tree(), "data-candidate-id", id), tap: (attr: string, value: string) => press(by(parts(), attr, value)) };
   };
   const key = (id: string) => press(by(tree(), "data-key", id));
   /** The row of an engine action in More's own list, which the host draws. */
-  const openMore = (type: string) => (propsOf(pad().moreList as ReactElement).onOpenSheet as (type: string) => boolean)(type);
+  const openMore = (type: string) => (propsOf(pad().moreList(() => {}) as ReactElement).onOpenSheet as (type: string) => boolean)(type);
   /** Answers the open guided sheet step by step: each answer is a choice's or a person's id. `seen` runs after each. */
   const guided = (answers: readonly string[], seen: () => void = () => {}) => {
     const own = renderIsland(GuidedSheet as (p: never) => ReactNode, propsOf(find(GuidedSheet)!) as never);
@@ -756,7 +788,7 @@ describe("the order of More", () => {
     const tile = (id: string, disabled = false): TileSpec => ({ id, label: "history.undo", labelText: id, kind: "standard", phases: ["live"], disabled, action: { sheet: id } }) as TileSpec;
     const pad = mountCricket();
     await settle();
-    const own = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, { ...pad.pad(), openSheet: { kind: "action" }, guided: null, moreList: <p data-more="actions" />, tiles: [tile("one", true), tile("two"), tile("three", true), tile("four")] });
+    const own = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, { ...pad.pad(), openSheet: { kind: "action" }, guided: null, moreList: () => <p data-more="actions" />, tiles: [tile("one", true), tile("two"), tile("three", true), tile("four")] });
     undo.push(() => own.unmount());
     expect(own.tree().map((e) => propsOf(e)["data-more"]).filter(Boolean)).toEqual(["two", "four", "actions", "one", "three"]);
   });

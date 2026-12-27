@@ -254,7 +254,7 @@ function keysOf(view: PadHostView) {
     ({ action }) => !("sheet" in action && action.sheet === MORE_SHEET_KEY),
   );
   const { rows, more } = placeKeys(badmintonPhoneBoard(view, t)?.rows ?? [], offered);
-  return { phase, offered, rows: rows.map(({ height, keys, stays }) => ({ height, keys: keys.map((key) => (key.kind === "control" ? key.control : key.tile.id)), ...(stays ? { stays } : {}) })), more: more.map(({ id }) => id) };
+  return { phase, offered, rows: rows.map(({ height, keys, stays }) => ({ height, keys: keys.map((key) => (key.kind === "control" ? key.control : key.kind === "board" ? key.key.id : key.tile.id)), ...(stays ? { stays } : {}) })), more: more.map(({ id }) => id) };
 }
 
 describe("the keys", () => {

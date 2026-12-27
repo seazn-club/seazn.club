@@ -367,10 +367,14 @@ test("quick match (football, a clock sport): the pad after Start and its way bac
 
     await hero.getByTestId("qm-score").click();
     await page.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: QM_NAV_MS });
-    await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
-    await page.getByTestId("score-start-match").click();
-    await expect(page.locator('[data-role="pad-v3"] [data-role="v3-scorebug"]'), "Start opens football's pad").toBeVisible({ timeout: QM_NAV_MS });
-    await expectScorebugNotClipped(page, "the football quick match pad, two long names on it");
+    const onPhone = isPhoneWidth(page);
+    const start = onPhone ? phoneStart(page) : page.getByTestId("score-start-match");
+    await expect(onPhone ? start : page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
+    await start.click();
+    const board = page.locator(onPhone ? '[data-role="phone-pad"] [data-role="phone-board"]' : '[data-role="pad-v3"] [data-role="v3-scorebug"]');
+    await expect(board, "Start opens football's pad").toBeVisible({ timeout: QM_NAV_MS });
+    if (onPhone) await qmNotClipped(page, '[data-role="phone-pad"]', "the football quick match pad, two long names on it");
+    else await expectScorebugNotClipped(page, "the football quick match pad, two long names on it");
     await expectNoHorizontalScroll(page);
     // The start is in the record before anything leaves the pad (the pad may hold it, queue.ts).
     await expect
@@ -384,8 +388,10 @@ test("quick match (football, a clock sport): the pad after Start and its way bac
         { timeout: HOLD_MS + QM_NAV_MS, message: "the start never reached the ledger" },
       )
       .toBe(1);
-    const back = page.getByTestId("quick-match-back-link");
-    await expect(back).toHaveAccessibleName(qmUi("quickMatch.backToMatch"));
+    // On a phone the way back is on the bar of the start screen, one Back from the pad.
+    if (onPhone) await phoneBackToStart(page);
+    const back = onPhone ? phoneBack(page) : page.getByTestId("quick-match-back-link");
+    await expect(back).toHaveAccessibleName(qmUi(onPhone ? "pad.sheet.back" : "quickMatch.backToMatch"));
     painted += await paintedInsideViewport(back, "Back to the quick match (football)");
     await hitFloor(back, "Back to the quick match (football)", 44);
     await back.click();

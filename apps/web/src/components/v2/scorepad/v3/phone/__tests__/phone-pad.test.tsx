@@ -6,7 +6,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
-import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
@@ -16,7 +16,9 @@ import { lineupPairFrom } from "../../../registry";
 import { deviceLinkTransport } from "../../../transport";
 import { PadHostV3, queueIsSaved, queueStatusAttention, queueStatusShort, type PadHostV3Props } from "../../pad-host";
 import { resolvePad } from "../../registry";
-import { MORE_SHEET_KEY, type SkinDefV3, type TileSpec } from "../../types";
+import { SwapSheet, type SwapSheetProps } from "../../swap-sheet";
+import { TileGrid } from "../../tile-grid";
+import { MORE_SHEET_KEY, type SkinDefV3, type SwapSlot, type TileSpec } from "../../types";
 import { ownEntriesKey } from "../own-entries";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
 import { PhoneSheet } from "../phone-sheet";
@@ -212,6 +214,7 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     pad().onAction(PLUS_ONE.action);
     await settle();
     expect(section(html(), "phone-last")).not.toBe(before);
+    expect(before, "a board without a clock: two lines of words").toMatch(/<p aria-live="polite" class="line-clamp-2 /);
     expect(keysOf(html())["undo"]!.disabled, "this scorer's own tap can be taken back").toBe(false);
   });
 
@@ -488,6 +491,94 @@ describe("the guard against the second tap of a double", () => {
     expect(up()).toBe(true);
     vi.advanceTimersByTime(1);
     expect(up()).toBe(false);
+  });
+});
+
+describe("a change of players", () => {
+  const NAMES = { p1: "Silva", p2: "Hughes", p3: "Kaya", p4: "Reid" };
+  const buildEvent = vi.fn(() => ({ type: "generic.score", payload: { by: HOME, points: 1 } }));
+  const SLOT: SwapSlot = {
+    id: "bench",
+    offLabel: "history.undo",
+    onLabel: "history.redo",
+    side: "home",
+    eventType: "generic.score",
+    policyOk: true,
+    offCandidates: ["p1", "p2"],
+    candidates: ["p3"],
+    blockedCandidates: { p4: "Already substituted off" },
+    buildEvent,
+  };
+  /** The sheet the pad draws now, mounted with its own state. */
+  const mountSheet = (tree: ReactElement[]) => {
+    const sheet = renderIsland(SwapSheet, propsOf(tree.find((e) => e.type === SwapSheet)!) as unknown as SwapSheetProps);
+    undo.push(() => sheet.unmount());
+    const row = (id: string) => sheet.tree().find((e) => propsOf(e)["data-candidate-id"] === id);
+    return { row, pick: (id: string) => (propsOf(row(id)!).onClick as () => void)() };
+  };
+  const open = () => {
+    const host = mountHost({ skin: fakeSkin({ swap: () => [SLOT] }), personNames: NAMES });
+    (mode === "phone" ? host.pad().onAction : (propsOf(host.island.tree().find((e) => e.type === TileGrid)!).onAction as PhonePadProps["onAction"]))({ swap: "bench" });
+    return host;
+  };
+
+  it("picking who comes off puts a new guard over who comes on, and the second tap of the double names nobody", () => {
+    const pad = mountPad(open().pad());
+    const guards = () => [pad.island.tree().find((e) => e.type === TapGuard)!.key, pad.props(PhoneSheet).shown];
+    const [before, title] = [guards(), pad.props(PhoneSheet).title];
+    const sheet = mountSheet(pad.island.tree());
+    sheet.pick("p1");
+    expect(sheet.row("p3"), "rig: it asks who comes on").toBeDefined();
+    expect(pad.props(PhoneSheet).title, "rig: the title cannot tell").toBe(title);
+    for (const [i, guard] of guards().entries()) expect(guard).not.toBe(before[i]);
+    expect(buildEvent).not.toHaveBeenCalled();
+  });
+
+  it("the phone shows who may not come on, grey, with the reason; a wider screen leaves him out", () => {
+    const phone = mountSheet(mountPad(open().pad()).island.tree());
+    phone.pick("p1");
+    expect(textOf(phone.row("p4")!)).toBe("Reid Already substituted off");
+    expect(propsOf(phone.row("p4")!).disabled).toBe(true);
+    mode = "wide";
+    const wide = mountSheet(open().island.tree());
+    wide.pick("p1");
+    expect([wide.row("p3") !== undefined, wide.row("p4")]).toEqual([true, undefined]);
+  });
+});
+
+describe("a form in More", () => {
+  it("has a new guard over it when it takes its row's place", () => {
+    const pad = mountPad({ ...mountHost().pad(), tiles: [], openSheet: { kind: "action" }, guided: null, moreList: (onStep) => <button data-testid="row" onClick={onStep} /> });
+    const guards = () => [pad.island.tree().find((e) => e.type === TapGuard)!.key, pad.props(PhoneSheet).shown];
+    const before = guards();
+    (propsOf(pad.island.tree().find((e) => propsOf(e)["data-testid"] === "row")!).onClick as () => void)();
+    for (const [i, guard] of guards().entries()) expect(guard).not.toBe(before[i]);
+  });
+});
+
+describe("a double tap on what closes a sheet", () => {
+  it("reaches no key under it, also when a busy page gets round to the second one late", () => {
+    const props = { ...mountHost().pad(), swap: () => null, openSwapId: "bench" };
+    vi.useFakeTimers();
+    const page = Object.assign(new EventTarget(), { event: undefined as Event | undefined });
+    vi.stubGlobal("window", page);
+    vi.advanceTimersByTime(5_000);
+    const pad = mountPad(props);
+    undo.push(() => (vi.unstubAllGlobals(), vi.useRealTimers())); // after the pad has gone: it stops listening to the page then
+    vi.advanceTimersByTime(5_000);
+    pad.island.rerender({ ...props, swap: null, openSwapId: null });
+    expect(pad.island.tree().some((e) => e.type === PhoneSheet), "rig: the sheet has closed").toBe(false);
+    /** A press made at `madeAt`: does it get as far as the keys? */
+    const lets = (madeAt: number) => {
+      page.event = Object.defineProperties(new Event("click"), { timeStamp: { value: madeAt }, detail: { value: 0 } });
+      let stopped = false;
+      const over = pad.island.tree().filter((e) => propsOf(e).onClickCapture !== undefined && walk(e).some((inner) => propsOf(inner)["data-role"] === "phone-keys"));
+      for (const e of over) (propsOf(e).onClickCapture as (event: object) => void)({ preventDefault() {}, stopPropagation: () => void (stopped = true) });
+      return !stopped;
+    };
+    const up = performance.now();
+    vi.advanceTimersByTime(500);
+    expect([lets(up + 80), lets(up + 400)]).toEqual([false, true]);
   });
 });
 

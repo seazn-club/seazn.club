@@ -205,6 +205,15 @@ function baseParams(overrides: Partial<UsePadPipelineParams> = {}): UsePadPipeli
   };
 }
 
+/** A football match that has been started: its entries carry a time, which a generic score has no place for. */
+const FOOTBALL_MATCH = (() => {
+  const football = resolveModuleClient("football", "1.0.0");
+  const cfg = football.configSchema.parse({});
+  const start: EventEnvelope = { id: "fb-start", fixtureId: "fx-1", seq: 1, type: "core.start", payload: {}, recordedAt: "2026-12-24T09:59:00.000Z", recordedBy: "user-2" };
+  return { module: football, cfg, lineups: defaultLineupPair(resolvePositions(football, cfg)), initialEvents: [start] };
+})();
+const GOAL_AT_ONE_MINUTE = { by: FOOTBALL_MATCH.lineups.home.entrantId, at: { period: "H1", elapsed: 60 } };
+
 /** Probe: renders the hook and reports its LATEST result via `onReady` on
  *  every render (mount + every internal setState-driven re-render) — a
  *  plain call in the component body, not an effect, so the test always has
@@ -4121,6 +4130,241 @@ describe("usePadPipeline — R2 soft-commit entry point (submitHeld / dropHeldSu
   });
 });
 
+// An answer to the question a held tap asks. The entry is in two places: the queue, which sends it, and the pad's own copy, which the score and the
+// last line are made of. The answer used to reach only the first, so the screen went on showing the entry as it was tapped until it was sent.
+describe("usePadPipeline — an answer to a held tap (changeHeld)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const HOLD = 10_000;
+  const DB = "pad-tap-answer";
+  type Payload = Record<string, unknown>;
+  const worth = (points: number) => (p: Payload): Payload => ({ ...p, points });
+
+  const offline = Array.from({ length: 20 }, (): AppendCallResult => ({ kind: "network-error", message: "offline" }));
+
+  /** A phone whose storage takes `ms` to write or remove an entry, once `slow.ms` is set. */
+  function slowStorage() {
+    const slow = { ms: 0 };
+    const inner = memoryQueueStore();
+    const wait = async () => {
+      if (slow.ms > 0) await new Promise((resolve) => setTimeout(resolve, slow.ms));
+    };
+    queueStoreRegistry.set(DB, {
+      ...inner,
+      put: async (entry) => (await wait(), inner.put(entry)),
+      delete: async (key) => (await wait(), inner.delete(key)),
+    });
+    return slow;
+  }
+
+  /** A pad with one tap on hold, worth one point to H if nothing else is said, that goes out when its hold ends. */
+  async function held(over: Partial<UsePadPipelineParams> = {}, results: AppendCallResult[] = [success(1)], [type, payload]: [string, Payload] = ["generic.score", { by: "H", points: 1 }]) {
+    const { transport, appendCalls } = fakeTransport({ appendResults: results });
+    const params = baseParams({ transport, queueDbName: DB, ...over });
+    const pad = mountPipeline(params);
+    await vi.advanceTimersByTimeAsync(0);
+    const tap = (await pad.current.submitHeld(type, payload, HOLD, () => void pad.current.retryDrain()))!;
+    return {
+      pad,
+      params,
+      id: tap.heldId,
+      heldUntil: tap.heldUntil,
+      sent: () => appendCalls.map((c) => c.body.payload),
+      score: () => (pad.current.state as { running?: { home: number; away: number } }).running,
+      /** What the queue has for the tap. */
+      queued: async () => (await pad.current.queueStore.list()).find((e) => e.idempotencyKey === tap.heldId),
+      /** The same tap as the pad shows it. */
+      shown: () => pad.current.events.find((e) => e.type === "generic.score" && e.recordedBy === ME.recordedBy)?.payload,
+    };
+  }
+
+  it("the score has it with the answer, before anything is sent; the hold starts again; it goes out once, with it", async () => {
+    const { pad, id, sent, score, shown } = await held();
+    await vi.advanceTimersByTimeAsync(8_000);
+    const answered = pad.current.changeHeld(id, worth(3), HOLD);
+    const until = Date.now() + HOLD;
+    expect(await answered).toEqual({ heldUntil: until });
+    expect([score(), shown(), sent()]).toEqual([{ home: 3, away: 0 }, { by: "H", points: 3 }, []]);
+
+    await vi.advanceTimersByTimeAsync(until - Date.now() - 1);
+    expect(sent(), "one ms before the new end, 8 s past the old one").toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent()).toEqual([{ by: "H", points: 3 }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([sent().length, score(), pad.current.queueDepth]).toEqual([1, { home: 3, away: 0 }, 0]);
+  });
+
+  it("with no new hold it is changed all the same, and goes out when it would have", async () => {
+    const { pad, id, heldUntil, sent, score, queued } = await held();
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(await pad.current.changeHeld(id, worth(3), null)).toEqual({ heldUntil });
+    expect([score(), (await queued())?.heldUntil, sent()]).toEqual([{ home: 3, away: 0 }, heldUntil, []]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(sent()).toEqual([{ by: "H", points: 3 }]);
+  });
+
+  it("a second answer is given to the entry the first one left", async () => {
+    const { pad, id, sent, score } = await held();
+    const asked: Payload[] = [];
+    const add = (points: number) => (p: Payload) => (asked.push(p), { ...p, points: (p.points as number) + points });
+    await Promise.all([pad.current.changeHeld(id, add(2), null), pad.current.changeHeld(id, add(5), HOLD)]);
+    expect([asked, score()]).toEqual([[{ by: "H", points: 1 }, { by: "H", points: 3 }], { home: 8, away: 0 }]);
+    await vi.advanceTimersByTimeAsync(HOLD);
+    expect(sent()).toEqual([{ by: "H", points: 8 }]);
+  });
+
+  it.each([HOLD, null])("an entry already sent is not changed, in the queue or on the screen (hold: %s)", async (holdMs) => {
+    const { pad, id, sent, score, shown } = await held();
+    await vi.advanceTimersByTimeAsync(HOLD);
+    expect(sent(), "rig: it is sent").toHaveLength(1);
+    const change = vi.fn(worth(3));
+    expect(await pad.current.changeHeld(id, change, holdMs)).toBeNull();
+    expect([change.mock.calls.length, score(), shown()]).toEqual([0, { home: 1, away: 0 }, { by: "H", points: 1 }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("an answer, then Undo: the tap is gone, and nothing is sent", async () => {
+    const { pad, id, sent, score } = await held();
+    await pad.current.changeHeld(id, worth(3), HOLD);
+    expect(await pad.current.dropHeldSubmission(id)).toBe(true);
+    expect([score(), pad.current.queueDepth]).toEqual([undefined, 0]);
+    expect(await pad.current.changeHeld(id, worth(5), HOLD), "and no answer brings it back").toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([score(), sent()]).toEqual([undefined, []]);
+  });
+
+  // Undo takes the tap off the screen at once and waits for its turn in the queue, so the answer is written after the tap has gone.
+  it("Undo while an answer is being written does not put the tap back on the screen", async () => {
+    const storage = slowStorage();
+    const { pad, id, sent, score, shown } = await held();
+    storage.ms = 200;
+    const answered = pad.current.changeHeld(id, worth(3), HOLD);
+    await vi.advanceTimersByTimeAsync(50);
+    const dropped = pad.current.dropHeldSubmission(id);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await answered, "rig: written").not.toBeNull();
+    expect([score(), shown()], "gone since the press, and the queue is still removing it").toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await dropped).toBe(true);
+    expect([score(), shown(), pad.current.queueDepth]).toEqual([undefined, undefined, 0]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent()).toEqual([]);
+  });
+
+  it("the hold ends under both: Undo is too late, and the tap comes back with its answer", async () => {
+    const storage = slowStorage();
+    const { pad, id, score } = await held({}, offline);
+    await vi.advanceTimersByTimeAsync(HOLD - 100);
+    storage.ms = 200;
+    const answered = pad.current.changeHeld(id, worth(3), null);
+    await vi.advanceTimersByTimeAsync(50);
+    const dropped = pad.current.dropHeldSubmission(id);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect([(await answered) !== null, await dropped], "rig: written, and not taken back").toEqual([true, false]);
+    expect(score()).toEqual({ home: 3, away: 0 });
+  });
+
+  // Let go and not answered yet: the pad still draws its own copy, and what is on its way to the server is not to be changed.
+  it("an entry on its way is not changed on the screen either", async () => {
+    const { pad, id, score } = await held({}, offline);
+    await vi.advanceTimersByTimeAsync(HOLD);
+    expect(pad.current.queueDepth, "rig: it is still the pad's own").toBe(1);
+    expect(await pad.current.changeHeld(id, worth(3), null)).toBeNull();
+    expect(score()).toEqual({ home: 1, away: 0 });
+  });
+
+  const theirs: EventEnvelope = { id: "theirs", fixtureId: "fx-1", seq: 1, type: "generic.score", payload: { by: "A", points: 2 }, recordedAt: "2026-12-24T10:00:00.000Z", recordedBy: "user-2" };
+
+  // What they do next may carry a later time, and the server refuses a time that goes back.
+  const theirGoal: EventEnvelope = { ...theirs, seq: 2, type: "football.goal", payload: { by: FOOTBALL_MATCH.lineups.away.entrantId } };
+  const page = [...FOOTBALL_MATCH.initialEvents, theirGoal];
+  const goalHeld = () => held(FOOTBALL_MATCH, [success(3)], ["football.goal", GOAL_AT_ONE_MINUTE]);
+  const goals = (pad: { current: UsePadPipelineResult }) => (pad.current.state as { goals: { home: number; away: number } }).goals;
+
+  it("another scorer's entry ends the hold of one with a time: it goes at once, with the answer it has, once", async () => {
+    const { pad, params, id, sent } = await goalHeld();
+    const named = { ...GOAL_AT_ONE_MINUTE, scorer: FOOTBALL_MATCH.lineups.home.slots[0]!.personId };
+    await pad.current.changeHeld(id, () => named, HOLD);
+    expect(sent(), "rig: on hold").toEqual([]);
+    pad.rerender({ ...params, initialEvents: page });
+    await vi.advanceTimersByTimeAsync(0);
+    expect([sent(), goals(pad), pad.current.lastRejection]).toEqual([[named], { home: 1, away: 1 }, null]);
+    expect(await pad.current.changeHeld(id, () => GOAL_AT_ONE_MINUTE, HOLD), "nothing on hold to change").toBeNull();
+    await vi.advanceTimersByTimeAsync(HOLD * 2);
+    expect([sent().length, goals(pad), pad.current.queueDepth]).toEqual([1, { home: 1, away: 1 }, 0]);
+  });
+
+  // Only a time can be too late. A sport without a clock keeps its dock open for as long as ever.
+  it("one without a time is held for as long as ever, and takes its answer", async () => {
+    const { pad, params, id, heldUntil, sent, score, queued } = await held({}, [success(2)]);
+    pad.rerender({ ...params, initialEvents: [theirs] });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect([sent(), (await queued())?.heldUntil]).toEqual([[], heldUntil]);
+    expect(await pad.current.changeHeld(id, worth(3), null)).toEqual({ heldUntil });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect([sent(), score()]).toEqual([[{ by: "H", points: 3 }], { home: 3, away: 2 }]);
+  });
+
+  it("with nothing on hold their entry sends nothing: a tap that waits for a signal keeps its own pace", async () => {
+    const { pad, params, sent } = await held({}, offline);
+    await vi.advanceTimersByTimeAsync(HOLD);
+    const tries = sent().length;
+    expect([tries > 0, pad.current.queueDepth], "rig: tried, and still there").toEqual([true, 1]);
+    pad.rerender({ ...params, initialEvents: [theirs] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent()).toHaveLength(tries);
+  });
+
+  it("another scorer's entry after a reload: what the old page left on hold goes at once too", async () => {
+    const first = await goalHeld();
+    first.pad.unmount();
+    const { transport, appendCalls } = fakeTransport({ appendResults: [success(3)] });
+    const again = mountPipeline({ ...first.params, transport });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(appendCalls.length, "rig: still on hold").toBe(0);
+    again.rerender({ ...first.params, transport, initialEvents: page });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(appendCalls.map((c) => c.body.payload)).toEqual([GOAL_AT_ONE_MINUTE]);
+  });
+
+  // Two scorers, one goal: both tap it. Theirs is not this pad's own come home, because this one was never sent.
+  it("another scorer's entry that says the same as the one on hold ends the hold as well", async () => {
+    const { pad, params, sent } = await goalHeld();
+    pad.rerender({ ...params, initialEvents: [...FOOTBALL_MATCH.initialEvents, { ...theirGoal, payload: GOAL_AT_ONE_MINUTE }] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent()).toEqual([GOAL_AT_ONE_MINUTE]);
+  });
+
+  // The phone is reloaded with the second question open.
+  it("after a reload the entry goes out once, with the answer, when its longer hold ends", async () => {
+    const first = await held();
+    const tapped = first.heldUntil - HOLD;
+    await vi.advanceTimersByTimeAsync(8_000);
+    await first.pad.current.changeHeld(first.id, worth(3), HOLD);
+    first.pad.unmount();
+    // The old page's timers go with it. Clearing them also sets the clock back to its start.
+    vi.clearAllTimers();
+    vi.setSystemTime(tapped + 12_000);
+
+    const { transport, appendCalls } = fakeTransport({ appendResults: [success(1)] });
+    const again = mountPipeline({ ...first.params, transport });
+    await vi.advanceTimersByTimeAsync(0);
+    expect([(again.current.state as { running: unknown }).running, appendCalls.length]).toEqual([{ home: 3, away: 0 }, 0]);
+    await vi.advanceTimersByTimeAsync(5_999);
+    expect([appendCalls.length, Date.now() - tapped]).toEqual([0, 17_999]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(appendCalls.length, "18 s").toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([appendCalls.map((c) => c.body.payload), first.sent()]).toEqual([[{ by: "H", points: 3 }], []]);
+    expect((again.current.state as { running: unknown }).running).toEqual({ home: 3, away: 0 });
+  });
+});
+
 // R5 (file header, "SCOPE BOUNDARY, R5 UPDATE" — a FOREIGN core.void crashes
 // the pad): passes G-J above only ever fixed a void THIS hook itself
 // submitted. This is the other direction — a THIRD PARTY (the fixture
@@ -4826,6 +5070,28 @@ describe("R55 — a Correct is ONE request", () => {
     expect(server.ledger().map((r) => r[1])).toEqual(["generic.score", "core.void", "generic.score", "generic.score"]);
   });
 
+  // Whoever answers a question about a tap knows it by the id it had on hold. The server can have answered since.
+  it("a Correct that names the tap by its first id is a Correct of the server's row, on the pad and on the wire", async () => {
+    const server = correctServer();
+    const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-first-id");
+    const [[key, id]] = [...pad.current.serverIds] as [[string, string]];
+    expect([id, key === id]).toEqual(["srv-1", false]);
+    expect(await amend(key)).not.toBeNull();
+    expect([pad.current.state, pad.current.lastRejection]).toEqual([engineState([DETAILED]), null]);
+    await holdRunsOut();
+    expect(server.appendCalls.at(-1)!.replaces_event_id).toBe("srv-1");
+    expect(pad.current.state).toEqual(engineState([DETAILED]));
+  });
+
+  it("a Correct of a tap that is gone is none: nothing is queued, and the tap does not come back", async () => {
+    const server = correctServer();
+    const { pad, amend } = await scoredPad(server, "r55-gone");
+    const held = await pad.current.submitHeld("generic.score", { by: "A", points: 1 }, HOLD_MS, () => {});
+    expect(await pad.current.dropHeldSubmission(held!.heldId)).toBe(true);
+    expect(await amend(held!.heldId)).toBeNull();
+    expect([pad.current.state, await pad.current.queueStore.list()]).toEqual([engineState([ORIGINAL]), []]);
+  });
+
   it("a SECOND Correct of the corrected row names the replacement, and the server ends with one live event", async () => {
     const server = correctServer();
     const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-second");
@@ -4961,7 +5227,7 @@ describe("R55 — a Correct is ONE request", () => {
   // the resumed Correct named a key no server holds and was refused. It is now settled DURABLY the moment the original
   // resolves. Each probe below is the reviewer's: the real server double, the real queue database, a fresh mount.
   /** A queued original (its first send fails), then a Correct of it, held. */
-  async function queuedOriginalCorrected(server: ReturnType<typeof correctServer>, dbName: string) {
+  async function queuedOriginalCorrected(server: ReturnType<typeof correctServer>, dbName: string, opts?: { answers: boolean }) {
     const pad = mountPipeline(baseParams({ transport: server.transport, queueDbName: dbName }));
     await vi.advanceTimersByTimeAsync(0);
     await pad.current.submit("generic.score", ORIGINAL);
@@ -4969,7 +5235,7 @@ describe("R55 — a Correct is ONE request", () => {
     await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
     const heldId = await runAmend(
       { voidId: originalKey, type: "generic.score", payload: DETAILED },
-      { submitCorrection: (t, p, r) => pad.current.submitCorrection(t, p, r, HOLD_MS, () => void pad.current.retryDrain()) },
+      { submitCorrection: (t, p, r) => pad.current.submitCorrection(t, p, r, HOLD_MS, () => void pad.current.retryDrain(), opts) },
     );
     expect(heldId, "premise: the Correct is held").not.toBeNull();
     return { pad, originalKey };
@@ -5202,6 +5468,20 @@ describe("R55 — a Correct is ONE request", () => {
     expect(await store.list()).toEqual([]);
     expect(pad.current.events.map((e) => [e.id, e.type])).toEqual([["srv-1", "generic.score"]]);
     expect(pad.current.state).toEqual(engineState([DETAILED]));
+  });
+
+  it("the backstop, for an ANSWER to a question about the original: it goes nowhere", async () => {
+    const server = correctServer();
+    server.script.push("network-error");
+    const { pad, originalKey } = await queuedOriginalCorrected(server, "answer-backstop", { answers: true });
+    const store = pad.current.queueStore;
+    const order = (await store.list()).map((e) => e.idempotencyKey);
+    await markDropped(store, originalKey);
+    await restampBehindDropped(store, order, new Set([originalKey]));
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.appendCalls.map((c) => c.payload), "the original's one try, and nothing else").toEqual([ORIGINAL]);
+    expect([await store.list(), pad.current.events, pad.current.queueDepth]).toEqual([[], [], 0]);
   });
 
   it("a double tap on Correct makes ONE Correct: the second is refused, visibly", async () => {
@@ -5871,11 +6151,13 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
   /** Score one event through the pad, then publish the server's truth. */
   async function scoreThenServer(opts: {
     ack: AppendCallResult;
+    /** The answers to what the pad sends after it. */
+    then?: AppendCallResult[];
     serverLedger: LedgerSlotEvent[];
     serverRows: LedgerSlotEvent[];
     transport?: (base: PadTransport) => PadTransport;
   }) {
-    const rig = fakeTransport({ appendResults: [opts.ack], serverLedger: opts.serverLedger });
+    const rig = fakeTransport({ appendResults: [opts.ack, ...(opts.then ?? [])], serverLedger: opts.serverLedger });
     const transport = opts.transport ? opts.transport(rig.transport) : rig.transport;
     const pad = mountPipeline(
       baseParams({ transport, streamConnector: neverConfirmConnector(), streamPollMs: POLL }),
@@ -5916,6 +6198,45 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
     // The stream asked from the COUNT (1), so it could never re-deliver the
     // target; exactly ONE whole-ledger read (0) healed it.
     expect(rig.listEventsSinceCalls.map((c) => c.sinceSeq)).toEqual([1, 0]);
+  });
+
+  // Two of the three ways a row gets here (the page is the third: "an answer to a held tap").
+  describe("with a tap on hold", () => {
+    const HOLD = 60_000;
+    const onHold = async (pad: { current: UsePadPipelineResult }) => pad.current.submitHeld("generic.score", { by: "H", points: 1 }, HOLD, () => void pad.current.retryDrain());
+
+    it("their void, with a target the pad has to read again: a goal with a time goes at once", async () => {
+      const first = { by: FOOTBALL_MATCH.lineups.away.entrantId };
+      const [start] = FOOTBALL_MATCH.initialEvents;
+      const serverLedger: LedgerSlotEvent[] = [];
+      const rig = fakeTransport({ appendResults: [ackWithoutId(2), ackWithId(4, "row-4")], serverLedger });
+      const pad = mountPipeline(baseParams({ ...FOOTBALL_MATCH, transport: rig.transport, streamConnector: neverConfirmConnector(), streamPollMs: POLL }));
+      await vi.advanceTimersByTimeAsync(0);
+      await pad.current.submit("football.goal", first);
+      serverLedger.push({ ...scoredRow("fb-start"), type: start!.type, payload: {} }, { ...scoredRow(REAL_ID), seq: 2, type: "football.goal", payload: first });
+      await pad.current.submitHeld("football.goal", GOAL_AT_ONE_MINUTE, HOLD, () => void pad.current.retryDrain());
+      await nextTick();
+      expect(rig.appendCalls.length, "rig: a read with nothing new in it ends no hold").toBe(1);
+      serverLedger.push(voidRow(3, REAL_ID));
+      await nextTick();
+      expect(rig.appendCalls.map((c) => c.body.payload)).toEqual([first, GOAL_AT_ONE_MINUTE]);
+      expect([(pad.current.state as { goals: unknown }).goals, pad.current.lastRejection]).toEqual([{ home: 1, away: 0 }, null]);
+    });
+
+    const lost: AppendCallResult = { kind: "network-error", message: "lost" };
+    it("this pad's own tap before it, whose answer was lost: its row comes home, and the hold goes on", async () => {
+      const serverLedger: LedgerSlotEvent[] = [];
+      const { rig, pad } = await scoreThenServer({ ack: lost, then: Array.from({ length: 9 }, () => lost), serverLedger, serverRows: [] });
+      const [first] = await pad.current.queueStore.list();
+      serverLedger.push({ ...scoredRow(REAL_ID), idempotency_key: first!.idempotencyKey });
+      await onHold(pad);
+      const heldUntil = async () => (await pad.current.queueStore.list()).at(-1)?.heldUntil;
+      const until = await heldUntil();
+      expect(until, "rig").toBeGreaterThan(Date.now());
+      await nextTick();
+      expect(pad.current.events.map((e) => e.id), "rig: it is home").toContain(REAL_ID);
+      expect([await heldUntil(), rig.appendCalls.filter((c) => (c.body.payload as { points: number }).points === 1).length]).toEqual([until, 0]);
+    });
   });
 
   it("MUTATION TARGET (Fix A): an ack that names its row stamps the server's id at ack time — the void then resolves with no heal read at all", async () => {
@@ -6356,7 +6677,8 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
       },
     );
     expect(heldId).not.toBeNull();
-    expect(pad.current.queueDepth, "the original, the held replacement, its bound void").toBe(3);
+    expect(pad.current.queueDepth, "one point waits: the original, its replacement and the void between them are not three to a scorer").toBe(1);
+    expect(pad.current.events.map((e) => [e.type, e.seq]).slice(-3), "listed as the server will write them").toEqual([["generic.score", 1], ["core.void", 2], ["generic.score", 3]]);
 
     server.goOnline();
     await vi.advanceTimersByTimeAsync(HOLD_MS + 100); // the hold runs out and drains everything

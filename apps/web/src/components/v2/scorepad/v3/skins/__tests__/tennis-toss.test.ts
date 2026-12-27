@@ -21,7 +21,7 @@ import type { ModuleEvent } from "@seazn/engine/sport";
 import { tennisPadRules } from "@seazn/engine/pad";
 import { defaultLineupPair, makeEnvelope } from "@seazn/engine/testkit";
 import { tennis } from "@seazn/engine/sports/tennis";
-import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { foldClient } from "../../../module-client";
 import { buildPadView } from "../../../view-model";
 import { ChoiceDock } from "../../detail-dock";
@@ -336,7 +336,7 @@ describe("useStartWithToss / StartTossQuestion", () => {
     const dockOf = (el: ReturnType<typeof question>) => {
       const rendered = StartTossQuestion(el!.props as Parameters<typeof StartTossQuestion>[0]);
       expect(propsOf(rendered)["data-testid"]).toBe("score-start-toss");
-      return (rendered.props as { children: ReturnType<typeof createElement> }).children;
+      return walk(rendered).find((e) => e.type === ChoiceDock)!;
     };
     return { onStart, onTossThenStart, sent, startButton, question, dockOf, settle: () => settle() };
   }

@@ -17,7 +17,8 @@ import { deviceLinkTransport } from "../../transport";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
 import { resolvePad } from "../registry";
 import { legalPeriodMarkers, periodMarkersOf } from "../skins/football";
-import type { GuidedSheetSpec, SheetChoiceStep } from "../types";
+import { answerStep, initialSheetState } from "../guided-sheet";
+import type { GuidedSheetSpec, SheetChoiceStep, TapEvent } from "../types";
 import { footballCfg } from "./_football-fold";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
@@ -69,10 +70,16 @@ const settle = async () => {
 };
 
 function mountFootball(initialEvents: EventEnvelope[]) {
-  const fetchFn = (async (input: RequestInfo | URL) =>
-    new Response(JSON.stringify({ ok: true, data: String(input).endsWith("/state") ? { status: "in_play", last_seq: initialEvents.length, state: null, summary: null, outcome: null } : [] }), {
-      status: 200,
-    })) as typeof fetch;
+  const sent: { type: string; payload: unknown }[] = [];
+  const answer = (data: unknown) => new Response(JSON.stringify({ ok: true, data }), { status: 200 });
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST" && String(input).endsWith("/events")) {
+      const { type, payload } = JSON.parse(String(init.body)) as (typeof sent)[number];
+      sent.push({ type, payload });
+      return answer({ event_id: `s-${sent.length}`, seq: initialEvents.length + sent.length, state_summary: null, outcome: null, status: "in_play" });
+    }
+    return answer(String(input).endsWith("/state") ? { status: "in_play", last_seq: initialEvents.length, state: null, summary: null, outcome: null } : []);
+  }) as typeof fetch;
   const sport = resolveModuleClient("football", FOOTBALL.version);
   const props: PadHostV3Props = {
     module: sport,
@@ -93,7 +100,7 @@ function mountFootball(initialEvents: EventEnvelope[]) {
   };
   const island = renderIsland(PadHostV3, props);
   undo.push(() => island.unmount());
-  return { island, props };
+  return { island, props, sent };
 }
 
 const elementWith = (tree: ReactElement[], prop: string, also: string) => tree.find((e) => typeof e.type !== "string" && propsOf(e)[prop] !== undefined && propsOf(e)[also] !== undefined);
@@ -133,5 +140,34 @@ describe("the open sheet reads the match as it is now, not as it was when it was
     const later = periodBlocked(island);
     expect(later, "the same sheet is still open").not.toBeNull();
     expect(later, "and now says what the second half allows, not what the First half it was opened in did").toEqual(atSecondHalf);
+  });
+});
+
+describe("the end of a period, sent by the real pad", () => {
+  it("carries the added minutes of the match's clock, and that clock's time", async () => {
+    const { island, sent } = mountFootball([START, env(2, "football.clock", { running: false, at: { period: "H1", elapsed: 2830 } })]);
+    await settle();
+    (propsOf(elementWith(island.tree(), "tiles", "onOpenSheet")!).onOpenSheet as (key: string) => void)("period");
+    const { spec, onComplete } = propsOf(elementWith(island.tree(), "spec", "views")!) as { spec: GuidedSheetSpec; onComplete: (event: TapEvent) => void };
+    const done = answerStep(spec, initialSheetState(), "HT");
+    if (!done.done) throw new Error("the period sheet has another question");
+    onComplete(done.event);
+    await settle();
+    expect(sent).toEqual([{ type: "football.period", payload: { phase: "HT", addedMinutes: 2, at: { period: "H1", elapsed: 2830 } } }]);
+  });
+
+  it("tapped as the minute turns: the added minutes and the time are of one reading of the clock", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(at));
+    undo.push(() => now.mockRestore());
+    const { island, sent } = mountFootball([START, env(2, "football.clock", { running: true, at: { period: "H1", elapsed: 2759 } })]);
+    await settle();
+    (propsOf(elementWith(island.tree(), "tiles", "onOpenSheet")!).onOpenSheet as (key: string) => void)("period");
+    const { spec, onComplete } = propsOf(elementWith(island.tree(), "spec", "views")!) as { spec: GuidedSheetSpec; onComplete: (event: TapEvent) => void };
+    now.mockReturnValue(Date.parse(at) + 1000); // 45+0:59 is on the screen, and it is 45+1:00
+    const done = answerStep(spec, initialSheetState(), "HT");
+    if (!done.done) throw new Error("the period sheet has another question");
+    onComplete(done.event);
+    await settle();
+    expect(sent).toEqual([{ type: "football.period", payload: { phase: "HT", at: { period: "H1", elapsed: 2759 } } }]);
   });
 });

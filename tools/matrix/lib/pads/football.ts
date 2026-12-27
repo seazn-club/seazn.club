@@ -1,10 +1,10 @@
 // football: goals and period markers, which is all the matrix generator emits
 // (streams/football.ts). The references into football.tsx:
-//  - :761-772 the goal tiles `goal-${side}`; :770 writes `{by}` ALONE — the
+//  - :672-684 the goal tiles `goal-${side}`; :681 writes `{by}` ALONE — the
 //    scorer and assist are dock chips offered on the hold, never the tile's;
-//  - :857-872 the `period` tile, which opens the "period" sheet;
-//  - :1074-1098 periodSheet: one choice step whose option ids ARE the markers
-//    (periodMarkersOf), building `{phase: <the chosen id>}`.
+//  - :768-783 the `period` tile, which opens the "period" sheet;
+//  - :993-1018 periodSheet: one choice step whose option ids ARE the markers
+//    (periodMarkersOf), building `{phase: <the chosen id>}` (with the clock on, the time and the added minutes too).
 // Step 0 (2026-09-30, 320, the builder default `11-a-side`, rosterless team
 // entrants) saw:
 //  - goal-home HOLD (pad-send-now at ~150 ms; chips ownGoal, penalty) and
@@ -18,9 +18,9 @@
 // pad-adapters.test.ts, and not yet seen by a browser (the truth run's W2E_SO
 // drives it): the extra-time markers ET_HT / ET_FT are the same period sheet's
 // options (periodMarkersOf lists them when the cfg plays extra time); a shoot-out
-// kick is its side's kick tile `kick-${side}` (kickSheetKey, :733; offered under
-// the shoot-out with the out-of-turn side disabled by footballNextKicker, :800-813),
-// which opens kickSheet (:1115): one choice step whose options are `scored` /
+// kick is its side's kick tile `kick-${side}` (kickSheetKey, :633; offered under
+// the shoot-out with the out-of-turn side disabled by footballNextKicker, :712-726),
+// which opens kickSheet (:1063): one choice step whose options are `scored` /
 // `missed`, building `{by, scored}`.
 import { START_MATCH_TESTID, type TapAdapterContext, type TapStep } from "../../../bench/lib/drivers/scorer.ts";
 import { judgeKeys, judgeOneRow } from "./judge.ts";
@@ -29,15 +29,15 @@ import type { MatrixPadAdapter } from "./types.ts";
 /** The engine's football event types (football.eventSchemas; pinned). */
 export const FOOTBALL_GOAL = "football.goal";
 export const FOOTBALL_PERIOD = "football.period";
-/** football.tsx:762 (text-pinned in pad-adapters.test.ts). */
+/** football.tsx:770 (text-pinned in pad-adapters.test.ts). */
 export const FOOTBALL_PERIOD_TILE = "period";
-/** football.tsx:667 (text-pinned). */
+/** football.tsx:675 (text-pinned). */
 export const footballGoalTile = (side: "home" | "away"): string => `goal-${side}`;
 /** W2e: the engine's shoot-out kick (football.eventSchemas; pinned). */
 export const FOOTBALL_SHOOTOUT_KICK = "football.shootout.kick";
-/** football.tsx:625-626 kickSheetKey (text-pinned). */
+/** football.tsx:633-634 kickSheetKey (text-pinned). */
 export const footballKickTile = (side: "home" | "away"): string => `kick-${side}`;
-/** football.tsx:1036-1037 kickSheet's option ids (text-pinned). */
+/** football.tsx:1074-1075 kickSheet's option ids (text-pinned). */
 export const FOOTBALL_KICK_SCORED = "scored";
 export const FOOTBALL_KICK_MISSED = "missed";
 
@@ -83,7 +83,7 @@ export const footballPad: MatrixPadAdapter = {
     {
       eventType: FOOTBALL_GOAL,
       writes: [FOOTBALL_GOAL],
-      why: "football.tsx:673 — the goal tile writes {by} alone; the generated minute has no tap (Step 0 2026-09-30: row keys [by]), so its judge holds `by` to the side credited and any other key the row carries to the event",
+      why: "football.tsx:681 — the goal tile writes {by} alone; the generated minute has no tap (Step 0 2026-09-30: row keys [by]), so its judge holds `by` to the side credited and any other key the row carries to the event",
       rowsFor: () => 1,
       // Fix round 1 (I-1): the side credited is the goal. A minute the pad
       // might store later must equal the generated one; a key the goal never

@@ -331,7 +331,7 @@ describe("revealDock (R3/F, F4)", () => {
 describe("DockChip.kind — a modifier is a tab, a person is a pill (R3/football)", () => {
   // The functional claim, not a style preference: `ownGoal`/`penalty` sat
   // inside the name list looking exactly like names, and a mis-tap on
-  // `ownGoal` changes which SIDE the fold credits — a worse outcome than
+  // `ownGoal` says the other SIDE put it in — a worse outcome than
   // picking the wrong person. Shape is what separates them, because it reads
   // in peripheral vision during a timed scan and adds no colour for
   // `contrast.test.ts` to license.

@@ -1,12 +1,41 @@
 // What a skin tells the phone pad to draw. A skin gives one `PhoneBoardSpec` (`SkinDefV3.phoneBoard`): the board, which of its
 // tiles are keys and where, and the question it is asking, if any. Every string is already in the reader's language and already
-// formatted. The spec chooses place and size only: what a key does comes from the skin's `TileSpec`.
-import type { TapEvent } from "../types";
+// formatted. The spec chooses place and size only: what a key does comes from the skin's `TileSpec`, or from the key's own `PhonePress`.
+import type { GameTimeStamp } from "../clock";
+import type { ContextStripSpec, GuidedSheetSpec, TapEvent } from "../types";
 
 export type PhoneKeyLook = "run" | "boundary" | "extra" | "out" | "plain";
 
-/** `tile` is a TileSpec id. A tile the skin withholds is no key, and the others in its row take its room. */
-export type PhoneKey = { tile: string; look: PhoneKeyLook } | { control: "undo" | "more" };
+/** What a `PhoneBoardKey` does. `tile` is a TileSpec id: as if that tile were tapped, and off while it is. `sheet` names one in
+ *  `PhoneBoardSpec.sheets`, or in the skin's own `sheets()`. `select` is a pick for a context slot, as `SkinDefV3.contextSelect` hears it. `question`
+ *  opens one, which can be left without an answer; it closes when the key no longer asks it (its `id`), and the key is off while a slot is missing. */
+export type PhonePress = { tile: string } | { sheet: string } | { event: TapEvent } | { select: { slotId: string; value: string } } | { question: PhoneQuestion };
+
+/** A key that is not a tile of the desktop pad: in a column, in the bottom row, or a row of More. */
+export interface PhoneBoardKey {
+  /** `data-key` on the board, `data-more` in More. Not `clock`, `undo` or `more`: the pad has those itself. */
+  id: string;
+  label: string;
+  /** The whole of it, with the team, for a screen reader. Also the title of the sheet the key opens, unless there is a `note`. Never a running time in
+   *  either: a new title is a new sheet, which takes no tap at first. */
+  says: string;
+  /** A second line: the team, in More and in the title of the sheet the row opens. On a taker's key, what a tap on it does. */
+  note?: string;
+  /** Before the label, in a colour of its own: a shirt number. Drawn on a taker's key only. */
+  lead?: string;
+  /** Null: drawn in its place, and off for a moment. A key that is off for good is left out. */
+  press: PhonePress | null;
+  /** Tile ids and engine event types this key stands for, so More does not list them again. The tile of a `{ tile }` press need not be named. */
+  covers?: readonly string[];
+  /** The little card on it. In a column it stands alone, and `label` is not drawn. */
+  mark?: "caution" | "dismissal";
+  /** Two arrows over the label: one goes off, one comes on. */
+  glyph?: "swap";
+}
+
+/** `tile` is a TileSpec id. A tile the skin withholds is no key, and the others in its row take its room. `board` is a key of the
+ *  bottom row that is not a tile. */
+export type PhoneKey = { tile: string; look: PhoneKeyLook } | { board: PhoneBoardKey } | { control: "undo" | "more" };
 
 /** `stays`: left without a key the row keeps its height, because one comes back while the board above must not change size. */
 export type PhoneRow = { height: "run" | "extra" | "action"; keys: readonly PhoneKey[]; stays?: true };
@@ -86,29 +115,179 @@ export interface PhoneHalvesBoard {
   halves: readonly [PhoneHalf, PhoneHalf];
 }
 
-/** A question the pad opens by itself, answered through existing context slots. */
+/** One mark on a column's line: a little card, or plain words. `text` is drawn, `says` is read out. */
+export interface PhoneMark {
+  look: "caution" | "dismissal" | "plain";
+  text: string;
+  says: string;
+}
+
+/** One team, with its keys. */
+export interface PhoneColumn {
+  side: "home" | "away";
+  name: string;
+  score: string;
+  marks: readonly PhoneMark[];
+  /** The tall key that holds the score. Null: the score alone, once the match is over. */
+  main: PhoneBoardKey | null;
+  /** Three at most, or they are under 44 px wide on the narrowest phone. Null: a place kept empty, because its key can be back during play. `[]` on
+   *  both sides: the row is gone. */
+  small: readonly (PhoneBoardKey | null)[];
+  /** Under the small keys, on one line. There is room for it on both sides when either has one. Give `""` from the start of the match when there can be
+   *  something to say later: it keeps the room, and no key moves then. */
+  note: string | null;
+}
+
+/** The clock over the columns. Whether it runs, and how far it is, come from the pad (`PhoneClockControls`). */
+export interface PhoneClockFace {
+  /** What the digits say after this many seconds played in this period. The board and the correction both use it. */
+  face: (secondsPlayed: number) => string;
+  /** In place of the running time: at a break and at the end. Any text: one line, made smaller until it fits. */
+  shown: string | null;
+  /** Under the digits: the period, or the break. A new one also closes an open correction, which was for the last period, so never a
+   *  running time. */
+  words: string;
+  /** False: stopped, but not yet Paused. This period's clock has not been started. */
+  started: boolean;
+  /** The wide key's label in either state. Null: no key, and no correction. */
+  button: { stopped: string; running: string } | null;
+  /** Why the clock cannot go back past this many seconds. */
+  atFloor: (secondsPlayed: number) => string;
+}
+
+/** The match clock as the pad's host has it, for the board that draws it. A skin never gives this. */
+export interface PhoneClockControls {
+  running: boolean;
+  /** Starts or stops it, with one entry. */
+  onToggle: () => void;
+  /** Seconds played now in this period, and the earliest the clock may be put back to: the `seed` of the skin's `clock(view)`. The skin has to count
+   *  every standing entry with a time for it, the engine's own `core.lineup.*` too, or a correction it allows is refused. */
+  read: () => { elapsed: number; floor: number };
+  /** Puts it right by so many seconds, with one entry. */
+  onCorrect: (deltaSeconds: number) => void;
+}
+
+/** A clock over two teams side by side, home first, each with its own keys. */
+export interface PhoneClockBoard {
+  kind: "clock";
+  clock: PhoneClockFace;
+  columns: readonly [PhoneColumn, PhoneColumn];
+}
+
+/** One attempt at goal. `next` is the one to come, `open` one after that; `gap` is the line between the regular ones and those of sudden death. */
+export type PhoneKickMark = "scored" | "missed" | "next" | "open" | "gap";
+
+/** One team's attempts. The team with a `next` is the one whose turn it is. */
+export interface PhoneKickRow {
+  side: "home" | "away";
+  name: string;
+  marks: readonly PhoneKickMark[];
+  /** How many went in. */
+  score: string;
+  /** The marks and the score, for somebody who cannot see them. */
+  says: string;
+}
+
+/**
+ * A shoot-out: a row for each team, home first, over whose turn it is and the keys that answer. The keys stay where they are from the first question
+ * to the last attempt, while a row gives way for the taker's key and for a name of two lines.
+ */
+export interface PhoneKicksBoard {
+  kind: "kicks";
+  title: string;
+  /** Which one it is, at the other end of the title's line. In the led where a row has a `gap`. */
+  count: string | null;
+  rows: readonly [PhoneKickRow, PhoneKickRow];
+  /** Over the keys: whose turn it is, or which team begins. `""` once it is over. */
+  ask: string;
+  /** Who takes it. Its press is a `question` on a slot of `PhoneBoardSpec.context`. Null: nobody to ask for. */
+  taker: PhoneBoardKey | null;
+  /** The two teams, before anybody knows who begins. Then in and not in, in that order. Null once it is over. Other ids are other keys: the pad takes no
+   *  tap for a moment. Keep them from one attempt to the next, or that moment would hold up Undo as well. */
+  keys: readonly [PhoneBoardKey, PhoneBoardKey] | null;
+  /** The keys record an attempt, and mean the other team after it: a press turns them and the taker off for `KICK_REST_MS`. */
+  rest: boolean;
+  /** How many attempts there are, of both teams. When it goes up without a press here, another scorer's has come, and the keys rest for that one too. */
+  taken: number;
+}
+
+/** A question answered through context slots: the pad opens it by itself (`PhoneBoardSpec.question`), or the scorer does. */
 export interface PhoneQuestion {
   /** A new id is a new question: the picks marked so far are for this one only. */
   id: string;
   title: string;
+  /** Whose it is, under the title of one the scorer opened. */
+  of?: string;
   slots: readonly string[];
   /** Who is marked when it opens, by slot. Marked is not picked: the scorer still confirms. */
   preselect: Readonly<Record<string, string>>;
 }
 
+/** Pure: it is applied to what the queue holds and to what the pad shows. */
+export type PhoneAnswer = (payload: Record<string, unknown>) => Record<string, unknown>;
+
+export interface PhoneFollowUpRow {
+  id: string;
+  label: string;
+  /** Before the label, in a column of its own: a shirt number. */
+  lead?: string;
+  note?: string;
+  /** May not be picked, and why. */
+  blocked?: string;
+  answer: PhoneAnswer;
+}
+
+/**
+ * A question about an entry (`SkinDefV3.phoneFollowUp`), which opens by itself after it. The entry has counted already, and each answer changes it.
+ *
+ * Belongs to its entry, not to a key: neither the end of the match nor a key that is gone closes it.
+ */
+export interface PhoneFollowUp {
+  /** A new id is a new question: the tap guard starts again. */
+  id: string;
+  title: string;
+  /** Under the title: that the entry is recorded already. */
+  note: string | null;
+  /** Both ways: `answer` turns it off again when it is on. The question stays open. */
+  switches: readonly { id: string; label: string; on: boolean; answer: PhoneAnswer }[];
+  groups: readonly { heading?: string; rows: readonly PhoneFollowUpRow[] }[];
+  /** What to call the way out without an answer: "Don't know", "No assist". */
+  skip: string;
+  /** It does not open by itself: *Add detail* opens it, and so does the entry's row in the activity. */
+  onRequest?: true;
+}
+
 export interface PhoneBoardSpec {
-  board: PhoneInningsBoard | PhoneHalvesBoard;
+  board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard | PhoneKicksBoard;
   rows: readonly PhoneRow[];
   /** Where Undo sits: a key in `rows`, or beside the last-tap line. */
   undo: "key" | "line";
   question: PhoneQuestion | null;
+  /** Slots only the phone asks about, beside the skin's `context()`: one of those is a strip over the desktop pad. A pick for one is in
+   *  `view.contextOverrides` like any other, for as long as the skin's `contextOverridesSurvive` says. */
+  context?: ContextStripSpec;
   /** By slot id: the only people a context slot may offer here, where the slot's own list has names the next entry would be refused for. */
   candidates?: Readonly<Record<string, readonly string[]>>;
   /** Ids of tiles that wait for the question's answer although the desktop pad lets them through. */
   waiting?: readonly string[];
   result: string | null;
+  /** The last entry in the line beside Undo, where the history's own sentence is too long for it. What must not be cut off comes first. */
+  last?: string;
   /** Rows More shows beside tiles and engine actions: a pick that is not a tile, or a question of the pad's own to answer again. That
    *  one records nothing and can be closed without an answer. The skin gives it only while an answer still counts. */
   extraActions: readonly ({ id: string; label: string } & ({ select: { slotId: string; personId: string } } | { question: PhoneQuestion }))[];
   players: readonly { heading: string; people: readonly PhonePerson[] }[] | null;
+  /** More's first rows, in this order. Under them comes whatever no key and no row covers. */
+  more?: readonly PhoneBoardKey[];
+  /** Tile ids and engine event types that cannot be used now, for a lasting reason: no key, and no row in More. */
+  hidden?: readonly string[];
+  /**
+   * Sheets only the phone opens, by key. An open one closes when its key is no longer here.
+   *
+   * `at` is the clock when the key was pressed, raised to the `seed` of the skin's `clock(view)` as every stamp is; undefined without a clock, before its first start,
+   * and once that period is over. Put it in the payload: without one the entry is stamped when it is confirmed.
+   *
+   * Never put these in the skin's `sheets()`: a sheet there takes its entry out of the desktop's More (`dedicatedEventTypes`).
+   */
+  sheets?: (at: GameTimeStamp | undefined) => Readonly<Record<string, GuidedSheetSpec>>;
 }

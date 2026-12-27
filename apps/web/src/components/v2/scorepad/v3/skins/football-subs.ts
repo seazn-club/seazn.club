@@ -70,7 +70,7 @@ export function subStoppageOf(events: readonly SubLedgerRow[], phase: string): G
  *
  * - It JOINS the stoppage (`subStoppageOf`) when its own reading is no more than `SUB_STOPPAGE_SECONDS` past that stoppage's
  *   stamp, and then takes that exact stamp, so the engine counts the subs made at it as one window.
- * - Otherwise it takes its own reading: the live clock (`live`, the host's `clockAt`), floored at the fold's `asOf` in the
+ * - Otherwise it takes its own reading: the live clock (`live`, the host's `clockAt`), floored at `newest`, the newest time in the
  *   same period, as the host stamps a goal or a card (`stampOf`, ../clock.ts; the floor is S2-5 ruling 107's).
  * - None with no reading, or a reading of another period than the fold's: a sub there opens no window (Law 3), and absent
  *   beats wrong.
@@ -79,10 +79,10 @@ export function subStampOf(
   events: readonly SubLedgerRow[],
   phase: string,
   live: GameTimeStamp | undefined,
-  asOf: GameTimeStamp | undefined,
+  newest: GameTimeStamp | undefined,
 ): GameTimeStamp | undefined {
   if (live === undefined || live.period !== phase) return undefined;
-  const floor = asOf !== undefined && asOf.period === phase ? asOf.elapsed : 0;
+  const floor = newest !== undefined && newest.period === phase ? newest.elapsed : 0;
   const own = { period: phase, elapsed: Math.max(live.elapsed, floor) };
   const stoppage = subStoppageOf(events, phase);
   return stoppage !== null && own.elapsed - stoppage.elapsed <= SUB_STOPPAGE_SECONDS ? stoppage : own;

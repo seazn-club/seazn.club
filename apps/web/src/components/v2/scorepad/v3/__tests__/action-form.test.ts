@@ -137,6 +137,28 @@ describe("ActionFormList — an entry the skin answers with its own sheet (onOpe
     attribution: [{ kind: "person", path: "bowler" }],
   });
 
+  it("says when a form takes a row's place, for the guard over it, and not when a tap opens none", () => {
+    const steps: string[] = [];
+    let opensSheet = true;
+    const plain = action({ type: "cricket.drinks", labelKey: label("Drinks") });
+    const island = renderIsland(ActionFormList, {
+      actions: [plain, change],
+      t,
+      submittingType: null,
+      onSubmit: () => {},
+      squads: NO_SQUADS,
+      lineups: NO_LINEUPS,
+      personNames: NO_NAMES,
+      onOpenSheet: (type) => opensSheet && type === change.type,
+      onStep: () => steps.push("form"),
+    });
+    for (const row of buttonsOf(island.tree())) click(row);
+    expect(steps, "sent at once, and the skin's own sheet").toEqual([]);
+    opensSheet = false;
+    click(buttonsOf(island.tree())[1]!);
+    expect(steps).toEqual(["form"]);
+  });
+
   it("a tap the host answers opens nothing here: no submit, no generic form; a declined tap expands as before", () => {
     const asked: string[] = [];
     const calls: unknown[] = [];

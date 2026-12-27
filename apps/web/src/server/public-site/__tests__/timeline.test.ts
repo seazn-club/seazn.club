@@ -314,6 +314,32 @@ describe("buildTimeline", () => {
     expect(card.text.params?.colour).toBe("yellow");
   });
 
+  // The minute being played, as the pad and the live score say it: 23:10 on the clock is the 24th minute (owner, 2026-12-27).
+  it.each([
+    ["football", { period: "H1", elapsed: 1390 }, "24'"],
+    ["football", { period: "H1", elapsed: 2825 }, "45+3'"],
+    ["football", { period: "H2", elapsed: 0 }, "46'"],
+    // A time in a period this match does not play is shown as it was recorded.
+    ["football", { period: "ET_H1", elapsed: 65 }, "ET_H1 1:05"],
+    // Four quarters of 15 minutes: 8:10 in the second is 23:10 of play.
+    ["hockey", { period: "Q2", elapsed: 490 }, "24'"],
+    // Ice hockey counts a period down and says the period with the time in it.
+    ["icehockey", { period: "P2", elapsed: 443 }, "P2 7:23"],
+  ])("%s: a goal at %j is marked %s", (sportKey, at, marker) => {
+    const goal = env(1, `${sportKey}.goal`, sportKey === "football" ? { by: "H", scorer: "H-p9", at } : { by: "H", person: "H-p9", kind: "fg", at });
+    const lines = linesOf(args({ sportKey, events: [env(0, "core.start", {}), goal] }));
+    expect(lines.find((l) => l.seq === 1)!.marker).toBe(marker);
+  });
+
+  // A whistle ends a period and is not played in a minute: half-time at 45:00 is not the first added minute.
+  it.each([
+    ["football", "football.period", { phase: "HT", at: { period: "H1", elapsed: 2700 } }, "H1 45:00"],
+    ["hockey", "hockey.period.advance", { to: "Q2", at: { period: "Q1", elapsed: 900 } }, "Q1 15:00"],
+  ])("%s: the end of a period is marked with the time it was blown", (sportKey, type, payload, marker) => {
+    const lines = linesOf(args({ sportKey, events: [env(0, "core.start", {}), env(1, type, payload)] }));
+    expect(lines.find((l) => l.seq === 1 && l.text.key === TIMELINE_KEY_FOR[type])!.marker).toBe(marker);
+  });
+
   it("every recorded event produces AT LEAST one line — a type with no template is never dropped", () => {
     const ledger = [...footballLedger, env(5, "some.future.type", {})];
     const lines = linesOf(args({ sportKey: "football", events: ledger }));
@@ -960,6 +986,37 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
       for (const key of ["timeline.football.penaltyGoal", "timeline.football.ownGoal"]) {
         expect(typeof DICTS[locale][key], `${locale}:${key}`).toBe("string");
       }
+    }
+  });
+
+  // The side below comes from the fold, not from the line: `by` put it in, the OTHER side has the goal.
+  it.each(["hockey", "icehockey"] as const)("%s: an own goal says so, in the sentence football's own goal has, and a goal keeps its own", (sportKey) => {
+    const mod = moduleFor(sportKey);
+    const cfg = defaultCfgFor(sportKey);
+    const lineups = defaultLineupPair(resolvePositions(mod, cfg));
+    const ledger = [
+      env(0, "core.start", {}),
+      env(1, `${sportKey}.goal`, { by: "A", person: "A-p4", kind: "og" }),
+      env(2, `${sportKey}.goal`, { by: "A", person: "A-p5", kind: "fg" }),
+    ];
+    const goalsAfter = (n: number) =>
+      (foldMatchWithStoppage(mod as never, cfg as never, lineups, ledger.slice(0, n), { strictFromSeq: 0 }).state as { goals: unknown }).goals;
+    expect(goalsAfter(2), "premise: the engine gives the own goal of A to H").toEqual({ home: 1, away: 0 });
+    expect(goalsAfter(3), "premise: the next goal of A is A's").toEqual({ home: 1, away: 1 });
+
+    const lines = linesOf(args({ sportKey, events: ledger, cfg, lineups }));
+    const own = lines.find((l) => l.seq === 1)!;
+    const goal = lines.find((l) => l.seq === 2)!;
+    const footballs = linesOf(
+      args({ sportKey: "football", events: [env(0, "core.start", {}), env(1, "football.goal", { by: "A", scorer: "A-p4", ownGoal: true })] }),
+    ).find((l) => l.seq === 1)!;
+    // The whole line is football's: the sentence, and the team of the player who put it in, in the words and on the badge.
+    expect({ text: own.text, sideIndex: own.sideIndex }).toEqual({ text: footballs.text, sideIndex: footballs.sideIndex });
+    expect(t(DICTS.en as Dict, own.text.key, own.text.params)).toBe("Own goal — Avenue Athletic Player A-p4");
+    expect(t(DICTS.en as Dict, goal.text.key, goal.text.params)).toBe("Goal — Avenue Athletic Player A-p5");
+    for (const locale of LOCALES) {
+      const say = (l: TimelineLineT) => t(DICTS[locale] as Dict, l.text.key, l.text.params);
+      expect(say(own).split(" — ")[0], `${locale}: an own goal does not read as a goal`).not.toBe(say(goal).split(" — ")[0]);
     }
   });
 

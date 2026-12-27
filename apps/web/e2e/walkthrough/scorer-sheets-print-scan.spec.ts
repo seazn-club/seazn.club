@@ -481,7 +481,7 @@ async function captureScreen(
   scope: Locator,
   testInfo: TestInfo,
   name: string,
-  expected?: readonly string[],
+  expected?: readonly unknown[],
   /** Runs after each width is set and before the screen is read: the print pop-up is opened here. */
   beforeRead?: () => Promise<void>,
 ): Promise<string[]> {
@@ -556,14 +556,23 @@ test("golden: the day printed from the Schedule page — EVERY QR, decoded from 
   expectEveryQrDecodes(cards, pdf);
   // The print pop-up, where the journey starts (its own spec owns the rest).
   const control = page.getByTestId("print-sheets");
-  // The choices are in a pop-up, closed on load: open it at each width first.
-  await captureScreen(page, control, control, testInfo, "print-control", undefined, () => openPrintDialog(page));
-  expect(await controlSet(control), "the print pop-up is the day and court selects, then Close and Download").toEqual([
-    expect.stringMatching(/^select:/),
-    `select:${say("sheets.allCourts")}`,
-    `button:${say("sheets.close")}`,
-    `button:${say("sheets.download")}`,
-  ]);
+  // The choices are in a pop-up, closed on load: open it at each width first. Its controls are read there too, never after the last
+  // picture: a full-page picture of a page taller than the window makes the page 1px wide for a moment, and the pop-up closes.
+  await captureScreen(
+    page,
+    control,
+    control,
+    testInfo,
+    "print-control",
+    // The day and court selects, then Close and Download.
+    [
+      expect.stringMatching(/^select:/),
+      `select:${say("sheets.allCourts")}`,
+      `button:${say("sheets.close")}`,
+      `button:${say("sheets.download")}`,
+    ],
+    () => openPrintDialog(page),
+  );
 
   // ---- 2. A reprint keeps every printed QR alive -----------------------------
   // Compared by what a phone READS off the reprint's pixels, not its link

@@ -10,7 +10,9 @@ import {
   TAG,
   type RosteredFixture,
 } from "./helpers";
+import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import { consolePanel, openConsolePanel } from "./helpers/console-panels";
+import { isPhoneWidth, openPhonePad, phonePerson } from "./helpers/phone-pad";
 import { ledger, openLiveConsole, pad, postEvent } from "./scorepad-v3-football-kit";
 
 // ScoringPad v3, wave R3/task D — the coverage football's conversion OWES
@@ -103,6 +105,14 @@ async function sendHeldNow(page: Page): Promise<void> {
   await v3Dock(page).getByRole("button", { name: "Send now", exact: true }).click();
 }
 
+/** Answers the dock's questions, as far apart as a person's presses are: two any closer are one double press, and the pad counts one. */
+async function answer(page: Page, ...names: string[]): Promise<void> {
+  for (const [i, name] of names.entries()) {
+    if (i > 0) await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
+    await v3Dock(page).getByRole("button", { name, exact: true }).click();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The Lineup panel (header panel bar, owner 2026-11-11) locks the moment the match starts, LIVE — no reload. The lineup
 // cards used to be per-side disclosures that folded themselves on Start match; they are now one Lineup panel opened from the
@@ -182,9 +192,7 @@ test("football v3: the goal dock narrows to the scoring side, and every chip rea
   // `ownGoal` and `penalty` are booleans on the SAME payload, so they are dock
   // TOGGLES rather than tiles of their own — six goal tiles for four flag
   // combinations is exactly the fan-out the design caps.
-  await dock.getByRole("button", { name: "Penalty", exact: true }).click();
-  await dock.getByRole("button", { name: `V3 FBD Scorer ${TAG}`, exact: true }).click();
-  await dock.getByRole("button", { name: `Assist V3 FBD Assister ${TAG}`, exact: true }).click();
+  await answer(page, "Penalty", `V3 FBD Scorer ${TAG}`, `Assist V3 FBD Assister ${TAG}`);
   await sendHeldNow(page);
 
   await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.goal"), { timeout: 20_000 }).toBe(1);
@@ -199,6 +207,36 @@ test("football v3: the goal dock narrows to the scoring side, and every chip rea
     scorer: fx.personIds[`V3 FBD Scorer ${TAG}`]!,
     assist: fx.personIds[`V3 FBD Assister ${TAG}`]!,
   });
+});
+
+// The scorer taps the team that gets the goal, then says it was an own goal. The engine credits the opponent of `by`, so the
+// entry's `by` is the team that put it in, and the panel asks for one of THEIR players.
+test("football v3: an own goal stays with the team tapped, and the dock then asks who of the other team put it in", async ({ page }) => {
+  test.setTimeout(120_000);
+  const fx = await seedRosteredFixture(page.request, {
+    label: `V3 FB Own ${TAG}`,
+    sportKey: "football",
+    variantKey: "11-a-side",
+    home: [{ fullName: `V3 FBO Home ${TAG}`, positionKey: "FW" }],
+    away: [{ fullName: `V3 FBO Away ${TAG}`, positionKey: "GK" }],
+  });
+  await openLiveConsole(page, fx);
+
+  await v3Tile(page, "goal-home").click();
+  const dock = v3Dock(page);
+  await expect(dock).toBeVisible({ timeout: 10_000 });
+  // A home player named first: the own goal has to drop the name, or the server refuses the goal.
+  await answer(page, `V3 FBO Home ${TAG}`, "Own goal", `V3 FBO Away ${TAG}`);
+  await sendHeldNow(page);
+
+  await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.goal"), { timeout: 20_000 }).toBe(1);
+  const goal = (await ledger(page.request, fx.fixtureId)).find((e) => e.type === "football.goal")!;
+  expect(goal.payload).toEqual({ by: fx.awayEntrantId, ownGoal: true, scorer: fx.personIds[`V3 FBO Away ${TAG}`]! });
+  const state = await apiJson<{ state: { goals?: { home: number; away: number } } | null }>(
+    page.request,
+    `/api/v1/fixtures/${fx.fixtureId}/state`,
+  );
+  expect(state.data?.state?.goals, "home was tapped, so home has the goal").toEqual({ home: 1, away: 0 });
 });
 
 // P2 #194: while a goal waits out its hold, the match page's header score follows the pad's, not the server's (which has no
@@ -510,10 +548,17 @@ test("football v3: the OFF-step swap rows carry a real, DISTINCT badge per on-pi
   // Visual proof at both required widths (AGENTS.md UI bar: 320px + 768px,
   // no horizontal scroll) — screenshotted, not merely asserted on text, since
   // the brief's own concern is a scorer visually distinguishing the rows.
-  for (const width of [320, 768] as const) {
+  // 768 first: at 320 football has its phone pad, and the sheet that is open here is open there too, with the same rows.
+  for (const width of [768, 320] as const) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(keeperLead).toBeVisible();
-    await expect(backLead).toBeVisible();
+    let rows = [keeperLead, backLead];
+    if (isPhoneWidth(page)) {
+      await openPhonePad(page);
+      rows = [keeperId, backId].map((id) => phonePerson(page, id).locator("[data-candidate-lead]"));
+    }
+    await expect(rows[0]!).toHaveText("1");
+    await expect(rows[1]!).toHaveText("CB");
+    for (const lead of rows) await expect(lead).toBeVisible();
     await expectNoHorizontalScroll(page);
     await page.screenshot({ path: test.info().outputPath(`swap-off-step-${width}.png`) });
   }
@@ -882,7 +927,7 @@ test("football v3: all nine football.* event types are reachable — five on the
   }
   // And the five dedicated ones must NOT also appear here as generic forms —
   // the duplicate `dedicatedEventTypes` closed for the swap path.
-  for (const label of ["Goal", "Card", "Substitution", "Period marker", "Penalty"]) {
+  for (const label of ["Goal", "Card", "Substitution", "Period marker", "Missed penalty"]) {
     await expect(
       sheet.getByRole("button", { name: label, exact: true }),
       `${label} already has a dedicated surface and must not be duplicated in More`,
@@ -902,6 +947,24 @@ test("football v3: all nine football.* event types are reachable — five on the
   await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.shot"), { timeout: 20_000 }).toBe(1);
   const shot = (await ledger(page.request, fx.fixtureId)).find((e) => e.type === "football.shot")!;
   expect(shot.payload).toMatchObject({ by: fx.homeEntrantId, outcome: "blocked" });
+
+  // And one from its own tile: the Penalty sheet, from the team to the ledger. On a phone More has a row for each team instead, so this
+  // is the only browser run of the sheet's first step.
+  await v3Tile(page, "penalty").click();
+  await expect(sheet).toBeVisible({ timeout: 10_000 });
+  await sheet.locator(`[data-choice-option-id="${fx.homeEntrantId}"]`).click();
+  const taker = fx.personIds[`V3 FBN Home ${TAG}`]!;
+  await expect(sheet).toContainText("Who took it?");
+  await sheet.locator(`[data-candidate-id="${taker}"]`).click();
+  await expect(sheet).toContainText("Goalkeeper");
+  await sheet.getByRole("button", { name: "Don't know", exact: true }).click();
+  await expect(sheet.locator('[data-choice-option-id="saved"]')).toBeVisible();
+  await expect(sheet.locator('[data-choice-option-id="scored"]'), "a penalty that goes in is a goal, never this entry").toHaveCount(0);
+  await sheet.locator('[data-choice-option-id="saved"]').click();
+  await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.penalty"), { timeout: 20_000 }).toBe(1);
+  const penalty = (await ledger(page.request, fx.fixtureId)).find((e) => e.type === "football.penalty")!;
+  expect(penalty.payload).toMatchObject({ by: fx.homeEntrantId, taker, outcome: "saved" });
+  expect(penalty.payload, "a goalkeeper nobody named is not in the entry").not.toHaveProperty("goalkeeper");
 });
 
 // R3.5 (Tasks D, E, F, J) — this REPLACES the pre-wave test asserting

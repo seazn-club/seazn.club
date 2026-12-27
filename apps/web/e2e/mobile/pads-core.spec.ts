@@ -1310,12 +1310,15 @@ test("hockey v3 pad (W2d T18): the goal-type question holds the 44px floor, hit-
 });
 
 // Scoring-defects fix round 1, m8 (item 5). A football match with NO lineup: the goal dock says "No roster available yet."
-// where it used to say nothing. At every phone and tablet width the line is on screen, fits, nothing clips and nothing
+// where it used to say nothing. At every tablet width the line is on screen, fits, nothing clips and nothing
 // scrolls, and the same dock with a lineup shows no such line (the negative pair, so the message is not just always there).
+// Below 768 football has the phone pad, which has no dock and no way to the lineup: with no lineup a goal counts at one tap and asks for
+// nobody. phone-pad-football.spec.ts plays such a match, and the page keeps its Lineup panel.
 test("football v3 pad: the goal dock of a match with no lineup says there is no roster, and nothing clips or scrolls", async ({
   page,
   request,
 }) => {
+  test.skip(isPhoneWidth(page), "the phone pad has no goal dock and no Open lineup, by design");
   test.setTimeout(120_000);
   const fx = await seedRosteredFixture(request, { ...v3SkinSeed("football", "FBR"), emitCoreStart: true, skipLineups: true });
   const projectWidth = page.viewportSize()!.width;
@@ -1347,6 +1350,7 @@ test("football v3 pad: the goal dock of a match with no lineup says there is no 
   expect(openBox!.height, `the button is at least 44px tall at ${projectWidth}`).toBeGreaterThanOrEqual(43.5);
   expect(openBox!.x, `the button starts inside the ${projectWidth}px screen`).toBeGreaterThanOrEqual(0);
   expect(openBox!.x + openBox!.width, `the button fits inside the ${projectWidth}px screen`).toBeLessThanOrEqual(vp.width);
+  await phoneGuardGone(page);
   expect(
     await open.evaluate((el) => {
       const r = el.getBoundingClientRect();

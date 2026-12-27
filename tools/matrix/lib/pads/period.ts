@@ -9,8 +9,10 @@
 // W2d T18 (HK-TB-2): a HOCKEY goal tile no longer holds `{by}` — its dock is a
 // CHOICE of the goal's type (`DockSpec.requires`), and nothing is queued until
 // a chip answers it. So a hockey goal is the tile, then its type's chip
-// (`kind:<k>`, or `ownGoal` for og), and the row is `{by, kind}`. Ice hockey's
-// goal still holds `{by}`.
+// (`kind:<k>`, or `ownGoal` for og), and the row is `{by, kind}`. The tile is
+// the side the goal COUNTS for: an own goal's `by` is the side that put it in,
+// so its tile is the other one (own-goal.ts). Ice hockey's goal still holds
+// `{by}`.
 // Step 0 (2026-09-30, 320, fih-outdoor and iihf, rosterless team entrants)
 // saw a goal tile HOLD and write `{by}` alone (equal), and each advance tap
 // write `{to, at: {period, elapsed: 0}}` at once. An object is no tolerable
@@ -44,7 +46,7 @@ import { overtimeWhistles, periodLabels, type PeriodOvertime } from "../streams/
 import { judgeKeys, judgeOneRow, type Stamp } from "./judge.ts";
 import type { MatrixPadAdapter } from "./types.ts";
 
-/** What the advance tile stamps beside `to` (period-shared.ts:901, Step 0
+/** What the advance tile stamps beside `to` (period-shared.ts:902, Step 0
  *  2026-09-30: `{period: "Q1", elapsed: 0}`): the phase it leaves and the
  *  seconds into it, nothing else. */
 const AT_STAMP: Stamp = {
@@ -58,14 +60,14 @@ const AT_STAMP: Stamp = {
   },
 };
 
-/** period-shared.ts:892 (text-pinned in pad-adapters.test.ts). */
+/** period-shared.ts:893 (text-pinned in pad-adapters.test.ts). */
 export const PERIOD_ADVANCE_TILE = "advance";
-/** period-shared.ts:845 (text-pinned). */
+/** period-shared.ts:846 (text-pinned). */
 export const periodGoalTile = (side: "home" | "away"): string => `goal-${side}`;
 
-/** period-shared.ts:817-818 attemptSheetKey (text-pinned in pad-adapters.test.ts). */
+/** period-shared.ts:818-819 attemptSheetKey (text-pinned in pad-adapters.test.ts). */
 export const periodAttemptTile = (side: "home" | "away"): string => `attempt-${side}`;
-/** period-shared.ts:1233-1234 attemptSheet's option ids (text-pinned). */
+/** period-shared.ts:1234-1235 attemptSheet's option ids (text-pinned). */
 export const PERIOD_ATTEMPT_SCORED = "scored";
 export const PERIOD_ATTEMPT_MISSED = "missed";
 
@@ -115,9 +117,15 @@ export function makePeriodPad(sport: "hockey" | "icehockey"): MatrixPadAdapter {
       return [{ kind: "tile", tileId: periodGoalTile(side) }];
     }
     // The tile opens the type CHOICE; the chip answers it, and the answered goal HOLDS like any other tap.
+    if (p.kind === "og") {
+      return [
+        { kind: "tile", tileId: periodGoalTile(side === "home" ? "away" : "home") },
+        { kind: "chip", chipId: "ownGoal" },
+      ];
+    }
     return [
       { kind: "tile", tileId: periodGoalTile(side) },
-      { kind: "chip", chipId: p.kind === "og" ? "ownGoal" : `kind:${String(p.kind)}` },
+      { kind: "chip", chipId: `kind:${String(p.kind)}` },
     ];
   }
 
@@ -156,7 +164,7 @@ export function makePeriodPad(sport: "hockey" | "icehockey"): MatrixPadAdapter {
       {
         eventType: advance,
         writes: [advance],
-        why: "period-shared.ts:901 — the advance tile stamps `at` {period, elapsed} beside `to` (Step 0 2026-09-30: row keys [at, to]); an object is no tolerable id, so its judge holds `to` to the event and `at` to the shape the tile stamps",
+        why: "period-shared.ts:902 — the advance tile stamps `at` {period, elapsed} beside `to` (Step 0 2026-09-30: row keys [at, to]); an object is no tolerable id, so its judge holds `to` to the event and `at` to the shape the tile stamps",
         rowsFor: () => 1,
         // Fix round 1 (I-1): the label the pad wrote is the one the event names.
         judge: (event, rows) => judgeOneRow(rows, "the advance tile", (row) => judgeKeys(event, row, { required: ["to"], stamped: { at: AT_STAMP } })),

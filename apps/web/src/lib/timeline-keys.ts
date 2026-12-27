@@ -79,6 +79,7 @@ export const TIMELINE_OVERRIDE_KEYS: readonly string[] = [
   // used to be an English "(pen)" / "(og)" glued onto `detail`, which no
   // renderer can translate.
   "timeline.football.penaltyGoal",
+  // Hockey's and ice hockey's own goals (`kind: "og"`) read this one too.
   "timeline.football.ownGoal",
   // W2a (X-ST-1): a settle's method is part of its sentence ("by lot", "on
   // higher seed", "by organiser's decision"); `timeline.core.settle` is the

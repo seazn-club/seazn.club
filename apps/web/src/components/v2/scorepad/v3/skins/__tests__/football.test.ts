@@ -30,9 +30,10 @@ import { football } from "@seazn/engine/sports/football";
 import { footballPadRules } from "@seazn/engine/pad";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import { foldClient } from "../../../module-client";
-import { dedicatedEventTypes, squadStateOf, stampFor } from "../../pad-host";
+import { buildTopRibbon, dedicatedEventTypes, squadStateOf, stampFor } from "../../pad-host";
+import { shirtNumbersOf } from "../../shirt-numbers";
 import { initClock, startClock } from "../../clock";
-import { answerStep, currentStep, initialSheetState } from "../../guided-sheet";
+import { answerStep, backStep, currentStep, initialSheetState } from "../../guided-sheet";
 import type { GuidedSheetSpec, PadHostView, TileSpec } from "../../types";
 import { sideWordsFrom, withSideWords } from "../../side-words";
 import { cricketSkinV3, buildScorebug as buildCricketScorebug } from "../cricket";
@@ -42,17 +43,20 @@ import { buildScorebug as buildTennisScorebug } from "../tennis";
 // hand-built `state()` literal, the same discipline `_cricket-fold.ts` and
 // `football-dispatch-totality.test.ts` already hold football's phase rules
 // to.
-import { foldedPhases, foldFootball, footballCfg } from "../../__tests__/_football-fold";
+import { foldedPhases, foldFootball, footballCfg, lineupsFor } from "../../__tests__/_football-fold";
 import {
   buildDock,
   buildScorebug,
   buildSheets,
   buildSwap,
   buildTiles,
+  cardPool,
   footballDetail,
   footballSkinV3,
   kickerCue,
   legalPeriodMarkers,
+  penaltySheet,
+  periodEndSheet,
   periodMarkersOf,
   phaseAllows,
   refusedEventTypes,
@@ -61,6 +65,9 @@ import {
 } from "../football";
 import type { TFn } from "../football";
 import { SPORT_TONES } from "../../sport-theme";
+import type { ActivityEvent } from "../../activity";
+import { messages } from "@/lib/messages";
+import { t as tRuntime } from "@/lib/i18n-runtime";
 
 // P1.2: the skin no longer declares its own copy of these (the literal guard bans the names), so the tests below read the engine's
 // record, the one object the skin reads. Their "mirror" tests now pin the RECORD against padSpec; the skin's builders are driven against
@@ -510,15 +517,10 @@ describe("buildScorebug", () => {
     }
   });
 
-  it("could not have recorded added time in the first place — the period sheet sends the marker alone", () => {
-    // The origination half of the same finding, and the reason the item is
-    // removed rather than re-attributed: `football.period` carries an optional
-    // `addedMinutes` (football.ts:2230), but it is a DEDICATED type — a tile
-    // and a sheet — so the generic More form that would render that field is
-    // never offered for it, and the sheet's own payload omits it. No v3
-    // football surface can put a number there.
-    const payload = buildSheets(view(), t).period!.buildPayload({ marker: "HT" });
-    expect(Object.keys(payload)).toEqual(["phase"]);
+  it("asks nobody for added time: the period sheet takes it from the clock, and without one sends the marker alone", () => {
+    const sheet = buildSheets(view(), t).period!;
+    expect(sheet.steps.map((step) => step.id)).toEqual(["marker"]);
+    expect(Object.keys(sheet.buildPayload({ marker: "HT" }))).toEqual(["phase"]);
     // …and it IS dedicated, resolved by the host's own function rather than
     // re-asserted from this file's reading of the skin.
     const v = view();
@@ -1109,8 +1111,9 @@ describe("buildSheets — period and penalty", () => {
 
   it("asks which side was awarded the penalty, then what happened — outcome is REQUIRED in the engine", () => {
     const spec = buildSheets(view(), t)["penalty"]!;
-    expect(spec.steps.map((s) => s.id)).toEqual(["by", "outcome"]);
-    expect(drive(spec, ["away-1", "saved"])).toEqual({
+    expect(spec.steps[0]!.id).toBe("by");
+    expect(spec.steps.at(-1)!.id).toBe("outcome");
+    expect(drive(spec, ["away-1", "", "", "saved"])).toEqual({
       type: "football.penalty",
       payload: { by: "away-1", outcome: "saved" },
     });
@@ -1499,7 +1502,12 @@ describe("buildDock", () => {
   });
 
   it("offers NO assist at all on an own goal — the fold credits it to the opponent", () => {
-    const dock = buildDock("football.goal", view(), t, { by: "home-1", scorer: "h2", ownGoal: true })!;
+    // The away side is tapped, so the own goal is by a home player: `h2` is one the panel offers for it.
+    const tapped = { by: "away-1" };
+    const own = buildDock("football.goal", view(), t, tapped)!.chips.find((chip) => chip.id === "ownGoal")!.mutate(tapped);
+    const named = buildDock("football.goal", view(), t, own)!.chips.find((chip) => chip.id === "scorer:h2")!.mutate(own);
+    expect(named).toEqual({ by: "home-1", scorer: "h2", ownGoal: true });
+    const dock = buildDock("football.goal", view(), t, named)!;
     expect(dock.chips.filter((chip) => chip.id.startsWith("assist:"))).toEqual([]);
     expect(dock.title).toBe("pad.football.dock.goal.title");
   });
@@ -1523,7 +1531,7 @@ describe("buildDock", () => {
     expect(assistStep.chips.find((chip) => chip.id === "assist:h1")!.labelText).toContain("Home One");
   });
 
-  it("chips mutate only their own field, leaving the rest of the payload alone", () => {
+  it("chips mutate only their own field, leaving the rest of the payload alone; Own goal turns `by` with its flag", () => {
     const dock = buildDock("football.goal", view(), t, { by: "home-1" })!;
     const withScorer = dock.chips.find((chip) => chip.id === "scorer:h2")!.mutate({ by: "home-1" });
     expect(withScorer).toEqual({ by: "home-1", scorer: "h2" });
@@ -1536,7 +1544,7 @@ describe("buildDock", () => {
       assist: "h3",
     });
     expect(dock.chips.find((chip) => chip.id === "ownGoal")!.mutate({ by: "home-1" })).toEqual({
-      by: "home-1",
+      by: "away-1",
       ownGoal: true,
     });
   });
@@ -1617,11 +1625,11 @@ describe("buildDock", () => {
     const carded = state({ cards: [{ side: "home", person: "h2", color: "yellow" }] });
     const v = view({ state: carded });
     const yellow = buildDock("football.card", v, t, { by: "home-1", color: "yellow" })!;
-    expect(yellow.chips.map((c) => c.id)).toEqual(["person:h1", "person:h3"]);
+    expect(yellow.chips.map((c) => c.id)).toEqual(["person:h1", "person:h3", "person:h4", "person:h5"]);
     const second = buildDock("football.card", v, t, { by: "home-1", color: "second_yellow" })!;
     expect(second.chips.map((c) => c.id)).toEqual(["person:h2"]);
     const red = buildDock("football.card", v, t, { by: "home-1", color: "red" })!;
-    expect(red.chips.map((c) => c.id)).toEqual(["person:h1", "person:h2", "person:h3"]);
+    expect(red.chips.map((c) => c.id)).toEqual(["person:h1", "person:h2", "person:h3", "person:h4", "person:h5"]);
   });
 
   // R3.5/Task J — the kick tile's own doc states the reason this exists:
@@ -1751,6 +1759,117 @@ describe("footballDetail", () => {
     const text = detail("football.card", { by: "home-1", color: "red", person: "ghost" })!;
     expect(text).not.toContain("ghost");
     expect(text).toContain("eventCopy.unknownPerson");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The whole sentence, as a person reads it: the real skin, the English
+// dictionary, and a ledger the engine takes entry by entry. The last line and
+// the list of entries both say it. The words are the design's (F8, F9).
+// ---------------------------------------------------------------------------
+
+describe("the last line, in words: the team, the shirt number and the minute", () => {
+  const CFG = footballCfg({ sinBinMinutes: 10 });
+  const PLAYERS: Readonly<Record<string, readonly [name: string, number?: number]>> = {
+    "H-p4": ["Silva", 9],
+    "H-p10": ["Hughes", 10],
+    "H-p2": ["Reid", 4],
+    "H-b1": ["Kaya", 15],
+    "A-p5": ["Costa", 6],
+    "A-p4": ["Park"],
+    "H-p1": ["Okafor", 0],
+  };
+  const SILVA = "H-p4", HUGHES = "H-p10", REID = "H-p2", KAYA = "H-b1", COSTA = "A-p5", PARK = "A-p4", OKAFOR = "H-p1";
+  const at = (period: string, elapsed: number) => ({ period, elapsed });
+  const names = Object.fromEntries(Object.entries(PLAYERS).map(([id, [name]]) => [id, name]));
+
+  const say = withSideWords(
+    (key, vars) => tRuntime(messages, key as never, vars),
+    sideWordsFrom({ home: "Westbrook FC", away: "Eastfield United" }),
+  );
+  function lineups(numbered: boolean): LineupPair {
+    const pair = lineupsFor(CFG);
+    const side = (of: LineupPair["home"]): LineupPair["home"] => ({
+      ...of,
+      slots: of.slots.map((slot) => {
+        const number = PLAYERS[slot.personId]?.[1];
+        return numbered && number !== undefined ? { ...slot, squadNumber: number } : slot;
+      }),
+    });
+    return { home: side(pair.home), away: side(pair.away) };
+  }
+  type Entry = readonly [type: string, payload: Record<string, unknown>, said: string | null];
+  /** The last line after each entry. The engine folds the whole ledger strictly, so none of these is a payload it refuses. */
+  function lines(entries: readonly Entry[], numbered = true, cfg = CFG): string[] {
+    const pair = lineups(numbered);
+    const envelopes = entries.map(([type, payload], i) => makeEnvelope(i, { type, payload }));
+    const folded = foldMatch(football, cfg, pair, envelopes, { strictFromSeq: 0 });
+    const resolve = (eventType: string, payload: Record<string, unknown>) =>
+      footballSkinV3(say).activityDetail!({
+        t: say, eventType, payload, cfg, state: folded, personNames: names, shirtNumbers: shirtNumbersOf(squadStateOf(folded, pair)),
+      });
+    const rows: ActivityEvent[] = envelopes.map((e) => ({ id: e.id, seq: e.seq, type: e.type, payload: e.payload, voids: null }));
+    return rows.map((_, i) => buildTopRibbon(rows.slice(0, i + 1), (id) => names[id] ?? id, say, resolve)!.text);
+  }
+
+  const MATCH: readonly Entry[] = [
+    ["core.start", {}, null],
+    ["football.shot", { by: "H", taker: SILVA, outcome: "saved", at: at("H1", 700) }, "Shot recorded — Westbrook FC · Saved · #9 Silva 12′"],
+    ["football.shot", { by: "A", outcome: "blocked", at: at("H1", 700) }, "Shot recorded — Eastfield United · Blocked 12′"],
+    ["football.goal", { by: "H", scorer: SILVA, assist: HUGHES, at: at("H1", 1390) }, "Goal recorded — Westbrook FC · #9 Silva 24′ · assist #10 Hughes"],
+    ["football.goal", { by: "H", at: at("H1", 1390) }, "Goal recorded — Westbrook FC 24′"],
+    ["football.goal", { by: "H", scorer: SILVA }, "Goal recorded — Westbrook FC · #9 Silva"],
+    ["football.goal", { by: "H" }, "Goal recorded — Westbrook FC"],
+    ["football.goal", { by: "A", scorer: PARK, penalty: true, at: at("H1", 1500) }, "Goal recorded — Eastfield United · Park 26′ · penalty"],
+    ["football.card", { by: "H", color: "yellow", person: REID, at: at("H1", 2250) }, "Card shown — Westbrook FC · Yellow card · #4 Reid 38′"],
+    ["football.card", { by: "H", color: "yellow", at: at("H1", 2250) }, "Card shown — Westbrook FC · Yellow card 38′"],
+    ["football.goal", { by: "A", scorer: COSTA, ownGoal: true, at: at("H1", 2825) }, "Goal recorded — Westbrook FC · #6 Costa 45+3′ · own goal"],
+    ["football.period", { phase: "HT", at: at("H1", 2850) }, null],
+    ["football.sub", { by: "H", off: SILVA, on: KAYA, at: at("H2", 930) }, "Substitution recorded — #15 Kaya for #9 Silva 61′"],
+    ["football.penalty", { by: "A", taker: PARK, outcome: "saved" }, "Missed penalty recorded — Eastfield United · Saved · Park"],
+    ["football.penalty", { by: "A", outcome: "post", at: at("H2", 990) }, "Missed penalty recorded — Eastfield United · Hit the post 62′"],
+    ["football.sinbin.start", { by: "H", person: REID, at: at("H2", 1200) }, "Sent to the sin bin — Westbrook FC · #4 Reid 66′"],
+    ["football.sinbin.end", { by: "H", person: REID, at: at("H2", 1800) }, "Back from the sin bin — Westbrook FC · #4 Reid 76′"],
+    ["football.sinbin.start", { by: "A", at: at("H2", 1810) }, "Sent to the sin bin — Eastfield United 76′"],
+    ["football.goal", { by: "H", scorer: OKAFOR, at: at("H2", 1850) }, "Goal recorded — Westbrook FC · #0 Okafor 76′"],
+  ];
+
+  it("a match: every sort of entry, with and without a player, with and without a time", () => {
+    const said = lines(MATCH);
+    let checked = 0;
+    MATCH.forEach(([type, , words], i) => {
+      if (words === null) return;
+      expect(said[i], `${i}: ${type}`).toBe(words);
+      checked += 1;
+    });
+    expect(checked).toBe(17);
+  });
+
+  it("without shirt numbers it is the names alone, and with no line-up at all the pad has no number to give", () => {
+    expect(lines(MATCH, false)[3]).toBe("Goal recorded — Westbrook FC · Silva 24′ · assist Hughes");
+    expect(lines(MATCH, false)[12]).toBe("Substitution recorded — Kaya for Silva 61′");
+    const none = { entrantId: "H", slots: [] };
+    expect(shirtNumbersOf(squadStateOf({}, { home: none, away: { ...none, entrantId: "A" } }))).toEqual({});
+    // Park has no number: he is not in the table, rather than in it with an empty one.
+    expect(shirtNumbersOf(squadStateOf({}, lineups(true)))).toEqual({ [SILVA]: "9", [HUGHES]: "10", [REID]: "4", [KAYA]: "15", [COSTA]: "6", [OKAFOR]: "0" });
+  });
+
+  it("a kick has no minute, and neither has an entry timed in a period these rules do not play", () => {
+    const kicks = footballCfg({ shootout: true });
+    const said = lines([
+      ["core.start", {}, null],
+      ["football.period", { phase: "HT" }, null],
+      ["football.period", { phase: "FT" }, null],
+      // Timed by a device that still had the second half's clock: the engine takes it, and the time says nothing about a kick.
+      ["football.shootout.kick", { by: "H", scored: true, person: SILVA, at: at("H2", 2700) }, null],
+    ], true, kicks);
+    expect(said[3]).toBe("Shoot-out kick recorded — Westbrook FC · Scored · #9 Silva");
+    // The match's rules had extra time when this was recorded and have none now: "2′" would be wrong.
+    const resolve = footballSkinV3(say).activityDetail!;
+    const card = { by: "H", color: "red", at: at("ET_H1", 65) };
+    const ctx = { t: say, eventType: "football.card", payload: card, state: foldFootball(CFG, [["core.start"]]) };
+    expect(resolve({ ...ctx, cfg: CFG })).toBe("Westbrook FC · Red card");
+    expect(resolve({ ...ctx, cfg: footballCfg({ extraTime: { enabled: true, halfMinutes: 15 } }) })).toBe("Westbrook FC · Red card 92′");
   });
 });
 
@@ -2190,17 +2309,17 @@ describe("second_yellow needs someone on a caution (R3 review, the unattributabl
   });
 
   // R3 review round 2. The guard above was written for `second_yellow` alone,
-  // but `cardCandidates` splits three ways and each arm empties for its own
+  // but `cardPool` splits three ways and each arm empties for its own
   // reason. A side booked to a man is the REACHABLE one: every player on the
-  // pitch already holds a yellow, so the first-yellow set is empty while the
+  // pitch and the bench already holds a yellow, so the first-yellow set is empty while the
   // second-yellow set is full — the sheet offered "Yellow", and the dock that
   // opens after it commits had zero chips to show. Same defect, other arm.
   const allBooked = () =>
     state({
-      cards: ["h1", "h2", "h3"].map((person) => ({ side: "home", person, color: "yellow" })),
+      cards: ["h1", "h2", "h3", "h4", "h5"].map((person) => ({ side: "home", person, color: "yellow" })),
     });
 
-  it("blocks a FIRST yellow when every player on that pitch is already booked", () => {
+  it("blocks a FIRST yellow when every player on that pitch and bench is already booked", () => {
     expect(colourStep(view({ state: allBooked() })).blocked!({}).yellow).toBe(
       "pad.football.context.card.blocked.allBooked",
     );
@@ -2221,7 +2340,7 @@ describe("second_yellow needs someone on a caution (R3 review, the unattributabl
   // collapse to one honest reason rather than three confident wrong ones.
   it("says nobody is on the pitch — not that everyone is booked — when the side has no eligible player", () => {
     const empty = state({
-      squads: { home: footballSquad({ onPitch: [] }), away: footballSquad({ onPitch: ["a1"] }) },
+      squads: { home: footballSquad({ onPitch: [], bench: [], sentOff: ["h1"] }), away: footballSquad({ onPitch: ["a1"] }) },
     });
     expect(colourStep(view({ state: empty })).blocked!({})).toEqual({
       yellow: "pad.football.context.card.blocked.nobodyOnPitch",
@@ -2300,9 +2419,311 @@ describe("the penalty's offence is askable again (R3 review, the v2 regression)"
     expect(dockFor(1)).toBeNull();
   });
 
-  it("the sheet still asks only `by` and `outcome` — a required event is never held hostage to an optional field", () => {
+  it("the sheet does not ask it, and nobody has to be named there — a required event is never held hostage to an optional field", () => {
     const spec = buildSheets(view({ band: 3 }), t)["penalty"]!;
-    expect(spec.steps.map((step) => step.id)).toEqual(["by", "outcome"]);
+    expect(spec.steps.map((step) => step.id)).not.toContain("offence");
+    const people = spec.steps.filter((step) => step.kind === "person");
+    expect(people).toHaveLength(4);
+    for (const step of people) expect(step.optional, step.id).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Who a card and a missed penalty can name. Every state here is the engine's own strict fold, and every entry a test builds goes back into it.
+// ---------------------------------------------------------------------------
+
+type PadEntry = readonly [type: string, payload?: Record<string, unknown>];
+const NO_LINEUP = (entrantId: string): LineupPair["home"] => ({ entrantId, slots: [] });
+
+/** The pad over a match, and what the engine makes of one entry more. It throws if it refuses one. */
+function padAfter(entries: readonly PadEntry[], over: { cfg?: Record<string, unknown>; lineups?: Partial<LineupPair> } & Pick<Partial<PadHostView>, "band" | "clockAt"> = {}) {
+  const rules = footballCfg(over.cfg);
+  const lineups = { ...lineupsFor(rules), ...over.lineups };
+  const rows = (more: readonly PadEntry[]) => [["core.start"] as PadEntry, ...entries, ...more].map(([type, payload], i) => makeEnvelope(i, { type, payload: payload ?? {} }));
+  const fold = (more: readonly PadEntry[]) => foldMatch(football, rules, lineups, rows(more), { strictFromSeq: 0 });
+  const v = view({ cfg: rules, state: fold([]), events: rows([]), clockAt: over.clockAt, squads: initSquads(lineups), band: over.band ?? 3, personNames: { "H-p9": "Silva", "H-b1": "Kaya", "H-b2": "Ito" } });
+  return { v, state: fold([]), after: (entry: { type: string; payload: Record<string, unknown> }) => fold([[entry.type, entry.payload]]) };
+}
+const card = (person: string, color: string): PadEntry => ["football.card", { by: "H", color, person }];
+const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `H-p${from + i}`);
+
+describe("who can be booked", () => {
+  const blockedOn = (v: PadHostView) => {
+    const step = buildSheets(v, t)["card-home"]!.steps[0]!;
+    if (step.kind !== "choice") throw new Error("the card sheet's first step is not a choice step");
+    return step.blocked!({});
+  };
+
+  it("a team without a line-up gets a yellow and a red with nobody named; nobody is on a yellow, so there is no second one", () => {
+    const pad = padAfter([], { lineups: { home: NO_LINEUP("H") } });
+    expect(cardPool(pad.state, "home", "red")).toEqual({ pitch: [], bench: [], sinBin: [], noLineup: true });
+    expect(blockedOn(pad.v)).toEqual({ second_yellow: "pad.football.context.card.blocked.noPriorYellow" });
+    const yellow = drive(buildSheets(pad.v, t)["card-home"]!, ["yellow", "dissent"])!;
+    expect(yellow).toEqual({ type: "football.card", payload: { by: "H", color: "yellow", reason: "dissent" } });
+    expect(pad.after(yellow).cards).toEqual([{ side: "home", color: "yellow", reason: "dissent" }]);
+    expect(buildDock("football.card", pad.v, t, yellow.payload), "there is nobody to ask for").toBeNull();
+
+    // The one before named nobody, so it puts nobody on a yellow. Below band 2 no offence is asked.
+    const next = padAfter([["football.card", yellow.payload]], { lineups: { home: NO_LINEUP("H") }, band: 1 });
+    expect(blockedOn(next.v)).toEqual({ second_yellow: "pad.football.context.card.blocked.noPriorYellow" });
+    const red = drive(buildSheets(next.v, t)["card-home"]!, ["red"])!;
+    expect(red.payload).toEqual({ by: "H", color: "red" });
+    expect(next.after(red).cards).toHaveLength(2);
+
+    expect(cardPool(pad.state, "away", "red").noLineup, "the other team gave one").toBe(false);
+  });
+
+  it("a player on the bench gets a yellow, then a second yellow: the bench is after the pitch, and says so", () => {
+    const start = padAfter([]);
+    expect(cardPool(start.state, "home", "yellow")).toEqual({ pitch: ids(1, 11), bench: ["H-b1", "H-b2"], sinBin: [], noLineup: false });
+    const first = buildDock("football.card", start.v, t, { by: "H", color: "yellow" })!.chips;
+    expect(first.map((chip) => chip.id)).toEqual([...ids(1, 11), "H-b1", "H-b2"].map((id) => `person:${id}`));
+    expect(first.slice(-2).map((chip) => chip.labelText)).toEqual(["Kaya · pad.phone.bench", "Ito · pad.phone.bench"]);
+    expect(first.find((chip) => chip.id === "person:H-p9")!.labelText).toBe("Silva");
+    const yellow = { type: "football.card", payload: first.at(-2)!.mutate({ by: "H", color: "yellow" }) };
+    expect(yellow.payload).toEqual({ by: "H", color: "yellow", person: "H-b1" });
+    expect(start.after(yellow).cards).toHaveLength(1);
+
+    const booked = padAfter([["football.card", yellow.payload]]);
+    expect(blockedOn(booked.v)).toEqual({});
+    expect(cardPool(booked.state, "home", "yellow").bench, "he is on one already").toEqual(["H-b2"]);
+    const second = buildDock("football.card", booked.v, t, { by: "H", color: "second_yellow" })!.chips;
+    expect(second.map((chip) => chip.labelText)).toEqual(["Kaya · pad.phone.bench"]);
+    const sent = { type: "football.card", payload: second[0]!.mutate({ by: "H", color: "second_yellow" }) };
+    expect(booked.after(sent).squads.home.sentOff).toEqual(["H-b1"]);
+
+    const gone = padAfter([["football.card", yellow.payload], ["football.card", sent.payload]]);
+    expect(cardPool(gone.state, "home", "red").bench, "the engine leaves him on the bench, sent off").toEqual(["H-b2"]);
+  });
+
+  it("a player taken off, sent off or injured is not in the list, and who came on is", () => {
+    const off: PadEntry[] = [["football.sub", { by: "H", off: "H-p2", on: "H-b1" }], card("H-p3", "red"), ["core.lineup.retirement", { side: "H", personId: "H-p4" }]];
+    expect(cardPool(padAfter(off).state, "home", "red")).toEqual({ pitch: ["H-p1", ...ids(5, 11), "H-b1"], bench: ["H-b2"], sinBin: [], noLineup: false });
+    // With rolling substitutions the engine puts both back on the bench, from where they may come on again.
+    const rolling = cardPool(padAfter(off, { cfg: { rollingSubs: true } }).state, "home", "red");
+    expect(rolling).toEqual({ pitch: ["H-p1", ...ids(5, 11), "H-b1"], bench: ["H-b2", "H-p2", "H-p4"], sinBin: [], noLineup: false });
+  });
+
+  it("with everybody sent off nobody is left to book, which is not a team without a line-up", () => {
+    const pad = padAfter([...ids(1, 11), "H-b1", "H-b2"].map((id) => card(id, "red")));
+    expect(cardPool(pad.state, "home", "red")).toEqual({ pitch: [], bench: [], sinBin: [], noLineup: false });
+    const nobody = "pad.football.context.card.blocked.nobodyOnPitch";
+    expect(blockedOn(pad.v)).toEqual({ yellow: nobody, red: nobody, second_yellow: nobody });
+    // Nor is one whose only player is in the sin bin: he can be booked.
+    const one: LineupPair["home"] = { entrantId: "H", slots: [{ personId: "H-p1", slot: "starting", orderNo: 1 }] };
+    const binned = padAfter([["football.sinbin.start", { by: "H", person: "H-p1" }]], { cfg: { sinBinMinutes: 10 }, lineups: { home: one } });
+    expect(cardPool(binned.state, "home", "red")).toEqual({ pitch: [], bench: [], sinBin: ["H-p1"], noLineup: false });
+    expect(blockedOn(binned.v)).toEqual({ second_yellow: "pad.football.context.card.blocked.noPriorYellow" });
+  });
+
+  describe("a player in the sin bin", () => {
+    const cfg = { sinBinMinutes: 10 };
+    const at = (elapsed: number) => ({ period: "H1", elapsed });
+    const bin: PadEntry = ["football.sinbin.start", { by: "H", person: "H-p9", at: at(600) }];
+    const back: PadEntry = ["football.sinbin.end", { by: "H", person: "H-p9", at: at(1300) }];
+    /** The last name of the card's list, and the entry with him in it. */
+    const book = (pad: ReturnType<typeof padAfter>, color: string) => {
+      const chips = buildDock("football.card", pad.v, t, { by: "H", color })!.chips;
+      const entry = { type: "football.card", payload: { ...chips.at(-1)!.mutate({ by: "H", color }), at: at(700) } };
+      return { chips, entry, state: pad.after(entry) };
+    };
+
+    it("comes after the pitch and the bench, and says so; a yellow leaves him there, and he comes back", () => {
+      const pad = padAfter([bin], { cfg });
+      expect(cardPool(pad.state, "home", "yellow")).toEqual({ pitch: [...ids(1, 8), ...ids(10, 11)], bench: ["H-b1", "H-b2"], sinBin: ["H-p9"], noLineup: false });
+      const { chips, entry, state } = book(pad, "yellow");
+      expect(chips.map((chip) => chip.id)).toEqual([...ids(1, 8), ...ids(10, 11), "H-b1", "H-b2", "H-p9"].map((id) => `person:${id}`));
+      expect(chips.at(-1)!.labelText).toBe("Silva · pad.football.panel.sinbin");
+      expect(entry.payload).toMatchObject({ color: "yellow", person: "H-p9" });
+      expect([state.cards, state.squads.home.sinBin]).toMatchObject([[{ person: "H-p9", color: "yellow" }], [{ person: "H-p9" }]]);
+      const returned = padAfter([bin, ["football.card", entry.payload], back], { cfg });
+      expect(cardPool(returned.state, "home", "second_yellow"), "on the pitch again, on his yellow").toEqual({ pitch: ["H-p9"], bench: [], sinBin: [], noLineup: false });
+    });
+
+    // The first yellow before the sin bin, or while he is in it. A second yellow and a red end his match: the engine takes him out of the bin.
+    it.each([
+      ["second_yellow", [card("H-p9", "yellow"), bin]],
+      ["second_yellow", [bin, card("H-p9", "yellow")]],
+      ["red", [bin]],
+    ] as const)("%s: he is sent off, and does not come back", (color, before) => {
+      const pad = padAfter(before, { cfg });
+      expect(blockedOn(pad.v)[color]).toBeUndefined();
+      const { chips, entry, state } = book(pad, color);
+      if (color === "second_yellow") expect(chips.map((chip) => chip.labelText)).toEqual(["Silva · pad.football.panel.sinbin"]);
+      expect(state.squads.home).toMatchObject({ sentOff: ["H-p9"], sinBin: [] });
+      const sent: PadEntry[] = [...before, ["football.card", entry.payload]];
+      const [type, payload] = back;
+      expect(() => padAfter(sent, { cfg }).after({ type, payload: payload! })).toThrow(/not serving a sin bin/);
+      const later = padAfter([...sent, ["football.goal", { by: "H", at: at(1400) }]], { cfg });
+      expect(later.state.squads.home.onPitch, "ten minutes are over").not.toContain("H-p9");
+      expect(cardPool(later.state, "home", "red").sinBin).toEqual([]);
+    });
+
+    it("one nobody named does not make a line-up: the team without one still gets its cards", () => {
+      const pad = padAfter([["football.sinbin.start", { by: "H" }]], { cfg, lineups: { home: NO_LINEUP("H") } });
+      expect(cardPool(pad.state, "home", "red")).toEqual({ pitch: [], bench: [], sinBin: [], noLineup: true });
+      expect(blockedOn(pad.v)).toEqual({ second_yellow: "pad.football.context.card.blocked.noPriorYellow" });
+    });
+  });
+
+  // Somebody is on a yellow in both, but not one of those the pad lists: he was taken off, or nobody was named for it.
+  it.each<[string, PadEntry[]]>([
+    ["a player on a yellow was taken off", [card("H-p2", "yellow"), ["football.sub", { by: "H", off: "H-p2", on: "H-b1" }]]],
+    ["a yellow was shown with nobody named", [["football.card", { by: "H", color: "yellow" }]]],
+  ])("why there is no second yellow is true also when %s", (_, before) => {
+    const pad = padAfter(before);
+    expect(pad.state.cards, "a yellow stands").toMatchObject([{ side: "home", color: "yellow" }]);
+    const reason = blockedOn(pad.v).second_yellow!;
+    expect(reason).toBe("pad.football.context.card.blocked.noPriorYellow");
+    expect(tRuntime(messages, reason as never)).toBe("No named player on the pitch or the bench is on a yellow");
+  });
+});
+
+describe("a missed penalty names its taker and the goalkeeper", () => {
+  const TITLES = ["pad.football.sheet.penalty.by.title", "pad.phone.ask.whoTookIt", "pad.phone.ask.goalkeeper", "pad.football.sheet.penalty.outcome.title"];
+  /** The questions as they are asked, one after another, and the entry at the end. */
+  const ask = (spec: GuidedSheetSpec, answers: readonly string[]) => {
+    let at = initialSheetState();
+    const steps = [];
+    for (const answer of answers) {
+      const step = currentStep(spec, at)!;
+      steps.push(step);
+      const next = answerStep(spec, at, answer);
+      if (next.done) return { steps, titles: steps.map((s) => s.title), entry: next.event };
+      at = next.state;
+    }
+    throw new Error("the sheet has more questions");
+  };
+  const people = (steps: readonly GuidedSheetSpec["steps"][number][]) =>
+    steps.flatMap((step) => (step.kind === "person" ? [{ side: step.side, who: step.candidates, none: step.optional === true ? step.noneLabel : null }] : []));
+
+  it("the team, its taker, the other team's goalkeeper, what happened", () => {
+    const pad = padAfter([["football.sub", { by: "H", off: "H-p2", on: "H-b1" }]]);
+    const { titles, steps, entry } = ask(buildSheets(pad.v, t)["penalty"]!, ["H", "H-b1", "A-p1", "saved"]);
+    expect(titles).toEqual(TITLES);
+    expect(people(steps)).toEqual([
+      { side: "home", who: ["H-p1", ...ids(3, 11), "H-b1"], none: "pad.phone.ask.dontKnow" },
+      { side: "away", who: ids(1, 11).map((id) => id.replace("H", "A")), none: "pad.phone.ask.dontKnow" },
+    ]);
+    expect(entry).toEqual({ type: "football.penalty", payload: { by: "H", taker: "H-b1", goalkeeper: "A-p1", outcome: "saved" } });
+    expect(pad.after(entry).penalties).toEqual([{ side: "home", outcome: "saved", taker: "H-b1", goalkeeper: "A-p1" }]);
+  });
+
+  it("either can be not known, and is then not in the entry", () => {
+    const pad = padAfter([]);
+    const away = (...answers: string[]) => ask(buildSheets(pad.v, t)["penalty"]!, ["A", ...answers]).entry;
+    expect(away("", "", "post").payload).toEqual({ by: "A", outcome: "post" });
+    expect(away("A-p9", "", "missed").payload).toEqual({ by: "A", taker: "A-p9", outcome: "missed" });
+    const keeper = away("", "H-p1", "saved");
+    expect(keeper.payload).toEqual({ by: "A", goalkeeper: "H-p1", outcome: "saved" });
+    expect(pad.after(keeper).penalties).toHaveLength(1);
+  });
+
+  it("another team chosen after going back: the people of the first are not in the entry", () => {
+    const pad = padAfter([]);
+    const spec = buildSheets(pad.v, t)["penalty"]!;
+    let at = initialSheetState();
+    for (const answer of ["H", "H-p9", "A-p1"]) at = (answerStep(spec, at, answer) as { state: typeof at }).state;
+    for (let i = 0; i < 3; i += 1) at = backStep(spec, at);
+    for (const answer of ["A", "", ""]) at = (answerStep(spec, at, answer) as { state: typeof at }).state;
+    const done = answerStep(spec, at, "saved");
+    expect(done.done && done.event.payload).toEqual({ by: "A", outcome: "saved" });
+  });
+
+  it("with the team given, that question is not asked", () => {
+    const pad = padAfter([]);
+    const { titles, entry } = ask(penaltySheet(pad.v, t, "away"), ["A-p9", "H-p1", "saved"]);
+    expect(titles).toEqual(TITLES.slice(1));
+    expect(entry.payload).toEqual({ by: "A", taker: "A-p9", goalkeeper: "H-p1", outcome: "saved" });
+    expect(pad.after(entry).penalties).toHaveLength(1);
+  });
+
+  it("a team without a line-up is not asked for anybody", () => {
+    const none = padAfter([], { lineups: { home: NO_LINEUP("H"), away: NO_LINEUP("A") } });
+    const both = ask(buildSheets(none.v, t)["penalty"]!, ["H", "saved"]);
+    expect(both.titles).toEqual([TITLES[0], TITLES[3]]);
+    expect(none.after(both.entry).penalties).toEqual([{ side: "home", outcome: "saved" }]);
+    const one = padAfter([], { lineups: { away: NO_LINEUP("A") } });
+    expect(ask(penaltySheet(one.v, t, "home"), ["H-p9", "saved"]).titles).toEqual([TITLES[1], TITLES[3]]);
+    expect(ask(penaltySheet(one.v, t, "away"), ["H-p1", "saved"]).entry.payload).toEqual({ by: "A", goalkeeper: "H-p1", outcome: "saved" });
+  });
+});
+
+describe("the end of a period carries its added minutes", () => {
+  const h1 = (elapsed: number) => ({ period: "H1", elapsed });
+  const goal = (elapsed: number): PadEntry => ["football.goal", { by: "H", at: h1(elapsed) }];
+  const english: TFn = (key, vars) => tRuntime(messages, key as never, vars);
+  const wordsOf = (spec: GuidedSheetSpec) => {
+    const step = currentStep(spec, initialSheetState());
+    if (step?.kind !== "confirm" || spec.steps.length !== 1) throw new Error("the sheet is not one confirm");
+    return step.summary({});
+  };
+
+  it.each<[string, PadHostView["clockAt"], { phase: string; addedMinutes?: number }]>([
+    ["at 45+2:10", h1(2830), { phase: "HT", addedMinutes: 2 }],
+    ["at 45+0:59", h1(2759), { phase: "HT" }],
+    ["with no clock", undefined, { phase: "HT" }],
+  ])("the period sheet of every width, %s: the minutes and the time are of one reading", (_, clockAt, payload) => {
+    const pad = padAfter([goal(600)], { clockAt });
+    const entry = drive(buildSheets(pad.v, t).period!, ["HT"])!;
+    expect(entry).toEqual({ type: "football.period", payload: { ...payload, ...(clockAt === undefined ? {} : { at: clockAt }) } });
+    const state = pad.after(entry);
+    expect([state.phase, state.periods[0]!.addedMinutes]).toEqual(["H2", payload.addedMinutes]);
+  });
+
+  it("another screen's entry is later than this clock: its time counts, as it does for the entry's own", () => {
+    const pad = padAfter([goal(2850)], { clockAt: h1(2815) });
+    expect(drive(buildSheets(pad.v, t).period!, ["HT"])!.payload).toEqual({ phase: "HT", addedMinutes: 2, at: h1(2850) });
+  });
+
+  // Confirmed 20 seconds after the press, so `view.clockAt` has gone on.
+  it.each<[number, string, { addedMinutes?: number }]>([
+    [2830, "Half-time · 45+2:10 · 1–0 · 2 added minutes", { addedMinutes: 2 }],
+    [2760, "Half-time · 45+1:00 · 1–0 · 1 added minute", { addedMinutes: 1 }],
+    [2750, "Half-time · 45+0:50 · 1–0", {}],
+  ])("the phone's confirm, pressed at %i s: what it says, and the entry", (pressed, words, minutes) => {
+    const pad = padAfter([goal(600)], { clockAt: h1(pressed + 20) });
+    const spec = periodEndSheet(pad.v, english, "HT", h1(pressed));
+    expect(wordsOf(spec)).toBe(words);
+    const entry = drive(spec, ["confirmed"])!;
+    expect(entry).toEqual({ type: "football.period", payload: { phase: "HT", ...minutes, at: h1(pressed) } });
+    const state = pad.after(entry);
+    expect([state.phase, state.periods[0]!.addedMinutes, state.asOf]).toEqual(["H2", minutes.addedMinutes, h1(pressed)]);
+  });
+
+  // `core.lineup.*` counts for the engine's refusal too, and does not move the state's own time.
+  it.each<[string, PadEntry]>([
+    ["a goal", goal(2850)],
+    ["a substitution", ["football.sub", { by: "H", off: "H-p2", on: "H-b1", at: h1(2850) }]],
+    ["an injury", ["core.lineup.retirement", { side: "H", personId: "H-p2", at: h1(2850) }]],
+  ])("%s from another screen while it is open: the end is not before it, and the engine takes it", (_, theirs) => {
+    const pad = padAfter([theirs], { clockAt: h1(2840) });
+    const early = { type: "football.period", payload: { phase: "HT", addedMinutes: 2, at: h1(2830) } };
+    expect(() => pad.after(early), "it refuses the time of the press").toThrow(expect.objectContaining({ code: "NON_MONOTONIC_TIME" }));
+    const spec = periodEndSheet(pad.v, english, "HT", h1(2830));
+    expect(wordsOf(spec)).toContain("45+2:30");
+    const entry = drive(spec, ["confirmed"])!;
+    expect(entry.payload).toEqual({ phase: "HT", addedMinutes: 2, at: h1(2850) });
+    expect(pad.after(entry).phase).toBe("H2");
+  });
+
+  it("without a clock it says the break and the score, and carries no time", () => {
+    const pad = padAfter([["football.goal", { by: "A" }]]);
+    const spec = periodEndSheet(pad.v, english, "HT", undefined);
+    expect(wordsOf(spec)).toBe("Half-time · 0–1");
+    const entry = drive(spec, ["confirmed"])!;
+    expect(entry.payload).toEqual({ phase: "HT" });
+    expect(pad.after(entry).phase).toBe("H2");
+  });
+
+  it("one Undo takes back the marker and its minutes", () => {
+    const rules = footballCfg();
+    const end = drive(periodEndSheet(padAfter([]).v, english, "HT", h1(2830)), ["confirmed"])!;
+    const rows = [makeEnvelope(0, { type: "core.start", payload: {} }), makeEnvelope(1, end)];
+    const periods = (more: EventEnvelope[]) =>
+      foldMatch(football, rules, lineupsFor(rules), [...rows, ...more], { strictFromSeq: 0 }).periods.map((period) => [period.phase, period.addedMinutes]);
+    expect(periods([])).toEqual([["H1", 2], ["H2", undefined]]);
+    expect(periods([makeEnvelope(2, { type: "core.void", payload: {} }, rows[1]!.id)])).toEqual([["H1", undefined]]);
   });
 });
 

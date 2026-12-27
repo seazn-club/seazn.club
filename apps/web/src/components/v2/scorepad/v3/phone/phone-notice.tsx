@@ -6,7 +6,7 @@ import type { TFn } from "../context-strip";
 
 /**
  * How many characters of a notice the last-tap line holds without growing: three lines of 13/15 px between the edge and the cross on a screen of
- * 320 px, where the shortest text we have that needs a fourth is 53 long.
+ * 320 px, where the shortest text we have that needs a fourth is 53 long under the two halves (65 on the board with a clock, whose edge is smaller).
  */
 export const NOTICE_ON_LINE = 50;
 

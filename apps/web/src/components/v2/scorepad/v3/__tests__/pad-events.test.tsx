@@ -21,6 +21,7 @@ import { HUMAN_FASTEST_REPEAT_MS } from "../../use-pad-pipeline";
 import { ActionFormList } from "../action-form";
 import { GuidedSheet } from "../guided-sheet";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
+import { ClockBoard } from "../phone/clock-board";
 import { fitBoard } from "../phone/fit-board";
 import { InningsBoard } from "../phone/innings-board";
 import { PhonePad, type PhonePadProps } from "../phone/phone-pad";
@@ -236,7 +237,7 @@ function mountPhone(rig: Rig = {}) {
   };
   const key = (id: string) => press(by(tree(), "data-key", id));
   /** The row of an engine action in More's own list, which the host draws. */
-  const openMore = (type: string) => (propsOf(props().moreList as ReactElement).onOpenSheet as (type: string) => boolean)(type);
+  const openMore = (type: string) => (propsOf(props().moreList(() => {}) as ReactElement).onOpenSheet as (type: string) => boolean)(type);
   return { ...pad, phone, props, tree, find, inside, key, openMore };
 }
 /** One press read as two, before the pad is drawn again and with no time between them. */
@@ -693,6 +694,39 @@ describe("scoring_pad_action", () => {
       expect(pad.sent).toEqual(["cricket.ball", "cricket.bowler.change"]);
       expect(actions()).toEqual(["more_opened"]);
     });
+  });
+});
+
+describe("football's pad on a phone", () => {
+  // Football only: the first sport with keys in its columns, which are not tiles of the pad.
+  const FOOTBALL = { sport_key: "football", layout: "phone", surface: "courtside" };
+
+  it("opened once, the first entry once, More once; the entries themselves, the names and the link are in none of it", async () => {
+    accepted();
+    const pad = mountPhone({ sport: "football" });
+    await settle();
+    const tap = async (side: 0 | 1) => {
+      const { board, off, onPress } = propsOf(pad.find(ClockBoard)!) as unknown as Parameters<typeof ClockBoard>[0];
+      const key = board.columns[side].main!;
+      expect(off(key), "it can be tapped").toBe(false);
+      onPress(key);
+      await settle();
+      // Who scored? Nobody knows.
+      pad.props().followUp!.onSkip();
+      await vi.advanceTimersByTimeAsync(400); // a second answer at the same moment would be a double press
+      await settle();
+    };
+    await tap(0);
+    await tap(1);
+    pad.key("more");
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    await settle();
+    expect(pad.sent, "premise: two goals were recorded").toEqual(["football.goal", "football.goal"]);
+    expect(posthog.heard).toEqual([
+      { event: "scoring_pad_opened", properties: { ...FOOTBALL, height: "810_up" } },
+      { event: "scoring_pad_first_entry", properties: FOOTBALL },
+      { event: "scoring_pad_action", properties: { ...FOOTBALL, action: "more_opened" } },
+    ]);
   });
 });
 

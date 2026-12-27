@@ -103,4 +103,17 @@ describe("the fields a pad fills in by itself", () => {
     else expect([compared > 5, [...pressed].sort()], "taps compared, and no control left out").toEqual([true, [...seen].sort()]);
     expect([...moved].sort(), "what the pad moved by itself").toEqual(rig.moves);
   });
+
+  // Its key opens a sheet, so the walk above does not press it. A second press names the next break, and the clock has gone on.
+  it("football: the end of a period reads the same on its second tap", () => {
+    const end = (phase: string, addedMinutes: number) => pressedFields("football.period", { phase, addedMinutes, at: { period: "H1", elapsed: 2700 + 60 * addedMinutes } });
+    expect(end("HT", 2)).toEqual(end("FT", 3));
+  });
+
+  // Two keys on the phone pad, which are the other team's after each kick, with that team's player.
+  it("football: Scored, pressed twice in the shoot-out, reads the same for the other team and its player; Missed does not", () => {
+    const kick = (payload: Record<string, unknown>) => pressedFields("football.shootout.kick", payload);
+    expect(kick({ by: "H", scored: true, person: "H-p9" })).toEqual(kick({ by: "A", scored: true }));
+    expect(kick({ by: "H", scored: true })).not.toEqual(kick({ by: "A", scored: false }));
+  });
 });

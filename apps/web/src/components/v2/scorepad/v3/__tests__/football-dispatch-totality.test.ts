@@ -51,8 +51,11 @@
 import { describe, expect, it } from "vitest";
 import type { AnySportModule, FidelityBand } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
-import type { SquadState } from "@seazn/engine/core";
+import { foldMatch, type LineupPair, type SquadState } from "@seazn/engine/core";
+import { makeEnvelope } from "@seazn/engine/testkit";
+import { football, type FootballState } from "@seazn/engine/sports/football";
 import {
+  buildDock,
   buildScorebug,
   buildSheets,
   buildSwap,
@@ -68,8 +71,9 @@ import {
   filterTilesByBand,
   moreActions,
 } from "../pad-host";
-import type { PadHostView, PadPhase, TileSpec } from "../types";
-import { foldedPhases, phaseVerdict, probePayload, type FoldedPhase } from "./_football-fold";
+import { answerStep, currentStep, initialSheetState, type GuidedSheetState } from "../guided-sheet";
+import type { GuidedSheetSpec, PadHostView, PadPhase, TileSpec } from "../types";
+import { foldedPhases, footballCfg, lineupsFor, phaseVerdict, probePayload, type FoldedPhase } from "./_football-fold";
 
 const footballModule = (builtinModules as readonly AnySportModule[]).find((m) => m.key === "football");
 if (!footballModule?.padSpec || !footballModule.eventSchemas) {
@@ -404,6 +408,57 @@ describe("football dispatch-guard totality (R3/task B2 headline)", () => {
       expect(viaSheets.has(type), type).toBe(true);
     }
     expect(leaks, `duplicated into More:\n${leaks.join("\n")}`).toEqual([]);
+  });
+
+  // Who may be named is the engine's to say, and it takes a card for some and a penalty for others. So every way through the two sheets is
+  // sent to it: each colour that is open, each person the dock offers for it, each taker and each goalkeeper. With and without line-ups.
+  it("the engine takes every card and every missed penalty the sheets and the dock can build", () => {
+    const none = (entrantId: string): LineupPair["home"] => ({ entrantId, slots: [] });
+    const booked: [string, unknown][] = [
+      ["football.card", { by: "H", color: "yellow", person: "H-p2" }],
+      ["football.card", { by: "H", color: "yellow", person: "H-b1" }],
+      ["football.sub", { by: "H", off: "H-p3", on: "H-b2" }],
+      ["football.sinbin.start", { by: "H", person: "H-p2" }],
+      ["football.card", { by: "A", color: "red", person: "A-p4" }],
+    ];
+    const cfg = footballCfg();
+    const start = (lineups: LineupPair, more: [string, unknown][] = []) =>
+      foldMatch(football, cfg, lineups, [["core.start", {}] as [string, unknown], ...more].map(([type, payload], i) => makeEnvelope(i, { type, payload })));
+    const states = { full: start(lineupsFor(cfg), booked), none: start({ home: none("H"), away: none("A") }), half: start({ ...lineupsFor(cfg), away: none("A") }) };
+    const taken = { "football.card": 0, "football.penalty": 0 };
+    const refused: string[] = [];
+    const send = (label: string, state: FootballState, type: keyof typeof taken, payload: Record<string, unknown>) => {
+      taken[type] += 1;
+      if (phaseVerdict(cfg, state, type, payload) !== "accepted") refused.push(`${label}: ${type} ${JSON.stringify(payload)}`);
+    };
+    for (const [label, state] of Object.entries(states)) {
+      const view = viewFor({ label, phase: state.phase, cfg, state, band: 3 });
+      const sheets = buildSheets(view, t);
+      for (const side of ["home", "away"] as const) {
+        const [colour] = sheets[`card-${side}`]!.steps;
+        if (colour?.kind !== "choice") throw new Error("the card sheet does not ask the colour first");
+        for (const { id } of colour.options.filter((option) => colour.blocked?.({})[option.id] === undefined)) {
+          const payload = sheets[`card-${side}`]!.buildPayload({ color: id });
+          send(label, state, "football.card", payload);
+          for (const chip of buildDock("football.card", view, t, payload)?.chips ?? []) send(label, state, "football.card", chip.mutate(payload));
+        }
+      }
+      const walk = (spec: GuidedSheetSpec, at: GuidedSheetState): void => {
+        const step = currentStep(spec, at)!;
+        const answers = step.kind === "choice" ? step.options.map(({ id }) => id) : step.kind === "person" ? [...step.candidates!, ""] : [];
+        for (const answer of answers) {
+          const next = answerStep(spec, at, answer);
+          if (next.done) send(label, state, "football.penalty", next.event.payload);
+          else walk(spec, next.state);
+        }
+      };
+      walk(sheets.penalty!, initialSheetState());
+    }
+    expect(refused, refused.slice(0, 10).join("\n")).toEqual([]);
+    // Two teams with ten on the pitch each, so 11 takers and 11 goalkeepers with "Don't know" among them, three outcomes; then nobody to ask
+    // for; then one team only, with eleven.
+    expect(taken["football.penalty"]).toBe(3 * (11 * 11 + 11 * 11) + 3 * 2 + 3 * (12 + 12));
+    expect(taken["football.card"], "cards sent").toBeGreaterThan(60);
   });
 
   it("the goal is a direct tile tap — no sheet, no form, side-level on commit", () => {

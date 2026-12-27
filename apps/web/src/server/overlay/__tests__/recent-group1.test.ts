@@ -704,9 +704,9 @@ describe("scorerIds — the whole match's named goals (R59 a), in play order", (
     for (const window of [undefined, 1]) {
       const r = replayOf(rig, window);
       expect(r.scorerIds?.map((s) => [s.personId, s.side, s.ownGoal ?? false, s.minute]), `window ${window}`).toEqual([
-        ["H-p4", "home", false, "10"],
-        ["A-p4", "home", true, "13"],
-        ["A-p5", "away", false, "16"],
+        ["H-p4", "home", false, "11"],
+        ["A-p4", "home", true, "14"],
+        ["A-p5", "away", false, "17"],
       ]);
     }
   });
@@ -736,16 +736,16 @@ describe("scorerIds — the whole match's named goals (R59 a), in play order", (
 });
 
 describe("derived per event — the event's own time, awarded minutes and opened breaks", () => {
-  it("football: a goal, a card and a penalty carry the on-screen minute; a substitution and a note carry none", () => {
+  it("football: a goal, a card and a penalty carry the minute being played; a substitution and a note carry none", () => {
     const rig = started("football");
     const pen = rig.add("football.penalty", { by: "A", taker: "A-p9", outcome: "saved", at: { period: "H1", elapsed: 12 * 60 } });
     const goal = rig.add("football.goal", { by: "H", scorer: "H-p4", at: { period: "H1", elapsed: 38 * 60 + 5 } });
     const card = rig.add("football.card", { by: "A", person: "A-p2", color: "yellow", at: { period: "H1", elapsed: 47 * 60 } });
     const note = rig.add("core.note", { text: "hello" });
     const r = replayOf(rig);
-    expect(r.bySeq.get(goal.seq)?.minute).toBe("38");
-    expect(r.bySeq.get(card.seq)?.minute).toBe("45+2");
-    expect(r.bySeq.get(pen.seq)?.minute).toBe("12");
+    expect(r.bySeq.get(goal.seq)?.minute).toBe("39");
+    expect(r.bySeq.get(card.seq)?.minute).toBe("45+3");
+    expect(r.bySeq.get(pen.seq)?.minute).toBe("13");
     expect(r.bySeq.get(note.seq)?.minute).toBeUndefined();
     expect(r.bySeq.get(goal.seq)?.periodTime, "football draws a minute, not a period time").toBeUndefined();
   });
@@ -759,7 +759,7 @@ describe("derived per event — the event's own time, awarded minutes and opened
     const hk = started("hockey");
     const h = hk.add("hockey.goal", { by: "H", person: "H-p4", kind: "fg", at: { period: "Q2", elapsed: 120 } });
     const dHk = replayOf(hk).bySeq.get(h.seq)!;
-    expect(dHk.minute).toBe("17");
+    expect(dHk.minute).toBe("18");
     expect(dHk.periodTime).toBeUndefined();
   });
 

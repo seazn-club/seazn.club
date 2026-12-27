@@ -4,7 +4,7 @@
 //   L1  football: `intermission` at the half-time whistle (and withheld on a ledger that ran no clock, C10), `footballCards`
 //       from the folded state, `periodPlan`, and the keys a football fixture must NOT carry;
 //   L2  hockey in a shoot-out: `shootout` (taker / keeper named through consent, masked youth names whole, a person the
-//       line-up never named ABSENT), `scorers` (named, with the R33 minute), `penaltyMinutes` equal to the engine's own
+//       line-up never named ABSENT), `scorers` (named, with the minute being played), `penaltyMinutes` equal to the engine's own
 //       number off the DB ledger, `clockAsOf`, and NO person id anywhere in the live data (R38);
 //   L3  `decidedSeq` / `decidedType` over a real forfeit: undo, redo, and an atomic Correct (the ROOT's seq, R56);
 //   L4  cricket: no group 1-only key, but `decidedSeq` / `decidedType` and `derived.breaksOpened` (it declares breaks).
@@ -154,9 +154,9 @@ describe.skipIf(!HAS_DB)("group 1 data through the real loader", () => {
       ]);
       expect(d.shootout!.next, `${door}: the engine's own next side`).toBe((d.summary!.detail as { shootoutNext: string }).shootoutNext);
       expect(d.intermission, `${door}: the first attempt closed the interval`).toBeNull();
-      expect(d.scorers, `${door}: the whole match's named goals, in play order, with R33's minute (FIH quarters of 15)`).toEqual([
-        { side: "home", person: { name: h0!.fullName, masked: false }, minute: "5" },
-        { side: "away", person: { name: a2!.fullName, masked: false }, minute: "16" },
+      expect(d.scorers, `${door}: the whole match's named goals, in play order, with the minute being played (FIH quarters of 15)`).toEqual([
+        { side: "home", person: { name: h0!.fullName, masked: false }, minute: "6" },
+        { side: "away", person: { name: a2!.fullName, masked: false }, minute: "17" },
       ]);
       expect(d.periodPlan, door).toEqual(["Q1", "Q2", "Q3", "Q4"]);
       expect(d.clockAsOf, `${door}: the kernel's newest stamp`).toEqual({ period: "Q2", elapsed: 60 });
@@ -237,7 +237,7 @@ describe.skipIf(!HAS_DB)("group 1 data through the real loader", () => {
       const named = (both[door].recent ?? []).flatMap((e) => (e.payload.person === undefined ? [] : [e.payload.person]));
       expect(named, `${door}: premise: the window names nobody`).toEqual([]);
       expect(both[door].scorers, `${door}: the one named goal, from the whole ledger, named through consent`).toEqual([
-        { side: "home", person: { name: r.homePeople[0]!.fullName, masked: false }, minute: "1" },
+        { side: "home", person: { name: r.homePeople[0]!.fullName, masked: false }, minute: "2" },
       ]);
       rows++;
     }

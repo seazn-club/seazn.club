@@ -222,9 +222,11 @@ describe("a pad that replaces one still sending", () => {
     const d = door(OLD);
     const { pad, answerFirst } = await remountMidSend(d, OLD);
     await settle(20);
+    const keys = (await queue()).map((e) => e.idempotencyKey);
     answerFirst();
     await settle();
     expect(d.notes()).toEqual(["a", "b", "c"]);
+    expect(keys.map((key) => pad.current.serverIds.get(key)), "the first too, which the old pad sent").toEqual(d.ledger.slice(1).map((r) => r.id));
     expect([pad.shown(), pad.current.queueDepth, d.state.most]).toEqual([["core.start", "a", "b", "c"], 0, 1]);
     expect(pad.current.events.map((e) => [e.id, e.seq])).toEqual(d.ledger.map((r) => [r.id, r.seq]));
   });

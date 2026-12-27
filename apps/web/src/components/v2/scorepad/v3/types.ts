@@ -30,7 +30,7 @@ import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
 import type { GameTimeStamp, PadClockSpec } from "./clock";
 import type { TFn } from "./context-strip";
-import type { PhoneBoardSpec } from "./phone/types";
+import type { PhoneBoardSpec, PhoneFollowUp } from "./phone/types";
 import type { SportTone } from "./sport-theme";
 
 export type TapModel = "S" | "T";
@@ -386,7 +386,7 @@ export interface DockChip {
    * `rounded-full` pill), the two flags sat inside the name list, and a scorer
    * hunting a name inside the ~6s hold window had to read past them. The cost
    * of a mis-tap is not symmetric either: picking the wrong person is a wrong
-   * name on a goal, while `ownGoal` changes which SIDE the fold credits.
+   * name on a goal, while `ownGoal` says the other SIDE put it in.
    *
    * Deliberately a SHAPE and not a tone: shape is legible in peripheral vision
    * before colour is, which is what a timed scan actually needs, and it adds no
@@ -426,6 +426,11 @@ export interface DockSpec {
    * `softCommitPlan` refuses that dock by name. Absent (every other dock) means nothing is required, as before.
    */
   requires?: string;
+  /**
+   * The entry is complete without these answers, so it does not read *Partial* for want of one (`isPartialDockAnswer`): a missed penalty's offence, once
+   * its people are named. Absent: what the chips ask for is missing until it is there.
+   */
+  optional?: boolean;
 }
 
 /**
@@ -854,6 +859,13 @@ export interface SheetChoiceOption { id: string; label: string; labelText?: stri
  * with no narrower notion than "the whole fielding side").
  */
 export interface SheetPersonStep {
+  /** The list in parts, each under its own heading, instead of `candidates` and `pool`. A person is drawn once, in the first part that has them, and
+   *  a part with nobody is not drawn. Absent: one list without a heading. */
+  groups?: readonly CandidateGroup[];
+  /** By person id. `lead` is a shirt number: two people of one name are told apart by it. */
+  candidateMeta?: Readonly<Record<string, CandidateMeta>>;
+  /** By person id: a name that stays in the list, grey, with this reason (not a key). */
+  blockedCandidates?: Blocked;
   /**
    * This step can be answered with NOBODY, and the skin's `buildPayload`
    * must treat the empty answer as "field absent".
@@ -1089,6 +1101,12 @@ export interface CandidateMeta {
   readonly tag?: string;
 }
 
+/** One heading's part of a list. `heading` is in the reader's language already. */
+export interface CandidateGroup {
+  readonly heading?: string;
+  readonly ids: readonly string[];
+}
+
 export interface SwapSlot {
   /**
    * R3 chassis sub-wave (owner ruling 2026-08-24, defect 1). Stable, skin-
@@ -1134,6 +1152,9 @@ export interface SwapSlot {
   /** Per-candidate row decoration for BOTH steps — see `CandidateMeta`.
    *  Absent keeps every row exactly as it renders without it. */
   candidateMeta?: Readonly<Record<string, CandidateMeta>>;
+  /** Who may not come on, by person id, with the reason (not a key). Drawn in grey only where the sheet is asked to (`SwapSheetProps.showBlocked`,
+   *  the phone pad); elsewhere they are not in the list at all. `blocked` below is drawn everywhere. */
+  blockedCandidates?: Blocked;
   /** The module's own `lineupPolicy(cfg)` verdict for whether a
    *  substitution is currently legal for this side at all (design §2.7) —
    *  `reduceLineupEvent`'s `{ok}`, computed by the skin from its own folded
@@ -1324,6 +1345,9 @@ export interface ActivityDetailContext {
    * own composed prose.
    */
   personNames?: Readonly<Record<string, string>>;
+  /** Shirt number by person id, for the people who have one (`shirtNumbersOf`, ./shirt-numbers.ts). A skin that names a
+   *  player in its sentence says it first, "#9 Silva". */
+  shirtNumbers?: Readonly<Record<string, string>>;
 }
 
 export interface SkinDefV3<View = unknown> {
@@ -1580,6 +1604,15 @@ export interface SkinDefV3<View = unknown> {
    * `null` does not mean "not supported": it means there is no board at this moment, because the match has not started.
    */
   phoneBoard?(view: View, t: TFn): PhoneBoardSpec | null;
+  /**
+   * The question the phone pad opens by itself after an entry, and the next one after each answer.
+   *
+   * Asked for the entry just made, then again after each answer, with `payload` as it is by then. `view` is the match with that entry in it as its
+   * key made it, without the answers since: a player just named or carded is still in the lists. Null at first: no question, the entry is held as
+   * ever and *Add detail* opens the dock. One marked `onRequest` waits for *Add detail* too, and is then open for as long as the entry can take an
+   * answer, where the dock goes with the hold. Null after an answer: nothing left to ask, and the entry goes at once. Absent: never asked.
+   */
+  phoneFollowUp?(eventType: string, view: View, payload: Record<string, unknown>): PhoneFollowUp | null;
   /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
   phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }

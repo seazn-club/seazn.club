@@ -1991,11 +1991,17 @@ test("chassis v3: the soft-commit dock is revealed on screen when it opens (foot
   await openLiveConsole(page, fx);
 
   // Short viewport: the tile grid is taller than this on its own, so
-  // whatever follows it starts below the fold.
-  await page.setViewportSize({ width: 390, height: 560 });
-  await pad(page)
-    .locator('[data-role="v3-tiles"]')
-    .evaluate((node) => node.scrollIntoView({ block: "start" }));
+  // whatever follows it starts below the fold. Under 440 high (a phone on
+  // its side, a split screen) football keeps this pad and its dock; from 440
+  // up it has the phone pad, which asks about a goal in a sheet instead
+  // (`isPhoneViewport`, phone/use-phone-pad.ts).
+  const height = 430;
+  await page.setViewportSize({ width: 390, height });
+  const tiles = pad(page).locator('[data-role="v3-tiles"]');
+  await tiles.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  const grid = await tiles.boundingBox();
+  expect(grid, "the tile grid has no layout box at all").not.toBeNull();
+  expect(grid!.y + grid!.height, "premise: the grid ends below the fold, and the dock comes after it").toBeGreaterThan(height);
 
   // A goal opens football's enrichment dock (the scorer and assist chips). The reveal-into-view effect is what this test
   // measures.

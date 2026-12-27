@@ -42,6 +42,7 @@ import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import { laterAsOf, type GameTimeShape } from "@/lib/period-clock";
 import type { SportTone } from "../sport-theme";
 import type { PadClockSpec } from "../clock";
+import { ownGoalPayload } from "./own-goal";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
 import {
   MORE_SHEET_KEY,
@@ -1504,31 +1505,46 @@ export function buildDock(
   if (eventType === e.goal) {
     // W2d T18 — a sport whose ranking reads the goal's type (FIH field goals, HK-TB-2) cannot send the goal without
     // one, so an untyped goal's dock is the CHOICE, and nothing else: the cfg's kinds with Field goal (`fg`) as the
-    // first answer, then the existing Own goal flag (`og` still moves the goal to the other side, B3 counts it as a
-    // field goal for the side credited). No scorer or empty-net chip rides the choice — the host has queued nothing
+    // first answer, then the existing Own goal flag (`og` leaves the goal with the side tapped, B3 counts it as a
+    // field goal for that side). No scorer or empty-net chip rides the choice — the host has queued nothing
     // yet, so there is no held payload for them to enrich; they come on the next dock, once the kind is set.
     // The kinds are the engine's (padSpec's goal `kind` enum, `rules.goalKinds`): exactly what the fold accepts.
     const goalKinds = spec.rules.goalKinds(view.cfg);
+    // The own-goal answer, for both docks below. It turns `by` with the flag (./own-goal.ts): the side tapped keeps the
+    // goal, and the players asked for next are the other side's. That needs a side to turn, so an entry whose side is not
+    // known is not offered it.
+    const sides = { home: entrantOf(state, "home"), away: entrantOf(state, "away") };
+    const ownGoalChips: DockChip[] =
+      side === null
+        ? []
+        : [
+            {
+              id: "ownGoal",
+              label: `pad.${spec.key}.dock.ownGoal`,
+              kind: "flag",
+              mutate: (p) => ownGoalPayload(p, sides, { kind: "og" }, ["person", "assists"]),
+            },
+          ];
     if (spec.rules.goalKindRequired && payload?.kind === undefined) {
       const choice: DockChip[] = [];
       for (const kind of goalKinds) {
         if (kind === "og") continue;
         choice.push({ id: `kind:${kind}`, label: `pad.${spec.key}.kind.${kind}`, mutate: (p) => ({ ...p, kind }) });
       }
-      if (goalKinds.includes("og")) {
-        choice.push({ id: "ownGoal", label: `pad.${spec.key}.dock.ownGoal`, kind: "flag", mutate: (p) => ({ ...p, kind: "og" }) });
-      }
+      if (goalKinds.includes("og")) choice.push(...ownGoalChips);
       return { title: t(`pad.${spec.key}.dock.goal.kind.title`), chips: choice, requires: "kind" };
     }
     const required = spec.rules.goalKindRequired;
+    const ownGoal = payload?.kind === "og";
     const chips: DockChip[] = [];
     // HOW it was scored, from the cfg's own list. `fg` is the default and needs
     // no chip; `og` is the own-goal FLAG below, because it does not describe the
-    // shot, it moves the goal to the other side (`applyGoal` credits the
-    // opponent for it). A sport that REQUIRES the type answered it on the choice
+    // shot, it says the other side put it in (`applyGoal` credits the opponent
+    // of `by`, so the flag turns `by` too). A sport that REQUIRES the type answered it on the choice
     // above, so neither is offered again (a chip mutates at most once and is never
     // undone — `dockController` — so a second kind chip could only contradict it).
-    for (const kind of required ? [] : goalKinds) {
+    // The same once an own goal is said: `by` is the other side by then, so another kind would give THEM the goal.
+    for (const kind of required || ownGoal ? [] : goalKinds) {
       if (kind === "fg" || kind === "og") continue;
       chips.push({
         id: `kind:${kind}`,
@@ -1536,14 +1552,7 @@ export function buildDock(
         mutate: (p) => ({ ...p, kind }),
       });
     }
-    if (!required) {
-      chips.push({
-        id: "ownGoal",
-        label: `pad.${spec.key}.dock.ownGoal`,
-        kind: "flag",
-        mutate: (p) => ({ ...p, kind: "og" }),
-      });
-    }
+    if (!required) chips.push(...ownGoalChips);
     chips.push({
       id: "emptyNet",
       label: `pad.${spec.key}.action.goal.field.emptyNet`,
@@ -1553,7 +1562,6 @@ export function buildDock(
 
     if (side !== null && view.band >= 2) {
       const scorer = typeof payload?.person === "string" ? payload.person : undefined;
-      const ownGoal = payload?.kind === "og";
       if (scorer === undefined) {
         for (const id of onFieldOf(view, side)) {
           chips.push(personChip(spec, `person:${id}`, "person", id, personName(view, id, t)));
@@ -1654,7 +1662,12 @@ export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailCon
 
   if (eventType === e.goal) {
     const assists = Array.isArray(payload.assists) ? (payload.assists as unknown[]) : [];
+    // The side the goal COUNTS for comes first, as in football's line: an own goal counts for the other side (the engine
+    // credits `opponent(by)`). A side that cannot be resolved is left out, never a raw id.
+    const struck = sideOfEntrant(state, payload.by);
+    const scoredFor = struck !== null && payload.kind === "og" ? otherSide(struck) : struck;
     return join([
+      scoredFor === null ? undefined : t(SIDE_LABEL[scoredFor]),
       named(payload.person),
       assists.length === 0
         ? undefined

@@ -1,0 +1,203 @@
+// A phone pad under test: the REAL host over a real match, folded by the real engine on the pad and again on the server below (`_ledger.ts`), with a
+// finger that goes through the glass first. Each test file mocks what a browser has and Node has not (`vi.mock`), above its own imports: see
+// clock-board.test.tsx. A helper, not a suite.
+import type { ReactElement, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, vi } from "vitest";
+import type { LineupPair } from "@seazn/engine/core";
+import { builtinModules } from "@seazn/engine/sports";
+import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
+import { resolveModuleClient } from "../../../module-client";
+import { deviceLinkTransport } from "../../../transport";
+import { DetailDock } from "../../detail-dock";
+import { GuidedSheet } from "../../guided-sheet";
+import { PadHostV3, type PadHostV3Props } from "../../pad-host";
+import { SwapSheet } from "../../swap-sheet";
+import type { SkinDefV3 } from "../../types";
+import { ClockSheet } from "../clock-sheet";
+import { KicksBoard } from "../kicks-board";
+import { PhonePad, type PhonePadProps } from "../phone-pad";
+import { PhoneSheet } from "../phone-sheet";
+import { QuestionSheet } from "../question-sheet";
+import { TapGuard } from "../tap-guard";
+import { envelopeOf, ledger, type Spec } from "./_ledger";
+
+export const plain = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+/** Every element with this attribute: its opening tag, and its text. Elements of one name do not nest here. */
+export const all = (html: string, attribute: string, value: string) =>
+  [...html.matchAll(new RegExp(`<(\\w+)([^>]*\\s${attribute}="${value}"[^>]*)>([\\s\\S]*?)</\\1>`, "g"))].map((m) => ({ tag: m[2]!, inside: m[3]!, text: plain(m[3]!) }));
+export const one = (html: string, attribute: string, value: string) => {
+  const found = all(html, attribute, value);
+  expect(found, `one ${value}`).toHaveLength(1);
+  return found[0]!;
+};
+export const keyIn = (html: string, id: string) => {
+  const { tag, text, inside } = one(html, "data-key", id);
+  return { text, inside, off: tag.includes('disabled=""') };
+};
+export const classes = (tag: string) => tag.match(/class="([^"]*)"/)![1]!.split(" ");
+
+const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneNotice", "PhoneCard", "FollowUpSheet", "QuestionTitle", "KickRow"];
+export const deep = (node: ReactNode): ReactElement[] => walk(node).flatMap((e) => (typeof e.type === "function" && DEEP.includes(e.type.name) && e.type !== ClockSheet ? [e, ...deep((e.type as (props: unknown) => ReactNode)(e.props))] : [e]));
+
+/** What a test has to take down after itself, last first (`takeDown`). */
+export const undo: (() => void)[] = [];
+/** A pad that is taken down sends what it still holds, and needs its page until that is answered. */
+export const takeDown = async (): Promise<void> => {
+  for (const f of undo.splice(0).reverse()) f();
+  if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(1_000);
+};
+
+const redraw = new Set<() => void>();
+/** So much time goes by, and the page is drawn again. */
+export const pass = async (ms: number) => {
+  for (const step of [0, ms]) {
+    await vi.advanceTimersByTimeAsync(step);
+    redraw.forEach((f) => f());
+  }
+};
+let mounts = 0;
+
+export interface Match {
+  sport?: string;
+  skin: SkinDefV3;
+  cfg: unknown;
+  lineups: LineupPair;
+  names: PadHostV3Props["entrantNames"];
+  opened?: readonly Spec[];
+}
+/** The host over a real match, with the server that folds what it sends. */
+export async function mountHost({ sport = "football", skin, cfg, lineups, names, opened = [["core.start"]] }: Match) {
+  vi.useFakeTimers();
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { event: undefined }));
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { activeElement: null, visibilityState: "visible", querySelectorAll: () => [] }));
+  vi.stubGlobal("requestAnimationFrame", (draw: (now: number) => void) => setTimeout(() => draw(performance.now()), 16));
+  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+  await vi.advanceTimersByTimeAsync(10_000);
+  const engine = resolveModuleClient(sport, builtinModules.find((m) => m.key === sport)!.version);
+  const server = ledger(engine, cfg, lineups, opened);
+  const props: PadHostV3Props = {
+    module: engine, cfg, stageKind: null, canOrganise: false, entrantNames: names, sideWords: {}, fixtureId: "fx-1", lineups,
+    identity: { recordedBy: null, deviceLinkId: "dl-1" }, transport: deviceLinkTransport("dl_secret", { fetchFn: server.fetchFn }), entitlements: {},
+    initialEvents: server.rows.map(envelopeOf), queueDbName: `rig-${++mounts}`, skin, auth: { kind: "device_link", token: "dl_secret" },
+    phone: { open: true, onBack: () => {} },
+  };
+  const host = renderIsland(PadHostV3, props);
+  undo.push(() => host.unmount());
+  /** The page hands the pad the server's list again, as it does when another scorer has recorded something. */
+  const refresh = async () => {
+    host.rerender({ ...props, initialEvents: server.rows.map(envelopeOf) });
+    await pass(0);
+  };
+  /** The page opens the pad, or closes it. */
+  const show = (open: boolean) => host.rerender({ ...props, phone: { ...props.phone!, open } });
+  return { host, server, refresh, show };
+}
+
+/** The phone pad of that host. A press goes through the glass first, and the sheets that hold something between presses are drawn as the page does. */
+export async function mount(match: Match) {
+  const { host, server, refresh, show } = await mountHost(match);
+  const fromHost = () => propsOf(host.tree().find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
+  const opened = () => renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, fromHost());
+  let pad = opened();
+  const found = (type: unknown) => pad.tree().find((e) => e.type === type);
+  const pane = () => renderIsland(TapGuard as (p: object) => ReactNode, {});
+  let glass = { key: found(TapGuard)!.key, over: pane() };
+  type Island = ReturnType<typeof renderIsland<Record<string, unknown>>>;
+  const islandOf = (el: ReactElement): Island => renderIsland(el.type as (p: Record<string, unknown>) => ReactNode, propsOf(el));
+  let inner: { name: string; island: Island } | null = null;
+  /** The board that holds something between presses: how long its keys rest. */
+  let kicks: Island | null = null;
+  const cover = () => {
+    pad.rerender(fromHost());
+    const { key } = found(TapGuard)!;
+    if (glass.key !== key) {
+      glass.over.unmount();
+      glass = { key, over: pane() };
+    }
+    const board = found(KicksBoard);
+    if (board === undefined) kicks = (kicks?.unmount(), null);
+    else if (kicks === null) kicks = islandOf(board);
+    else kicks.rerender(propsOf(board));
+    const el = found(ClockSheet) ?? found(GuidedSheet) ?? found(SwapSheet) ?? found(QuestionSheet) ?? found(DetailDock);
+    // The next step of a sheet has a new glass and is the same sheet.
+    const { title, of } = (found(PhoneSheet)?.props ?? {}) as { title?: string; of?: string };
+    const name = `${title} ${of} ${el?.type === QuestionSheet ? el.key : ""}`;
+    if (el !== undefined && inner?.name === name) return inner.island.rerender(propsOf(el));
+    inner?.island.unmount();
+    inner = el === undefined ? null : { name, island: islandOf(el) };
+  };
+  cover();
+  redraw.add(cover);
+  undo.push(() => (redraw.delete(cover), pad.unmount(), glass.over.unmount(), inner?.island.unmount(), kicks?.unmount()));
+  await pass(400);
+  /** The scorer goes back to the match page, and opens the pad again after so long. */
+  const away = async (ms: number) => {
+    redraw.delete(cover);
+    pad.unmount();
+    inner = (inner?.island.unmount(), null);
+    kicks = (kicks?.unmount(), null);
+    show(false);
+    await pass(ms);
+    show(true);
+    pad = opened();
+    cover();
+    redraw.add(cover);
+    await pass(400);
+  };
+  const elements = () => [...deep(pad.tree()[0]), ...deep(kicks?.tree()[0]), ...(inner?.island.tree() ?? [])];
+  const button = (attribute: string, value: string) => elements().find((e) => e.type === "button" && String(propsOf(e)[attribute]) === value);
+  /** A finger on this button. */
+  const tap = async (attribute: string, value: string) => {
+    if (glass.over.tree().length === 0) {
+      const el = button(attribute, value);
+      expect(el, `${value} is on the screen`).toBeDefined();
+      if (propsOf(el!).disabled !== true) (propsOf(el!).onClick as () => void)();
+    }
+    await pass(0);
+  };
+  const html = () => renderToStaticMarkup(pad.tree()[0]!);
+  return {
+    server, refresh, away, tap, html, fromHost,
+    key: (id: string) => tap("data-key", id),
+    /** The clock key, and then so many seconds. */
+    async clock(seconds: number) {
+      await tap("data-key", "clock");
+      await pass(seconds * 1000);
+    },
+    async confirm() {
+      await pass(400);
+      await tap("data-role", "sheet-confirm");
+    },
+    /** A tap beside the open sheet. */
+    async outside() {
+      (propsOf(found(PhoneSheet)!).onDismiss as () => void)();
+      await pass(400);
+    },
+    /** A tap on one of the two buttons of the bar. */
+    async bar(name: "onDetails" | "onActivity") {
+      (propsOf(elements().find((e) => propsOf(e)[name] !== undefined)!)[name] as () => void)();
+      await pass(400);
+    },
+    /** Who the open sheet offers, from the top. */
+    people: () => elements().flatMap((e) => (typeof propsOf(e)["data-candidate-id"] === "string" ? [propsOf(e)["data-candidate-id"] as string] : [])),
+    /** This name in the open sheet. */
+    option: (person: string) => button("data-candidate-id", person),
+    has: (attribute: string, value: string) => button(attribute, value) !== undefined,
+    off: (attribute: string, value: string) => propsOf(button(attribute, value)!).disabled === true,
+    /** The elements of the board of a shoot-out as they are now, and not as they are first drawn. */
+    kicks: () => deep(kicks?.tree()[0]),
+    /** The open sheet's title, and whose it is. */
+    sheet: () => {
+      const open = found(PhoneSheet);
+      return open === undefined ? null : [propsOf(open).title, propsOf(open).of].filter((part) => part !== undefined).join(" / ");
+    },
+    face: () => one(html(), "data-role", "phone-clock-digits").text,
+    corrected: () => one(renderToStaticMarkup(inner!.island.tree()[0]!), "data-role", "phone-clock-corrected").text,
+    /** What the correction says about the steps that are off. */
+    saysWhy: () => plain(renderToStaticMarkup(inner!.island.tree()[0]!).match(/<p aria-live="polite"[^>]*>([\s\S]*?)<\/p>/)![1]!),
+    /** More's own rows in their order, and the types its forms are for. */
+    more: () => ({ rows: elements().flatMap((e) => (typeof propsOf(e)["data-more"] === "string" ? [propsOf(e)["data-more"] as string] : [])), forms: fromHost().moreActions.map(({ type }) => type) }),
+    sent: () => server.posts.map(({ type, payload }) => ({ type, payload })),
+  };
+}

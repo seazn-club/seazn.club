@@ -20,6 +20,10 @@ const PAD_FILLED: Readonly<Record<string, readonly string[]>> = {
   // The whistle's tile names the period that comes next.
   "hockey.period.advance": ["to"],
   "icehockey.period.advance": ["to"],
+  // Football's end key names the next break, and the clock says how many minutes were added.
+  "football.period": ["phase", "addedMinutes"],
+  // The phone's two shoot-out keys stay where they are, and are the other team's after a kick, with that team's player.
+  "football.shootout.kick": ["by", "person"],
 };
 
 /** An entry's payload without what the pad filled in. */

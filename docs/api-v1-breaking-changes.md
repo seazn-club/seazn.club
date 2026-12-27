@@ -7,6 +7,19 @@ This file starts at the first breaking change the v1 contract has taken. It
 is not a full changelog: additive fields do not appear here, because a reader
 that ignores an unknown field is unaffected by one.
 
+## 2026-12-27 — the minute of a football or field hockey entry is the minute being played
+
+| Field | Before | Now |
+|---|---|---|
+| `minute` in `scorers`, and in `derived` of a recent event, of `GET /api/v1/public/fixtures/{id}/overlay` | the whole minutes on the clock: `"23"` for a goal at 23:10, `"45+2"` for one at 47:05 of the first half | the minute being played: `"24"` and `"45+3"` |
+| `marker` on a line of `match_centre.timeline` of `GET /api/v1/public/fixtures/{id}` | the period and the time in it: `"H1 23:10"` | the same minute: `"24'"` |
+
+**What a consumer sees.** A football or field hockey minute is one higher than before, except at the very end of a period: a football
+goal at 45:00 goes from `"45"` to `"45+1"`, and a field hockey goal at 15:00 of the first quarter, or later in it, stays `"15"`. Field
+hockey counts over the whole match on the timeline too. The scoring pad already said it this way. The fields keep their names and
+types, and a stored match reads the new way at once. Unchanged: ice hockey (`periodTime`, `"P2 7:23"`), an entry in a period that the
+match does not play, and the timeline line of the whistle that ends a period (`"H1 45:00"`).
+
 ## 2026-12-24 — ice hockey: raised engine epoch, and which penalty a goal ends
 
 | Case | Before | Now |

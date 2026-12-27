@@ -1382,6 +1382,22 @@ describe("isPartialDockAnswer", () => {
   });
 });
 
+describe("isPartialDockAnswer — an entry that has its answer", () => {
+  /** The list is made from the match as it is now, so somebody an entry has just booked or sent off is not in it any more. */
+  const listOf = (...people: string[]) => stubSkin(() => ({ title: "t", chips: people.map((id) => ({ id, label: "l", mutate: (p) => ({ ...p, person: id }) })) }));
+
+  it("is NOT partial when the person it names is no longer in the list, and is partial when it names nobody", () => {
+    const skin = listOf("a", "b");
+    expect(isPartialDockAnswer(skin, "football.card", { by: "home", person: "c" }, padHostView())).toBe(false);
+    expect(isPartialDockAnswer(skin, "football.card", { by: "home" }, padHostView())).toBe(true);
+  });
+
+  it("is NOT partial when the list only adds to a complete entry (`optional`)", () => {
+    const asks = (optional: boolean) => stubSkin(() => ({ title: "t", optional, chips: [{ id: "o", label: "l", mutate: (p) => ({ ...p, offence: "holding" }) }] }));
+    expect([asks(true), asks(false)].map((skin) => isPartialDockAnswer(skin, "football.penalty", { by: "home" }, padHostView()))).toEqual([false, true]);
+  });
+});
+
 describe("isPartialDockAnswer — mutation proof (the kind:'flag' exclusion is load-bearing)", () => {
   it("a version that judges EVERY chip (flags included) disagrees with the real one on a flags-only dock", () => {
     const skin = stubSkin(() => ({

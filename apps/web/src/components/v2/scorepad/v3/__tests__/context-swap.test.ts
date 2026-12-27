@@ -40,7 +40,8 @@
 // `.props.children`, never invoking a nested custom component's own
 // function — sees every button (same precedent as attribution-picker.tsx's
 // `renderAttributionItem`).
-import { describe, it, expect } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, it, expect, vi } from "vitest";
 import { isValidElement } from "react";
 import type { LineupPolicy, LineupRejectionReason, SideSquad, SquadMember, SquadState } from "@seazn/engine/core";
 import { reduceLineupEvent } from "@seazn/engine/core";
@@ -1137,6 +1138,78 @@ describe("SwapSheet — R5 candidate row decoration (SwapSheetSpec.candidateMeta
     click(buttonsOf(island.tree()).find((btn) => textOf(btn).includes("Player A"))!);
     click(buttonsOf(island.tree()).find((btn) => textOf(btn).includes("Player C"))!);
     expect(swapped).toEqual(["a", "c"]);
+  });
+});
+
+describe("SwapSheet: a list for a thumb", () => {
+  const names = { a: "Silva", b: "Hughes", c: "Silva", d: "Kaya" };
+  const s = squad([member({ personId: "a", onField: true }), ...["b", "c", "d"].map((personId) => member({ personId, onField: false }))]);
+  function open(over: Partial<SwapSheetProps["spec"]>, props: Partial<SwapSheetProps> = {}) {
+    const onStep = vi.fn();
+    const onSwap = vi.fn();
+    const island = renderIsland(SwapSheet, { spec: { ...swapSpec, ...over }, view: { squad: s }, policyVerdict: { ok: true }, personNames: names, t, onSwap, onStep, ...props });
+    const row = (id: string) => buttonsOf(island.tree()).find((b) => propsOf(b)["data-candidate-id"] === id)!;
+    return { island, onStep, onSwap, row, rows: () => buttonsOf(island.tree()).filter((b) => propsOf(b)["data-candidate-id"] !== undefined).map((b) => textOf(b)), html: () => renderToStaticMarkup(island.tree()[0]!) };
+  }
+
+  it("a blocked player is not in the list unless the sheet is asked to show him: today's markup, to the character", () => {
+    for (const candidates of [["b"], ["d", "b"]]) {
+      const plain = open({ candidates: ["b"] });
+      const withBlocked = open({ candidates, blockedCandidates: { d: "Already substituted off" } });
+      expect(withBlocked.html(), "who comes off").toBe(plain.html());
+      for (const sheet of [plain, withBlocked]) click(sheet.row("a"));
+      expect(withBlocked.html(), "who comes on").toBe(plain.html());
+      expect(plain.rows(), "rig: there is a list").toEqual(["Hughes"]);
+    }
+  });
+
+  it("shown, he is grey with the reason, where the list has him or last, and the others can be picked", () => {
+    const why = "Already substituted off";
+    for (const [candidates, rows] of [[["b"], ["Hughes", `Kaya ${why}`]], [["d", "b"], [`Kaya ${why}`, "Hughes"]]] as const) {
+      const sheet = open({ candidates, blockedCandidates: { d: why } }, { showBlocked: true });
+      click(sheet.row("a"));
+      expect(sheet.rows()).toEqual(rows);
+      expect([propsOf(sheet.row("d")).disabled, propsOf(sheet.row("d")).onClick]).toEqual([true, undefined]);
+      click(sheet.row("b"));
+      expect(sheet.onSwap.mock.calls).toEqual([["a", "b"]]);
+    }
+  });
+
+  it("never the one who comes off, and with everybody blocked the names stand there and not \"no roster\"", () => {
+    const sheet = open({ candidates: [], blockedCandidates: { a: "Sent off", b: "Sent off" } }, { showBlocked: true });
+    click(sheet.row("a"));
+    expect([sheet.rows(), sheet.island.text().includes("scorepad.attribution.noRoster")]).toEqual([["Hughes Sent off"], false]);
+  });
+
+  it("in the order it is given, who comes off, and who comes on with the blocked ones last", () => {
+    const meta = { a: { lead: "9" }, b: { lead: "21" }, c: { lead: "14" }, d: { lead: "7" } };
+    const byNumber = (ids: readonly string[]) => [...ids].sort((x, y) => Number(meta[x as "a"].lead) - Number(meta[y as "a"].lead));
+    const sheet = open({ offCandidates: ["b", "a"], candidates: ["b", "c"], blockedCandidates: { d: "Sent off" }, candidateMeta: meta }, { showBlocked: true, order: byNumber });
+    expect(sheet.rows()).toEqual(["9 Silva", "21 Hughes"]);
+    click(sheet.row("a"));
+    expect(sheet.rows()).toEqual(["14 Silva", "21 Hughes", "7 Kaya Sent off"]);
+  });
+
+  it("two players of one name are two rows with their numbers", () => {
+    const sheet = open({ candidates: ["c", "b"], blockedCandidates: { d: "Sent off" }, candidateMeta: { a: { lead: "9" }, c: { lead: "14" }, d: { lead: "7" } } }, { showBlocked: true });
+    expect(sheet.rows()).toEqual(["9 Silva"]);
+    click(sheet.row("a"));
+    expect(sheet.rows()).toEqual(["14 Silva", "Hughes", "7 Kaya Sent off"]);
+  });
+
+  it("tells once of every change of question, forward and back, and of nothing else", () => {
+    const sheet = open({ candidates: ["b"] });
+    expect(sheet.onStep).not.toHaveBeenCalled();
+    click(sheet.row("a"));
+    expect(sheet.onStep, "who comes on?").toHaveBeenCalledTimes(1);
+    click(buttonsOf(sheet.island.tree()).find((b) => propsOf(b)["data-role"] === "sheet-picked")!);
+    expect(sheet.onStep, "and back to who comes off").toHaveBeenCalledTimes(2);
+    click(sheet.row("a"));
+    click(sheet.row("b"));
+    expect([sheet.onSwap.mock.calls.length, sheet.onStep.mock.calls.length], "the answer closes the sheet").toEqual([1, 3]);
+    const retirement = open({ offOnly: true });
+    click(retirement.row("a"));
+    expect([retirement.onSwap.mock.calls, retirement.onStep.mock.calls]).toEqual([[["a", ""]], []]);
   });
 });
 

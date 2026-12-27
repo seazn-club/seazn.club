@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { DOUBLE_TAP_MS } from "../../src/components/v2/scorepad/v3/phone/tap-guard";
 
 // How a spec reaches the phone pad (components/v2/scorepad/v3/phone): the full-screen layout a sport with a `phoneBoard` takes below
 // `md`. Only how to get at a control is here; what must be true of it is each spec's own.
@@ -16,6 +17,9 @@ export const phoneDoor = (page: Page): Locator => page.getByTestId("phone-pad-op
 export const phoneKeys = (page: Page): Locator => phonePad(page).locator('[data-role="phone-keys"]');
 /** A key by the id of its tile (`run4`, `wide`, `wicket`), or `undo` and `more`. */
 export const phoneKey = (page: Page, id: string): Locator => phoneKeys(page).locator(`[data-key="${id}"]`);
+/** A key wherever it is on the pad. A board with a clock and two columns (football) has most of its keys on the board, by these ids:
+ *  `goal-home`, `yellow-home`, `red-home`, `sub-home`, `clock`. */
+export const phoneBoardKey = (page: Page, id: string): Locator => phonePad(page).locator(`[data-key="${id}"]`);
 /** A board of two halves (badminton): a half is the button that gives its side the point. */
 export const phoneHalf = (page: Page, side: "home" | "away"): Locator => phonePad(page).locator(`${PHONE_PAD_MARKER} [data-half="${side}"]`);
 /** That board's Undo: beside the words that say what was last recorded, not among the keys. */
@@ -48,9 +52,18 @@ export const CRICKET_BALL_TILES = [
 /** Is this page wide enough for the pad it has always had? */
 export const isPhoneWidth = (page: Page): boolean => (page.viewportSize()?.width ?? PHONE_PAD_BELOW) < PHONE_PAD_BELOW;
 
-/** Taps by coordinate land on whatever is there, and just after a sheet that is the guard. Locator taps wait for it by themselves. */
+/** Taps by coordinate, and hit tests, land on whatever is there, and just after a sheet or a panel comes up that is the guard. Locator taps wait for
+ *  it by themselves. Of the whole page: the panels of the wider pad and the toss at Start have one too. */
 export async function phoneGuardGone(page: Page): Promise<void> {
-  await expect(phonePad(page).locator('[data-role="phone-tap-guard"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="phone-tap-guard"]')).toHaveCount(0);
+}
+/** The same on a page whose clock is stopped, where the guard never goes and no press on the panel counts. Runs the clock on just far enough, leaves it
+ *  stopped, and returns by how much it moved: far less than a hold. */
+export async function runClockPastGuard(page: Page): Promise<number> {
+  const ran = DOUBLE_TAP_MS + 100;
+  await page.clock.runFor(ran);
+  await phoneGuardGone(page);
+  return ran;
 }
 
 /** The organiser's fixture page at a phone width: open the pad over it. Above `md` the pad is on the page already. */

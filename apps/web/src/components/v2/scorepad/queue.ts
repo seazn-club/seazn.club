@@ -107,9 +107,23 @@ export async function markDropped(store: QueueStore, idempotencyKey: string): Pr
   await exclusive(store, () => store.delete(idempotencyKey));
 }
 
-/** How many events are still queued. */
+/** `markDropped` for an entry that goes because the one it follows was refused (`boundTo`). Its hold, if it was on one, ends with it, and whoever
+ *  waits for that is told. */
+export async function dropFollower(store: QueueStore, idempotencyKey: string): Promise<void> {
+  const tick = cancelTick(store, idempotencyKey);
+  await markDropped(store, idempotencyKey);
+  tick?.onDue();
+}
+
+/** The void of a Correct (`submitCorrection`): a `core.void` bound to the replacement it goes with. */
+export const isCorrectsVoid = (e: PendingEvent): e is PendingEvent & { dropWith: string } => e.type === "core.void" && e.dropWith !== undefined;
+
+/** How many entries still wait, as a scorer counts them. A Correct is one: neither its void nor an entry it replaces that waits too is another. */
 export async function depth(store: QueueStore): Promise<number> {
-  return (await store.list()).length;
+  const queued = await store.list();
+  const keys = new Set(queued.map((e) => e.idempotencyKey));
+  const replaced = new Set(queued.map((e) => e.replaces));
+  return queued.filter((e) => !replaced.has(e.idempotencyKey) && !(isCorrectsVoid(e) && keys.has(e.dropWith))).length;
 }
 
 function patch(store: QueueStore, idempotencyKey: string, fn: (event: PendingEvent) => PendingEvent): Promise<void> {
@@ -258,7 +272,7 @@ export function correctionsOf(
     .map((e) => e.idempotencyKey);
   const bound = new Set(replacements);
   const boundVoids = all
-    .filter((e) => e.type === "core.void" && e.dropWith !== undefined && bound.has(e.dropWith))
+    .filter((e) => isCorrectsVoid(e) && bound.has(e.dropWith))
     .map((e) => e.idempotencyKey);
   return { replacements, boundVoids };
 }
@@ -403,10 +417,14 @@ export function resolveHoldMs(raw: string | undefined): number {
  *  waits) the same expression is a real env read, so one variable set at job
  *  level governs both the bundle and the specs that measure it. */
 export const HOLD_MS = resolveHoldMs(process.env.NEXT_PUBLIC_SCOREPAD_HOLD_MS);
+/** The longest a tap is held, from the tap, however many answers hold it for longer (`rewriteHeld`): every other screen waits for it. */
+export const HOLD_LIMIT_MS = 3 * HOLD_MS;
 
 interface HeldTick {
   timer: ReturnType<typeof setTimeout>;
   onDue: () => void;
+  /** When it was tapped. */
+  since: number;
 }
 
 const ticksByStore = new WeakMap<QueueStore, Map<string, HeldTick>>();
@@ -433,6 +451,17 @@ function cancelTick(store: QueueStore, id: string): HeldTick | undefined {
   return tick;
 }
 
+/** Release `id` in `holdMs`, then call `onDue`. */
+function armTick(store: QueueStore, id: string, holdMs: number, { onDue, since }: Omit<HeldTick, "timer">): void {
+  const timer = setTimeout(() => {
+    ticksFor(store).delete(id);
+    void exclusive(store, () => clearHeldFlag(store, id)).then((cleared) => {
+      if (cleared) onDue();
+    });
+  }, holdMs);
+  ticksFor(store).set(id, { timer, onDue, since });
+}
+
 /**
  * Is `entry` still held at `now` — its window not yet run out? THE one answer
  * (review rr5), and the drain's: `use-pad-pipeline`'s drain sends an entry from
@@ -444,6 +473,17 @@ function cancelTick(store: QueueStore, id: string): HeldTick | undefined {
  */
 export function stillHeld(entry: PendingEvent, now: number): boolean {
   return entry.heldUntil !== undefined && entry.heldUntil > now;
+}
+
+/**
+ * `peekInOrder` for the one that sends. When the hold of the first entry looks over, an answer can still be on its way into it, with a longer
+ * hold (`rewriteHeld`): what is being written is waited for, or the entry goes without its answer while the answer is reported as given. None
+ * can come after that read, because the time is up.
+ */
+export async function peekToSend(store: QueueStore): Promise<PendingEvent[]> {
+  const queued = await peekInOrder(store);
+  const first = queued[0];
+  return first?.heldUntil === undefined || stillHeld(first, Date.now()) ? queued : exclusive(store, () => peekInOrder(store));
 }
 
 /** Clear `heldUntil` on a still-held entry (the actual "release" — the
@@ -486,14 +526,9 @@ export function enqueueHeld(
   // `enqueue`'s put (see the note above `exclusive`, review rr5): the tap takes
   // its place in the queue now, and its window runs from now — the `heldUntil`
   // it is stamped with, which is when the tick fires.
-  const written = store.put({ ...event, heldUntil: Date.now() + holdMs });
-  const timer = setTimeout(() => {
-    ticksFor(store).delete(id);
-    void exclusive(store, () => clearHeldFlag(store, id)).then((cleared) => {
-      if (cleared) onDue();
-    });
-  }, holdMs);
-  ticksFor(store).set(id, { timer, onDue });
+  const since = Date.now();
+  const written = store.put({ ...event, heldUntil: since + holdMs });
+  armTick(store, id, holdMs, { onDue, since });
   // Releasing the taps held before it reads and writes them, so that waits its
   // turn. By then a held tap made AFTER this one can be in the queue too: only
   // the ones ahead of this tap are released, never a later one.
@@ -501,24 +536,46 @@ export function enqueueHeld(
   return Promise.all([written, released]).then(() => id);
 }
 
-/** Apply `fn` to a STILL-HELD entry in place — e.g. a future Dock UI
- *  letting a scorer correct a tap before it ever sends. Returns false, a
- *  no-op, if `id` names no currently-held entry (already released, dropped,
- *  or never held) — mutating it then would silently vanish. `fn` should
- *  change `type`/`payload` only: this does not re-arm or extend the
- *  release tick, so a `fn` that itself clears `heldUntil` bypasses the
- *  `onDue` notification entirely (use `releaseHeld` to change the
- *  lifecycle, `mutateHeld` only to correct what will be sent).
- *  TODO(task 4 fix round 1, Minor 2 — R2+ Dock): if a `fn` ever needs to
- *  touch `heldUntil` itself, route through `releaseHeld` first instead —
- *  today that silently drops the `onDue` call, not merely a stale value. */
-export function mutateHeld(store: QueueStore, id: string, fn: (event: PendingEvent) => PendingEvent): Promise<boolean> {
+/**
+ * Change a STILL-HELD entry in place, and hold it for `holdMs` from now, but no longer than `HOLD_LIMIT_MS` from its tap (`null`: until it
+ * would have been released anyway). Returns the entry as it was written, or null, with nothing changed, when its hold is over: it is gone,
+ * released, or about to be. `fn` changes `type`/`payload` only; `releaseHeld` is what ends a hold.
+ *
+ * One `exclusive` section, so the hold cannot end between the look, the change and the longer hold.
+ */
+export function rewriteHeld(
+  store: QueueStore,
+  id: string,
+  fn: (event: PendingEvent) => PendingEvent,
+  holdMs: number | null,
+): Promise<PendingEvent | null> {
   return exclusive(store, async () => {
     const found = (await store.list()).find((e) => e.idempotencyKey === id);
-    if (found === undefined || !stillHeld(found, Date.now())) return false;
-    await store.put(fn(found));
-    return true;
+    if (found === undefined || !stillHeld(found, Date.now())) return null;
+    let written = fn(found);
+    if (holdMs !== null) {
+      // The old tick goes before the write, which can outlast it. No tick to cancel: it has just fired and its release waits behind this
+      // section, or the entry was left by a reload and is released by the pad that found it. Either way the hold ends when it was going to.
+      const tick = cancelTick(store, id);
+      if (tick === undefined) return null;
+      const now = Date.now();
+      const heldUntil = Math.min(now + holdMs, tick.since + HOLD_LIMIT_MS);
+      written = { ...written, heldUntil };
+      armTick(store, id, heldUntil - now, tick);
+    }
+    await store.put(written);
+    return written;
   });
+}
+
+/** Correct what a STILL-HELD entry will send. False when its hold is over: nothing changed. The hold runs on as it was. */
+export function mutateHeld(store: QueueStore, id: string, fn: (event: PendingEvent) => PendingEvent): Promise<boolean> {
+  return rewriteHeld(store, id, fn, null).then((written) => written !== null);
+}
+
+/** Hold an entry for `holdMs` from now, within `HOLD_LIMIT_MS`. False when the entry is gone or its hold is over: nothing changed. */
+export function extendHeld(store: QueueStore, id: string, holdMs: number): Promise<boolean> {
+  return rewriteHeld(store, id, (event) => event, holdMs).then((written) => written !== null);
 }
 
 /** Release a held entry's window immediately — "send now": cancels its
@@ -551,9 +608,15 @@ export async function releaseHeld(store: QueueStore, id: string): Promise<void> 
  *
  * Takes a snapshot rather than the store so both callers can read the entries
  * BEFORE the deletes, and so this stays pure.
+ *
+ * What is bound to one of those is bound to `id` too: a late answer (`submitCorrection`'s `answers`) has its own void, and can have an answer of
+ * its own. A follower is always queued behind what it follows, so one pass in queue order finds them all.
  */
 export function boundTo(all: readonly PendingEvent[], id: string): string[] {
-  return all.filter((e) => e.dropWith === id).map((e) => e.idempotencyKey);
+  const bound = new Set([id]);
+  for (const e of all) if (e.dropWith !== undefined && bound.has(e.dropWith)) bound.add(e.idempotencyKey);
+  bound.delete(id);
+  return [...bound];
 }
 
 export function dropHeld(store: QueueStore, id: string): Promise<boolean> {

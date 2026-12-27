@@ -8,8 +8,10 @@
 //
 // Past a period's nominal end the clock reads the time PASSED in added time —
 // `90+2:30` at 92:30 (ruling 109, owner, 2026-11-08: "A"). An event's minute
-// LABEL is a different thing (the minute being played, `90+3'` for the same
-// moment) and is not built here.
+// LABEL is a different thing: the minute being played, `90+3′` for the same
+// moment (`minutePlayed`). The pad's sentences, the stream overlay, the public
+// live score and the public timeline all say it (the last three through
+// `minuteOf`, `server/overlay/clock-sport.ts`).
 //
 // THE PERIOD TABLE MIRRORS THE ENGINE, because the engine does not export it:
 // `phaseLengths` and `clockPhases` in `@seazn/engine/sports/football` are
@@ -91,4 +93,44 @@ export function matchClock(at: GameTimeStamp, cfg: MatchTimeCfg): string {
   if (span === undefined) return formatClock(elapsed);
   if (elapsed <= span.length) return formatClock(span.start + elapsed);
   return `${Math.floor((span.start + span.length) / 60)}+${formatClock(elapsed - span.length)}`;
+}
+
+/**
+ * THE RULE for the minute an entry is said with, for every sport whose clock counts up: the minute being played, as a
+ * scoresheet and the capture app count it. 23:10 is the 24th minute. A period's last second is already its first added
+ * minute: at 45:00 the minute is 45 and `added` is 1. `start` is what was played before the period, in seconds.
+ */
+export function minutePlayed(period: { readonly start: number; readonly length: number }, seconds: number): { minute: number; added: number } {
+  const elapsed = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const end = Math.floor((period.start + period.length) / 60);
+  if (elapsed > period.length) return { minute: end, added: Math.floor((elapsed - period.length) / 60) + 1 };
+  const minute = Math.floor((period.start + elapsed) / 60) + 1;
+  return minute > end ? { minute: end, added: 1 } : { minute, added: 0 };
+}
+
+/** `minutePlayed` of a football entry, in figures: "24", "45+3". A period this cfg does not know counts its own minutes. */
+export function matchMinuteFigures(at: GameTimeStamp, cfg: MatchTimeCfg): string {
+  const span = periodTable(cfg).find((period) => period.label === at.period) ?? { start: 0, length: Number.POSITIVE_INFINITY };
+  const { minute, added } = minutePlayed(span, at.elapsed);
+  return added === 0 ? `${minute}` : `${minute}+${added}`;
+}
+
+/** The same with its mark, as the pad writes it: "24′", "45+3′". */
+export function matchMinute(at: GameTimeStamp, cfg: MatchTimeCfg): string {
+  return `${matchMinuteFigures(at, cfg)}′`;
+}
+
+/** The engine's own form for added minutes stops here (its MAX_ADDED_MINUTES, module-private). More is a clock nobody stopped. */
+const MOST_ADDED_MINUTES = 30;
+
+/**
+ * Whole minutes past the period's length: the added time of a period that ends at `at`. 45+2:10 is 2, though the minute being played is the third
+ * (`matchMinute`): the referee plays at least the time announced (Law 7). Undefined under 1, over 30, without a reading, or for a period this cfg
+ * does not know.
+ */
+export function addedMinutesAt(at: { period: string; elapsed: number } | undefined, cfg: MatchTimeCfg): number | undefined {
+  const span = at && periodTable(cfg).find((period) => period.label === at.period);
+  if (!span) return undefined;
+  const minutes = Math.floor((at.elapsed - span.length) / 60);
+  return minutes >= 1 && minutes <= MOST_ADDED_MINUTES ? minutes : undefined;
 }

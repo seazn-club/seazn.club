@@ -29,6 +29,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { foldMatch } from "@seazn/engine/core";
 import { defaultLineupPair, makeEnvelope } from "@seazn/engine/testkit";
 import { FixtureConsole } from "@/components/v2/fixture-console";
+import { hasPhoneBoard } from "@/components/v2/scorepad/v3/registry";
 import { messages } from "@/lib/messages";
 import type { EventIn, FixtureStreamMount, LiveState, SideInfo, SportInfo } from "@/components/v2/fixture-console";
 import { StreamSessionProvider } from "@/components/v2/stream-session-provider";
@@ -87,6 +88,15 @@ const EVENTS: EventIn[] = [
     device_link_id: null,
   },
 ];
+
+/** A sport without the phone pad. Football has it (2026-12-25), so there the Scoring card holds the way into the pad below 768, and the server's page
+ *  hides the wide parts by width (fixture-console-phone-pad.test.tsx). What fills the card at EVERY width is asked of this sport. */
+function noPhonePad(over: { status?: string } = {}) {
+  const generic = builtinModules.find((m) => m.key === "generic")!;
+  expect(hasPhoneBoard(generic.key), "premise: no phone pad").toBe(false);
+  const state = over.status === "scheduled" ? null : {};
+  return { ...over, other: { sport: { ...sport, key: generic.key }, state, events: EVENTS.slice(0, 1), moduleVersion: generic.version, resolvedConfig: generic.configSchema.parse({ resultMode: "score", allowDraws: true }) } };
+}
 
 type ConsoleOver = {
     status?: string;
@@ -529,9 +539,9 @@ describe("W2a: held bracket fixtures and organiser-only actions (finding 11, fin
     // exactly — "hidden", never the phone-only "max-md:hidden".
     const tokens = (html: string) => /<section class="([^"]*)" data-role="console-scoring"/.exec(html)?.[1]?.split(/\s+/) ?? null;
     const empties: [string, string][] = [
-      ["an official on a held fixture", consoleHtml({ ...HELD, canOrganise: false, deviceHandover: false })],
-      ["the organiser on a held fixture (the bar still offers its buttons)", consoleHtml(HELD)],
-      ["an official with a stream mount", consoleHtml({ ...HELD, canOrganise: false, deviceHandover: false, stream: PANEL_MOUNT })],
+      ["an official on a held fixture", consoleHtml({ ...HELD, ...noPhonePad(), canOrganise: false, deviceHandover: false })],
+      ["the organiser on a held fixture (the bar still offers its buttons)", consoleHtml({ ...HELD, ...noPhonePad() })],
+      ["an official with a stream mount", consoleHtml({ ...HELD, ...noPhonePad(), canOrganise: false, deviceHandover: false, stream: PANEL_MOUNT })],
     ];
     let checked = 0;
     for (const [name, html] of empties) {
@@ -541,8 +551,8 @@ describe("W2a: held bracket fixtures and organiser-only actions (finding 11, fin
       checked++;
     }
     const filled: [string, string][] = [
-      ["a live match (the pad)", consoleHtml({ canOrganise: false, deviceHandover: false })],
-      ["before kickoff (Start match)", consoleHtml({ status: "scheduled" })],
+      ["a live match (the pad)", consoleHtml({ ...noPhonePad(), canOrganise: false, deviceHandover: false })],
+      ["before kickoff (Start match)", consoleHtml(noPhonePad({ status: "scheduled" }))],
     ];
     for (const [name, html] of filled) {
       const t = tokens(html);
@@ -733,8 +743,8 @@ describe("phone composition — the match strip (spec §3.1)", () => {
   });
 
   it("an OPEN stream panel renders in the panel area, never inside the Scoring card — a started, pad-less card stays hidden at every width", () => {
-    // Decided football: the pad unmounts (no post-phase panel), so the Scoring card has nothing left in it…
-    const decided = { outcome: { kind: "win", winner: "e-home" } };
+    // A decided match whose pad has no post-phase panel: the pad unmounts, so the Scoring card has nothing left in it…
+    const decided = { ...noPhonePad(), outcome: { kind: "win", winner: "e-home" } };
     const scoringClass = (html: string) => /<section class="([^"]*)" data-role="console-scoring">/.exec(html)?.[1];
     expect(scoringClass(consoleHtml({ ...decided, stream: { mode: "stop-only" } }))).toBe("card p-5 max-md:order-1 max-md:p-3 hidden");
     // …and an open stream panel does not change that: it lives above the card, in its own.
@@ -806,7 +816,7 @@ describe("phone composition — the match strip (spec §3.1)", () => {
   // stay reachable at phone widths even though the Scoring <h2> inside it
   // keeps hiding there (the strip is the heading once started).
   it("keeps the Scoring header row (and Start match) reachable on phones before kickoff", () => {
-    const html = consoleHtml({ status: "scheduled" });
+    const html = consoleHtml(noPhonePad({ status: "scheduled" }));
     const row = /<div class="(mb-3 flex flex-wrap items-center justify-between gap-2[^"]*)">/.exec(html);
     expect(row, "the Scoring header row must render").not.toBeNull();
     expect(

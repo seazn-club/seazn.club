@@ -35,7 +35,7 @@ import { SPORT_TONE_CLASSES } from "../tokens";
 import type { Dict } from "@/lib/i18n-constants";
 import { t as realT } from "@/lib/i18n-runtime";
 import type { MessageKey } from "@/lib/messages";
-import { resolvePool } from "../context-strip";
+import { renderCandidateRow, resolvePool } from "../context-strip";
 import {
   GuidedSheet,
   keepHyphenatedWordsWhole,
@@ -720,6 +720,79 @@ describe("GuidedSheet rendering — G6 candidates supersede pool", () => {
       .map((b) => textOf(b))
       .filter((text) => text !== "pad.sheet.back" && text !== "pad.sheet.cancel");
     expect(shown.sort()).toEqual(["Arjun", "Kannan"]); // onfield pair — bench1 still excluded, same as pool-only always did
+  });
+});
+
+// --- A list for a thumb: shirt numbers, parts under headings, and a name that may not be picked --------------------
+
+describe("GuidedSheet: a person step's list", () => {
+  const names = { a: "Silva", b: "Hughes", c: "Silva", d: "Kaya" };
+  type PersonStep = Extract<GuidedSheetSpec["steps"][number], { kind: "person" }>;
+  function sheet(step: Partial<PersonStep>) {
+    const answers: string[] = [];
+    const island = renderIsland(GuidedSheet, {
+      spec: {
+        event: "x.card",
+        steps: [{ id: "who", kind: "person", title: K("pad.sheet.wicket.who.title"), pool: "onfield", side: "home", candidates: ["a", "b"], ...step }],
+        buildPayload: (given) => ({ who: given.who }),
+      },
+      views: candidatesViews,
+      personNames: names,
+      t,
+      onComplete: (event) => void answers.push(String((event.payload as { who: string }).who)),
+    });
+    const row = (id: string) => buttonsOf(island.tree()).find((b) => propsOf(b)["data-candidate-id"] === id)!;
+    /** Every name in the list, and every heading, from the top. */
+    const list = () =>
+      island.tree().flatMap((el) => (propsOf(el)["data-candidate-id"] !== undefined ? [textOf(el)] : propsOf(el)["data-role"] === "sheet-group" ? [`# ${textOf(el)}`] : []));
+    return { island, answers, row, list, html: () => renderToStaticMarkup(island.tree()[0]!) };
+  }
+  const asEverywhere = (ids: string[]) => renderToStaticMarkup(renderCandidateRow(ids, names, t, () => {}, "nobody"));
+
+  it("a shirt number stands before its name; without one the list is the one every picker draws, to the character", () => {
+    const numbered = sheet({ candidateMeta: { a: { lead: "9" } } });
+    expect(numbered.list()).toEqual(["9 Silva", "Hughes"]);
+    expect(sheet({}).html()).toContain(asEverywhere(["a", "b"]));
+  });
+
+  it("two parts: the heading is between them, everybody is there once, and a part with nobody is not", () => {
+    const parts = [{ ids: ["a", "b"] }, { heading: "Sent off", ids: [] }, { heading: "Bench", ids: ["d", "b"] }, { heading: "Staff", ids: ["d"] }];
+    const { island, list, row, answers } = sheet({ candidates: ["c"], groups: parts });
+    expect(list(), "and instead of `candidates`").toEqual(["Silva", "Hughes", "# Bench", "Kaya"]);
+    expect(island.tree().filter((el) => propsOf(el).role === "group").map((el) => propsOf(el)["aria-label"]), "a screen reader hears it with the names").toEqual(["Bench"]);
+    click(row("d"));
+    expect(answers).toEqual(["d"]);
+  });
+
+  it("one part without a heading is one list, and no part with anybody in it says so in the usual words", () => {
+    expect(sheet({ groups: [{ ids: ["a", "b"] }] }).html()).toContain(asEverywhere(["a", "b"]));
+    const empty = sheet({ groups: [{ ids: [] }, { heading: "Bench", ids: [] }] });
+    expect([empty.list(), empty.island.text().includes("scorepad.attribution.noRoster")]).toEqual([[], true]);
+  });
+
+  it("a blocked name stays where it was, cannot be picked and says why; one the list does not name comes last", () => {
+    const { row, list, answers } = sheet({ groups: [{ ids: ["a", "b"] }, { heading: "Bench", ids: ["d"] }], blockedCandidates: { a: "Sent off", c: "Already substituted off" } });
+    expect(list()).toEqual(["Silva Sent off", "Hughes", "# Bench", "Kaya", "Silva Already substituted off"]);
+    for (const id of ["a", "c"]) expect([propsOf(row(id)).disabled, propsOf(row(id)).onClick], id).toEqual([true, undefined]);
+    click(row("b"));
+    expect(answers).toEqual(["b"]);
+  });
+
+  it("two players of one name are two rows, told apart by their numbers, and two rows without numbers too", () => {
+    const two = { candidates: ["a", "c"] };
+    expect(sheet({ ...two, candidateMeta: { a: { lead: "9" }, c: { lead: "14" } } }).list()).toEqual(["9 Silva", "14 Silva"]);
+    const bare = sheet(two);
+    expect(bare.list()).toEqual(["Silva", "Silva"]);
+    click(bare.row("c"));
+    expect(bare.answers).toEqual(["c"]);
+  });
+
+  it("a step that may be answered with nobody keeps that button, under all the parts", () => {
+    const { island, answers } = sheet({ optional: true, groups: [{ ids: ["a"] }, { heading: "Bench", ids: ["d"] }] });
+    const buttons = buttonsOf(island.tree()).map((b) => propsOf(b)["data-candidate-id"] ?? propsOf(b)["data-role"]);
+    expect(buttons.slice(0, 3)).toEqual(["a", "d", "v3-person-none"]);
+    click(buttonsOf(island.tree()).find((b) => propsOf(b)["data-role"] === "v3-person-none")!);
+    expect(answers).toEqual([""]);
   });
 });
 

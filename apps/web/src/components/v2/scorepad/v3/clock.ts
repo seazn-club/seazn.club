@@ -96,10 +96,12 @@
 //     the last goal happened. A clock event is different in kind: its reading
 //     is PROJECTED FORWARD to now from the moment it was recorded, so
 //     following it never moves a running clock backwards in time, and goals,
-//     cards and subs never move it at all. Properties 1 and 2 bend only as far
-//     as the ruling asks: the clock is still started and paused by a scorer's
-//     tap, just not necessarily THIS scorer's. An unshared skin (hockey and the
-//     rest) is untouched — `reconcileClock` follows nothing for it.
+//     cards and subs never move it at all. When that event is taken back and
+//     its period has no other, the clock is as it was before it: not told
+//     (`followsNothing`). Properties 1 and 2 bend only as far as the ruling
+//     asks: the clock is still started and paused by a scorer's tap, just not
+//     necessarily THIS scorer's. An unshared skin is untouched —
+//     `reconcileClock` follows nothing for it.
 //
 // TWO OBLIGATIONS THIS FILE CANNOT DISCHARGE, recorded because nothing else
 // records them (R6 review, gaps 9 and 10):
@@ -152,11 +154,12 @@ export interface PadClockSpec {
    */
   readonly period: string;
   /**
-   * Seconds already elapsed in THAT period according to the fold — i.e.
-   * `state.asOf.elapsed` when the fold's own stamp names this period, and 0
-   * (or omitted) otherwise. The skin applies its own staleness guard because
-   * only the skin knows its state's shape; `readClock`/`stampOf` in
-   * `skins/football.tsx` are that guard, already written.
+   * Seconds already elapsed in THAT period according to the match: the newest
+   * time any standing entry has in it, omitted when none has one. Also the
+   * FLOOR of every stamp and correction, so it must be the time the engine
+   * refuses an earlier one by (`NON_MONOTONIC_TIME`), and `state.asOf` is not
+   * that: a `core.lineup.*` entry counts for the refusal and does not move it
+   * (`newestStamp` in `skins/football.tsx`).
    */
   readonly seed?: number;
   /**
@@ -524,6 +527,11 @@ export function gameTimeOf(at: unknown): GameTimeStamp | null {
   return { period, elapsed: sanitiseSeconds(elapsed) };
 }
 
+/** Whether an entry has a time. Only then can the server refuse it for coming after an entry with a later one (`NON_MONOTONIC_TIME`). */
+export function hasTime(payload: unknown): boolean {
+  return gameTimeOf((payload as { at?: unknown } | null | undefined)?.at) !== null;
+}
+
 /**
  * PROPERTY 7. The held clock, re-seated from `anchor` when the anchor is NEW
  * and names the held clock's period; otherwise `prev`, BY REFERENCE.
@@ -582,9 +590,24 @@ function offsetMoved(prev: PadClock, anchor: ClockAnchor, offsetMs: number | nul
 }
 
 /**
+ * Whether the entry this clock follows was taken back, or refused, with nothing left in its period to follow instead: a Start by mistake in the
+ * break, or the first one of the match.
+ *
+ * An entry on its way from the queue into the ledger is never taken for gone, though it changes its id there: its row in the ledger is written in
+ * the same step that removes the queued one, or before it, so there is always an anchor of this period. A Start or Pause of this pad follows the
+ * entry before it (`anchorKey`) until its own is there, and that one stands.
+ */
+function followsNothing(clock: PadClock, anchor: ClockAnchor | null): boolean {
+  return clock.anchorKey !== undefined && anchor?.period !== clock.period;
+}
+
+/**
  * The host's one call: `reseatClock`, then — for a SHARED spec only —
  * `followAnchor`. An unshared spec is exactly `reseatClock`, so property 3
- * holds for every sport but football.
+ * holds for every clock that is a pad's own.
+ *
+ * A clock that followed an entry which is gone starts again from the match, as one that was never told the time (property 6). Left as it was it
+ * ran on through the break, on every screen, and the next entry fixed that time.
  */
 export function reconcileClock(
   prev: PadClock | null,
@@ -593,7 +616,8 @@ export function reconcileClock(
   offsetMs: number | null,
 ): PadClock | null {
   const seated = reseatClock(prev, spec);
-  return spec?.shared ? followAnchor(seated, anchor, offsetMs) : seated;
+  if (seated === null || spec?.shared !== true) return seated;
+  return followAnchor(followsNothing(seated, anchor) ? initClock(spec.period, spec.seed) : seated, anchor, offsetMs);
 }
 
 /** The `at` for an event dispatched at `nowMs`, or `undefined` when this pad
@@ -611,6 +635,16 @@ export function stampOf(clock: PadClock | null, nowMs: number, floor?: GameTimeS
   const elapsed = elapsedOf(clock, nowMs);
   const least = floor !== undefined && floor.period === clock.period ? sanitiseSeconds(floor.elapsed) : 0;
   return { period: clock.period, elapsed: Math.max(elapsed, least) };
+}
+
+/**
+ * A stamp taken some seconds ago, for an entry sent now: the server refuses one below the newest time of any standing entry, and one of a period
+ * that is over. So it is raised to `spec.seed`, which is the skin's word for that time, and undefined once the period is another one or play has
+ * stopped.
+ */
+export function stampStillGood(at: GameTimeStamp | undefined, spec: Pick<PadClockSpec, "period" | "seed"> | null): GameTimeStamp | undefined {
+  if (at === undefined || spec === null || spec.period !== at.period) return undefined;
+  return { period: at.period, elapsed: Math.max(at.elapsed, sanitiseSeconds(spec.seed ?? 0)) };
 }
 
 /** M:SS within the period. Minutes are NOT capped at 60 and not zero-padded:

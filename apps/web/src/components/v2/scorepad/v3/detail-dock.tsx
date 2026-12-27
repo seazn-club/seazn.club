@@ -225,8 +225,8 @@ export function dockController(spec: DockSpec | null, heldId: string, store: Doc
  * already tiles the 2-up grid cleanly with nothing left over.
  *
  * `generic.tsx`'s `DOCK_AMOUNTS` ([2, 3, 5] — three flag chips, one run,
- * odd) is the one skin that reaches this today; football's goal dock
- * (`ownGoal`/`penalty`, always exactly two) never does. Derived from the
+ * odd) reaches this, and so does football's goal dock once an own goal is
+ * said (`penalty` is offered with `ownGoal` only until then). Derived from the
  * chip list itself, not a per-skin flag, so a skin that changes its own
  * flag-chip count is covered automatically.
  */
@@ -391,6 +391,9 @@ export interface DetailDockProps {
    *  skin-authored i18n keys, not literal MessageKeys), same reasoning as
    *  tile-grid.tsx's own `t` prop. */
   t: (key: string, vars?: Record<string, string | number>) => string;
+  /** Asked first, in every press of an answer; `busy`, the one before it is still being written. False: this press answers nothing. Absent, every
+   *  press counts that is not `busy`. */
+  claimAnswer?: (busy: boolean) => boolean;
   /** Test-only clock override. Defaults to `Date.now`. */
   now?: () => number;
 }
@@ -455,7 +458,7 @@ export function revealDock(node: { scrollIntoView?: (options: ScrollIntoViewOpti
   return true;
 }
 
-export function DetailDock({ spec, heldId, store, heldUntil, t, now = Date.now }: DetailDockProps) {
+export function DetailDock({ spec, heldId, store, heldUntil, t, claimAnswer = (busy) => !busy, now = Date.now }: DetailDockProps) {
   // Render-phase state reset (React's own sanctioned "adjust state during
   // render" recipe — https://react.dev/reference/react/useState#storing-
   // information-from-previous-renders — TWO useState calls, deliberately
@@ -487,7 +490,13 @@ export function DetailDock({ spec, heldId, store, heldUntil, t, now = Date.now }
   // inside a single hold window.
   if (controller !== null && spec !== null) controller.setSpec(spec);
 
-  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const [answers, bump] = useReducer((n: number) => n + 1, 0);
+  // One answer at a time. The chips on the screen ask about the entry as it was when they were drawn, so until an answer is written and they are
+  // drawn again a second one would go on an entry it was not meant for: a Power play after Own goal gave the goal to the other side.
+  const answeringRef = useRef(false);
+  useEffect(() => {
+    answeringRef.current = false;
+  }, [answers]);
   const mountedRef = useRef(true);
   const rootRef = useRef<HTMLDivElement | null>(null);
   useEffect(
@@ -534,7 +543,10 @@ export function DetailDock({ spec, heldId, store, heldUntil, t, now = Date.now }
   if (controller === null) return null;
 
   const handleTap = (chipId: string) => {
-    void controller.tapChip(chipId).then(() => {
+    // The claim hears of every press: it is also what tells the scorer that one was dropped.
+    if (!claimAnswer(answeringRef.current)) return;
+    answeringRef.current = true;
+    void controller.tapChip(chipId).finally(() => {
       if (mountedRef.current) bump();
     });
   };

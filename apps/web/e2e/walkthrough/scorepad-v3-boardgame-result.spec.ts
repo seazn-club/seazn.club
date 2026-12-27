@@ -34,6 +34,7 @@
 // browser; DEMO_HOLD=<ms> keeps the window open at the end.
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "../helpers";
+import { runClockPastGuard } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -207,16 +208,13 @@ test("R7/A2 — boardgame: a half tap commits the result immediately, and a Meth
   ).toHaveCount(0);
   await shot(page, "committed-immediately");
   await expectPageClockStopped(page, stoppedAt);
+  await expectPageClockStopped(page, stoppedAt + (await runClockPastGuard(page))); // a new dock takes no press until its guard has gone
 
   // ---- A METHOD CHIP ENRICHES THE HELD ROW, never posts a second event ----
-  // `DockChip.mutate` writes straight to the durable IndexedDB queue store
-  // (`makeDockStore`/`mutateHeld`, detail-dock.tsx) — a DIFFERENT surface
-  // from the React `pendingEnvelopes` snapshot the ribbon renders from
-  // (use-pad-pipeline.ts), which is captured once at enqueue time and only
-  // replaced once the event actually round-trips. So the chip's own
-  // pressed/selected state — not the ribbon line — is the live evidence a
-  // tap registered; the ribbon (and the server) only pick up "Checkmate"
-  // once this flushes, checked below against the real ledger.
+  // `DockChip.mutate` changes the queue's entry and the row the ribbon reads
+  // together (`changeHeld`, use-pad-pipeline.ts), so both name "Checkmate" at
+  // once. The server only has it once this flushes, checked below against the
+  // real ledger.
   const checkmateChip = dock(page).getByRole("button", { name: "Checkmate", exact: true });
   await beat(page);
   await checkmateChip.click();
@@ -310,6 +308,7 @@ test("R7/A2 — boardgame: the Draw / no result tile opens the DRAWN method set,
   await expect(awayBig).toHaveText("½");
   await shot(page, "drawn-half-point");
   await expectPageClockStopped(page, stoppedAt);
+  await expectPageClockStopped(page, stoppedAt + (await runClockPastGuard(page))); // a new dock takes no press until its guard has gone
 
   // Flush now — no more UI assertions past this point.
   await dock(page).getByRole("button", { name: "Send now", exact: true }).click();

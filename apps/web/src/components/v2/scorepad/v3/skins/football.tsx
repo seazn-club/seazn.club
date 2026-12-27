@@ -35,7 +35,7 @@
 // real folded states against the record and the fold).
 //
 // STILL MIRRORED, and pinned against the fold where they are driven:
-// second-yellow eligibility (`cardCandidates`, football.ts `applyCard`), the
+// second-yellow eligibility (`cardPool`, football.ts `applyCard`), the
 // count of ordinary substitutions (`subPolicy`, football's `liftSide`). The two
 // caps themselves are the engine's, in force in the current phase (engine
 // 7.0.0's extra-time allowance, `subCapsOf` in ./football-subs.ts). The "decided"
@@ -64,16 +64,19 @@ import type { FidelityBand } from "@seazn/engine/sport";
 // cricket's or tennis's own directories. Mirrors the cricket skin's
 // `import { eligibleBowlers, nextBattingSide, reviewsRemaining } from
 // "@seazn/engine/sports/cricket"`.
-import type { SquadState } from "@seazn/engine/core";
-import { footballNextKicker, shootoutTally, type ShootoutKick } from "@seazn/engine/sports/football";
+import { compareGameTime, type SquadState } from "@seazn/engine/core";
+import { football as footballModule, footballNextKicker, shootoutTally, type ShootoutKick } from "@seazn/engine/sports/football";
 import type { MessageKey } from "@/lib/messages";
 import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import type { SportTone } from "../sport-theme";
-import type { PadClockSpec } from "../clock";
-import { matchClock } from "./football-match-time";
+import { gameTimeOf, stampStillGood, type GameTimeStamp, type PadClockSpec } from "../clock";
+import { addedMinutesAt, clockPeriodsOf, matchClock, matchMinute } from "./football-match-time";
+import { footballFollowUp, footballPhoneBoard, pickedToTake } from "./football-phone";
 import { subCapsOf, subStampOf } from "./football-subs";
 import { matchTimeCfgOf } from "./football-match-time-cfg";
+import { ownGoalPayload } from "./own-goal";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
+import { numberedName } from "../shirt-numbers";
 import {
   MORE_SHEET_KEY,
   type ActivityDetailContext,
@@ -142,7 +145,7 @@ export const CARD_TONES: Readonly<Record<CardColor, readonly SportTone[]>> = {
 
 /** Whether the ball is in play in this phase: `footballPadRules.playPhases`, the set the fold's goal / sub / penalty / sin-bin / shot
  *  / clock guards judge against (a card is NOT gated on it, which is why the card tiles are not). */
-function inPlay(phase: string): boolean {
+export function inPlay(phase: string): boolean {
   return footballPadRules.playPhases.includes(phase);
 }
 
@@ -159,6 +162,7 @@ interface FootballSquadShape {
   bench?: string[];
   offUsed?: string[];
   sentOff?: string[];
+  sinBin?: { person?: string; expiresAt?: GameTimeShape }[];
   subWindows?: GameTimeShape[];
   /** Per exemption key (`{concussion: 1}`) — football's own mirror of
    *  `SideSquad.exemptUsed` (football.ts:527), written by the kernel's
@@ -168,13 +172,15 @@ interface FootballSquadShape {
   exemptUsed?: Readonly<Record<string, number>>;
 }
 
-interface FootballStateShape {
+export interface FootballStateShape {
   phase?: string;
   entrants?: { home?: string; away?: string };
   goals?: { home?: number; away?: number };
   cards?: { side?: string; person?: string; color?: string }[];
   squads?: { home?: FootballSquadShape; away?: FootballSquadShape };
   asOf?: GameTimeShape;
+  /** One for each period that was played, the last one too when it was broken off. */
+  periods?: { phase: string }[];
   /** R3.5 — `football.ts`'s own `State.shootout`. `kicks` typed as the SHARED
    *  `ShootoutKick[]` (not a hand-mirrored `{side;scored}[]`), so this file
    *  can never drift from what `footballNextKicker`/`shootoutTally` themselves
@@ -198,7 +204,7 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-function asState(state: unknown): FootballStateShape {
+export function asState(state: unknown): FootballStateShape {
   return asRecord(state) as FootballStateShape;
 }
 
@@ -210,12 +216,12 @@ function asCfg(cfg: unknown): FootballCfgShape {
  *  documented starting value (`init` always sets it), so an unfolded state
  *  reads as pre-kickoff rather than as a live match — v2's own `readPhase`
  *  (skins/football-skin.tsx:96) takes the identical position. */
-function readPhase(state: unknown): string {
+export function readPhase(state: unknown): string {
   const phase = asState(state).phase;
   return typeof phase === "string" && phase.length > 0 ? phase : "pre";
 }
 
-function squadOf(state: FootballStateShape, side: Side): Required<Pick<FootballSquadShape, "onPitch" | "bench" | "offUsed" | "sentOff">> & { subWindows: GameTimeShape[]; exemptUsed: Readonly<Record<string, number>> } {
+export function squadOf(state: FootballStateShape, side: Side): Required<Pick<FootballSquadShape, "onPitch" | "bench" | "offUsed" | "sentOff">> & { subWindows: GameTimeShape[]; exemptUsed: Readonly<Record<string, number>> } {
   const squad = state.squads?.[side] ?? {};
   return {
     onPitch: squad.onPitch ?? [],
@@ -232,17 +238,18 @@ function squadOf(state: FootballStateShape, side: Side): Required<Pick<FootballS
  *  mounted before any state exists — which the server refuses anyway, rather
  *  than this file fabricating a plausible id. Same reader v2 ships
  *  (`readEntrantId`, football-skin.tsx:133). */
-function entrantOf(state: FootballStateShape, side: Side): string {
+export function entrantOf(state: FootballStateShape, side: Side): string {
   const id = state.entrants?.[side];
   return typeof id === "string" && id.length > 0 ? id : side;
 }
 
-const SIDE_LABEL: Record<Side, MessageKey> = {
+export const SIDE_LABEL: Record<Side, MessageKey> = {
   home: "scorepad.attribution.home",
   away: "scorepad.attribution.away",
 };
 
-const SIDES: readonly Side[] = ["home", "away"];
+export const SIDES: readonly Side[] = ["home", "away"];
+const otherSide = (side: Side): Side => (side === "home" ? "away" : "home");
 
 /**
  * The fold's `asOf` in MATCH time (S2-5 ruling 108, `matchClock`), only when
@@ -250,7 +257,7 @@ const SIDES: readonly Side[] = ["home", "away"];
  *
  * The guard mirrors football's own (unexported) `footballPosition`: a stamp
  * left over from a phase the match has since left must never read as "now".
- * `currentAsOf` below makes the same decision for the floor of a substitution's stamp.
+ * The floor of an entry's stamp is another reading: `newestStamp` below.
  *
  * With `clock()` on the skin, Pause/Start/Correct publish `football.clock`
  * and seed `asOf`; the strip still prefers the fold's reading when present.
@@ -265,8 +272,36 @@ export function readClock(state: unknown, phase: string, cfg: unknown): string |
 }
 
 /**
+ * The newest time any standing entry has, read as the engine reads it: it refuses an entry before that one (`NON_MONOTONIC_TIME`; its
+ * core/events.ts, guarantee 6). `state.asOf` alone is not it: a time on a `core.*` entry, "Injured, no sub" for one, counts for that
+ * refusal and does not move `asOf`. `late`: it is in a period the match is not in yet, because a whistle was taken back and an entry
+ * after it was not. The engine then takes no time in this period at all.
+ *
+ * Not the engine's `resolveVoids`: that throws on a void whose entry this pad has not received yet, and this runs while the pad draws.
+ */
+function newestStamp(view: PadHostView): { at: GameTimeShape | undefined; late: boolean } {
+  const state = asState(view.state);
+  const phase = readPhase(state);
+  const order = [...(footballModule.playPhases?.(matchTimeCfgOf(view.cfg)) ?? [])];
+  // A period this cfg does not have (it was changed since) comes after the others, as in the engine.
+  if (!order.includes(phase)) order.push(phase);
+  const events = view.foldedEvents ?? view.events;
+  const takenBack = new Set(events.map(({ voids }) => voids));
+  const standing = events.filter(({ id }) => !takenBack.has(id)).map(({ payload }) => (payload as { at?: unknown } | null | undefined)?.at);
+  let newest: GameTimeShape | undefined;
+  for (const at of [state.asOf, ...standing].map(gameTimeOf)) {
+    if (at === null) continue;
+    if (!order.includes(at.period)) order.push(at.period);
+    if (newest === undefined || compareGameTime(at, newest, order) > 0) newest = at;
+  }
+  return newest?.period === phase ? { at: newest, late: false } : { at: undefined, late: newest !== undefined && order.indexOf(newest.period) > order.indexOf(phase) };
+}
+
+/**
  * Declares `PadClockBar` for regulation / ET play phases — same contract as
- * period-shared `buildClock`. Absent in pre / post / SHOOTOUT.
+ * period-shared `buildClock`. Absent in pre / post / SHOOTOUT, and while an
+ * entry of a later period stands (`newestStamp`), so an entry is recorded
+ * without a time and not refused for the one it has.
  *
  * `shared` makes it the match's clock rather than this pad's (S2-5 ruling
  * 107): it follows the newest `football.clock` event from any screen.
@@ -278,36 +313,13 @@ export function buildFootballClock(view: PadHostView): PadClockSpec | null {
   const state = asState(view.state);
   const phase = readPhase(state);
   if (!inPlay(phase)) return null;
-  const asOf = state.asOf;
-  const fresh =
-    asOf !== undefined &&
-    asOf.period === phase &&
-    typeof asOf.elapsed === "number" &&
-    Number.isFinite(asOf.elapsed) &&
-    asOf.elapsed >= 0;
+  const { at: newest, late } = newestStamp(view);
+  if (late) return null;
   const timeCfg = matchTimeCfgOf(view.cfg);
   const display = (elapsed: number) => matchClock({ period: phase, elapsed }, timeCfg);
   // `shared` (S2-5 ruling 107): every screen scoring this match follows the
   // ledger's newest `football.clock` event (clock.ts property 7).
-  return fresh ? { period: phase, seed: asOf.elapsed, shared: true, display } : { period: phase, shared: true, display };
-}
-
-/**
- * The fold's `asOf` when it names the CURRENT phase, or `undefined`: the floor a substitution's own reading is raised to
- * (`subStampOf`, ./football-subs.ts), as the host floors a goal or a card (S2-5 ruling 107).
- *
- * The staleness guard is R3-2's and stays: an `asOf` left over from a phase the match has since left is no floor. What R3-2
- * no longer decides is the stamp itself. It stamped a substitution with this `asOf`, the time of the last thing anybody
- * RECORDED, and the phone's replay of the 2022 World Cup final showed what that costs: a 64' substitution read 55', and the
- * window counts went wrong in both directions. The controller's
- * ruling 154 replaces it (owner approval 2026-11-11): a sub joins the stoppage of the substitution before it for 120 s,
- * else takes the live clock's reading, else is unstamped. `buildSwap` reads it from `subStampOf`.
- */
-function currentAsOf(state: FootballStateShape): GameTimeShape | undefined {
-  const asOf = state.asOf;
-  if (!asOf || asOf.period !== readPhase(state)) return undefined;
-  if (typeof asOf.elapsed !== "number" || !Number.isFinite(asOf.elapsed) || asOf.elapsed < 0) return undefined;
-  return { period: asOf.period, elapsed: asOf.elapsed };
+  return newest === undefined ? { period: phase, shared: true, display } : { period: phase, seed: newest.elapsed, shared: true, display };
 }
 
 /**
@@ -399,7 +411,7 @@ export function phaseLabel(phase: string, cfg: unknown, t: TFn): string {
 // one enum value has one label across both lanes and every sport.
 // ---------------------------------------------------------------------------
 
-function vocabKey(field: string, value: string): MessageKey | null {
+export function vocabKey(field: string, value: string): MessageKey | null {
   for (const map of ENUM_VOCAB[field] ?? []) {
     const key = map[value];
     if (key) return key;
@@ -410,7 +422,7 @@ function vocabKey(field: string, value: string): MessageKey | null {
 /** The localised label for an enum value, or the raw token when the shared
  *  vocabulary has none. Never a humanised guess: an unmapped token is a
  *  missing-copy finding, and printing it verbatim is what makes it visible. */
-function vocabText(field: string, value: unknown, t: TFn): string | undefined {
+export function vocabText(field: string, value: unknown, t: TFn): string | undefined {
   if (typeof value !== "string" || value.length === 0) return undefined;
   const key = vocabKey(field, value);
   return key ? t(key) : value;
@@ -536,17 +548,13 @@ export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
   //     nothing — `done` and `SHOOTOUT` — where the item printed the SECOND
   //     HALF's minutes beside a "Shoot-out"/"Match over" label. Mis-attributed,
   //     not merely rare.
-  //   - No v3 football surface can record added time anyway: `football.period`
-  //     is dedicated (a tile and a sheet), so the generic More form carrying
-  //     `padSpec`'s own `addedMinutes` field is never offered for it, and
-  //     `periodSheet.buildPayload` sends `{ phase }` alone.
+  //   - The pad has no added time before the whistle: `periodSheet` reads it off
+  //     the clock as the marker is sent, and nobody is asked for it.
   //
   // The information is NOT lost, which is why removal beats attribution: the
   // minutes ride the period event's own ribbon/activity line through
   // `footballDetail` ("Half time · +3"), where they are attached to the whistle
-  // that set them and cannot go stale. `scorepad.skin.football.header.added`
-  // stays in the four dictionaries for the wave that gives the pad a way to
-  // record added time (R6/R8) — see `_INDEX.md`.
+  // that set them and cannot go stale.
 
   // R3.5/Task D — the shoot-out tally rides the SAME halves as the
   // regulation score. Before this the board showed `1` and `1` while the
@@ -639,7 +647,7 @@ export function kickSheetKey(side: Side): string {
  * The other skins' band gates (badminton, carrom, tennis, volleyball) cite this as "football's own `EVENT_BAND` doc": that constant now
  * lives in the engine (`FOOTBALL_FIDELITY`), and this is the doc they mean.
  */
-function withinBand(eventType: string, band: FidelityBand): boolean {
+export function withinBand(eventType: string, band: FidelityBand): boolean {
   const declared = footballPadRules.eventBands[eventType];
   return declared === undefined || declared <= band;
 }
@@ -827,46 +835,46 @@ export function refusedEventTypes(view: PadHostView): string[] {
 // `options[].label` here is an i18n KEY the chassis resolves itself.
 // ---------------------------------------------------------------------------
 
+export interface CardPool {
+  readonly pitch: string[];
+  readonly bench: string[];
+  readonly sinBin: string[];
+  readonly noLineup: boolean;
+}
+
 /**
- * Who on `side` may receive a card of `colour` RIGHT NOW — `applyCard`'s own
- * two person rules (football.ts:1113-1122) applied to the LIST rather than
- * caught afterwards: a yellow to someone already on one must be recorded as
- * `second_yellow`, and a `second_yellow` without a prior yellow is refused
- * outright. Already-sent-off players are out entirely.
+ * Who on `side` can get this card RIGHT NOW: the pitch, then the bench, then the sin bin. `applyCard`'s own person rules applied to the
+ * LIST rather than caught afterwards. A yellow for somebody already on one must be a `second_yellow`, a `second_yellow` needs a yellow
+ * before it, and nobody who was sent off gets another card.
  *
- * ONE implementation, read by the dock's person chips AND by the card sheet's
- * colour step. It has to be one, because they were the two halves of a real
- * defect: `applyCard` applies the prior-yellow rules ONLY when `person` is
- * given, so a person-less second yellow COMMITS — and the dock then filtered
- * its chips down to prior-yellow holders and produced NONE. An unattributable
- * card and an empty dock, from a colour the sheet offered unconditionally.
+ * ONE implementation, read by the dock's names AND by the card sheet's colour step. They were the two halves of a real defect:
+ * `applyCard` applies the yellow rules ONLY when `person` is given, so a second yellow with nobody named was recorded, and the dock
+ * that opened after it had no names to offer.
  *
- * NARROWER THAN `applyCard` ON PURPOSE, and this is the deliberate part: the
- * fold would also accept a card for a benched, already-substituted, sin-binned
- * or non-playing squad member, while this list is `onPitch` only. That is the
- * DOCK's pre-existing scope (its chips have always been the on-pitch eleven),
- * and the sheet now agrees with the dock rather than with a wider set it has
- * no way to offer. Widening both is a real improvement and a separate one.
+ * `noLineup`: the team gave no line-up, so there is nobody to name and a card needs no name. It is not the same as a team with nobody
+ * left, whose card would be nobody's.
+ *
+ * NARROWER THAN `applyCard`, which would also take a card for a player taken off and for a team official.
  */
-function cardCandidates(state: FootballStateShape, side: Side, colour: unknown): string[] {
+export function cardPool(state: FootballStateShape, side: Side, colour: CardColor): CardPool {
   const squad = squadOf(state, side);
-  const sentOff = new Set(squad.sentOff);
-  const priorYellow = new Set(
-    (state.cards ?? [])
-      .filter((card) => card.color === "yellow" && typeof card.person === "string")
-      .map((card) => card.person as string),
-  );
-  return squad.onPitch
-    .filter((id) => !sentOff.has(id))
-    .filter((id) =>
-      colour === "yellow" ? !priorYellow.has(id) : colour === "second_yellow" ? priorYellow.has(id) : true,
-    );
+  const onYellow = new Set((state.cards ?? []).filter((card) => card.color === "yellow").map((card) => card.person));
+  const allowed = (id: string): boolean =>
+    !squad.sentOff.includes(id) && (colour === "red" || onYellow.has(id) === (colour === "second_yellow"));
+  // A sin bin can be recorded without a name.
+  const inBin = (state.squads?.[side]?.sinBin ?? []).flatMap((entry) => entry.person ?? []);
+  return {
+    pitch: squad.onPitch.filter(allowed),
+    bench: squad.bench.filter(allowed),
+    sinBin: inBin.filter(allowed),
+    noLineup: [squad.onPitch, squad.bench, squad.offUsed, squad.sentOff, inBin].every((list) => list.length === 0),
+  };
 }
 
 /**
  * The card sheet for one side. `Which card?` then `Offence?`, the second gated
  * at band ≥2 (R3-1); the PERSON is not asked here at all — the dock offers the
- * on-pitch chips after the card commits, which is what keeps one field to one
+ * names after the card commits, which is what keeps one field to one
  * entry point.
  *
  * The colour step is B3's: it was six TILES until the rendered board showed
@@ -891,32 +899,25 @@ function cardSheet(view: PadHostView, side: Side, t: TFn): GuidedSheetSpec {
   const state = asState(view.state);
   const by = entrantOf(state, side);
   const asksOffence = view.band >= 2;
-  // R3 review round: a card with nobody to carry it cannot be attributed to
-  // anyone, and the dock that opens after it commits would render zero chips.
-  // BLOCKED with its reason, never dropped — the colour list is three long and
-  // a scorer notices when it is two.
+  // R3 review round: a colour nobody can get is BLOCKED with its reason, never dropped: the list is three long and a scorer notices when
+  // it is two. Each colour has its OWN people (`cardPool`), so each runs out for its own reason. Red's are everybody there is, so it is
+  // read first: with nobody at all, "everyone is already booked" would be a false sentence.
   //
-  // Round 2 widened this from `second_yellow` alone. Each colour has its OWN
-  // candidate set (`cardCandidates`), so each empties for its own reason: a
-  // second yellow needs somebody already booked, a first yellow needs somebody
-  // NOT yet booked, and a red needs only an unsent player on the pitch. Every
-  // side booked to a man is the reachable one — guarding one arm of a
-  // three-way split left the same defect open in the other two.
-  // `red` IS the eligibility universe — on the pitch and not sent off, with no
-  // caution condition either way — so the other two are subsets of it. Reading
-  // it first is what keeps the reason honest: with an empty pitch all three
-  // sets are empty, and "everyone is already booked" would be a false sentence
-  // about a side that has nobody to book.
-  const eligible = cardCandidates(state, side, "red");
+  // A team that gave no line-up has nobody to name, and its cards are recorded without a name. Nobody is on a yellow there.
+  const people = (colour: CardColor): number => {
+    const { pitch, bench, sinBin } = cardPool(state, side, colour);
+    return pitch.length + bench.length + sinBin.length;
+  };
+  const { noLineup } = cardPool(state, side, "red");
+  const nobodyLeft = !noLineup && people("red") === 0;
   const blockedColours: Record<string, string> = {};
-  for (const colour of footballPadRules.cardColors) {
-    if (cardCandidates(state, side, colour).length > 0) continue;
-    blockedColours[colour] =
-      eligible.length === 0
-        ? t("pad.football.context.card.blocked.nobodyOnPitch")
-        : colour === "yellow"
-          ? t("pad.football.context.card.blocked.allBooked")
-          : t("pad.football.context.card.blocked.noPriorYellow");
+  for (const colour of footballPadRules.cardColors as readonly CardColor[]) {
+    if (people(colour) > 0 || (noLineup && colour !== "second_yellow")) continue;
+    blockedColours[colour] = nobodyLeft
+      ? t("pad.football.context.card.blocked.nobodyOnPitch")
+      : colour === "yellow"
+        ? t("pad.football.context.card.blocked.allBooked")
+        : t("pad.football.context.card.blocked.noPriorYellow");
   }
   const steps: GuidedSheetStep[] = [
     {
@@ -955,6 +956,16 @@ function cardSheet(view: PadHostView, side: Side, t: TFn): GuidedSheetSpec {
 }
 
 /**
+ * What the end of the running period carries when it is whistled at `at`: that time, raised to the newest entry's as every stamp is, or none once
+ * the period is over; and the added minutes at that same time.
+ */
+function endOfPeriod(view: PadHostView, at: GameTimeStamp | undefined): { at?: GameTimeStamp; addedMinutes?: number } {
+  const end = stampStillGood(at, buildFootballClock(view));
+  const addedMinutes = addedMinutesAt(end, matchTimeCfgOf(view.cfg));
+  return { ...(end === undefined ? {} : { at: end }), ...(addedMinutes === undefined ? {} : { addedMinutes }) };
+}
+
+/**
  * Which break this whistle closes. `FootballPeriod` carries no `by` — a
  * whistle belongs to neither side — so this sheet has exactly one step.
  *
@@ -975,6 +986,9 @@ function cardSheet(view: PadHostView, side: Side, t: TFn): GuidedSheetSpec {
  *
  * `blocked` is a METHOD taking `answers` (types.ts) and this one ignores them:
  * the verdict depends on the fold, not on anything asked earlier in the sheet.
+ *
+ * The added minutes go with the marker, in one entry, read off the clock and never asked for. The time goes with them, from that same reading:
+ * the pad's own stamp is the moment of the send, which can be one second and so one minute later. It leaves an `at` that is there alone.
  */
 function periodSheet(view: PadHostView, t: TFn): GuidedSheetSpec {
   const phase = readPhase(asState(view.state));
@@ -999,15 +1013,39 @@ function periodSheet(view: PadHostView, t: TFn): GuidedSheetSpec {
           ),
       },
     ],
-    buildPayload: (answers) => ({ phase: answers.marker }),
+    buildPayload: (answers) => ({ phase: answers.marker, ...endOfPeriod(view, view.clockAt) }),
   };
 }
 
-/** Which side was awarded it, then what happened. `outcome` is REQUIRED on
- *  `FootballPenalty` (it is what keeps the branch structurally distinct inside
- *  the event union), so unlike the card's offence it can never be skipped —
- *  and "scored" is deliberately absent: a converted penalty is a
- *  `football.goal {penalty: true}`, not this event. */
+/**
+ * The phone's confirm for `marker`, the one legal marker its end key names: the break, the time, the score and the added minutes, then *Confirm*.
+ * `at` is the clock when the key was pressed. The entry carries that time and not the one of the confirm.
+ */
+export function periodEndSheet(view: PadHostView, t: TFn, marker: string, at: GameTimeStamp | undefined): GuidedSheetSpec {
+  const { goals } = asState(view.state);
+  const end = endOfPeriod(view, at);
+  return {
+    event: "football.period",
+    steps: [
+      {
+        id: "end",
+        kind: "confirm",
+        title: "pad.football.action.periodEnd",
+        summary: () =>
+          join([
+            vocabText("phase", marker, t),
+            end.at && matchClock(end.at, matchTimeCfgOf(view.cfg)),
+            `${goals?.home ?? 0}–${goals?.away ?? 0}`,
+            end.addedMinutes === undefined
+              ? undefined
+              : t(end.addedMinutes === 1 ? "pad.football.sheet.period.added.one" : "pad.football.sheet.period.added.other", { count: end.addedMinutes }),
+          ]) ?? "",
+      },
+    ],
+    buildPayload: () => ({ phase: marker, ...end }),
+  };
+}
+
 /**
  * The two-outcome sheet a kick tile opens (R3.5/Task J). A SHEET, not a
  * direct-emit tile like Goal: a mis-tap here decides a knockout match, so
@@ -1042,17 +1080,49 @@ function kickSheet(view: PadHostView, side: Side): GuidedSheetSpec {
   };
 }
 
-function penaltySheet(view: PadHostView): GuidedSheetSpec {
+/**
+ * A penalty that was not scored: which team was awarded it, who took it, the goalkeeper who faced it, then what happened. With `by` the
+ * team is known and is not asked.
+ *
+ * `outcome` is REQUIRED on `FootballPenalty`, so it can never be skipped, and "scored" is deliberately absent: a converted penalty is a
+ * `football.goal {penalty: true}`, not this event. The two people are not required. Each can be *Don't know*, and is asked for only where
+ * the engine would take somebody: from the pitch of the team that takes it, and from the pitch of the team that defends.
+ */
+export function penaltySheet(view: PadHostView, t: TFn, by?: Side): GuidedSheetSpec {
   const state = asState(view.state);
+  // A person step belongs to one team, so before the team is known there is one for each, and only the right one is asked.
+  const ask = (role: "taker" | "goalkeeper", title: MessageKey): GuidedSheetStep[] =>
+    (by === undefined ? SIDES : [by]).flatMap((awarded): GuidedSheetStep[] => {
+      const side = role === "taker" ? awarded : otherSide(awarded);
+      const candidates = squadOf(state, side).onPitch;
+      if (candidates.length === 0) return [];
+      return [
+        {
+          id: `${role}-${awarded}`,
+          kind: "person",
+          title,
+          pool: "onfield",
+          side,
+          candidates,
+          candidateMeta: footballCandidateMeta(view.squads, side, t),
+          optional: true,
+          noneLabel: "pad.phone.ask.dontKnow",
+          ...(by === undefined ? { when: (answers) => answers.by === entrantOf(state, awarded) } : {}),
+        },
+      ];
+    });
+  const team: GuidedSheetStep = {
+    id: "by",
+    kind: "choice",
+    title: "pad.football.sheet.penalty.by.title",
+    options: SIDES.map((side) => ({ id: entrantOf(state, side), label: SIDE_LABEL[side] })),
+  };
   return {
     event: "football.penalty",
     steps: [
-      {
-        id: "by",
-        kind: "choice",
-        title: "pad.football.sheet.penalty.by.title",
-        options: SIDES.map((side) => ({ id: entrantOf(state, side), label: SIDE_LABEL[side] })),
-      },
+      ...(by === undefined ? [team] : []),
+      ...ask("taker", "pad.phone.ask.whoTookIt"),
+      ...ask("goalkeeper", "pad.phone.ask.goalkeeper"),
       {
         id: "outcome",
         kind: "choice",
@@ -1060,14 +1130,23 @@ function penaltySheet(view: PadHostView): GuidedSheetSpec {
         options: footballPadRules.penaltyOutcomes.map((outcome) => ({ id: outcome, label: vocabKey("outcome", outcome) ?? outcome })),
       },
     ],
-    buildPayload: (answers) => ({ by: answers.by, outcome: answers.outcome }),
+    buildPayload: (answers) => {
+      const awarded = by ?? sideOfEntrant(state, answers.by);
+      const { [`taker-${awarded}`]: taker, [`goalkeeper-${awarded}`]: goalkeeper } = answers;
+      return {
+        by: by === undefined ? answers.by : entrantOf(state, by),
+        ...(taker ? { taker } : {}),
+        ...(goalkeeper ? { goalkeeper } : {}),
+        outcome: answers.outcome,
+      };
+    },
   };
 }
 
 export function buildSheets(view: PadHostView, t: TFn): Record<string, GuidedSheetSpec> {
   const sheets: Record<string, GuidedSheetSpec> = {
     period: periodSheet(view, t),
-    penalty: penaltySheet(view),
+    penalty: penaltySheet(view, t),
   };
   for (const side of SIDES) sheets[cardSheetKey(side)] = cardSheet(view, side, t);
   // R3.5/Task J — ALWAYS declared, same convention period/penalty/card take
@@ -1253,7 +1332,7 @@ function onCandidates(state: FootballStateShape, cfg: FootballCfgShape, side: Si
  * substituted (`candidates`), and a table built for only one would silently
  * decorate one step and not the other.
  */
-function footballCandidateMeta(squads: SquadState, side: Side, t: TFn): Readonly<Record<string, CandidateMeta>> {
+export function footballCandidateMeta(squads: SquadState, side: Side, t: TFn): Readonly<Record<string, CandidateMeta>> {
   const meta: Record<string, CandidateMeta> = {};
   for (const member of squads[side].members) {
     const lead = member.squadNumber !== undefined ? String(member.squadNumber) : member.positionKey;
@@ -1293,8 +1372,9 @@ export function buildSwap(view: PadHostView, t: TFn): SwapSlot[] {
   // legal-but-refused, which is a returned slot with `policyOk: false`).
   if (!inPlay(readPhase(state))) return [];
 
-  // Ruling 154: one stamp for both sides, the one `buildEvent` sends and `subPolicy` judges the window cap by.
-  const stamp = subStampOf(view.events, readPhase(state), view.clockAt, currentAsOf(state));
+  // Ruling 154: one stamp for both sides, the one `buildEvent` sends and `subPolicy` judges the window cap by. It is the live clock's, raised
+  // to the newest time in this period as the host raises a goal's (S2-5 ruling 107), and never that time itself: a 64' substitution read 55'.
+  const stamp = subStampOf(view.events, readPhase(state), view.clockAt, newestStamp(view).at);
   return SIDES.map((side) => {
     const by = entrantOf(state, side);
     const policy = subPolicy(state, cfg, side, stamp, t);
@@ -1340,7 +1420,7 @@ export function buildSwap(view: PadHostView, t: TFn): SwapSlot[] {
 }
 
 // ---------------------------------------------------------------------------
-// dock() — the held tap's own enrichment window (~6s). `payload` is the THIRD
+// dock() — the held tap's own enrichment window (10 s). `payload` is the THIRD
 // argument the chassis forwards (the held tap's own payload, captured at hold
 // time): a goal's `by` is what narrows the scorer chips to the side that
 // actually scored, and a card's `color` is what narrows its person chips.
@@ -1355,7 +1435,7 @@ function personChip(id: string, field: string, personId: string, labelText: stri
   return { id, label: "pad.football.dock.person", labelText, mutate: (payload) => ({ ...payload, [field]: personId }) };
 }
 
-function nameOf(view: PadHostView, personId: string, t: TFn): string {
+export function nameOf(view: PadHostView, personId: string, t: TFn): string {
   return view.personNames[personId] ?? t("eventCopy.unknownPerson");
 }
 
@@ -1374,19 +1454,33 @@ export function buildDock(
   const side = sideOfEntrant(state, payload?.by);
 
   if (eventType === "football.goal") {
-    const chips: DockChip[] = [
-      // `ownGoal` and `penalty` are booleans on the SAME payload, so they are
-      // dock toggles rather than tiles of their own — six goal tiles for four
-      // flag combinations is exactly the fan-out §2.5 caps.
-      { id: "ownGoal", label: "pad.football.dock.ownGoal", kind: "flag", mutate: (p) => ({ ...p, ownGoal: true }) },
-      { id: "penalty", label: "pad.football.dock.penalty", kind: "flag", mutate: (p) => ({ ...p, penalty: true }) },
-    ];
+    const ownGoal = payload?.ownGoal === true;
+    const chips: DockChip[] = [];
+    // `ownGoal` and `penalty` are booleans on the SAME payload, so they are
+    // dock toggles rather than tiles of their own — six goal tiles for four
+    // flag combinations is exactly the fan-out §2.5 caps.
+    //
+    // An own goal also turns `by` (./own-goal.ts): the team tapped keeps the goal, and the players asked for below become
+    // the other team's. That needs a side to turn, so an entry whose side is not known is not offered it. And an own goal
+    // is no penalty: one said first is dropped, and not offered again.
+    if (side !== null) {
+      const sides = { home: entrantOf(state, "home"), away: entrantOf(state, "away") };
+      chips.push({
+        id: "ownGoal",
+        label: "pad.football.dock.ownGoal",
+        kind: "flag",
+        mutate: (p) => ownGoalPayload(p, sides, { ownGoal: true }, ["scorer", "assist", "penalty"]),
+      });
+    }
+    if (!ownGoal) {
+      chips.push({ id: "penalty", label: "pad.football.dock.penalty", kind: "flag", mutate: (p) => ({ ...p, penalty: true }) });
+    }
     // Attribution is the band-2 timeline, and both fields are skippable: the
     // dock closes on its own and the goal is already recorded.
     //
     // ONE QUESTION AT A TIME (owner ruling, review round 3). This offered every
     // scorer chip AND every assist chip together: at 11-a-side that is 24 chips
-    // in a panel with a ~6s soft-commit window, and `mutateHeld` does not extend
+    // in a panel with a 10 s soft-commit window, and `mutateHeld` does not extend
     // `heldUntil` (queue.ts) — so the window is a hard budget for the whole
     // interaction. Two questions on screen at once made the scorer read all 24
     // to answer the first one.
@@ -1399,9 +1493,8 @@ export function buildDock(
     // to scan is roughly half as long.
     if (side !== null && view.band >= 2) {
       const scorer = typeof payload?.scorer === "string" ? payload.scorer : undefined;
-      const ownGoal = payload?.ownGoal === true;
       if (scorer === undefined) {
-        // ON PITCH only, for the SCORING side — `applyGoal` refuses a scorer who
+        // ON PITCH only, for the side of `by` — `applyGoal` refuses a scorer who
         // is not on the pitch of `by`, own goals included (football.ts:1074).
         for (const id of squadOf(state, side).onPitch) {
           chips.push(personChip(`scorer:${id}`, "scorer", id, nameOf(view, id, t)));
@@ -1429,9 +1522,9 @@ export function buildDock(
     // step: an assist step with no one but the scorer on the pitch is a roster that exists, not one that is missing.
     const noScorersToPick =
       side !== null && view.band >= 2 && typeof payload?.scorer !== "string" && squadOf(state, side).onPitch.length === 0;
-    return noScorersToPick
-      ? { title: goalTitle, chips, emptyNote: t("scorepad.attribution.noRoster") }
-      : { title: goalTitle, chips };
+    if (noScorersToPick) return { title: goalTitle, chips, emptyNote: t("scorepad.attribution.noRoster") };
+    // A penalty has no assist (the phone does not ask for one), so with its scorer it is complete.
+    return { title: goalTitle, chips, optional: payload?.penalty === true && typeof payload.scorer === "string" };
   }
 
   // R3 review round — THE PENALTY'S OFFENCE, restored to the v3 pad.
@@ -1451,23 +1544,33 @@ export function buildDock(
   // enrichment of an event that has ALREADY committed (`ownGoal`/`penalty` on
   // a goal, the scorer, the card's person), it closes on its own, and skipping
   // it costs nothing. Band >=2 exactly like the card's `reason` step.
+  //
+  // So the offence is not what a penalty lacks. Its taker or goalkeeper is, where that team has anybody the sheet could offer.
   if (eventType === "football.penalty") {
     if (view.band < 2) return null;
+    const named = (role: "taker" | "goalkeeper", of: Side | null) => typeof payload?.[role] === "string" || (of !== null && squadOf(state, of).onPitch.length === 0);
     const chips = footballPadRules.penaltyOffences.map((offence) => ({
       id: `offence:${offence}`,
       label: vocabKey("offence", offence) ?? offence,
       mutate: (p: Record<string, unknown>) => ({ ...p, offence }),
     }));
-    return { title: t("pad.football.dock.penalty.title"), chips };
+    return { title: t("pad.football.dock.penalty.title"), chips, optional: named("taker", side) && named("goalkeeper", side === null ? null : otherSide(side)) };
   }
 
   if (eventType === "football.card") {
     if (side === null) return null;
-    // `cardCandidates` is the SAME list the card sheet blocks its colour step
+    // One question at a time, as a goal's: who, then what for. The wide pad's sheet asks the offence first, so there only who is left. A card named on
+    // the phone can lack the offence.
+    if (typeof payload?.person === "string" && payload.reason === undefined && view.band >= 2) {
+      const chips = footballPadRules.cardReasons.map((reason): DockChip => ({ id: `reason:${reason}`, label: vocabKey("reason", reason) ?? reason, mutate: (p) => ({ ...p, reason }) }));
+      return { title: t("pad.football.sheet.card.reason.title"), chips };
+    }
+    // `cardPool` is the SAME list the card sheet blocks its colour step
     // against — see its doc for why one implementation rather than two.
-    const chips = cardCandidates(state, side, payload?.color).map((id) =>
-      personChip(`person:${id}`, "person", id, nameOf(view, id, t)),
-    );
+    const { pitch, bench, sinBin } = cardPool(state, side, payload?.color as CardColor);
+    const group = (people: string[], where?: MessageKey) =>
+      people.map((id) => personChip(`person:${id}`, "person", id, where === undefined ? nameOf(view, id, t) : `${nameOf(view, id, t)} · ${t(where)}`));
+    const chips = [...group(pitch), ...group(bench, "pad.phone.bench"), ...group(sinBin, "pad.football.panel.sinbin")];
     if (chips.length === 0) return null;
     return { title: t("pad.football.dock.card.title"), chips };
   }
@@ -1480,9 +1583,9 @@ export function buildDock(
   // attribution stays reachable" true rather than a claim this task quietly
   // broke. Band-gated like the penalty's own offence chips (`view.band < 2`
   // returns `null`, no empty panel) — `by` needs no chip of its own here,
-  // the TILE already fixed the side.
+  // the TILE already fixed the side. The phone asks for the taker before the kick: with him nothing is left to ask, so the kick goes at once.
   if (eventType === "football.shootout.kick") {
-    if (side === null || view.band < 2) return null;
+    if (side === null || view.band < 2 || pickedToTake(view, state, payload?.person)) return null;
     const chips = squadOf(state, side).onPitch.map((id) => personChip(`person:${id}`, "person", id, nameOf(view, id, t)));
     if (chips.length === 0) return null;
     return { title: t("pad.football.dock.shootoutKick.title"), chips };
@@ -1511,32 +1614,47 @@ function join(parts: (string | undefined)[]): string | undefined {
   return kept.length > 0 ? kept.join(" · ") : undefined;
 }
 
+/** The minute an entry is said with. None without a time, or with one in a period this match's rules do not play. */
+function minuteOf(ctx: ActivityDetailContext): string | undefined {
+  const at = gameTimeOf(ctx.payload.at);
+  if (at === null) return undefined;
+  const cfg = matchTimeCfgOf(ctx.cfg);
+  return clockPeriodsOf(cfg).includes(at.period) ? matchMinute(at, cfg) : undefined;
+}
+
+/** The words after "Goal recorded", "Card shown" and the rest, in the last line and in the list of entries: the team, what it was,
+ *  the player with the shirt number, then the minute. With nobody named the minute follows what stands last. A side that cannot be
+ *  resolved is left out, never a raw id. */
 export function footballDetail(ctx: ActivityDetailContext): string | undefined {
-  const { t, eventType, payload, personNames } = ctx;
+  const { t, eventType, payload, personNames, shirtNumbers } = ctx;
   const state = asState(ctx.state);
+  const by = sideOfEntrant(state, payload.by);
+  const team = (side: Side | null): string | undefined => (side === null ? undefined : t(SIDE_LABEL[side]));
   const named = (id: unknown): string | undefined =>
-    typeof id === "string" && id.length > 0 ? (personNames?.[id] ?? t("eventCopy.unknownPerson")) : undefined;
+    typeof id === "string" && id.length > 0 ? numberedName(personNames?.[id] ?? t("eventCopy.unknownPerson"), id, shirtNumbers) : undefined;
+  const timed = (...parts: (string | undefined)[]): string | undefined => {
+    const words = [join(parts), minuteOf(ctx)].filter((part) => part !== undefined);
+    return words.length > 0 ? words.join(" ") : undefined;
+  };
 
   switch (eventType) {
     case "football.goal": {
       // P2 #195: the side the goal counts for comes first ("Goal recorded — Red Lions · …"); an own goal counts for the
       // other side (the engine credits `opponent(by)`). Unresolvable: no side, never a raw id (as the shoot-out kick).
-      const struck = sideOfEntrant(state, payload.by);
-      const scoredFor = struck === null ? null : payload.ownGoal === true ? (struck === "home" ? "away" : "home") : struck;
+      const scoredFor = by === null ? null : payload.ownGoal === true ? otherSide(by) : by;
       return join([
-        scoredFor === null ? undefined : t(SIDE_LABEL[scoredFor]),
-        named(payload.scorer),
+        timed(team(scoredFor), named(payload.scorer)),
         payload.assist === undefined ? undefined : t("pad.football.ribbon.goal.assist", { name: named(payload.assist) ?? "" }),
         payload.ownGoal === true ? t("pad.football.ribbon.goal.ownGoal") : undefined,
         payload.penalty === true ? t("pad.football.ribbon.goal.penalty") : undefined,
       ]);
     }
     case "football.card":
-      return join([vocabText("color", payload.color, t), named(payload.person)]);
+      return timed(team(by), vocabText("color", payload.color, t), named(payload.person));
     case "football.sub": {
       const off = named(payload.off);
       const on = named(payload.on);
-      return off === undefined || on === undefined ? undefined : t("pad.football.ribbon.sub.pair", { on, off });
+      return off === undefined || on === undefined ? undefined : timed(t("pad.football.ribbon.sub.pair", { on, off }));
     }
     case "football.period":
       return join([
@@ -1544,34 +1662,20 @@ export function footballDetail(ctx: ActivityDetailContext): string | undefined {
         typeof payload.addedMinutes === "number" && payload.addedMinutes > 0 ? `+${payload.addedMinutes}` : undefined,
       ]);
     case "football.penalty":
-      return join([vocabText("outcome", payload.outcome, t), named(payload.taker)]);
     case "football.shot":
-      return join([vocabText("outcome", payload.outcome, t), named(payload.taker)]);
+      return timed(team(by), vocabText("outcome", payload.outcome, t), named(payload.taker));
     case "football.shootout.kick": {
-      // R3.5/Task E — the SIDE first. For every other football event the
-      // side is inferable because the score moves; for a shoot-out kick it
-      // is the entire content of the event, and this is the panel a scorer
-      // VOIDS from, so a mis-tap was being corrected blind. The review's
-      // original "the log cannot say which side kicked" framing was WRONG
-      // (`_INDEX.md`): the read-only audit table already names it — only
-      // this, the SCORER's Activity panel, did not.
-      //
-      // `sideOfEntrant` already maps an entrant id to `Side` and returns
-      // `null` when it cannot — reused rather than a second resolver.
-      // `null` drops the segment through `join`, never a raw entrant id: an
-      // unresolvable side is a real state (a foreign entrant on a replayed
-      // ledger), and a UUID in a scorer's activity feed is the defect S13
-      // already had to fix once.
-      const kickSide = sideOfEntrant(state, payload.by);
+      // The team is the whole content of a kick, and this is the list a scorer voids from (R3.5/Task E). No minute: the kicks
+      // are not played on the clock.
       return join([
-        kickSide === null ? undefined : t(SIDE_LABEL[kickSide]),
+        team(by),
         t(payload.scored === true ? "outcome.scored" : "outcome.missed"),
         named(payload.person),
       ]);
     }
     case "football.sinbin.start":
     case "football.sinbin.end":
-      return join([named(payload.person)]);
+      return timed(team(by), named(payload.person));
     default:
       return undefined;
   }
@@ -1608,6 +1712,10 @@ export function footballSkinV3(t: TFn): SkinDefV3<PadHostView> {
     activityDetail: footballDetail,
     // 2026-09-13 — mounts PadClockBar; Pause/Start/Correct publish football.clock.
     clock: buildFootballClock,
+    phoneBoard: (view) => footballPhoneBoard(view, t),
+    phoneFollowUp: (eventType, view, payload) => footballFollowUp(eventType, view, payload, t),
+    // The phone's picks in the shoot-out: each says for which kick it is. Also over its end, so an Undo of the last kick gives back who took it.
+    contextOverridesSurvive: (prev, next) => [prev, next].every((state) => (asState(state).shootout ?? null) !== null),
     // No `context`/`contextSelect` — see this file's header.
   };
 }

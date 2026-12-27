@@ -38,7 +38,7 @@
 // header). The React shell is covered by e2e in a later task; this file's
 // own suite proves every DECISION, not the DOM.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { EventEnvelope, FoldedOutcomeFacts, LineupPair, PendingEndingSanction, SanctionEndingDecl, SquadState } from "@seazn/engine/core";
+import { summaryOf, type EventEnvelope, type FoldedOutcomeFacts, type LineupPair, type PendingEndingSanction, type SanctionEndingDecl, type SquadState } from "@seazn/engine/core";
 import { foldedFactsOf } from "@/lib/folded-facts";
 import {
   CORE_EVENT_SCHEMAS,
@@ -57,13 +57,13 @@ import { FIXTURE_PLAYERS_CHANGED, refusedEntry } from "@/lib/players-changed";
 import { useReloadMatch, useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { useLocalStorageItem, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
-import { deepEqual } from "../pipeline";
+import { foldClientFacts } from "../module-client";
 import { isDoublePress, refusalText } from "../refusal-copy";
 import { terminalRefusalOf, type PadAuthMode, type PadTransport } from "../transport";
 import type { OwnIdentity, PendingEvent } from "../types";
 import { usePadPipeline } from "../use-pad-pipeline";
 import type { RejectionInfo, UsePadPipelineResult } from "../use-pad-pipeline";
-import { HOLD_MS } from "../queue";
+import { HOLD_MS, releaseHeld } from "../queue";
 import { buildPadView, summaryHeadline, type PadActionView, type PadViewCtx } from "../view-model";
 // R3/football: the STRUCTURAL `SquadState` check the legacy lane already
 // carries — see `squadStateOf` below for why a field-name check is not
@@ -71,6 +71,7 @@ import { buildPadView, summaryHeadline, type PadActionView, type PadViewCtx } fr
 // exactly where the legacy and v3 lanes would start to disagree about which
 // squad a football pad is reading.
 import { isSquadState } from "../attribution-picker";
+import { byShirt, shirtNumbersOf } from "./shirt-numbers";
 import { createSkinDispatch } from "./skin-dispatch";
 import { ActionFormList } from "./action-form";
 import { Scorebug } from "./scorebug";
@@ -91,10 +92,12 @@ import {
   adjustClock,
   elapsedOf,
   formatClock,
+  hasTime,
   latestClockAnchor,
   reconcileClock,
   stampOf,
   stampPayload,
+  stampStillGood,
   toggleClock,
   type GameTimeStamp,
   type PadClock,
@@ -111,9 +114,13 @@ import {
 import { MORE_SHEET_KEY, type ContextStripSpec, type DockChip, type DockSpec, type GuidedSheetSpec, type PadHostView, type PadPhase, type ScorebugSpec, type SkinDefV3, type StripItem, type SwapSlot, type TapEvent, type TileSpec } from "./types";
 import { usePadEvents } from "./pad-events";
 import { sportThemeAttr, sportThemeStyle } from "./sport-theme";
-import { ownEntriesKey, useOwnEntries } from "./phone/own-entries";
+import { lateAnswerTarget } from "./phone/follow-up";
+import { othersHaveWritten, ownEntriesKey, useOwnEntries } from "./phone/own-entries";
 import { PhonePad } from "./phone/phone-pad";
 import type { PhoneHostProps } from "./phone/phone-shell";
+import { coveredBy } from "./phone/place-keys";
+import { FreshPanel } from "./phone/tap-guard";
+import type { PhoneAnswer, PhoneFollowUp } from "./phone/types";
 import { phoneUndoTarget } from "./phone/undo-target";
 import { usePhonePad } from "./phone/use-phone-pad";
 import { isOrganiserOnlyEvent, ORGANISER_ONLY } from "@/lib/organiser-only-events";
@@ -693,11 +700,12 @@ export type SheetResolution = { kind: "guided"; spec: GuidedSheetSpec } | { kind
  * spec kept in state therefore went on saying so after the period changed under it (a held entry landing, another device's write), and
  * had to be cancelled and opened again. Kept as a reference, the spec is rebuilt from the fixture as it is on every render
  * (`openSheetSpec`).
- *  - `guided`: a tile's `{ sheet: key }`, resolved against the skin's `sheets(view)`;
+ *  - `guided`: a tile's `{ sheet: key }`, resolved against the skin's `sheets(view)`, or on a phone against its board's own. `at`: the clock when the
+ *    key was pressed, for those (`PhoneBoardSpec.sheets`);
  *  - `more`: an entry of the More list the skin answers with its own sheet (`SkinDefV3.moreSheet`), by its event type;
  *  - `action`: the More list itself.
  */
-export type OpenSheetRef = { kind: "guided"; key: string } | { kind: "more"; eventType: string } | { kind: "action" };
+export type OpenSheetRef = { kind: "guided"; key: string; at?: GameTimeStamp } | { kind: "more"; eventType: string } | { kind: "action" };
 
 /** The guided spec an open sheet reads NOW, or null when it is the More list (no spec) or its sheet no longer resolves (the caller closes it). */
 export function openSheetSpec(
@@ -1283,6 +1291,7 @@ export function adaptSwapSlot(
       // here is dead on the production path while both ends' unit tests stay
       // green — the defect this comment block was written for.
       candidateMeta: slot.candidateMeta,
+      blockedCandidates: slot.blockedCandidates,
       // W2e Task 32 (M12b): same hand-copy, same reason -- a dropped `offOnly` leaves a retirement asking who comes ON.
       offOnly: slot.offOnly,
     },
@@ -1654,11 +1663,12 @@ export function takeBackAction<T>(questionOpen: boolean, undoTarget: T | null): 
  * Football's own `ownGoal`/`penalty` are documented as skippable MODIFIERS
  * ("the dock closes on its own and the goal is already recorded") — an
  * ordinary goal that is neither is not "less than the scorer did", it is
- * the scorer correctly reporting an ordinary goal. Every dock chip shipped
- * to date sets its own field unconditionally (never a toggle), so
- * re-applying one to the settled payload and finding NO CHANGE is exactly
- * "this chip's own answer is already in the payload" — no chip needs to
- * declare an "already selected" flag of its own for this to work.
+ * the scorer correctly reporting an ordinary goal. A chip asks for something
+ * only while it would fill in a field the payload lacks (`fillsGap`): a list is
+ * made from the match as it is now, and the player an entry has booked or sent
+ * off is no longer in it, so "one of the chips is the answer" cannot be asked
+ * of the list. A dock whose answers only add to a complete entry says so
+ * itself (`DockSpec.optional`).
  */
 /**
  * R7/task D — does the chassis render its `data-role="v3-headline"` bar?
@@ -1683,6 +1693,12 @@ export function shouldRenderHeadline(
   return !(skin.ownsHeadline?.(view) ?? false);
 }
 
+/** Whether this chip would fill in something the entry lacks, and not only put one answer in the place of another. */
+function fillsGap(chip: DockChip, payload: Record<string, unknown>): boolean {
+  const filled = chip.mutate(payload);
+  return Object.keys(filled).some((field) => payload[field] === undefined && filled[field] !== undefined);
+}
+
 export function isPartialDockAnswer(
   skin: SkinDefV3,
   eventType: string,
@@ -1690,7 +1706,7 @@ export function isPartialDockAnswer(
   view: PadHostView,
 ): boolean {
   const spec = skin.dock(eventType, view, payload);
-  if (spec === null) return false;
+  if (spec === null || spec.optional === true) return false;
   // W2d T18 fix round 1 (I1, m1). A dock that still REQUIRES an answer this stored payload lacks is a row recorded
   // BEFORE the requirement existed — an untyped hockey goal from before the deploy. It is not partial: the rule that
   // reads the answer already reads its absence (B3: an untyped goal is a field goal), and every live write carries it.
@@ -1699,7 +1715,7 @@ export function isPartialDockAnswer(
   if (spec.requires !== undefined && payload[spec.requires] === undefined) return false;
   const attribution = spec.chips.filter((chip) => chip.kind !== "flag");
   if (attribution.length === 0) return false;
-  return attribution.every((chip) => !deepEqual(chip.mutate(payload), payload));
+  return attribution.every((chip) => fillsGap(chip, payload));
 }
 
 /** R8/#675 — the two events an amendment IS. See `amendPlan` below. */
@@ -2150,10 +2166,27 @@ interface HeldTap {
   id: string;
   until: number;
   eventType: string;
-  /** R2b/task 4: the tap's own payload, captured at hold time — what
+  /** The tap's own payload, captured at hold time. Never changed. */
+  tapped: unknown;
+  /** R2b/task 4: the same payload with every answer given since — what
    *  `resolveDockSpec` forwards to `skin.dock()`'s optional 3rd argument
    *  (see that function's own doc, above). */
   payload: unknown;
+  /** It is an answer that came after the hold, and stands for the entry it answers: taking it back takes that one back too. */
+  late?: true;
+}
+
+/** The entry the phone pad's question is open about (`SkinDefV3.phoneFollowUp`). Not a `HeldTap`: the question outlives the hold. */
+interface Asking {
+  id: string;
+  eventType: string;
+  /** What it asks, given the answers so far and the match (`askedView`). The skin's `phoneFollowUp`, until a skip leads elsewhere. */
+  ask: (payload: Record<string, unknown>, view: PadHostView) => PhoneFollowUp | null;
+  /** As in `HeldTap`. */
+  tapped: Record<string, unknown>;
+  payload: Record<string, unknown>;
+  /** An answer is on its way into the entry, and this is the question as it was answered. */
+  writing: PhoneFollowUp | null;
 }
 
 /** W2d T18 — a tap whose dock asks a REQUIRED question (`softCommitPlan` → "choose"): nothing is queued while this is
@@ -2301,12 +2334,19 @@ export function PadHostV3(props: PadHostV3Props) {
 
   const [phase, setPhase] = useState<PadPhase>("live");
   const [held, setHeld] = useState<HeldTap | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  /** The entry last taken back with a void of its own. */
+  const undoneRef = useRef<string | null>(null);
   const [choosing, setChoosing] = useState<PendingChoice | null>(null);
   // R3 chassis sub-wave (defect 2): the id of the OPEN swap slot, or null.
   // Was a bare `swapOpen` boolean, which could only ever mean "the swap sheet
   // is showing" — with one sheet per skin there was nothing else to say.
   const [openSwapId, setOpenSwapId] = useState<string | null>(null);
   const [openSheet, setOpenSheet] = useState<OpenSheetRef | null>(null);
+  const [unanswered, setUnanswered] = useState<string | null>(null);
+  /** Counts the questions the open sheet has moved on by: every step of it is under the same name. */
+  const [steps, setSteps] = useState(0);
+  const nextStep = useCallback(() => setSteps((count) => count + 1), []);
 
   // G5's own precedence rule (contextOverridesStale, above): a pending
   // context-strip pick lives only until the fold itself advances. Render-
@@ -2421,10 +2461,22 @@ export function PadHostV3(props: PadHostV3Props) {
   // a skin's sheet closes over live view state and a memo would let it go
   // stale the moment the match moves.
   const sheets = padSkin.sheets?.(view);
+  const phone = padSkin.phoneBoard === undefined ? undefined : props.phone;
+  const phoneMode = usePhonePad();
+  /** The phone pad is on the screen. The question about an entry is only there (a wider pad has the dock), and so are its board's own sheets. */
+  const phoneAsks = phone?.open === true && phoneMode === "phone";
+  const phoneSpec = useMemo(() => (phoneAsks ? (padSkin.phoneBoard?.(view, t) ?? null) : null), [phoneAsks, padSkin, view, t]);
+  // Beside `sheets`, never in it: `dedicatedEventTypes` below takes what a skin's sheet records out of More, on the desktop too.
+  const openedAt = openSheet?.kind === "guided" ? openSheet.at : undefined;
+  const phoneSheets = useMemo(() => phoneSpec?.sheets?.(stampStillGood(openedAt, props.skin.clock?.(view) ?? null)), [phoneSpec, openedAt, props.skin, view]);
   // G4 #192: the open sheet's spec, read from THIS render's view (see `OpenSheetRef`). A sheet that no longer resolves - its key gone from the skin,
   // or a More entry the skin stopped answering - closes in the same render rather than showing the spec it had.
-  const openSpec = openSheetSpec(openSheet, sheets, (eventType) => props.skin.moreSheet?.(eventType, view) ?? null);
-  if (openSheet !== null && openSheet.kind !== "action" && openSpec === null) setOpenSheet(null);
+  const openSpec = openSheetSpec(openSheet, phoneSheets === undefined ? sheets : { ...sheets, ...phoneSheets }, (eventType) => props.skin.moreSheet?.(eventType, view) ?? null);
+  //
+  // While the scorer is out of the phone pad its board has no sheets, and that closes none: a question waits for its answer. More is a list to read,
+  // and is closed on the way out, as the match details and the activity are (`PhonePad`).
+  const padLeft = phone?.open === false && phoneMode === "phone";
+  if (openSheet !== null && (padLeft ? openSheet.kind === "action" : openSheet.kind !== "action" && openSpec === null)) setOpenSheet(null);
   // Kept here, beside `openSpec`, not down by its effect: a method call on a value derived from `sheets` AFTER the `useMemo`s that list `sheets`
   // reads as a mutation of it, and React Compiler then refuses to preserve those memos (react-hooks/preserve-manual-memoization).
   const sanctionSheetOpen = openSpec !== null && openSpec.event.endsWith(".sanction");
@@ -2509,7 +2561,7 @@ export function PadHostV3(props: PadHostV3Props) {
     if (adjusting && !correctionSurvives(clock, nextClock, sharedClock)) setAdjusting(false);
   }
   // S2-5 ruling 107 — the lowest `at` a SHARED clock may stamp or publish in
-  // its own period: the fold's `asOf`, which is `clockSpec.seed` (the same
+  // its own period: the newest time in it, `clockSpec.seed` (the same
   // source `adjustClockNow` uses for its floor). Split into primitives so the
   // floor's identity moves only when its value does, not on every render.
   const floorPeriod = clockSpec?.period;
@@ -2600,7 +2652,7 @@ export function PadHostV3(props: PadHostV3Props) {
           setHeld(null);
           void pipeline.retryDrain();
         });
-        if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
+        if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, tapped: payload, payload });
         return result;
       } finally {
         taken(); // also when it could not be stored: a tap left waiting there would hide every later one of its type
@@ -2608,18 +2660,69 @@ export function PadHostV3(props: PadHostV3Props) {
     },
     [pipeline, padEvents],
   );
-  // R55 — `heldSubmit` for a Correct: the same hold, the same release, the same dock over the held replacement.
+  // R55 — `heldSubmit` for a Correct: the same hold, the same release, the same dock over the held replacement. `answered`: the entry was
+  // tapped, and this is an answer to the question about it.
   const heldCorrection = useCallback(
-    async (type: string, payload: unknown, replaces: string) => {
-      const result = await pipeline.submitCorrection(type, payload, replaces, HOLD_MS, () => {
+    async (type: string, payload: unknown, replaces: string, answered?: { tapped: unknown }) => {
+      const release = () => {
         setHeld(null);
         void pipeline.retryDrain();
-      });
-      if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
+      };
+      const result = await pipeline.submitCorrection(type, payload, replaces, HOLD_MS, release, { answers: answered !== undefined });
+      if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, tapped: payload, payload, ...(answered === undefined ? {} : { ...answered, late: true }) });
       return result;
     },
     [pipeline],
   );
+  const asksAbout = useCallback(
+    (eventType: string): Asking["ask"] =>
+      (payload, seen) => props.skin.phoneFollowUp?.(eventType, seen, payload) ?? null,
+    [props.skin],
+  );
+  /** The match these entries make, for the view of a question. Null: the engine refuses one of them. */
+  const matchOf = useCallback(
+    (foldedEvents: readonly EventEnvelope[]): Pick<PadHostView, "state" | "summary" | "squads" | "foldedEvents"> | null => {
+      try {
+        const facts = foldClientFacts(props.module, cfg, props.lineups, foldedEvents);
+        return { state: facts.state, summary: summaryOf(props.module, facts), squads: squadStateOf(facts.state, props.lineups), foldedEvents };
+      } catch {
+        return null;
+      }
+    },
+    [props.module, cfg, props.lineups],
+  );
+  /** The first question about a tap is asked before the pipeline has it, and yet about the match with it in. */
+  const asksFirst = useCallback(
+    (eventType: string, payload: Record<string, unknown>): boolean => {
+      if (!phoneAsks || props.skin.phoneFollowUp === undefined) return false;
+      const entry: EventEnvelope = {
+        id: "tapped",
+        fixtureId: props.fixtureId,
+        seq: Math.max(0, ...pipeline.events.map(({ seq }) => seq)) + 1,
+        type: eventType,
+        payload,
+        recordedAt: new Date().toISOString(),
+        recordedBy: props.identity.recordedBy,
+      };
+      const match = matchOf([...pipeline.foldedEvents, entry]);
+      const question = match === null ? null : asksAbout(eventType)(payload, { ...view, ...match, events: [...pipeline.events, entry] });
+      return question !== null && question.onRequest !== true;
+    },
+    [phoneAsks, props.skin, props.fixtureId, props.identity, pipeline.events, pipeline.foldedEvents, matchOf, asksAbout, view],
+  );
+  /** Every entry this scorer recorded, with those from before a reload. With no phone pad, the pipeline's own set as it is. */
+  const ownEntries = useOwnEntries(phone !== undefined ? ownEntriesKey(props.fixtureId, props.identity) : null, pipeline.events, pipeline.ownEventIds);
+  const othersHere = phoneAsks && othersHaveWritten(pipeline.events, ownEntries);
+  /** For an entry with a question about it, and for each answer. Another device's next entry can carry a later time than this one, and the server then
+   *  refuses this one: so it does not wait for the answers, which are corrections once it is sent. An entry with a dock waits as ever, on the phone as on
+   *  the wide pad: a dock can only change what is on hold. */
+  const sendUnlessAlone = useCallback(
+    (heldId: string, payload: unknown): void => {
+      if (othersHere && hasTime(payload)) void releaseHeld(pipeline.queueStore, heldId);
+    },
+    [othersHere, pipeline.queueStore],
+  );
+  const heldId = held?.id ?? null;
   // Adapted rather than passed raw: `SkinDispatch` promises `Promise<void>`, and
   // a skin has no business seeing a held id.
   const dispatch = useMemo(
@@ -2636,24 +2739,27 @@ export function PadHostV3(props: PadHostV3Props) {
           return;
         }
         setChoosing(null);
-        if (plan === "send") {
+        const asks = asksFirst(type, tap ?? {});
+        if (plan === "send" && !asks) {
           const taken = padEvents.tapped(type);
           try {
-            await pipeline.submit(type, payload);
+            const sent = pipeline.submit(type, payload);
+            // On the phone the scorer has gone on to the next entry. The one still on hold would be what Undo and *Add detail* are about, beside words
+            // about this one, and would keep this one waiting behind it. After the call, which reads the press. The wide pad's panel stays open.
+            if (phoneAsks && heldId !== null) void releaseHeld(pipeline.queueStore, heldId);
+            await sent;
           } finally {
             taken();
           }
           return;
         }
-        await heldSubmit(type, payload);
+        const entry = await heldSubmit(type, payload);
+        if (!asks || entry === null) return;
+        setAsking({ id: entry.heldId, eventType: type, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
+        sendUnlessAlone(entry.heldId, tap);
       }),
-    [padView, heldSubmit, props.skin, view, pipeline, padEvents],
+    [padView, heldSubmit, props.skin, asksFirst, asksAbout, sendUnlessAlone, view, pipeline, padEvents, phoneAsks, heldId],
   );
-
-  const phone = padSkin.phoneBoard === undefined ? undefined : props.phone;
-  const phoneMode = usePhonePad();
-  /** Every entry this scorer recorded, with those from before a reload. With no phone pad, the pipeline's own set as it is. */
-  const ownEntries = useOwnEntries(phone !== undefined ? ownEntriesKey(props.fixtureId, props.identity) : null, pipeline.events, pipeline.ownEventIds);
 
   // The activity panel reads four fields; `voids` is what makes a row show
   // as cancelled (activity.tsx derives it by looking for some OTHER event
@@ -2863,6 +2969,10 @@ export function PadHostV3(props: PadHostV3Props) {
     setDispatchRefusal(null);
   }, [claimPress]);
 
+  // An answer changes what the panel asks next, so the second half of a double press lands on another answer, and named a player who had
+  // nothing to do with it.
+  const claimAnswer = useCallback((busy: boolean) => claimPress("answer", busy), [claimPress]);
+
   // W2d T18 — the scorer answered the open question. The payload already carries the TAP's own `at` (`send` stamped
   // it), so this goes straight to `dispatch`, not back through `send`: a second stamp would move the goal to the
   // moment the chip was picked. Same refusal handling as `send`.
@@ -3006,11 +3116,11 @@ export function PadHostV3(props: PadHostV3Props) {
         setDispatchRefusal(msg("pad.ending.blocked"));
         return;
       }
-      const resolution = resolveSheet(sheetKey, sheets);
-      if (resolution.kind === "guided") setOpenSheet({ kind: "guided", key: sheetKey });
+      const resolution = resolveSheet(sheetKey, { ...sheets, ...phoneSheets });
+      if (resolution.kind === "guided") setOpenSheet({ kind: "guided", key: sheetKey, at: stampOf(clock, Date.now()) });
       else if (resolution.kind === "action") setOpenSheet({ kind: "action" });
     },
-    [sheets, endingPrompt, msg],
+    [sheets, phoneSheets, clock, endingPrompt, msg],
   );
 
   // R3 review round 4 — the held PAYLOAD has to advance with the dock.
@@ -3025,24 +3135,95 @@ export function PadHostV3(props: PadHostV3Props) {
   // `fn` is applied a second time here rather than read back from the store: a
   // chip's `mutate` is a pure `(payload) => payload` (types.ts), the store has
   // no read-one API, and re-reading would race the very drain that sends it.
-  const dockStore = useMemo<DockStore>(() => {
-    const base = makeDockStore(pipeline.queueStore);
-    return {
-      releaseHeld: (id) => base.releaseHeld(id),
+  const { changeHeld, queueStore } = pipeline;
+  const dockStore = useMemo<DockStore>(
+    () => ({
+      releaseHeld: makeDockStore(queueStore).releaseHeld,
       mutateHeld: async (id, fn) => {
-        const applied = await base.mutateHeld(id, fn);
-        if (applied) {
-          setHeld((prev) =>
-            prev && prev.id === id
-              ? { ...prev, payload: fn((prev.payload ?? {}) as Record<string, unknown>) }
-              : prev,
-          );
-        }
-        return applied;
+        // The hold runs on as it was: an answer here corrects the entry, it does not keep it.
+        if ((await changeHeld(id, fn, null)) === null) return false;
+        setHeld((prev) =>
+          prev && prev.id === id ? { ...prev, payload: fn((prev.payload ?? {}) as Record<string, unknown>) } : prev,
+        );
+        return true;
       },
-    };
-  }, [pipeline.queueStore]);
-  const dockSpec = resolveDockSpec(props.skin, held, view);
+    }),
+    [changeHeld, queueStore],
+  );
+  // The match as it was when the entry was tapped, for the panel or the question that asks about it. An answer is in the match at once, and a list
+  // made from the match would drop the very player it was just given: shown a card, sent off. Null: no answer yet, and `view` is that match.
+  // A question left open when the phone is turned is not shown on the wide pad, whose panel is about the entry on hold.
+  const askedEntry = phoneAsks ? (asking ?? held) : held;
+  const askedAbout = useMemo(() => {
+    if (askedEntry === null) return null;
+    const { id, tapped: payload } = askedEntry;
+    const answered = (event: EventEnvelope) => (event.id === id || event.id === pipeline.serverIds.get(id)) && event.payload !== payload;
+    if (!pipeline.events.some(answered)) return null;
+    const asTapped = (event: EventEnvelope) => (answered(event) ? { ...event, payload } : event);
+    const match = matchOf(pipeline.foldedEvents.map(asTapped));
+    // Null: an entry has gone from under it, and the match as it is now is the best there is.
+    return match === null ? null : { ...match, events: pipeline.events.map(asTapped) };
+  }, [askedEntry, pipeline.events, pipeline.foldedEvents, pipeline.serverIds, matchOf]);
+  const askedView = askedAbout === null ? view : { ...view, ...askedAbout };
+  const dockSpec = resolveDockSpec(props.skin, held, askedView);
+
+  // The phone pad's question about an entry (`SkinDefV3.phoneFollowUp`). Made again on every draw, so its lists are never older than the match.
+  const questionAbout = ({ ask, payload }: Asking) => (phoneAsks ? ask(payload, askedView) : null);
+  const followUp = asking === null ? null : (asking.writing ?? questionAbout(asking));
+  // Closed once its entry can take no answer: taken back, voided, refused by the server, or sent and no longer the last that counts. An answer on
+  // its way decides that when it is through: until then the entry it replaces is voided and the new one has no name here.
+  if (asking !== null && asking.writing === null && phoneAsks && (followUp === null || (held?.id !== asking.id && lateAnswerTarget(asking.id, activityEvents, pipeline.serverIds) === null))) {
+    setAsking(null);
+  }
+  /** After an answer, and after a skip: on to what `about` asks now. Nothing: an entry on hold has nothing more to wait for, and goes. `was` is the
+   *  entry's id when the press was made. A question that was closed meanwhile stays closed. */
+  const go = (about: Asking, was: string = about.id) => {
+    const next = questionAbout(about);
+    setAsking((open) => (open?.id !== was ? open : next === null ? null : { ...about, writing: null }));
+    if (next === null) void dockStore.releaseHeld(about.id);
+  };
+  /** Writes an answer into its entry, straight from the press, and gives the entry's id from then on. Null: nothing was written. The entry has gone
+   *  meanwhile, or this was a double press's second half. */
+  const writeAnswer = async ({ id, eventType, tapped, payload }: Asking, answer: PhoneAnswer): Promise<string | null> => {
+    // On hold it changes the entry. Later it is a correction. Only an entry whose hold ends during this very press is corrected after a wait.
+    const changed = held?.id === id ? await changeHeld(id, answer, HOLD_MS) : null;
+    if (changed !== null) {
+      setHeld((prev) => (prev?.id === id ? { ...prev, payload, until: changed.heldUntil } : prev));
+      sendUnlessAlone(id, payload);
+      return id;
+    }
+    const corrected = await heldCorrection(eventType, payload, id, { tapped });
+    if (corrected === null) return null;
+    // Undone while it was written: nothing to wait for, and its void is behind it.
+    if (corrected.heldId === undoneRef.current) void dockStore.releaseHeld(corrected.heldId);
+    else sendUnlessAlone(corrected.heldId, payload);
+    return corrected.heldId;
+  };
+  const answerFollowUp = async (answer: PhoneAnswer): Promise<void> => {
+    if (asking === null || !claimAnswer(asking.writing !== null)) return;
+    const about = { ...asking, payload: answer(asking.payload) };
+    setAsking({ ...asking, writing: followUp });
+    const written = writeAnswer(about, answer);
+    // Whatever else this press sends goes here: behind the answer, and before the wait.
+    const id = await written;
+    // The rule above closes the question of an entry that has gone. After a double press's second half the question stands.
+    if (id === null) setAsking((open) => (open?.id === asking.id ? { ...open, writing: null } : open));
+    else go({ ...about, id }, asking.id);
+  };
+  /** The phone could not keep the answer. Said like any tap that was not recorded, and the question takes another. */
+  const answerLost = (err: unknown) => {
+    console.error("scorepad v3: an answer was not written", err);
+    setDispatchRefusal(msg("scorepad.rejection.fallback"));
+    setAsking((open) => open && { ...open, writing: null });
+  };
+  const skipFollowUp = () => {
+    if (asking !== null && claimAnswer(asking.writing !== null)) go({ ...asking, ask: () => null });
+  };
+  /** Opens the question about an entry on hold. Null: there is none about it. */
+  const asker = ({ id, eventType, tapped, payload }: Pick<HeldTap, "id" | "eventType" | "tapped" | "payload">): (() => void) | null => {
+    const about: Asking = { id, eventType, ask: asksAbout(eventType), tapped: (tapped ?? {}) as Record<string, unknown>, payload: (payload ?? {}) as Record<string, unknown>, writing: null };
+    return questionAbout(about) === null ? null : () => setAsking(about);
+  };
   // W2d T18 — the open question's dock, re-read against the live view like `dockSpec` (an organiser-only chip is still
   // filtered by `dockFor`). Rendered as a choice only while it still REQUIRES an answer the payload lacks.
   const choiceDock = choosing === null ? null : dockFor(props.skin, choosing.eventType, view, choosing.payload);
@@ -3079,6 +3260,7 @@ export function PadHostV3(props: PadHostV3Props) {
   // map this component already resolves above for the ribbon and for
   // `<ActivityPanel personNames={personNames}>` (R2b owner ruling, live-tile
   // audit wave — "name the bowler").
+  const shirtNumbers = useMemo(() => shirtNumbersOf(squads), [squads]);
   const skinResolveDetail = useMemo<ActivityDetailResolver | undefined>(
     () =>
       props.skin.activityDetail
@@ -3097,9 +3279,10 @@ export function PadHostV3(props: PadHostV3Props) {
               // field or cfg value can answer.
               state: view.state,
               personNames,
+              shirtNumbers,
             })
         : undefined,
-    [props.skin, t, pluralMsg, view.cfg, view.state, personNames],
+    [props.skin, t, pluralMsg, view.cfg, view.state, personNames, shirtNumbers],
   );
   // W7a Task 2 fix round 1 (review I-2): a `core.time_called` row's detail is the active Time's score, "Time called at 15–12"
   // (`timeCallDetailResolver`, ribbon.ts); every other row keeps the skin's detail.
@@ -3238,7 +3421,11 @@ export function PadHostV3(props: PadHostV3Props) {
     setDispatchRefusal(null);
     setAmendingId(eventId);
     try {
-      return await runAmend(plan, { submitCorrection: heldCorrection });
+      const heldId = await runAmend(plan, { submitCorrection: heldCorrection });
+      // The phone pad's question takes the dock's place here too.
+      const open = heldId === null ? null : asker({ id: heldId, eventType: plan.type, tapped: plan.payload, payload: plan.payload });
+      open?.();
+      return open === null ? heldId : null;
     } finally {
       setAmendingId(null);
     }
@@ -3251,13 +3438,25 @@ export function PadHostV3(props: PadHostV3Props) {
     setDispatchRefusal(null);
     // Once the first half of a double tap has taken the last entry back, the same button takes back the one before it: the second half did.
     if (!claimPress("take-back")) return;
-    const decision = decideUndo(eventId, held?.id ?? null);
+    setAsking(null);
+    // A late answer is one entry with the one it answers, which was sent long ago. Dropped, it would bring that one back: so it goes out, and its
+    // void right behind it.
+    const late = held?.late === true && held.id === eventId;
+    const decision = decideUndo(eventId, late ? null : (held?.id ?? null));
     setVoidingId(eventId);
     try {
       if (decision.kind === "drop") {
         if (await pipeline.dropHeldSubmission(decision.heldId)) setHeld(null);
+        else {
+          // Its hold ended as the button was pressed, and it is on its way: the void goes behind it. Null: a take-back before this one had it.
+          const sent = pipeline.idNow(decision.heldId);
+          if (sent !== null) await pipeline.submit("core.void", { event_id: sent });
+        }
       } else {
-        await pipeline.submit("core.void", { event_id: decision.eventId });
+        const voided = pipeline.submit("core.void", { event_id: decision.eventId });
+        undoneRef.current = eventId; // an answer still being written is on hold later than this: `answerFollowUp`
+        if (late) void dockStore.releaseHeld(eventId);
+        await voided;
       }
     } finally {
       setVoidingId(null);
@@ -3356,9 +3555,9 @@ export function PadHostV3(props: PadHostV3Props) {
     <ChoiceDock key={choosing.key} spec={choiceSpec} t={t} onChoose={chooseDockChip} onCancel={cancelQuestion} />
   );
   const detailBody = held && (
-    <DetailDock spec={dockSpec} heldId={held.id} store={dockStore} heldUntil={held.until} t={t} />
+    <DetailDock spec={dockSpec} heldId={held.id} store={dockStore} heldUntil={held.until} t={t} claimAnswer={claimAnswer} />
   );
-  const swapBody = openSwapSlot && adaptedSwap && (
+  const swapBody = (onStep: () => void, onPhone = false) => openSwapSlot && adaptedSwap && (
     <SwapSheet
       key={openSwapSlot.id}
       spec={adaptedSwap.spec}
@@ -3381,9 +3580,12 @@ export function PadHostV3(props: PadHostV3Props) {
         send(event.type, event.payload);
       }}
       onCancel={() => setOpenSwapId(null)}
+      onStep={onStep}
+      showBlocked={onPhone}
+      order={onPhone ? (ids) => byShirt(ids, shirtNumbers) : undefined}
     />
   );
-  const guidedBody = (onStep?: () => void) => openSpec !== null && (
+  const guidedBody = (onStep: () => void) => openSpec !== null && (
     <GuidedSheet
       spec={openSpec}
       views={{ home: sidePool("home", squads), away: sidePool("away", squads) }}
@@ -3404,9 +3606,12 @@ export function PadHostV3(props: PadHostV3Props) {
     if (spec !== null) setOpenSheet({ kind: "more", eventType: type });
     return spec !== null;
   };
-  const moreList = (
+  // On a phone some of them are keys, or rows of the board's own, or cannot be used now.
+  const covered = coveredBy(phoneSpec);
+  const listedActions = moreActionsList.filter(({ type }) => !covered.has(type));
+  const moreList = (onStep: () => void) => (
     <ActionFormList
-      actions={moreActionsList}
+      actions={listedActions}
       t={t}
       submittingType={null}
       onSubmit={(type, payload) => {
@@ -3419,6 +3624,7 @@ export function PadHostV3(props: PadHostV3Props) {
       personNames={personNames}
       // S2-4 (cricket) Task 8: an entry the skin answers with its own sheet (SkinDefV3.moreSheet, types.ts).
       onOpenSheet={openActionSheet}
+      onStep={onStep}
     />
   );
   const activityPanel = (collapsible: boolean, onAmend: (eventId: string) => void, titled = true) => (
@@ -3480,6 +3686,10 @@ export function PadHostV3(props: PadHostV3Props) {
       pipeline.dismissRejection();
       setDispatchRefusal(null);
     };
+    // What only the phone asks about is answered like the skin's own slots.
+    const slots = [...(contextSpec?.slots ?? []), ...(phoneSpec?.context?.slots ?? [])];
+    // A board with a clock draws it itself.
+    const barAbove = phoneSpec?.board.kind === "clock" ? null : clockBar;
     // Not `ribbonUndoTarget`'s question, and only of entries this scorer recorded: never `voidableIds`, which has a court screen's too.
     const undoId = phoneUndoTarget(activityEvents, held?.id ?? null, ownEntries, props.identity.deviceLinkId);
     // The refusal that says which button scores again names this pad's own, whenever there is something for it to take back. Not the
@@ -3494,7 +3704,7 @@ export function PadHostV3(props: PadHostV3Props) {
           onBack={phone.onBack}
           details={phone.details}
           activityTop={phone.activityTop}
-          spec={padSkin.phoneBoard?.(view, t) ?? null}
+          spec={phoneSpec}
           tiles={visibleTiles}
           phase={phase}
           t={t}
@@ -3505,21 +3715,27 @@ export function PadHostV3(props: PadHostV3Props) {
           onAction={handleTileAction}
           onOpenSheet={handleOpenSheet}
           onSelect={selectContext}
-          context={contextSpec === null ? null : { spec: contextSpec, pool: combinedPool(squads) }}
+          context={slots.length === 0 ? null : { spec: { slots }, pool: combinedPool(squads) }}
           personNames={personNames}
-          above={rulesBanner || clockBar ? <>{rulesBanner}{clockBar}</> : null}
+          above={rulesBanner || barAbove ? <>{rulesBanner}{barAbove}</> : null}
+          clock={clock === null ? null : { running: clock.runningSince !== null, onToggle: toggleClockNow, read: () => ({ elapsed: elapsedOf(clock, nowMs), floor: clockSpec?.seed ?? 0 }), onCorrect: adjustClockNow }}
           ending={endingPrompt === null ? null : { title: t("pad.ending.title", { side: sideNameOf(props.entrantNames, endingPrompt.side, t) }), body: endingBody, answerable: endingPrompt.canRecord || endingPrompt.canVoid }}
           choice={choiceSpec === null || !choiceBody ? null : { title: choiceSpec.title, body: choiceBody }}
           openSwapId={openSwapId}
-          swap={swapBody || null}
+          swap={openSwapSlot && adaptedSwap ? (onStep) => swapBody(onStep, true) : null}
           onCloseSwap={() => setOpenSwapId(null)}
           openSheet={openSheet}
+          hasSheet={(key) => resolveSheet(key, { ...sheets, ...phoneSheets }).kind !== "none"}
           guided={openSpec === null ? null : guidedBody}
           onCloseSheet={() => setOpenSheet(null)}
-          moreActions={moreActionsList}
+          moreActions={listedActions}
           moreList={moreList}
           held={held}
           detail={dockSpec === null ? null : detailBody}
+          followUp={followUp === null ? null : { spec: followUp, onAnswer: (answer) => void answerFollowUp(answer).catch(answerLost), onSkip: skipFollowUp, onClose: () => setAsking(null) }}
+          onAsk={held === null || asking !== null ? null : asker(held)}
+          unanswered={unanswered}
+          onUnanswered={setUnanswered}
           activity={(onAmend) => activityPanel(false, onAmend, false)}
           onAmend={handleAmend}
           recording={recordingChip}
@@ -3683,7 +3899,8 @@ export function PadHostV3(props: PadHostV3Props) {
        *  sheets are not rendered while it is open (the write path would refuse every tap on them). */}
       {endingPrompt !== null && (
         <div data-role="v3-ending">
-          {endingBody}
+          {/* Who must lose, not the card's id: that changes when the server saves the card, and the question does not. */}
+          <FreshPanel shown={endingPrompt.by}>{endingBody}</FreshPanel>
         </div>
       )}
 
@@ -3752,12 +3969,12 @@ export function PadHostV3(props: PadHostV3Props) {
        *  (an earlier tap) drains on its own timer whether or not its dock is on screen. */}
       {endingPrompt !== null ? null : choiceSpec !== null && choosing !== null ? (
         <div data-role="v3-dock">
-          {choiceBody}
+          <FreshPanel shown={`choice ${choosing.key}`}>{choiceBody}</FreshPanel>
         </div>
       ) : (
         held && (
           <div data-role="v3-dock">
-            {detailBody}
+            <FreshPanel shown={held.id}>{detailBody}</FreshPanel>
           </div>
         )
       )}
@@ -3778,30 +3995,32 @@ export function PadHostV3(props: PadHostV3Props) {
        *  sheet — a wrong-team swap with no visible tell. */}
       {endingPrompt === null && openSwapSlot && adaptedSwap && (
         <div data-role="v3-swap" data-swap-slot-id={openSwapSlot.id}>
-          {swapBody}
+          <FreshPanel shown={`${openSwapSlot.id} ${steps}`}>{swapBody(nextStep)}</FreshPanel>
         </div>
       )}
 
       {endingPrompt === null && openSheet && (
         <div data-role="v3-sheet">
-          {guidedBody() || (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="flex items-center justify-between gap-2 px-4 pt-3">
-                <p className="mk-eyebrow text-slate-600">{t("pad.host.moreTitle")}</p>
-                <button
-                  type="button"
-                  onClick={() => setOpenSheet(null)}
-                  style={{ minHeight: 44 }}
-                  className="min-w-0 shrink-0 break-words rounded-full border border-dashed border-slate-300 bg-transparent px-4 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
-                >
-                  {t("pad.sheet.cancel")}
-                </button>
+          <FreshPanel shown={`${JSON.stringify(openSheet)} ${steps}`}>
+            {guidedBody(nextStep) || (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex items-center justify-between gap-2 px-4 pt-3">
+                  <p className="mk-eyebrow text-slate-600">{t("pad.host.moreTitle")}</p>
+                  <button
+                    type="button"
+                    onClick={() => setOpenSheet(null)}
+                    style={{ minHeight: 44 }}
+                    className="min-w-0 shrink-0 break-words rounded-full border border-dashed border-slate-300 bg-transparent px-4 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
+                  >
+                    {t("pad.sheet.cancel")}
+                  </button>
+                </div>
+                <div className="px-4 pb-3 pt-2">
+                  {moreList(nextStep)}
+                </div>
               </div>
-              <div className="px-4 pb-3 pt-2">
-                {moreList}
-              </div>
-            </div>
-          )}
+            )}
+          </FreshPanel>
         </div>
       )}
 

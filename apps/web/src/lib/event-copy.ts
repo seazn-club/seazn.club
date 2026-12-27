@@ -170,6 +170,10 @@ export function describeEvent(
         tone: "score",
       };
     }
+    case "hockey.goal":
+    case "icehockey.goal":
+      // The tone stays the one these rows have always had: it only colours the row's edge in the list of entries.
+      return { label: p.kind === "og" ? m("eventCopy.ownGoal") : badge, text: name(names, p.by, m), tone: "note" };
     case "football.card":
       return {
         // The colour IS the badge when the payload names one — "Second yellow"

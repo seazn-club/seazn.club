@@ -3,11 +3,13 @@
 // A question the pad asks by itself (`PhoneQuestion`), answered through the skin's own context slots. One slot with nobody marked: a tap
 // on a name is the answer. Otherwise the picks are marked, and nothing is sent until the scorer confirms them. A name that may not
 // be picked stays in the list with the reason. The pad's own Undo is covered while this is open, so the same Undo is on it. A
-// question the scorer opened, to pick somebody else, can be closed instead, and who is picked now is marked. The More key is covered
+// question the scorer opened, to pick somebody else, can be closed instead, and who is picked now is marked. Where nobody has to be
+// picked, a tap on the marked name takes him off again: the answer is then `""`. The More key is covered
 // too, and the way past the question (close the innings, score by the over) can be in More: so the pad's own question has a More.
 import { useRef, useState, type ReactNode } from "react";
 import { resolvePool, type PoolView, type TFn } from "../context-strip";
 import type { ContextSlot } from "../types";
+import { QuestionTitle } from "./question-title";
 import type { PhoneQuestion } from "./types";
 
 export function QuestionSheet({
@@ -60,8 +62,15 @@ export function QuestionSheet({
     answered.current = key;
     for (const { id } of slots) onSelect(id, with_[id]!);
   };
+  /** He is picked now, and need not be. */
+  const clears = (slot: ContextSlot, personId: string) => !confirms && !slot.required && slot.personId === personId;
   const pick = (personId: string) => {
     if (active === undefined) return;
+    if (clears(active, personId)) {
+      // Not with the second tap of the double that picked him.
+      if (answered.current === null) answer({ [active.id]: "" });
+      return;
+    }
     if (!confirms) return answer({ [active.id]: personId });
     // Nobody is in two places: a name taken from another slot trades with the one it replaces.
     const from = slots.find(({ id }) => picks[id] === personId)?.id;
@@ -77,17 +86,7 @@ export function QuestionSheet({
     <div data-role="phone-question">
       {/* `-top-1 -mt-1`: over the sheet's own top padding, or the list shows in it. The corners are the sheet's. */}
       <div className={onClose === null ? "sticky -top-1 z-10 -mt-1 flex flex-col gap-2.5 rounded-t-[20px] bg-phone-raised px-3.5 pb-2.5 pt-4" : "pt-2"}>
-        {onClose === null && (
-          // The room around More hangs over the sheet's padding, so the row reaches there: a button outside its own row is an overflow.
-          <div className={`flex items-start gap-2 ${onMore === null ? "" : "-mr-2"}`}>
-            <h2 className="min-w-0 flex-1 break-words font-phone text-2xl font-bold leading-[1.1]">{question.title}</h2>
-            {onMore !== null && (
-              <button type="button" data-key="more" onClick={onMore} className="-mt-2 min-h-11 min-w-11 shrink-0 rounded-lg px-2 font-phone text-lg font-semibold text-phone-led underline underline-offset-4 transition-colors active:bg-phone-press">
-                {t("scorepad.skin.more")}
-              </button>
-            )}
-          </div>
-        )}
+        {onClose === null && <QuestionTitle title={question.title} onMore={onMore} t={t} />}
         {several && (
           <div role="group" aria-label={question.title} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${slots.length}, minmax(0, 1fr))` }}>
             {slots.map((slot) => (
@@ -114,7 +113,8 @@ export function QuestionSheet({
             const place = slots.find((slot) => picks[slot.id] === id);
             const here = place?.id === active.id;
             const now = !confirms && reason === undefined && id === active.personId;
-            const note = reason ?? (place === undefined ? figures.get(id) : t(place.label));
+            const { lead, tag } = active.candidateMeta?.[id] ?? {};
+            const note = reason ?? (now && clears(active, id) ? t("pad.phone.clearPick") : place === undefined ? (figures.get(id) ?? tag) : t(place.label));
             return (
               <li key={id}>
                 <button
@@ -127,7 +127,11 @@ export function QuestionSheet({
                   onClick={reason !== undefined ? undefined : () => pick(id)}
                   className={`phone-option flex w-full min-w-0 items-center justify-between gap-2.5 text-left transition-colors ${here || now ? "phone-chosen" : ""}`}
                 >
-                  <span className="min-w-0 break-words">{nameOf(id)}</span>
+                  <span className={lead === undefined ? "min-w-0 break-words" : "flex min-w-0 gap-2.5"}>
+                    {/* The space is for a screen reader. */}
+                    {lead !== undefined && <><span className={`min-w-[25px] shrink-0 tabular-nums ${here || now || reason !== undefined ? "" : "text-phone-led"}`}>{lead}</span>{" "}</>}
+                    {lead === undefined ? nameOf(id) : <span className="min-w-0 break-words">{nameOf(id)}</span>}
+                  </span>
                   {note !== undefined && note !== "" && <small className="shrink-0 break-words tabular-nums">{note}</small>}
                 </button>
               </li>

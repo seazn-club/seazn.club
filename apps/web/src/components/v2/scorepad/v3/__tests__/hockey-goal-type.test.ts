@@ -102,7 +102,7 @@ function goalTile(sport: Sport, view: PadHostView, side: "home" | "away" = "home
 }
 
 /** What the choice dock must offer, from the cfg alone: every kind the cfg declares except `og`, in the cfg's own
- *  order, then the Own goal FLAG when the cfg declares `og` (it moves the goal to the other side, so it keeps the
+ *  order, then the Own goal FLAG when the cfg declares `og` (it says the other side put it in, so it keeps the
  *  existing flag control rather than becoming a fourth pill). */
 function expectedChoiceIds(cfg: unknown): string[] {
   const kinds = (cfg as { goalKinds: string[] }).goalKinds;
@@ -172,14 +172,15 @@ describe("W2d T18 — hockey: the goal tap opens a choice, and nothing is queued
     expect(chips).toBeGreaterThanOrEqual(4);
   });
 
-  it("Own goal credits the OTHER side (FIH Rule 9.12) — the flag the dock already had, now one of the answers", () => {
+  it("Own goal keeps the goal with the side TAPPED: the other side put it in (FIH Rule 9.12) — the flag the dock already had, now one of the answers", () => {
     const cfg = periodCfg(FIH.module);
     const view = viewFor(FIH, cfg, foldPeriod(FIH.module, cfg, [["core.start"]]));
     const tap = goalTile(FIH, view, "home");
     const own = dockFor(FIH.skin, tap.type, view, tap.payload)!.chips.find((c) => c.id === "ownGoal")!;
     expect(own.kind).toBe("flag");
+    expect(own.mutate(tap.payload), "the entry says who put it in: the side not tapped").toEqual({ by: "A", kind: "og" });
     const after = foldPeriod(FIH.module, cfg, [["core.start"], [tap.type, own.mutate(tap.payload)]]);
-    expect(after.goals).toEqual({ home: 0, away: 1 });
+    expect(after.goals).toEqual({ home: 1, away: 0 });
   });
 
   it("after the choice the dock is the ordinary enrichment dock: no kind or own-goal chip again, the scorer at band 3, and it HOLDS", () => {

@@ -19,12 +19,14 @@
 //
 // Double taps: the dock's own claim (`choiceController`) takes the first chip only, and the question stays up, its answer
 // marked, until the two writes have settled, so the button cannot come back mid-sequence and start the match twice. The
-// cricket questions are two docks, keyed apart, so each has its own single claim.
+// cricket questions are two docks, keyed apart, so each has its own single claim. A question comes up where the Start button, or the question before
+// it, was: the second tap of a double on that answers nothing (`FreshPanel`).
 "use client";
 
 import { useRef, useState } from "react";
 import type { MessageKey } from "@/lib/messages";
 import { ChoiceDock } from "./detail-dock";
+import { FreshPanel } from "./phone/tap-guard";
 import { carromTossEvent, carromTossOpen, carromTossQuestion } from "./skins/carrom-start-toss";
 import {
   cricketTossElectedQuestion,
@@ -219,7 +221,9 @@ export function StartTossQuestion({ home, away, msg, start }: StartTossQuestionP
   const { step, spec } = tossQuestion(start, home, away, t);
   return (
     <div data-testid="score-start-toss" className="w-full">
-      <ChoiceDock key={step} spec={spec} t={t} onChoose={start.choose} onCancel={start.cancel} />
+      <FreshPanel shown={step}>
+        <ChoiceDock key={step} spec={spec} t={t} onChoose={start.choose} onCancel={start.cancel} />
+      </FreshPanel>
     </div>
   );
 }
