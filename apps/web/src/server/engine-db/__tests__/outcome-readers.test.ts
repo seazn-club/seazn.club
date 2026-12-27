@@ -50,6 +50,11 @@ describe("W2b PF-1 (loop D carry-in): every summary reader in apps/web goes thro
       reason:
         "scanner false positive: `step.summary(answers)` is a guided-sheet CONFIRM step's own formatter (`SheetConfirmStep.summary`, types.ts) - a skin function that words the answers typed so far. It reads no module state and no ledger, so there is no settle or withdrawal for summaryOf to apply",
     },
+    "apps/web/src/components/v2/scorepad/v3/skins/period-live.ts": {
+      calls: 1,
+      reason:
+        "`strengthNow`: a QUESTION about a state no fold gave - the folded one without the cards whose time is up by the clock. It reads `detail.strength` alone, which the kernel counts from the phase, the config and that list of cards (`strengthChipOf`), so no settle, withdrawal or Time can change the answer",
+    },
   };
   it("no bare <module>.summary( in apps/web/src, and summaryOf's web readers are exactly these", () => {
     const files = walk(join(REPO, "apps/web/src"), []);
@@ -97,14 +102,19 @@ describe("W2b PF-1 (loop D carry-in): every summary reader in apps/web goes thro
 });
 
 describe("Q4: the summary allow-list is a guard, not a comment", () => {
-  it("every allowed summary file still exists and still holds a bare call (a stale entry is a failure), and the call is the step formatter", () => {
-    const BARE_SUMMARY = /\b[A-Za-z_$][\w$]*\.summary\(/g;
-    const entries = ["apps/web/src/components/v2/scorepad/v3/guided-sheet.tsx"];
-    for (const rel of entries) {
+  it("every allowed summary file still exists and still holds a bare call (a stale entry is a failure), and the call is the one its reason is about", () => {
+    const BARE_SUMMARY = /\b[A-Za-z_$][\w$]*\.summary\([^;\n]*/g;
+    const entries = [
+      ["apps/web/src/components/v2/scorepad/v3/guided-sheet.tsx", /^step\.summary\(/],
+      ["apps/web/src/components/v2/scorepad/v3/skins/period-live.ts", /^module\.summary\(.*\)\.detail\?\.strength$/],
+    ] as const;
+    for (const [rel, call] of entries) {
       const text = stripComments(readFileSync(join(REPO, rel), "utf8"));
-      expect([...text.matchAll(BARE_SUMMARY)].map((m) => m[0]), rel).toEqual(["step.summary("]);
+      const found = [...text.matchAll(BARE_SUMMARY)].map((m) => m[0]);
+      expect(found.length, rel).toBe(1);
+      expect(found[0], rel).toMatch(call);
     }
-    expect(entries.length).toBe(1);
+    expect(entries.length).toBe(2);
   });
 });
 
