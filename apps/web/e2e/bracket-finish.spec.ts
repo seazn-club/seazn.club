@@ -562,9 +562,13 @@ test.describe("W2a — the console settles a held bracket fixture (Task 11)", ()
         await expectNoHorizontalScroll(p);
         // Loop R M7(a): nothing to score, hand over or stream — so no "Scoring" card over nothing, at any width.
         // Below 768 football's card is not empty: it has the score and the way to the phone pad, which keeps the match in sight.
+        // The way there says "View score": a held match has nothing left to score.
         const card = p.locator('[data-role="console-scoring"]');
         if (w >= 768) await expect(card, `${w}: no empty Scoring card`).toBeHidden();
-        else await expect(card.getByTestId("phone-pad-open"), `${w}: no empty Scoring card`).toBeVisible();
+        else {
+          await expect(card.getByTestId("phone-pad-open"), `${w}: no empty Scoring card, and nothing to score`).toHaveText(ui("console.phone.viewScore"));
+          await expect(card.locator('[data-role="phone-pad-score"]'), `${w}: the level score`).toHaveText(/^0\D+0\s*$/);
+        }
         if (w >= 768) {
           // m5 (fix round 2): the note sits under the Scoring card, above the ledger and lineups — in the first screen.
           await p.evaluate(() => window.scrollTo(0, 0));

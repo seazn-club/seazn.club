@@ -947,6 +947,24 @@ test("football v3: all nine football.* event types are reachable — five on the
   await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.shot"), { timeout: 20_000 }).toBe(1);
   const shot = (await ledger(page.request, fx.fixtureId)).find((e) => e.type === "football.shot")!;
   expect(shot.payload).toMatchObject({ by: fx.homeEntrantId, outcome: "blocked" });
+
+  // And one from its own tile: the Penalty sheet, from the team to the ledger. On a phone More has a row for each team instead, so this
+  // is the only browser run of the sheet's first step.
+  await v3Tile(page, "penalty").click();
+  await expect(sheet).toBeVisible({ timeout: 10_000 });
+  await sheet.locator(`[data-choice-option-id="${fx.homeEntrantId}"]`).click();
+  const taker = fx.personIds[`V3 FBN Home ${TAG}`]!;
+  await expect(sheet).toContainText("Who took it?");
+  await sheet.locator(`[data-candidate-id="${taker}"]`).click();
+  await expect(sheet).toContainText("Goalkeeper");
+  await sheet.getByRole("button", { name: "Don't know", exact: true }).click();
+  await expect(sheet.locator('[data-choice-option-id="saved"]')).toBeVisible();
+  await expect(sheet.locator('[data-choice-option-id="scored"]'), "a penalty that goes in is a goal, never this entry").toHaveCount(0);
+  await sheet.locator('[data-choice-option-id="saved"]').click();
+  await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.penalty"), { timeout: 20_000 }).toBe(1);
+  const penalty = (await ledger(page.request, fx.fixtureId)).find((e) => e.type === "football.penalty")!;
+  expect(penalty.payload).toMatchObject({ by: fx.homeEntrantId, taker, outcome: "saved" });
+  expect(penalty.payload, "a goalkeeper nobody named is not in the entry").not.toHaveProperty("goalkeeper");
 });
 
 // R3.5 (Tasks D, E, F, J) — this REPLACES the pre-wave test asserting

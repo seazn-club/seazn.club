@@ -212,13 +212,13 @@ test("walkthrough — soft-commit vs immediate, visual", async ({ page }) => {
     away: [{ fullName: `WT SC F Away ${TAG}` }],
   });
   await openAndStart(page, football.fixtureId);
-  await shot(page, "football-open");
+  // Not at 320, here and below: there football has the phone pad, and the page shows only the button that opens it.
+  await shot(page, "football-open", [1280, 768]);
 
   await beat(page);
   await freezeClockForDock(page);
   await tile(page, "goal-home").click();
   await expect(dock(page)).toBeVisible({ timeout: 5_000 });
-  // Not at 320, as with cricket's sheet: football's phone pad takes this pad's place there, and the open dock goes with it.
   await shot(page, "football-goal-dock", [1280, 768]);
   await runClockPastGuard(page); // a new dock takes no press until its guard has gone
   await dock(page).getByRole("button", { name: "Send now", exact: true }).click();
@@ -236,7 +236,7 @@ test("walkthrough — soft-commit vs immediate, visual", async ({ page }) => {
       { timeout: Math.min(2_500, HOLD_MS - 500) },
     )
     .toBe(beforeClock + 1);
-  await shot(page, "football-clock-no-dock");
+  await shot(page, "football-clock-no-dock", [1280, 768]);
 
   if (HOLD > 0) await page.waitForTimeout(HOLD);
 });
