@@ -15,7 +15,11 @@ The names come from the saved [lineup](/help/scoring/lineups): starters and benc
 
 A football goal is recorded the moment you press **Goal** on the side that scored. Each Goal tile carries its side's name. The pad then opens a **Goal detail** strip with **Own goal**, **Penalty** and the names of the side's players. After **Own goal** it offers the other side's players instead, and the goal stays with the side you pressed. The strip clears by itself after a few moments. Tap a name to credit the goal, or ignore the strip: the goal is already in and the score has already changed.
 
-Other entries open a sheet with the names inside it, and some sheets mark a name as **Required** when the entry cannot be recorded without one. In football, **More**, then **Shot**, is one of them: **Confirm** stays disabled until you pick the player.
+On a phone, football asks in a sheet over the pad. After **Goal** it asks **Who scored?**, then **Who assisted?**. **Own goal** is at the end of the first list. After it the pad asks **Who put it in?** with the other team's players. A yellow or a red card asks **Who was carded?**, then **What was the offence?** Press **Don't know** when you cannot name the player.
+
+Name the scorer before you record the next entry. If you tap outside the question, **Add detail** beside **Undo** opens it again for a few seconds. Once you record something else, such as a substitution, the goal is saved without a scorer and **Add detail** can no longer add one. See [football on a phone](/help/sports/football#on-a-phone).
+
+Other entries open a sheet with the names inside it, and some sheets mark a name as **Required** when the entry cannot be recorded without one. In football, **More**, then **Shot**, is one of them: **Confirm** stays disabled until you pick the player. On a phone, **Shot** has **Don't know** instead.
 
 > **Example**
 > Hawks score. You press **Goal Hawks** and the score goes to 1-0. In the **Goal detail** strip you tap **Hawks Player C**. If you had ignored the strip, the goal would still count for Hawks and for the score, with no scorer on it.
@@ -25,6 +29,8 @@ Other entries open a sheet with the names inside it, and some sheets mark a name
 Where a name is not marked **Required**, leaving it blank is fine. The entry still counts toward the score, the standings and the activity feed. What is missing is the player detail: an entry with no name cannot be placed on a player's record.
 
 With no lineup saved, the strip has no names to offer and only shows **Own goal** and **Penalty**. The message "No roster available yet." comes with an **Open lineup** button in the match console, while a side's lineup can still be saved. A scoring link shows the message alone; see [started without saving](/help/scoring/lineups).
+
+On a phone, football asks for no names when a team has no lineup. The pad says **No lineup submitted.** under that team, a goal is recorded with one tap, and a card asks only for the offence. **Add detail** has **Own goal** and **Penalty**.
 
 ## Common questions
 

@@ -8,7 +8,63 @@ related: scoring/basics, scoring/knockout-deciders, scoring/lineups, scoring/att
 
 You score football on one pad with a tile for each action, one per side where it belongs to a side. A goal is one tap. The details come after it.
 
-![The football pad at 2 to 1 in the first half of an 11-a-side match, as it looks on a phone. The score board shows Home 2 and Away 1 with Period First half, then a Clock at 0:00 with Start. Under the board are tiles for Goal, Card, Substitution and Injured, no sub on each side, plus End of period, Penalty and More, then the notice Goal recorded with Take back and the Recording chip set to Every detail.](/help/sports/football-pad.webp "The football pad in the first half of an 11-a-side match")
+![The football pad at 2 to 1 in the first half of an 11-a-side match. The score board shows Home 2 and Away 1 with Period First half, then a Clock at 0:00 with Start. Under the board are tiles for Goal, Card, Substitution and Injured, no sub on each side, plus End of period, Penalty and More, then the notice Goal recorded with Take back and the Recording chip set to Every detail.](/help/sports/football-pad.webp "The football pad in the first half of an 11-a-side match")
+
+## On a phone
+
+On a phone, football has a pad of its own that fills the screen. A [scoring link](/help/scoring/device-links) opens on it. On the match page, press **Start match**, or **Score** once the match is under way, to open it. When the match is over the button is **View score**.
+
+The arrow at the top left goes back one step at a time, during the match and after it: from the pad to the match's start screen, and from there to the match page. **Continue scoring** on the start screen returns to the pad. Nothing is lost on the way, also not a tap that is still waiting to be sent.
+
+The clock is at the top, and each team has a column under it.
+
+- **Goal** is the big key of each team, with the score on it.
+- The yellow card, the red card and **Sub** are the small keys under it. **Sub** goes away when the team has no substitution left, and the pad says **No subs left**.
+- Above **Goal** the pad counts the team's cards and shows the shirt number of a player in the sin bin.
+- **Undo** takes back your latest entry. Press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone. [Fixing a mistake](/help/scoring/corrections) says what to press then.
+- **More** has **Missed penalty**, **Shot** and **Injured, no sub** for each team, **Sin bin** when the match rules have one, and **Correct the clock**.
+- Two buttons are at the top right. The clock opens **Activity**, where each entry that you can take back has a **Void** button. The **i** opens **Match details**, with the court, the time, the match rules and the recording level.
+
+From [Choose the format](#choose-the-format) on, this page describes the pad you get on a tablet, a computer or a phone turned on its side. The rules and the entries are the same on both.
+
+### Goals on a phone
+
+1. Tap **Goal** for the team that gets the goal. It counts at once.
+2. The pad asks **Who scored?** and lists the players on the pitch by shirt number. Switch on **Penalty** first if it was one.
+3. Then it asks **Who assisted?** It does not ask after a penalty or an own goal.
+
+For an own goal, tap **Goal** for the team that gets the goal, then **Own goal** at the end of the list. The goal stays with that team, and the pad asks **Who put it in?** with the other team's players.
+
+Press **Don't know** or **No assist** to leave a name out. To answer a little later, tap outside the question. **Add detail**, beside **Undo**, opens it again for a few seconds, or until your next entry. Once you record something else, such as a substitution or half-time, the goal is saved without a scorer and **Add detail** can no longer add one. So name the scorer first. While the goal is still the latest entry, you can also open **Activity** and press **Partial** on it.
+
+### Cards and penalties on a phone
+
+Tap the yellow or the red card of the team. The pad asks **Who was carded?** and lists the players on the pitch, then the **Bench**, then the **Sin bin**. Then it asks **What was the offence?** Press **No reason** to leave that out.
+
+- After a tap on the yellow card, a player who is already on a yellow has **Second yellow, sent off** beside the name. Pick that player and the pad records the second yellow.
+- Press **Don't know** when nobody saw the number, or for a coach.
+- For a team that gave no lineup the pad says **No lineup submitted.** and asks only for the offence. A goal there asks nothing. **Add detail** then has **Own goal** and **Penalty**.
+
+**Missed penalty** is in **More**, with a row for each team. Press the row of the team that was awarded the penalty. The pad asks **Who took it?**, then the **Goalkeeper**, then **What happened?**
+
+### The clock and the breaks on a phone
+
+**Start** starts the clock, **Pause** stops it and **Resume** starts it again. If the time is wrong, press **More**, then **Correct the clock**.
+
+The key at the bottom left has the name of the next break, such as **Half-time**. It is grey until something is recorded after the start of the match. Press it, check the time, the score and the added minutes, then press **Confirm**. The pad saves the time at which you pressed the key, not the time of **Confirm**.
+
+In an 11-a-side match the clock then stands at 45:00 with **Half-time** under it. Press **Start** when the second half kicks off. If you score without the clock, **Half-time** stays there until the next goal.
+
+### The shoot-out on a phone
+
+1. The pad asks **Who kicks first?** Tap the team. **Other team first** changes it until the first kick.
+2. The pad says whose kick it is, for example "Next kicker: Hawks", and which one, for example "Kick 2 of 5".
+3. Press **Who is taking it?** if you want to name the player. Players who have had their kick are at the end of the list with **Has kicked**.
+4. Press **Scored** or **Missed**. Both keys rest for a moment after each kick, so a double tap counts once.
+
+The marks beside each team show its kicks. When the regular kicks are level, the pad says **Sudden death**. After the last kick it says who won, for example "Hawks won 4–3 on penalties". The line beside **Undo** begins with **Scored** or **Missed**. Cards are in **More** during the kicks.
+
+Let one person record the kicks. When two do, one kick can count twice.
 
 ## Choose the format
 
@@ -74,4 +130,4 @@ When sides are level, the division's **Standings** tab lists the order under "Ti
 
 ## Recording level
 
-A new football match opens at **Every detail**. See [choosing a detail level](/help/scoring/fidelity) or try the [football tournament demo](/sports/football).
+A new football match opens at **Every detail**. At **Result only** and **Key moments** the pad takes goals, the breaks and shoot-out kicks, and asks for no names. See [choosing a detail level](/help/scoring/fidelity) or try the [football tournament demo](/sports/football).
