@@ -120,7 +120,7 @@ import { PhonePad } from "./phone/phone-pad";
 import type { PhoneHostProps } from "./phone/phone-shell";
 import { coveredBy } from "./phone/place-keys";
 import { FreshPanel } from "./phone/tap-guard";
-import type { PhoneAnswer, PhoneFollowUp } from "./phone/types";
+import type { PhoneAnswer, PhoneAsks, PhoneFollowUp } from "./phone/types";
 import { phoneUndoTarget } from "./phone/undo-target";
 import { useLeaving } from "./phone/use-leaving";
 import { usePhonePad } from "./phone/use-phone-pad";
@@ -2706,7 +2706,7 @@ export function PadHostV3(props: PadHostV3Props) {
   );
   /** The first question about a tap is asked before the pipeline has it, and yet about the match with it in. */
   const asksFirst = useCallback(
-    (eventType: string, payload: Record<string, unknown>): PhoneFollowUp | null => {
+    (eventType: string, payload: Record<string, unknown>): PhoneAsks => {
       if (!phoneAsks || props.skin.phoneFollowUp === undefined) return null;
       const entry: EventEnvelope = {
         id: "tapped",
@@ -2718,7 +2718,9 @@ export function PadHostV3(props: PadHostV3Props) {
         recordedBy: props.identity.recordedBy,
       };
       const match = matchOf([...pipeline.foldedEvents, entry]);
-      return match === null ? null : asksAbout(eventType)(payload, { ...view, ...match, events: [...pipeline.events, entry] });
+      if (match === null) return null;
+      const seen = { ...view, ...match, events: [...pipeline.events, entry] };
+      return props.skin.phoneAsksNothing?.(eventType, seen, payload) === true ? "nothing" : asksAbout(eventType)(payload, seen);
     },
     [phoneAsks, props.skin, props.fixtureId, props.identity, pipeline.events, pipeline.foldedEvents, matchOf, asksAbout, view],
   );
@@ -2751,8 +2753,9 @@ export function PadHostV3(props: PadHostV3Props) {
         return;
       }
       setChoosing(null);
-      const question = quiet ? null : asksFirst(type, tap ?? {});
-      if (plan === "send" && question === null) {
+      const asks = quiet ? null : asksFirst(type, tap ?? {});
+      const question = asks === "nothing" ? null : asks;
+      if (asks === "nothing" || (plan === "send" && question === null)) {
         const taken = padEvents.tapped(type);
         try {
           const sent = pipeline.submit(type, payload);
@@ -3400,9 +3403,11 @@ export function PadHostV3(props: PadHostV3Props) {
   // built once and handed to the panel below. `view` is captured verbatim
   // (its own identity already keys every other per-render memo here), so
   // this recomputes exactly when the dock's own inputs could have changed.
+  const onPhone = phone !== undefined && phoneMode === "phone";
   const isPartial = useCallback(
-    (eventType: string, payload: Record<string, unknown>) => isPartialDockAnswer(props.skin, eventType, payload, view),
-    [props.skin, view],
+    (eventType: string, payload: Record<string, unknown>) =>
+      !(onPhone && props.skin.phoneAsksNothing?.(eventType, view, payload) === true) && isPartialDockAnswer(props.skin, eventType, payload, view),
+    [onPhone, props.skin, view],
   );
 
   // R7-46 — publish it for chrome that renders the ledger itself. Deliberately

@@ -12,7 +12,7 @@ import { interpolate } from "@/lib/i18n-runtime";
 import { enumLabel } from "@/lib/scoring-vocab";
 import { formatClock, type GameTimeStamp } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
-import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneKey, PhoneKickMark, PhoneKickRow, PhoneKicksBoard, PhoneMark, PhonePress, PhoneQuestion, PhoneRow } from "../phone/types";
+import type { PhoneAsks, PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneKey, PhoneKickMark, PhoneKickRow, PhoneKicksBoard, PhoneMark, PhonePress, PhoneQuestion, PhoneRow } from "../phone/types";
 import { RETIREMENT_TYPE, retireSlotId } from "../retirement-slot";
 import { byShirt, numberedName, shirtNumbersOf } from "../shirt-numbers";
 import { SIDE_WORD_KEY } from "../side-words";
@@ -251,7 +251,7 @@ export interface PeriodPhone {
   board: (view: PadHostView, t: TFn) => PeriodBoardSpec | PeriodKicksSpec | null;
   /** What to ask about an entry that counts already. Null: nothing, or nothing more. `view` has the entry as its key made it. What was answered
    *  since is only in `payload`. */
-  followUp: (eventType: string, view: PadHostView, payload: Record<string, unknown>, t: TFn) => PhoneFollowUp | null;
+  followUp: (eventType: string, view: PadHostView, payload: Record<string, unknown>, t: TFn) => PhoneAsks;
 }
 
 export function makePeriodPhone(spec: PeriodSkinSpec, facts: PeriodPhoneFacts): PeriodPhone {
@@ -1048,7 +1048,7 @@ function peopleRows(pad: Pad, side: Side, field: "person" | "servedBy", without?
 // The questions after an entry
 // ---------------------------------------------------------------------------
 
-function followUpOf(pad: Pad, eventType: string, payload: Record<string, unknown>): PhoneFollowUp | null {
+function followUpOf(pad: Pad, eventType: string, payload: Record<string, unknown>): PhoneAsks {
   const types = eventTypesOf(pad.spec);
   const side = SIDES.find((one) => entrantOf(asState(pad.view.state), one) === payload.by);
   if (side === undefined) return null;
@@ -1085,12 +1085,13 @@ function goalQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): P
   };
 }
 
-/** Nothing about one that is recorded without how it ended, such as a corner. */
-function takerQuestion(pad: Pad, side: Side, type: string, { kind, outcome, person }: Record<string, unknown>): PhoneFollowUp | null {
+/** Nothing about one that is recorded without how it ended, such as a corner. The pad's own panel has the other team's goalkeepers, whom this pad never
+ *  asks for, so it does not take the place of a question about nobody. */
+function takerQuestion(pad: Pad, side: Side, type: string, { kind, outcome, person }: Record<string, unknown>): PhoneAsks {
   const { t } = pad;
-  if (typeof outcome !== "string" || person !== undefined) return null;
+  if (typeof outcome !== "string" || person !== undefined) return "nothing";
   const groups = peopleRows(pad, side, "person");
-  if (groups.length === 0) return null;
+  if (groups.length === 0) return "nothing";
   const note = phoneText(t, "pad.phone.note.attemptRecorded", { what: attemptName(pad, type, kind), outcome: enumLabel("outcome", outcome, t).toLowerCase() });
   return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups, skip: t("pad.phone.ask.dontKnow") };
 }
@@ -1099,9 +1100,9 @@ function takerQuestion(pad: Pad, side: Side, type: string, { kind, outcome, pers
  * Who took an attempt of the shoot-out, once it is recorded without him: the list there was before it. It does not open by itself, because the next
  * attempt is at hand and whoever wanted to name him had the key for it. The deciding attempt has it too, over the result.
  */
-function attemptQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneFollowUp | null {
+function attemptQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneAsks {
   const { view, t } = pad;
-  if (payload.person !== undefined) return null;
+  if (payload.person !== undefined) return "nothing";
   const place = placesOf(view, side);
   const rows = takersOf(pad, side, payload.void !== true).map(({ id, lead, tag }): PhoneFollowUpRow => ({
     id: `player-${place.get(id)}`,
@@ -1110,14 +1111,15 @@ function attemptQuestion(pad: Pad, side: Side, payload: Record<string, unknown>)
     ...(tag === undefined ? {} : { note: tag }),
     answer: (given) => ({ ...given, person: id }),
   }));
-  if (rows.length === 0) return null;
+  // A team with nobody to name: the pad's own panel would offer Retake and the other team's players.
+  if (rows.length === 0) return "nothing";
   const note = t("pad.phone.forTeam", { what: attemptWord(pad, endOf(payload)), team: teamOf(pad, side) });
   return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups: [{ rows }], skip: t("pad.phone.ask.dontKnow"), onRequest: true };
 }
 
 /** Who it was, where the sheet did not ask, then what for, with the minutes. The minutes alone below the level that records players. A card without a
  *  name was asked for the rest on its sheet, and has no question here: what it lacks is the name, and the names are in the pad's own panel. */
-function cardQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneFollowUp | null {
+function cardQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneAsks {
   const { spec, facts, view, t } = pad;
   const { class: classKey, person, servedBy, reason } = payload;
   if (typeof classKey !== "string") return null;
@@ -1132,10 +1134,11 @@ function cardQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): P
     if (groups.length > 0) return { id: serves ? "servedBy" : "person", title, note, switches: [], groups, skip: t("pad.phone.ask.dontKnow") };
   }
 
-  if (reason !== undefined || (facts.cardSavedAt === "person" && person === undefined && peopleOf(pad, side, facts.noMoreCards).length > 0)) return null;
+  if (facts.cardSavedAt === "person" && person === undefined && peopleOf(pad, side, facts.noMoreCards).length > 0) return null;
+  if (reason !== undefined) return "nothing";
   const stepper = minutes === null || !minutesCanChange(pad, classKey) ? null : minutesStep(pad, classKey, minutes, payload.minutes);
   const shared = { note, switches: [], ...(stepper === null ? {} : { stepper }) };
-  if (view.band < 2) return stepper === null ? null : { ...shared, id: "minutes", title: stepper.label, groups: [], skip: t("pad.phone.clock.done") };
+  if (view.band < 2) return stepper === null ? "nothing" : { ...shared, id: "minutes", title: stepper.label, groups: [], skip: t("pad.phone.clock.done") };
   const rows = spec.rules.suspensionReasons.map((one): PhoneFollowUpRow => ({ id: one, label: enumLabel("reason", one, t), answer: (given) => ({ ...given, reason: one }) }));
   return { ...shared, id: "reason", title: t(`pad.${spec.key}.sheet.suspension.reason.title`), groups: [{ rows }], skip: t("pad.phone.ask.noReason") };
 }

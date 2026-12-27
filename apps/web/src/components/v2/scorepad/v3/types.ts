@@ -1621,6 +1621,11 @@ export interface SkinDefV3<View = unknown> {
    * answer, where the dock goes with the hold. Null after an answer: nothing left to ask, and the entry goes at once. Absent: never asked.
    */
   phoneFollowUp?(eventType: string, view: View, payload: Record<string, unknown>): PhoneFollowUp | null;
+  /**
+   * Whether there is nothing to ask about this entry on a phone, and not in the dock either: the dock would ask for what nobody can answer here, or what
+   * this pad never asks. The entry then goes at once, and the list of entries does not call it unfinished. Absent, or false: as `phoneFollowUp` says.
+   */
+  phoneAsksNothing?(eventType: string, view: View, payload: Record<string, unknown>): boolean;
   /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
   phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }

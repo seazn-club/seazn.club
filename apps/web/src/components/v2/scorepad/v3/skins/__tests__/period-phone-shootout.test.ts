@@ -18,7 +18,7 @@ import { hockey, icehockey, lineupsFor, nextAdvanceOf, periodCfg, shootoutCfgOf,
 import { answerStep, currentStep, initialSheetState } from "../../guided-sheet";
 import { claimPadClockDedicated, dedicatedEventTypes, isPartialDockAnswer, moreActions, softCommitPlan } from "../../pad-host";
 import { coveredBy, placeKeys } from "../../phone/place-keys";
-import type { PhoneBoardKey, PhoneBoardSpec, PhoneFollowUp } from "../../phone/types";
+import type { PhoneAsks, PhoneBoardKey, PhoneBoardSpec, PhoneFollowUp } from "../../phone/types";
 import { withSideWords } from "../../side-words";
 import type { ContextSlot, PadHostView } from "../../types";
 import { hockeySpec } from "../hockey";
@@ -195,10 +195,11 @@ class Phone {
     return this;
   }
   private send(type: string, payload: Payload): void {
-    // As the pad does: what is left to ask is decided at the tap, by the skin's own panel.
-    const held = softCommitPlan(this.skin.dock!(type, this.view, payload), payload) !== "send";
+    // As the pad does: what is left to ask is decided at the tap, by the skin's own panel, unless the phone says there is nothing.
+    const panel = softCommitPlan(this.skin.dock!(type, this.view, payload), payload) !== "send";
     this.record(type, payload);
-    this.made = { type, payload, held };
+    this.made = { type, payload, held: false };
+    this.made = { type, payload, held: panel && this.asked !== "nothing" };
   }
   /** The entry this phone made last. */
   get entry(): Payload {
@@ -208,9 +209,12 @@ class Phone {
   get held(): boolean {
     return this.made!.held;
   }
+  private get asked(): PhoneAsks {
+    return makePeriodPhone(this.sport.spec, this.sport.facts).followUp(this.made!.type, this.view, this.made!.payload, t);
+  }
   /** What *Add detail* opens. */
   get question(): PhoneFollowUp | null {
-    return makePeriodPhone(this.sport.spec, this.sport.facts).followUp(this.made!.type, this.view, this.made!.payload, t);
+    return this.asked === "nothing" ? null : this.asked;
   }
   /** The panel of the pad from 768 up about this entry. */
   dock(payload: Payload = this.entry) {
@@ -381,10 +385,27 @@ describe("an attempt", () => {
       const where = "band" in match ? `level ${match.band}` : "no line-up";
       expect([phone.has("taker"), phone.spec.context?.slots.length ?? 0], where).toEqual([asks, asks ? 1 : 0]);
       phone.press("missed");
-      expect([phone.entry, phone.question !== null], where).toEqual([{ by: "H", scored: false }, asks]);
+      expect([phone.entry, phone.question !== null, phone.held], where).toEqual([{ by: "H", scored: false }, asks, asks]);
       checked++;
     }
     expect(checked).toBe(5);
+  });
+
+  it("one team without a line-up: its attempts go at once, and the pad's panel, with Retake and the other team's players, never opens about them", () => {
+    let checked = 0;
+    for (const side of SIDES) {
+      const phone = new Phone({ lineups: { ...TEAMS, [side]: { ...TEAMS[side], slots: [] } } }).press(`first-${side}`);
+      for (const key of ["scored", "missed", "retake"]) {
+        const goesOn = phone.board.ask;
+        phone.press(key);
+        expect([phone.entry.by, phone.held, phone.question, phone.entry.person], `${side} ${key}`).toEqual([by(side), false, null, undefined]);
+        expect(phone.dock()!.chips.some(({ id }) => id.startsWith("goalkeeper:")), "it has them").toBe(true);
+        // The other team has a line-up, so its attempt is asked about as ever.
+        if (key !== "retake") expect(phone.press("scored").held, `after ${goesOn}`).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked).toBe(6);
   });
 });
 

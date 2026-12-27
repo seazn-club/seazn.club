@@ -82,7 +82,7 @@ describe("a void of the newest substitution leaves the match as it was", () => {
       const slots = subSlots(sport, viewOf(sport, [START]));
       if (slots.length > 0) writes.push(sport.key);
       for (const slot of slots) {
-        const [off, on] = [slot.offCandidates![0]!, slot.candidates[0]!];
+        const [off, on] = [slot.offCandidates![0]!, slot.candidates![0]!];
         const sub = slot.buildEvent(off, on) as Entry;
         const [before, after, taken] = [[START], [START, sub], [START, sub, { type: "core.void", voids: "e-2" }]].map((e) => folded(sport, e as Entry[]));
         expect(onFieldPersons(squadStateOf(after!.state, after!.lineups)[slot.side]), `${sport.key}: he is on`).toContain(on);

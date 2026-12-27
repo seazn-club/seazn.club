@@ -290,6 +290,10 @@ export interface PhoneFollowUp {
   afterSkip?: (payload: Record<string, unknown>, view: PadHostView) => PhoneFollowUp | null;
 }
 
+/** The first question about an entry. Null: none, and *Add detail* opens the wide pad's panel. `"nothing"`: not that panel either
+ *  (`SkinDefV3.phoneAsksNothing`). */
+export type PhoneAsks = PhoneFollowUp | "nothing" | null;
+
 export interface PhoneBoardSpec {
   board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard | PhoneKicksBoard;
   rows: readonly PhoneRow[];

@@ -346,6 +346,11 @@ async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start
     },
     openActivity: () => (propsOf(deep(pad.tree()[0]).find((e) => propsOf(e).onActivity !== undefined)!).onActivity as () => void)(),
     amend: (id: string) => page.press(now(), () => (propsOf(find(ActivityPanel)!).onAmend as (id: string) => void)(id)),
+    /** What the list of entries says of a row like this one: "Partial". */
+    unfinished: (type: string, payload: Payload) => {
+      const list = fromHost().activity!(() => {}) as ReactElement<{ isPartial: (type: string, payload: Payload) => boolean }>;
+      return list.props.isPartial(type, payload);
+    },
     /** The pad with other props than the host's, drawn once. */
     markup: (over: Partial<PhonePadProps> = {}) => {
       const other = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, { ...fromHost(), ...over });
@@ -2398,4 +2403,41 @@ it("a skin that asks nothing about this entry: the same", async () => {
   pad.key("goal-home");
   await pass(0);
   expect([pad.sheet(), pad.server.posts.length, await pad.queue()]).toEqual([null, 1, []]);
+});
+
+describe("an entry a skin has nothing to ask about, though its wide pad has a panel for it", () => {
+  const silent = (over: Partial<SkinDefV3> = {}): Partial<SkinDefV3> => ({ dock: NOBODY_NAMED, phoneFollowUp: () => null, phoneAsksNothing: () => true, ...over });
+
+  it("goes at once; no sheet, no Add detail, and the list of entries does not call it unfinished", async () => {
+    const pad = await mount({ skin: silent() });
+    pad.key("goal-home");
+    await pass(0);
+    expect([pad.sheet(), pad.server.posts.map((p) => p.payload), await pad.queue(), pad.has("data-role", "phone-add-detail")]).toEqual([null, [GOAL], [], false]);
+    await pass(400);
+    expect(pad.unfinished("football.goal", GOAL)).toBe(false);
+    const other = await mount({ skin: silent({ phoneAsksNothing: () => false }) });
+    expect(other.unfinished("football.goal", GOAL), "the panel is there for it").toBe(true);
+  });
+
+  it("two in a row are two entries, and Undo takes the last one back", async () => {
+    const pad = await mount({ skin: silent() });
+    pad.key("goal-home");
+    await pass(1_000);
+    pad.key("goal-away");
+    await pass(1_000);
+    expect(pad.mine()).toEqual([GOAL, { by: "A" }]);
+    pad.key("undo");
+    await pass(400);
+    expect([pad.mine(), pad.has("data-role", "phone-add-detail")]).toEqual([[GOAL], false]);
+  });
+
+  it("a question comes first, and once it is answered the panel does not follow it", async () => {
+    const asks: SkinDefV3["phoneFollowUp"] = (type, view, payload) => ("scorer" in payload ? null : followUpOf(FOOTBALL)(type, view as PadHostView, payload));
+    const pad = await mount({ skin: silent({ phoneFollowUp: asks, phoneAsksNothing: (_type, _view, payload) => "scorer" in payload }) });
+    pad.key("goal-home");
+    await pass(400);
+    pad.answer(SCORER);
+    await pass(400);
+    expect([pad.asks(), pad.server.posts.map((p) => p.payload)]).toEqual([null, [{ ...GOAL, scorer: SCORER }]]);
+  });
 });

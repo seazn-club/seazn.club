@@ -28,7 +28,7 @@ import { hockey, icehockey, lineupsFor, periodCfg, shippedVariantCfgs, shootoutC
 import { hockeySpec } from "../hockey";
 import { hockeyPhoneFacts } from "../hockey-phone";
 import { icehockeySpec } from "../icehockey";
-import type { PhoneFollowUp } from "../../phone/types";
+import type { PhoneAsks, PhoneFollowUp } from "../../phone/types";
 import { makePeriodPhone, phoneText, type PeriodBoardSpec, type PeriodPhoneFacts } from "../period-phone";
 import { buildClock, buildSwap, makePeriodSkin, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
 
@@ -306,9 +306,16 @@ class Phone {
     expect(this.about, "an entry").not.toBeNull();
     return this.about!.payload;
   }
+  private get asks(): PhoneAsks {
+    return this.made.followUp(this.about!.type, this.view, this.about!.payload, t);
+  }
   /** Null: nothing (more) to ask. */
   get question(): PhoneFollowUp | null {
-    return this.made.followUp(this.about!.type, this.view, this.about!.payload, t);
+    return this.asks === "nothing" ? null : this.asks;
+  }
+  /** There is no question, and the pad's own panel does not take its place: the entry goes at once. */
+  get silent(): boolean {
+    return this.asks === "nothing";
   }
   private get asked(): PhoneFollowUp {
     const { question } = this;
@@ -1427,6 +1434,31 @@ describe("a sport that saves the penalty first and asks after it", () => {
     expect(phone.entry).toEqual({ by: "A", at: P1_5 });
     expect(phone.question).toMatchObject({ title: "Who scored?", switches: [] });
     expect(Object.keys(phone.board.sheets!(P1_5)).filter((key) => key.startsWith("goal"))).toEqual([]);
+  });
+});
+
+describe("what the phone does not ask, the pad's own panel does not ask either", () => {
+  it.each<[string, (phone: Phone) => Phone, Match]>([
+    ["a corner", (phone) => phone.press("corner-home"), {}],
+    ["a green card below level 2", (phone) => phone.press("card-home").pick("Green card · 2 min"), { band: 1 }],
+    ["a red card below level 2", (phone) => phone.press("card-home").pick("Red card · Rest of match"), { band: 1 }],
+    ["a stroke of a team without a line-up", (phone) => phone.press("stroke-home").pick("Saved"), { lineups: without("home") }],
+  ])("%s goes at once", (_name, make, match) => {
+    const phone = make(fiveMinutesIn(match));
+    expect([phone.question, phone.silent]).toEqual([null, true]);
+  });
+
+  it("a card without a line-up asks what for, and then nothing", () => {
+    const phone = fiveMinutesIn({ lineups: without("home") }).press("card-home").pick("Green card · 2 min");
+    expect([phone.question?.title, phone.silent]).toEqual(["What for?", false]);
+    phone.answer(phone.answers[0]!);
+    expect([phone.question, phone.silent]).toEqual([null, true]);
+  });
+
+  it("a card nobody could name still has the panel, for the name", () => {
+    const phone = fiveMinutesIn().press("card-home").pick("Green card · 2 min", "Don't know");
+    phone.pick(phone.offers[0]!);
+    expect([phone.question, phone.silent, phone.panel.length > 0]).toEqual([null, false, true]);
   });
 });
 
