@@ -76,7 +76,7 @@ const props = (over: Partial<QuickMatchStreamCardProps> = {}): QuickMatchStreamC
 type Refusal = [status: number, code?: string, headers?: Record<string, string>];
 let server: { state: GuestStream | Refusal; code: string | Refusal; start: "ok" | Refusal; stop: "ok" | Refusal; after?: () => void };
 let sent: { method: string; door: string; body: unknown }[];
-/** Ms the next answers of a door take, by its first words; the rest answer at once. */
+/** Ms the next answers of a door take, by its first words; the rest answer at once. `Infinity`: never, until the browser drops the request. */
 let slow: (door: string) => number;
 let page: EventTarget & { hidden: boolean; activeElement: null };
 let win: EventTarget & { location: { origin: string } };
@@ -106,7 +106,12 @@ beforeEach(() => {
     // What the server knew when it was asked, handed over later.
     const known = structuredClone(server.state);
     const wait = slow(door);
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    if (wait > 0) {
+      await new Promise<void>((done, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        if (wait !== Infinity) setTimeout(done, wait);
+      });
+    }
     if (door.endsWith("/code")) return Array.isArray(server.code) ? refuse(server.code) : envelope({ text: server.code });
     if (door.endsWith("/start")) {
       if (Array.isArray(server.start)) return refuse(server.start);
@@ -377,6 +382,168 @@ describe("going live, watching, stopping", () => {
     await pass(3_500);
     expect(states(), "PREMISE: nothing newer was read").toHaveLength(asked);
     expect(step(c)).toBe("live");
+    c.unmount();
+  });
+
+  // Fix round 1, I1: on a weak network one request can hang. It never holds back a button that is not its own.
+  /** The next state read never answers; the ones after it do. */
+  const hangNextRead = () => {
+    let hung = 0;
+    slow = (door) => (door.endsWith("/code") || door.endsWith("/start") || door.endsWith("/stop") || hung++ > 0 ? 0 : Infinity);
+  };
+
+  it("the read after Live Stream hangs: Go live still starts the stream", async () => {
+    server.state = stream({ phone: READY });
+    hangNextRead();
+    const c = mount();
+    await tap(c, "qm-stream-open");
+    expect(step(c), "PREMISE: the phone is not known yet").toBe("setup");
+    await pass(5 * SEC);
+    expect(step(c), "PREMISE: the loop's read found it").toBe("ready");
+    server.after = () => void (server.state = stream({ left: 2, active: onAir(M1, "warming"), phone: READY }));
+    await tap(c, "qm-stream-go");
+    expect(doorsTapped().at(-1)).toBe(`/${M1}/start`);
+    expect(step(c)).toBe("live");
+    c.unmount();
+  });
+
+  it("the read after Go live hangs: the card is live at once, and Stop still stops", async () => {
+    server.state = stream({ phone: READY });
+    const c = await open();
+    server.after = () => void (server.state = stream({ left: 2, active: onAir(M1, "warming"), phone: READY }));
+    hangNextRead();
+    await tap(c, "qm-stream-go");
+    expect([step(c), first(c)], "the start was answered: nothing to wait for").toEqual(["live", true]);
+    expect(said(c)).toContain("Starting the stream");
+    expect(said(c)).toContain("2 free streams left");
+    await tap(c, "qm-stream-stop");
+    server.after = () => void (server.state = stream());
+    await tap(c, "qm-stream-stop-yes");
+    expect(sent.filter((r) => r.door.endsWith("/stop"))).toEqual([{ method: "POST", door: `/${M1}/stop`, body: { sessionId: SESSION } }]);
+    expect(has(c, "qm-stream-alert")).toBe(false);
+    expect(step(c)).toBe("idle");
+    c.unmount();
+  });
+
+  it("the start itself hangs while the loop already shows the stream: Stop is not held back by it", async () => {
+    server.state = stream({ phone: READY });
+    const c = await open();
+    slow = (door) => (door.endsWith("/start") ? Infinity : 0);
+    await tap(c, "qm-stream-go");
+    server.state = stream({ left: 2, active: onAir(), phone: READY, videoFixtureId: M1 });
+    await pass(5 * SEC);
+    expect(step(c), "PREMISE").toBe("live");
+    await tap(c, "qm-stream-stop");
+    server.after = () => void (server.state = stream({ left: 2, replayComingFixtureId: M1 }));
+    await tap(c, "qm-stream-stop-yes");
+    expect(doorsTapped().at(-1)).toBe(`/${M1}/stop`);
+    expect(step(c)).toBe("preparing");
+    await pass(20 * SEC);
+    expect(has(c, "qm-stream-alert"), "the start that is given up now is old news").toBe(false);
+    c.unmount();
+  });
+
+  it("a Stop that is never answered says so after fifteen seconds, and can be tapped again", async () => {
+    server.state = stream({ left: 2, active: onAir(), videoFixtureId: M1 });
+    const c = mount({ initial: server.state });
+    slow = (door) => (door.endsWith("/stop") || door === "" ? Infinity : 0);   // the read after it hangs too
+    await tap(c, "qm-stream-stop");
+    await tap(c, "qm-stream-stop-yes");
+    await pass(14 * SEC);
+    expect(has(c, "qm-stream-alert")).toBe(false);
+    await pass(1 * SEC);
+    expect(said(c)).toContain("The stream did not stop. Try again.");
+    expect(step(c)).toBe("live");
+    slow = () => 0;
+    server.after = () => void (server.state = stream({ left: 2, replayComingFixtureId: M1 }));
+    await tap(c, "qm-stream-stop");
+    await tap(c, "qm-stream-stop-yes");
+    expect(doorsTapped()).toEqual([`/${M1}/stop`, `/${M1}/stop`]);
+    expect(step(c)).toBe("preparing");
+    c.unmount();
+  });
+
+  it("a Go live that is never answered says so and can be tapped again; if it did start, the card is live and says nothing", async () => {
+    server.state = stream({ phone: READY });
+    slow = (door) => (door.endsWith("/start") ? Infinity : 0);
+    const c = await open();
+    await tap(c, "qm-stream-go");
+    await pass(15 * SEC);
+    expect(step(c)).toBe("ready");
+    expect(said(c)).toContain("The stream did not start. Try again.");
+    await tap(c, "qm-stream-go");
+    server.state = stream({ left: 2, active: onAir(M1, "warming"), phone: READY });
+    await pass(15 * SEC);
+    expect(doorsTapped().filter((d) => d.endsWith("/start"))).toHaveLength(2);
+    expect(step(c)).toBe("live");
+    expect(has(c, "qm-stream-alert")).toBe(false);
+    c.unmount();
+  });
+
+  it("Cancel and Keep streaming do nothing while what they would take back is being sent, and look it", async () => {
+    server.state = stream({ phone: READY });
+    const c = await open();
+    const off = (id: string) => {
+      const { className, "aria-disabled": busy = false } = propsOf(find(c, id)!);
+      expect(className, `${id} has a look for it`).toContain("aria-disabled:opacity-70");
+      return busy;
+    };
+    expect(off("qm-stream-cancel")).toBe(false);
+    slow = (door) => (door.endsWith("/start") || door.endsWith("/stop") ? 3 * SEC : 0);
+    server.after = () => void (server.state = stream({ left: 2, active: onAir(), phone: READY, videoFixtureId: M1 }));
+    await tap(c, "qm-stream-go");
+    expect(off("qm-stream-cancel")).toBe(true);
+    await tap(c, "qm-stream-cancel");
+    expect(step(c), "still being asked for").toBe("ready");
+    await pass(3 * SEC);
+    expect(step(c)).toBe("live");
+    await tap(c, "qm-stream-stop");
+    expect(off("qm-stream-stop-keep")).toBe(false);
+    server.after = () => void (server.state = stream({ left: 2, replayComingFixtureId: M1 }));
+    await tap(c, "qm-stream-stop-yes");
+    expect([off("qm-stream-stop-yes"), off("qm-stream-stop-keep")]).toEqual([true, true]);
+    await tap(c, "qm-stream-stop-keep");
+    expect(has(c, "qm-stream-stop-confirm"), "the stop is on its way").toBe(true);
+    await pass(3 * SEC);
+    expect(step(c)).toBe("preparing");
+    c.unmount();
+  });
+
+  it("Cancel works again once Go live was refused", async () => {
+    server.state = stream({ phone: READY });
+    server.start = [409, "courts_at_once"];
+    const c = await open();
+    await tap(c, "qm-stream-go");
+    await tap(c, "qm-stream-cancel");
+    expect(step(c)).toBe("idle");
+    c.unmount();
+  });
+
+  // Fix round 1, M1.
+  it("told to wait a minute, the card waits a minute, also when the person takes control or a tap's own read was the one told", async () => {
+    const live = stream({ left: 2, active: onAir(), videoFixtureId: M1 });
+    const slowDown: Refusal = [429, undefined, { "retry-after": "60" }];
+    server.state = slowDown;
+    const watcher = mount({ initial: live });
+    await pass(15 * SEC);
+    expect(states(), "PREMISE: told at the first look").toHaveLength(1);
+    await tap(watcher, "qm-stream-stop");
+    await pass(59 * SEC);
+    expect(states()).toHaveLength(1);
+    server.state = live;
+    await pass(1 * SEC);
+    expect(states()).toHaveLength(2);
+    watcher.unmount();
+
+    sent = [];
+    server.state = slowDown;
+    const c = mount();
+    await tap(c, "qm-stream-open");
+    expect(states(), "the tap's own read").toHaveLength(1);
+    await pass(59 * SEC);
+    expect(states()).toHaveLength(1);
+    await pass(1 * SEC);
+    expect(states()).toHaveLength(2);
     c.unmount();
   });
 

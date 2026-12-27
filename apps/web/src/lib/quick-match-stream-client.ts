@@ -4,9 +4,12 @@
 // The doors' address carries the home token, a scoring credential. It is never put in an error, so nothing that prints or reports one can
 // carry it away.
 //
+// NO REQUEST HANGS: each one is given up after `DOOR_TIMEOUT_MS`. On a weak court network one can go unanswered for minutes, and the card has a
+// button, or its next read, behind every one of them.
+//
 // HOW OFTEN is the caller's (`everyMs`): the person setting up or running a stream asks at the organiser panel's rate, everyone else far less
 // often. The loop only promises never to be faster than that, to ask nothing while the tab is hidden (and once when it is shown again), and
-// to wait out a 429's Retry-After. Every failure leaves the screen as it was.
+// to wait out a 429's Retry-After, whichever read was told it. Every failure leaves the screen as it was.
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 import { documentVisibility, type PageVisibility } from "@/components/public-site/match-centre/seazn-video-poll";
 
@@ -36,36 +39,54 @@ function isGuestStream(v: unknown): v is GuestStream {
   return active === null || (isObject(active) && [active.fixtureId, active.sessionId, active.state].every((x) => typeof x === "string") && isTextOrNull(active.endsAt));
 }
 
+/** How long a request is waited for. A start or a stop asks the video provider, so it is given the time of a slow one. */
+const DOOR_TIMEOUT_MS = 15_000;
+
 async function door(url: string, method: "GET" | "POST", { json, signal }: { json?: unknown; signal?: AbortSignal } = {}): Promise<unknown> {
-  let res: Response;
+  // The limit and the caller's own signal as one, by hand: `AbortSignal.any` is newer than phones still in use.
+  const limit = new AbortController();
+  const giveUp = () => limit.abort();
+  const timer = setTimeout(giveUp, DOOR_TIMEOUT_MS);
+  if (signal?.aborted) giveUp();
+  signal?.addEventListener("abort", giveUp);
   try {
-    res = await fetch(url, {
+    const res = await fetch(url, {
       method,
       cache: "no-store",
-      signal,
+      signal: limit.signal,
       ...(json === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(json) }),
     });
-  } catch {
+    if (res.status === 204) return null;
+    const body: unknown = await res.json().catch(() => null);
+    if (limit.signal.aborted) throw new StreamDoorError(0);   // its headers came, its body did not
+    if (!res.ok) {
+      const code = isObject(body) && typeof body.code === "string" ? body.code : null;
+      const seconds = Number(res.headers.get("retry-after") ?? NaN);
+      throw new StreamDoorError(res.status, code, Number.isFinite(seconds) ? seconds * 1000 : null);
+    }
+    return isObject(body) ? body.data : null;
+  } catch (err) {
     // The browser's own message can name the address.
-    throw new StreamDoorError(0);
+    throw err instanceof StreamDoorError ? err : new StreamDoorError(0);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", giveUp);
   }
-  if (res.status === 204) return null;
-  const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const code = isObject(body) && typeof body.code === "string" ? body.code : null;
-    const seconds = Number(res.headers.get("retry-after") ?? NaN);
-    throw new StreamDoorError(res.status, code, Number.isFinite(seconds) ? seconds * 1000 : null);
-  }
-  return isObject(body) ? body.data : null;
 }
 
 /** The doors of one quick match. `base` is `routes.quickMatchStream(token)`, built by the page. */
 export function streamDoors(base: string) {
   const at = (fixtureId: string, last: string) => `${base}/${encodeURIComponent(fixtureId)}/${last}`;
+  let toldToWaitUntil = 0;
   return {
+    /** Until when a 429 asked for the state to be left alone (ms since the epoch): it holds for every read of this page, whoever was told. */
+    notBefore: (): number => toldToWaitUntil,
     /** The card's state. `fixtureId` names the match whose phone is asked about; null, the streaming match's. */
     async state(fixtureId: string | null, signal?: AbortSignal): Promise<GuestStream> {
-      const data = await door(fixtureId === null ? base : `${base}?fixture=${encodeURIComponent(fixtureId)}`, "GET", { signal });
+      const data = await door(fixtureId === null ? base : `${base}?fixture=${encodeURIComponent(fixtureId)}`, "GET", { signal }).catch((err: StreamDoorError) => {
+        if (err.retryAfterMs !== null) toldToWaitUntil = Math.max(toldToWaitUntil, Date.now() + err.retryAfterMs);
+        throw err;
+      });
       if (!isGuestStream(data)) throw new StreamDoorError(502);
       return data;
     },
@@ -75,8 +96,11 @@ export function streamDoors(base: string) {
       if (!isObject(data) || typeof data.text !== "string" || data.text === "") throw new StreamDoorError(502);
       return data.text;
     },
-    async start(fixtureId: string): Promise<void> {
-      await door(at(fixtureId, "start"), "POST");
+    /** Go live. The id of the stream it started. */
+    async start(fixtureId: string): Promise<string> {
+      const data = await door(at(fixtureId, "start"), "POST");
+      if (!isObject(data) || typeof data.sessionId !== "string") throw new StreamDoorError(502);
+      return data.sessionId;
     },
     async stop(fixtureId: string, sessionId: string): Promise<void> {
       await door(at(fixtureId, "stop"), "POST", { json: { sessionId } });
@@ -84,40 +108,35 @@ export function streamDoors(base: string) {
   };
 }
 
-/** A read not answered by then is given up, so a hung request cannot freeze the card. */
-const READ_TIMEOUT_MS = 15_000;
-
-/** Ask every `everyMs` until the returned function is called. The caller has just read the state, so the first read is one interval away. */
-export function startStreamPoll({ everyMs, read, visibility = documentVisibility() }: {
+/** Ask every `everyMs` until the returned function is called. The caller has just read the state, so the first read is one interval away.
+ *  `read` must settle (a door does). `notBefore`: no read is made before it, asked anew each time. */
+export function startStreamPoll({ everyMs, read, notBefore = () => 0, visibility = documentVisibility() }: {
   everyMs: number;
   read: (signal: AbortSignal) => Promise<void>;
+  notBefore?: () => number;
   visibility?: PageVisibility | null;
 }): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inFlight: AbortController | null = null;
   let dueAt = Date.now() + everyMs;
+  const nextAt = () => Math.max(dueAt, notBefore());
 
   const wait = () => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     if (stopped || inFlight !== null || visibility?.hidden()) return;
-    timer = setTimeout(() => void ask(), Math.max(0, dueAt - Date.now()));
+    timer = setTimeout(() => void ask(), Math.max(0, nextAt() - Date.now()));
   };
 
   async function ask() {
     timer = null;
+    // Another read of the page was told to wait while this timer ran.
+    if (nextAt() > Date.now()) return wait();
     const mine = new AbortController();
     inFlight = mine;
-    const askedAt = Date.now();
-    dueAt = askedAt + everyMs;
-    const giveUp = setTimeout(() => mine.abort(), READ_TIMEOUT_MS);
-    try {
-      await read(mine.signal);
-    } catch (err) {
-      if (err instanceof StreamDoorError && err.retryAfterMs !== null) dueAt = Math.max(dueAt, Date.now() + err.retryAfterMs);
-    }
-    clearTimeout(giveUp);
+    dueAt = Date.now() + everyMs;
+    await read(mine.signal).catch(() => undefined);
     inFlight = null;
     wait();
   }

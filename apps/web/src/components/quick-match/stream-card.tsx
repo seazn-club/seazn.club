@@ -9,6 +9,8 @@
 //
 //   - WHO ASKS HOW OFTEN. `control` is true once this person opened the set-up or tapped Go live or Stop: they ask at the organiser
 //     panel's rate. A page that only watches asks a third as often. A page with nothing to wait for asks nothing.
+//   - ONE REQUEST NEVER HOLDS BACK ANOTHER'S BUTTON. Go live and Stop each send one at a time, however fast the taps, and are free again when
+//     that one is answered or given up (15 s). The read after it holds nothing.
 //   - THE CARD MOVES above the match while a stream is live (`first`). On this person's own tap it moves at once; for anyone else, and when
 //     the time runs out, it waits until the page has been left alone (`whenQuiet`). It is one node placed by `order` (home.tsx lays out the
 //     column), so the player is never rebuilt by a move.
@@ -117,7 +119,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const [replayBy] = useState(() => new Date(Date.now() + SEAZN_RECORDING_SHOWN_BY_MS).toISOString());
 
   const [control, setControl] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState({ start: false, stop: false });
   const [code, setCode] = useState<Code | null>(null);
   const [codeTry, setCodeTry] = useState(0);
   const [notice, setNotice] = useState<{ refusal: StreamRefusal; step: StreamCardStep } | null>(null);
@@ -129,7 +131,8 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const title = useRef<HTMLHeadingElement>(null);
   const question = useRef<HTMLHeadingElement>(null);
   const ownTap = useRef(false);
-  const acting = useRef(false);
+  /** What is being sent right now: `busy`, for a second tap that comes before the page is drawn again. */
+  const sending = useRef({ start: false, stop: false });
   const reads = useRef({ asked: 0, shown: 0 });
   const doors = useMemo(() => streamDoors(base), [base]);
 
@@ -151,8 +154,8 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const everyMs = settingUp !== null || (control && active !== null) ? STREAM_POLL_MS : waiting ? WATCH_POLL_MS : null;
   useEffect(() => {
     if (everyMs === null) return;
-    return startStreamPoll({ everyMs, read: async (signal) => void (await read(settingUp, { signal })) });
-  }, [everyMs, settingUp, read]);
+    return startStreamPoll({ everyMs, read: async (signal) => void (await read(settingUp, { signal })), notBefore: doors.notBefore });
+  }, [everyMs, settingUp, read, doors]);
 
   // ── the code to scan ──
   useEffect(() => {
@@ -192,20 +195,23 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   if (step === "hidden") return null;
 
   // ── what a tap does ──
-  /** One action at a time, however fast the taps. */
-  const act = async (run: () => Promise<void>) => {
-    if (acting.current) return;
-    acting.current = true;
+  const tapped = () => {
     ownTap.current = true;
     setControl(true);
     setNotice(null);
-    setBusy(true);
-    try {
-      await run();
-    } finally {
-      acting.current = false;
-      setBusy(false);
-    }
+  };
+  /** Send one Go live, or one Stop, at a time. `then` has its answer; a refusal and no answer at all are both a `StreamDoorError`. */
+  const send = async <T,>(kind: "start" | "stop", door: () => Promise<T>, then: (answer: T | StreamDoorError) => Promise<void>) => {
+    if (sending.current[kind]) return;
+    const set = (on: boolean) => {
+      sending.current[kind] = on;
+      setBusy({ ...sending.current });
+    };
+    tapped();
+    set(true);
+    const answer = await door().catch((err: unknown) => (err instanceof StreamDoorError ? err : new StreamDoorError(0)));
+    set(false);
+    await then(answer);
   };
   /** The state after an action, or null when that read failed: the card then waits for the loop's next one. */
   const readAfter = (fixtureId: string | null) => read(fixtureId, { move: true }).catch(() => null);
@@ -213,38 +219,54 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     if (refusal !== null) setNotice({ refusal, step: after === null ? step : streamCardView({ stream: after, upNext, setupOpen: true }).step });
   };
 
-  const openSetup = () => act(async () => {
+  const openSetup = async () => {
     const fixtureId = view.next;
     if (fixtureId === null) return;
+    tapped();
     setCode(null);
     dispatch({ type: "setup", open: true });
     const after = await readAfter(fixtureId);
     // Another match went live since this page was drawn: the card turns to it, and says why it did.
     if (after?.active) refuse(streamRefusal(null, after, fixtureId), after);
-  });
+  };
   const cancelSetup = () => {
+    if (sending.current.start) return;   // the stream is being asked for: it cannot be taken back here, only stopped
     ownTap.current = true;
     setNotice(null);
     dispatch({ type: "setup", open: false });
   };
-  const goLive = () => act(async () => {
+  const goLive = () => {
     const fixtureId = view.fixtureId!;
-    const refused = await doors.start(fixtureId).then(() => null, (err: unknown) => ({ code: err instanceof StreamDoorError ? err.code : null }));
-    const after = await readAfter(fixtureId);
-    if (refused !== null) refuse(streamRefusal(refused.code, after, fixtureId), after);
-  });
+    return send("start", () => doors.start(fixtureId), async (answer) => {
+      if (typeof answer === "string") {
+        // What was asked before this answer knew nothing of the stream.
+        reads.current.shown = reads.current.asked;
+        dispatch({ type: "started", fixtureId, sessionId: answer });
+        setFirst(true);
+        await readAfter(fixtureId);
+        return;
+      }
+      const after = await readAfter(fixtureId);
+      refuse(streamRefusal(answer.code, after, fixtureId), after);
+    });
+  };
   const askToStop = (ask: boolean) => {
+    if (sending.current.stop) return;
     ownTap.current = true;
     setControl(true);
     setStopping(ask && active !== null ? { sessionId: active.sessionId, failed: false } : null);
   };
-  const stop = () => act(async () => {
+  const stop = () => {
     if (active === null) return;
     const { fixtureId, sessionId } = active;
-    const failed = await doors.stop(fixtureId, sessionId).then(() => false, () => true);
-    await readAfter(null);
-    setStopping(failed ? { sessionId, failed } : null);
-  });
+    return send("stop", () => doors.stop(fixtureId, sessionId), async (answer) => {
+      const failed = answer instanceof StreamDoorError;
+      if (failed) setStopping({ sessionId, failed });
+      await readAfter(null);
+      // The question goes with what the read shows, unless a later Stop has failed since.
+      if (!failed) setStopping((now) => (now?.failed ? now : null));
+    });
+  };
 
   // ── what it says ──
   const about = view.fixtureId === null ? undefined : matches[view.fixtureId];
@@ -269,7 +291,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   );
   const body = (text: string) => <p className="mt-1 text-[13px] leading-relaxed text-[#b7aede] [overflow-wrap:anywhere]">{text}</p>;
   const openButton = view.next === null ? null : (
-    <button type="button" data-testid="qm-stream-open" aria-disabled={busy} onClick={() => void openSetup()} className={`${GHOST} relative mt-5 w-full`}>
+    <button type="button" data-testid="qm-stream-open" onClick={() => void openSetup()} className={`${GHOST} relative mt-5 w-full`}>
       {msg("quickMatch.stream.button")}
       <span className="absolute -top-2.5 right-2.5 rounded-full bg-[color:var(--mk-lime)] px-2 py-1 font-sans text-xs font-bold normal-case leading-none tracking-normal text-night">
         {msg("quickMatch.stream.beta")}
@@ -288,7 +310,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     </p>
   );
   const cancel = (
-    <button type="button" data-testid="qm-stream-cancel" onClick={cancelSetup} className={`${GHOST} mt-3 w-full`}>
+    <button type="button" data-testid="qm-stream-cancel" aria-disabled={busy.start || undefined} onClick={cancelSetup} className={`${GHOST} ${WORKING} mt-3 w-full`}>
       {msg("quickMatch.stream.cancel")}
     </button>
   );
@@ -375,7 +397,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
         <>
           {heading(msg("quickMatch.stream.ready.title"), stepOf(2))}
           {body(msgPlural("quickMatch.stream.uses", QUICK_MATCH_STREAM_MAX, { n: 1, duration }))}
-          <button type="button" data-testid="qm-stream-go" aria-disabled={busy} onClick={() => void goLive()} className={`${quickMatchHeroButton("lime")} mt-3`}>
+          <button type="button" data-testid="qm-stream-go" aria-disabled={busy.start || undefined} onClick={() => void goLive()} className={`${quickMatchHeroButton("lime")} mt-3`}>
             {msg("quickMatch.stream.goLive")}
           </button>
           {footage}
@@ -398,10 +420,10 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
                 <h3 ref={question} id={`${titleId}-stop`} tabIndex={-1} className={`text-[15px] font-semibold text-cream ${FOCUS}`}>{msg("stream.phone.stop.title")}</h3>
                 <p className="mt-1 text-[13px] leading-relaxed text-[#d9d2f2]">{msg("stream.phone.stop.body")}</p>
                 <div className="mt-3 grid gap-2 @sm:grid-cols-2">
-                  <button type="button" data-testid="qm-stream-stop-yes" aria-disabled={busy} onClick={() => void stop()} className={`${GHOST} ${STOP} w-full`}>
+                  <button type="button" data-testid="qm-stream-stop-yes" aria-disabled={busy.stop || undefined} onClick={() => void stop()} className={`${GHOST} ${STOP} ${WORKING} w-full`}>
                     {msg("quickMatch.stream.stop")}
                   </button>
-                  <button type="button" data-testid="qm-stream-stop-keep" onClick={() => askToStop(false)} className={`${GHOST} w-full`}>
+                  <button type="button" data-testid="qm-stream-stop-keep" aria-disabled={busy.stop || undefined} onClick={() => askToStop(false)} className={`${GHOST} ${WORKING} w-full`}>
                     {msg("stream.phone.stop.keep")}
                   </button>
                 </div>
@@ -516,6 +538,8 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   );
 }
 
+/** How a button looks while its tap is being sent. */
+const WORKING = "aria-disabled:opacity-70";
 const STOP = "border-[#f87171] text-[#fecaca] hover:border-[#fecaca]";
 
 /** The video as it will look: a court in the dark, the score on it, and what is being waited for. It grows with its words (`overflow-clip`

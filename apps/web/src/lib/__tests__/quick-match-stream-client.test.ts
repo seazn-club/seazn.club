@@ -2,7 +2,7 @@
 // No DOM: the clock is fake and the page's visibility is this test's own.
 //
 // Expected values are typed from the brief's controller additions (never faster than asked, none in a hidden tab, a 429 waits for its
-// Retry-After) and the routes' contract (task-2-report.md), never read from the module.
+// Retry-After), fix round 1 (every request is given up after 15 s) and the routes' contract (task-2-report.md), never read from the module.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 import { StreamDoorError, startStreamPoll, streamDoors } from "../quick-match-stream-client";
@@ -39,7 +39,7 @@ describe("the doors", () => {
     answer = () => json({ ok: true, data: { text: "SEAZN2:x" } });
     expect(await doors.code(M1)).toBe("SEAZN2:x");
     answer = () => json({ ok: true, data: { sessionId: SESSION } }, 201);
-    await doors.start(M1);
+    expect(await doors.start(M1), "the stream it started").toBe(SESSION);
     answer = () => new Response(null, { status: 204 });
     await doors.stop(M1, SESSION);
     expect(sent.map(({ url, init }) => [init.method, url, init.body])).toEqual([
@@ -65,6 +65,80 @@ describe("the doors", () => {
     expect(offline).toBeInstanceOf(StreamDoorError);
     expect(offline).toMatchObject({ status: 0, code: null });
     for (const e of [offline, await failure(doors.stop(M1, SESSION))]) expect(String(e?.message)).not.toContain("qm_");
+  });
+
+  it("no door is waited for longer than fifteen seconds, its headers or its body: it is dropped, and is a request that did not arrive (counted)", async () => {
+    vi.useFakeTimers();
+    try {
+      const doors = streamDoors(BASE);
+      const dropped = (signal: AbortSignal) => new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new DOMException(`aborted ${BASE}`, "AbortError"))));
+      const hangs: [string, (signal: AbortSignal) => Promise<Response>][] = [
+        ["nothing comes back", dropped],
+        ["the headers came, the body never does", async (signal) => Object.assign(new Response(null, { status: 200 }), { json: () => dropped(signal) })],
+      ];
+      let checked = 0;
+      for (const [how, hang] of hangs) {
+        vi.stubGlobal("fetch", (_url: string, init: RequestInit) => hang(init.signal!));
+        for (const [name, ask] of Object.entries({
+          state: () => doors.state(null), code: () => doors.code(M1), start: () => doors.start(M1), stop: () => doors.stop(M1, SESSION),
+        })) {
+          let settled = false;
+          const outcome = failure(ask()).finally(() => { settled = true; });
+          await vi.advanceTimersByTimeAsync(14_999);
+          expect(settled, `${name}, ${how}: still waiting`).toBe(false);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(settled, `${name}, ${how}: given up`).toBe(true);
+          expect(await outcome, name).toMatchObject({ status: 0, code: null });
+          expect(String((await outcome)?.message)).not.toContain("qm_");
+          checked++;
+        }
+      }
+      expect(checked).toBe(8);
+      expect(vi.getTimerCount(), "no limit outlives its request").toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the caller can drop a read before that, also one it had dropped already; an answered one leaves nothing behind", async () => {
+    vi.useFakeTimers();
+    try {
+      const doors = streamDoors(BASE);
+      vi.stubGlobal("fetch", (_url: string, init: RequestInit) => new Promise<never>((_, reject) => {
+        const drop = () => reject(new DOMException("aborted", "AbortError"));
+        if (init.signal!.aborted) drop();
+        else init.signal!.addEventListener("abort", drop);
+      }));
+      const mine = new AbortController();
+      const read = failure(doors.state(null, mine.signal));
+      mine.abort();
+      expect(await read).toMatchObject({ status: 0 });
+      expect(await failure(doors.state(null, mine.signal))).toMatchObject({ status: 0 });
+      vi.stubGlobal("fetch", async () => json({ ok: true, data: STATE }));
+      await doors.state(null, new AbortController().signal);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a 429 on the state is remembered for whoever asks next, the later one when there are two; another door's is not the state's", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const doors = streamDoors(BASE);
+      expect(doors.notBefore(), "the empty case").toBeLessThanOrEqual(1_000_000);
+      answer = () => json({ ok: false }, 429, { "retry-after": "90" });
+      await failure(doors.start(M1));
+      expect(doors.notBefore()).toBeLessThanOrEqual(1_000_000);
+      answer = () => json({ ok: false }, 429, { "retry-after": "60" });
+      await failure(doors.state(null));
+      expect(doors.notBefore()).toBe(1_060_000);
+      answer = () => json({ ok: false }, 429, { "retry-after": "5" });
+      await failure(doors.state(null));
+      expect(doors.notBefore()).toBe(1_060_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an answer that is not the state, or no code, is a failure and never reaches the card (counted)", async () => {
@@ -136,48 +210,49 @@ describe("asking for the state", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  it("a 429 waits for its Retry-After, also through a tab switch; a shorter one than the interval changes nothing", async () => {
-    let refuse: number | null = 60_000;
-    const read = vi.fn(async () => {
-      if (refuse !== null) throw new StreamDoorError(429, null, refuse);
-    });
-    startStreamPoll({ everyMs: 5_000, read, visibility });
+  it("asks nothing before the time the server named, also through a tab switch or in a loop that has just started; an earlier one changes nothing", async () => {
+    const T0 = Date.now();
+    let named = 0;
+    const notBefore = () => named;
+    const read = vi.fn(async () => {});
+    const stop = startStreamPoll({ everyMs: 5_000, read, notBefore, visibility });
+    named = T0 + 60_000;   // told while the loop's own timer was already running
     await pass(5_000);
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(0);
     show(false);
     show(true);
-    await pass(59_999);
+    stop();
+    startStreamPoll({ everyMs: 5_000, read, notBefore, visibility });
+    await pass(54_999);
+    expect(read).toHaveBeenCalledTimes(0);
+    await pass(1);
     expect(read).toHaveBeenCalledTimes(1);
-    refuse = 1_000;
+    named = Date.now() + 1_000;
+    await pass(4_999);
+    expect(read, "never faster than the interval").toHaveBeenCalledTimes(1);
     await pass(1);
     expect(read).toHaveBeenCalledTimes(2);
-    await pass(4_999);
-    expect(read, "never faster than the interval").toHaveBeenCalledTimes(2);
-    await pass(1);
-    expect(read).toHaveBeenCalledTimes(3);
   });
 
-  it("any other failure keeps asking; a read that never answers is given up, and reads never overlap", async () => {
+  it("a failed read keeps asking; reads never overlap, and a stop drops the one in flight", async () => {
     const signals: AbortSignal[] = [];
-    let mode: "fail" | "hang" = "fail";
+    let answered: () => void = () => {};
+    let mode: "fail" | "wait" = "fail";
     const read = vi.fn((signal: AbortSignal) => {
       signals.push(signal);
-      return mode === "fail"
-        ? Promise.reject(new Error("network"))
-        : new Promise<void>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+      return mode === "fail" ? Promise.reject(new Error("network")) : new Promise<void>((done) => { answered = done; });
     });
     const stop = startStreamPoll({ everyMs: 5_000, read, visibility });
     await pass(5_000);
-    mode = "hang";
+    mode = "wait";
     await pass(5_000);
     expect(read).toHaveBeenCalledTimes(2);
-    await pass(14_999);
+    await pass(12_000);
     expect(read, "one at a time").toHaveBeenCalledTimes(2);
-    expect(signals[1]!.aborted).toBe(false);
-    await pass(5_001);
-    expect(signals[1]!.aborted, "given up after 15 s").toBe(true);
-    expect(read).toHaveBeenCalledTimes(3);
+    answered();
+    await pass(0);
+    expect(read, "it was due long ago").toHaveBeenCalledTimes(3);
     stop();
-    expect(signals[2]!.aborted, "a stop drops the read in flight").toBe(true);
+    expect(signals[2]!.aborted).toBe(true);
   });
 });

@@ -57,10 +57,22 @@ export interface StreamCardState {
   setupOpen: boolean;
 }
 
-export type StreamCardEvent = { type: "read"; stream: GuestStream } | { type: "setup"; open: boolean };
+export type StreamCardEvent =
+  | { type: "read"; stream: GuestStream }
+  | { type: "setup"; open: boolean }
+  /** This person's Go live was answered yes. The card is live from then on; the read that follows only fills it in. */
+  | { type: "started"; fixtureId: string; sessionId: string };
 
 export function streamCardReducer(was: StreamCardState, event: StreamCardEvent): StreamCardState {
   if (event.type === "setup") return { ...was, setupOpen: event.open };
+  if (event.type === "started") {
+    const { fixtureId, sessionId } = event;
+    return {
+      // As the server counts it: a stream that is starting holds its place (`GuestStream.left`).
+      stream: { ...was.stream, left: Math.max(0, was.stream.left - 1), active: { fixtureId, sessionId, state: "requested", endsAt: null } },
+      setupOpen: false,
+    };
+  }
   // A running stream is what set-up was for, or what stands in its way: its end offers the button again, not the set-up.
   return { stream: event.stream, setupOpen: was.setupOpen && event.stream.active === null };
 }

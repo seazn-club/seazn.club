@@ -109,6 +109,16 @@ describe("what the page remembers between two reads", () => {
   const start = (over: Partial<GuestStream> = {}): StreamCardState => ({ stream: stream(over), setupOpen: false });
   const read = (was: StreamCardState, over: Partial<GuestStream>) => streamCardReducer(was, { type: "read", stream: stream(over) });
 
+  it("a stream this person has just started is on at once, before any read: on its way up, its place taken, set-up closed", () => {
+    const ready = streamCardReducer(start({ phone: READY, videoFixtureId: M3 }), { type: "setup", open: true });
+    const started = streamCardReducer(ready, { type: "started", fixtureId: M1, sessionId: SESSION });
+    expect(started).toEqual({
+      stream: stream({ left: 2, active: on(M1, "requested", null), phone: READY, videoFixtureId: M3 }), setupOpen: false,
+    });
+    expect(streamCardView({ ...started, upNext: M1 })).toEqual({ step: "live", fixtureId: M1, first: true, next: null });
+    expect(streamCardReducer(start({ left: 0 }), { type: "started", fixtureId: M1, sessionId: SESSION }).stream.left, "never below none").toBe(0);
+  });
+
   it("set-up opens and closes, and a running stream closes it: its end does not reopen it", () => {
     const open = streamCardReducer(start(), { type: "setup", open: true });
     expect(open.setupOpen).toBe(true);
