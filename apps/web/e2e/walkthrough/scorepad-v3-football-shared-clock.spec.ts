@@ -55,6 +55,7 @@ import {
 } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, seedRosteredFixture, TAG, type RosteredFixture } from "../helpers";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
+import { closePhonePad, isPhoneWidth, openPhonePad, phonePad } from "../helpers/phone-pad";
 import { ledger, openLiveConsole, pad, postEvent } from "../scorepad-v3-football-kit";
 import { padPollMs } from "../realtime-propagation-kit";
 
@@ -414,9 +415,17 @@ test("S2-5 108: added time reads 45+2:00, on the viewers' overlay too (110)", as
     ] as const) {
       for (const width of [320, 768, 1280]) {
         await screen.setViewportSize({ width, height: 1000 });
-        await expect(clockValue(who === "console" ? a : b)).toHaveText("45+2:00");
+        // Below 768 the clock is on the phone pad's board. The console's page has the way to it; the device's page is that pad.
+        const onPhone = isPhoneWidth(screen);
+        if (onPhone) {
+          await expectNoHorizontalScroll(screen);
+          await openPhonePad(screen);
+        }
+        const reading = onPhone ? phonePad(screen).locator('[data-role="phone-clock-digits"]') : clockValue(who === "console" ? a : b);
+        await expect(reading).toHaveText("45+2:00");
         await expectNoHorizontalScroll(screen);
         await screen.screenshot({ path: `e2e-artifacts/football-shared-clock/added-time-${who}-${width}.png`, fullPage: true });
+        if (onPhone && who === "console") await closePhonePad(screen);
       }
     }
     // Ruling 110: the overlay reads match time with added time, not the

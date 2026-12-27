@@ -218,7 +218,8 @@ test("walkthrough — soft-commit vs immediate, visual", async ({ page }) => {
   await freezeClockForDock(page);
   await tile(page, "goal-home").click();
   await expect(dock(page)).toBeVisible({ timeout: 5_000 });
-  await shot(page, "football-goal-dock");
+  // Not at 320, as with cricket's sheet: football's phone pad takes this pad's place there, and the open dock goes with it.
+  await shot(page, "football-goal-dock", [1280, 768]);
   await runClockPastGuard(page); // a new dock takes no press until its guard has gone
   await dock(page).getByRole("button", { name: "Send now", exact: true }).click();
   await expect(dock(page)).toHaveCount(0, { timeout: 5_000 });

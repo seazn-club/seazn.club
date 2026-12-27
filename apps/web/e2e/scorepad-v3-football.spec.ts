@@ -12,6 +12,7 @@ import {
 } from "./helpers";
 import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import { consolePanel, openConsolePanel } from "./helpers/console-panels";
+import { isPhoneWidth, openPhonePad, phonePerson } from "./helpers/phone-pad";
 import { ledger, openLiveConsole, pad, postEvent } from "./scorepad-v3-football-kit";
 
 // ScoringPad v3, wave R3/task D — the coverage football's conversion OWES
@@ -547,10 +548,17 @@ test("football v3: the OFF-step swap rows carry a real, DISTINCT badge per on-pi
   // Visual proof at both required widths (AGENTS.md UI bar: 320px + 768px,
   // no horizontal scroll) — screenshotted, not merely asserted on text, since
   // the brief's own concern is a scorer visually distinguishing the rows.
-  for (const width of [320, 768] as const) {
+  // 768 first: at 320 football has its phone pad, and the sheet that is open here is open there too, with the same rows.
+  for (const width of [768, 320] as const) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(keeperLead).toBeVisible();
-    await expect(backLead).toBeVisible();
+    let rows = [keeperLead, backLead];
+    if (isPhoneWidth(page)) {
+      await openPhonePad(page);
+      rows = [keeperId, backId].map((id) => phonePerson(page, id).locator("[data-candidate-lead]"));
+    }
+    await expect(rows[0]!).toHaveText("1");
+    await expect(rows[1]!).toHaveText("CB");
+    for (const lead of rows) await expect(lead).toBeVisible();
     await expectNoHorizontalScroll(page);
     await page.screenshot({ path: test.info().outputPath(`swap-off-step-${width}.png`) });
   }

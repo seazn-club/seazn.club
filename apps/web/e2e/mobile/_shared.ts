@@ -221,8 +221,9 @@ export async function assertV3PadHoldsAtThisWidth(
   page: Page,
   label: string,
   minOperable: number,
+  /** The phone pad, for a sport that has one below 768. */
+  pad: Locator = page.getByTestId("score-pad"),
 ): Promise<void> {
-  const pad = page.getByTestId("score-pad");
   await expect(pad, `${label}: the v3 pad did not render`).toBeVisible({ timeout: 20_000 });
   const report = hitTargetFloorReport(await measureHitTargets(pad));
   expect(

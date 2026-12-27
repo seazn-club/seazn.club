@@ -17,7 +17,7 @@ import { consentedAnonymousState, dismissCookieBanner } from "../scorepad-a11y-k
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
 import { openConsolePanel } from "../helpers/console-panels";
-import { isPhoneWidth, openPhonePad, phoneHalf, phoneKey, phoneKeys, phonePad, phoneSheet } from "../helpers/phone-pad";
+import { closePhonePad, dismissPhoneSheet, isPhoneWidth, openPhoneMore, openPhonePad, phoneHalf, phoneKey, phoneKeys, phonePad, phoneSheet } from "../helpers/phone-pad";
 import { V3_SKIN_CASES } from "../v3-skin-catalog";
 import { projectTag, assertTapFloor, projectViewport, assertV3PadHoldsAtThisWidth, padTile, v3Sheet } from "./_shared";
 
@@ -361,6 +361,9 @@ for (const sport of ENDING_SPORTS) {
 // visible, never on a width literal) and assert it again. The picker is opened and NOT answered: answering commits an event
 // and starts the soft-commit hold, which a width gate has no reason to pay for.
 //
+// Football's phone pad has the control in More, and its picker in a sheet: there "with the folds opened" is the pad opened again
+// over the page the folds are on.
+//
 // One test per sport, each with its own roster of STARTERS: the control is offered only to a side with someone on the field,
 // and a lineup-less or all-bench side legitimately has no tile. The rosters are positioned with each sport's own
 // position keys (`packages/engine/src/sports/*`), the names carry `projectTag()` (two width projects share one CI process).
@@ -421,23 +424,37 @@ for (const sport of RETIREMENT_SPORTS) {
       emitCoreStart: true,
     });
 
+    const onPhone = onPhonePad(page, sport.sportKey);
+    const injured = (side: "home" | "away") => (onPhone ? phoneSheet(page).locator(`[data-more="retire-${side}"]`) : padTile(page, `retire-${side}`));
+
     await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
     await dismissCookieBanner(page);
-    await assertV3PadHoldsAtThisWidth(page, `${sport.sportKey} pad at rest`, 4);
+    if (onPhone) await openPhonePad(page);
+    await assertV3PadHoldsAtThisWidth(page, `${sport.sportKey} pad at rest`, 4, onPhone ? phonePad(page) : undefined);
 
-    // 1. Folds as the console left them: the tile is on the board and tappable.
-    await assertTapFloor(padTile(page, "retire-home"), `${sport.sportKey}: home Injured tile, folds as left`);
-    await assertTapFloor(padTile(page, "retire-away"), `${sport.sportKey}: away Injured tile, folds as left`);
+    // 1. Folds as the console left them: the tile is on the board (or in the phone pad's More) and tappable.
+    if (onPhone) await openPhoneMore(page);
+    await assertTapFloor(injured("home"), `${sport.sportKey}: home Injured tile, folds as left`);
+    await assertTapFloor(injured("away"), `${sport.sportKey}: away Injured tile, folds as left`);
 
     // 2. Every fold opened (EVERY instance): still on the board, still over the floor, page still not scrolling sideways.
     // Non-vacuous by construction: openEveryPhoneFold hard-expects the Lineup panel to open (a count >0 would be a tautology).
+    if (onPhone) {
+      await dismissPhoneSheet(page);
+      await closePhonePad(page);
+    }
     await openEveryPhoneFold(page);
-    await assertTapFloor(padTile(page, "retire-home"), `${sport.sportKey}: home Injured tile, every fold open`);
+    if (onPhone) {
+      await expectNoHorizontalScroll(page);
+      await openPhonePad(page);
+      await openPhoneMore(page);
+    }
+    await assertTapFloor(injured("home"), `${sport.sportKey}: home Injured tile, every fold open`);
     await expectNoHorizontalScroll(page);
 
     // 3. The picker: one row per starter, each over the floor, none for the bench / away side, and the sheet stays inside the page.
-    await padTile(page, "retire-home").click();
-    const swap = page.getByTestId("score-pad").locator('[data-role="v3-swap"][data-swap-slot-id="retire-home"]');
+    await injured("home").click();
+    const swap = onPhone ? phoneSheet(page) : page.getByTestId("score-pad").locator('[data-role="v3-swap"][data-swap-slot-id="retire-home"]');
     await expect(swap, `${sport.sportKey}: the retirement picker must open`).toBeVisible({ timeout: 20_000 });
     await expect(swap.locator("[data-candidate-id]"), "one row per starter on the field").toHaveCount(home.length, { timeout: 20_000 });
     for (const p of home) {

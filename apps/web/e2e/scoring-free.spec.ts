@@ -14,6 +14,20 @@ import {
   TAG,
   type RosteredFixture,
 } from "./helpers";
+import {
+  dismissPhoneSheet,
+  isPhoneWidth,
+  openPhoneMore,
+  openPhonePad,
+  phoneBoardKey,
+  phoneGuardGone,
+  phoneKey,
+  phoneMoreIds,
+  phonePad,
+  phonePerson,
+  phoneSheet,
+  phoneStart,
+} from "./helpers/phone-pad";
 
 // W1 / Task 4 (entitlements v18, owner ruling 2026-08-30) — SCORING DETAIL IS
 // FREE, AND THE BAND IS THE SCORER'S OWN CONTROL.
@@ -45,8 +59,19 @@ function pad(page: Page) {
 function v3Tile(page: Page, id: string) {
   return pad(page).locator(`[data-tile-id="${id}"]`);
 }
+/** Below 768 football has the phone pad: the chip is in its details sheet, and the bands open over that. */
 function chip(page: Page) {
-  return pad(page).locator('[data-role="v3-recording-chip"]');
+  return (isPhoneWidth(page) ? phoneSheet(page) : pad(page)).locator('[data-role="v3-recording-chip"]');
+}
+/** The way to the chip, and back to the board. By role and not by name: the languages test needs it too. */
+async function openChip(page: Page): Promise<void> {
+  if (isPhoneWidth(page)) await phonePad(page).locator('[data-role="phone-details"]').click();
+  await expect(chip(page)).toBeVisible({ timeout: 10_000 });
+}
+async function leaveChip(page: Page): Promise<void> {
+  if (!isPhoneWidth(page)) return;
+  await dismissPhoneSheet(page);
+  await expect(phoneSheet(page)).toHaveCount(0);
 }
 function bandRow(page: Page, band: number) {
   return page.locator(`[data-band="${band}"]`);
@@ -60,8 +85,9 @@ async function ledgerTypes(request: APIRequestContext, fixtureId: string): Promi
 
 async function openLiveConsole(page: Page, fx: RosteredFixture): Promise<void> {
   await page.goto(await fixturePath(page.request, fx.fixtureId));
-  await expect(pad(page)).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("button", { name: "Start match", exact: true }).click();
+  await openPhonePad(page);
+  if (!isPhoneWidth(page)) await expect(pad(page)).toBeVisible({ timeout: 20_000 });
+  await (isPhoneWidth(page) ? phoneStart(page) : page.getByRole("button", { name: "Start match", exact: true })).click();
   await expect
     .poll(async () => ledgerTypes(page.request, fx.fixtureId), { timeout: 20_000 })
     .toContain("core.start");
@@ -109,10 +135,23 @@ for (const width of [320, 768, 1280]) {
       home: [
         { fullName: `FS Booked ${TAG}${width}`, positionKey: "MF" },
         { fullName: `FS Other ${TAG}${width}`, positionKey: "DF" },
+        // The phone has a Sub key only for a team with someone to bring on.
+        { fullName: `FS Bench ${TAG}${width}`, slot: "bench" },
       ],
-      away: [{ fullName: `FS Away ${TAG}${width}`, positionKey: "GK" }],
+      away: [
+        { fullName: `FS Away ${TAG}${width}`, positionKey: "GK" },
+        { fullName: `FS Away Bench ${TAG}${width}`, slot: "bench" },
+      ],
     });
     await openLiveConsole(page, fx);
+    // The same actions on the phone's board: a card is a key for each colour, and the missed penalty is a row of More for each team.
+    const phone = isPhoneWidth(page);
+    const board = phone ? phonePad(page) : pad(page);
+    const action = (id: string) => (phone ? phoneBoardKey(page, id) : v3Tile(page, id));
+    const card = action(phone ? "yellow-home" : "card-home");
+    const deep = phone
+      ? ["yellow-home", "yellow-away", "red-home", "red-away", "sub-home", "sub-away"]
+      : ["card-home", "card-away", "sub-home", "sub-away", "penalty"];
     // THE MATCH IS LIVE IN THE LEDGER; THE PAD MAY NOT HAVE CAUGHT UP YET.
     // `openLiveConsole` polls the API for `core.start`, which says the SERVER
     // accepted it — the client still has to fold and re-render into the live
@@ -120,11 +159,21 @@ for (const width of [320, 768, 1280]) {
     // came back `0/0/2/2` (the pre-match grid) instead of `3/3/10/11`, on two
     // widths out of three: a real race, not a flaky assertion. `card-home` is
     // band 2 AND live-only, so waiting for it proves both halves at once.
-    await expect(v3Tile(page, "card-home"), "the pad must have re-rendered into the live phase").toBeVisible({
+    await expect(card, "the pad must have re-rendered into the live phase").toBeVisible({
       timeout: 20_000,
     });
+    for (const id of deep) await expect(action(id), `premise: ${id} is on the board at the top band`).toHaveCount(1);
+    if (phone) {
+      await openPhoneMore(page);
+      expect(await phoneMoreIds(page), "premise: a missed penalty is in More at the top band").toEqual(
+        expect.arrayContaining(["penalty-home", "penalty-away"]),
+      );
+      await dismissPhoneSheet(page);
+      await expect(phoneSheet(page)).toHaveCount(0);
+    }
 
     // --- the chip: a disclosure, opening at the sport's own top band --------
+    await openChip(page);
     await expect(chip(page)).toBeVisible({ timeout: 10_000 });
     await expect(chip(page)).toHaveAttribute("aria-haspopup", "dialog");
     await expect(chip(page)).toHaveAttribute("aria-expanded", "false");
@@ -135,7 +184,7 @@ for (const width of [320, 768, 1280]) {
 
     // NOTHING IS FOR SALE ON THIS PAD.
     await expect(
-      pad(page).getByText(/available on|upgrade|locked|is locked/i),
+      board.getByText(/available on|upgrade|locked|is locked/i),
       "the pad must carry no lock, upsell or plan name anywhere",
     ).toHaveCount(0);
 
@@ -150,6 +199,7 @@ for (const width of [320, 768, 1280]) {
     // Found while chasing CI e2e run 33747095481, `parallel 2/2` — reproduced
     // locally, not environmental.
     await chip(page).scrollIntoViewIfNeeded();
+    await phoneGuardGone(page);
     const chipBox = (await chip(page).boundingBox())!;
     expect(chipBox.height, `the chip must be a 44px target at ${width}`).toBeGreaterThanOrEqual(44);
     expect(await hitAt(page, chipBox)).toBe("v3-recording-chip");
@@ -180,6 +230,7 @@ for (const width of [320, 768, 1280]) {
     expect(Number(rowCaptions[3]), `band 3 must offer more than band 2: ${JSON.stringify(rowTexts)}`).toBeGreaterThan(
       Number(rowCaptions[2]),
     );
+    await phoneGuardGone(page);
     const rowBox = (await bandRow(page, 1).boundingBox())!;
     expect(rowBox.height, `a sheet row must be a real target at ${width}`).toBeGreaterThanOrEqual(44);
     expect(await hitAt(page, rowBox)).toBe("1");
@@ -189,33 +240,44 @@ for (const width of [320, 768, 1280]) {
     await bandRow(page, 1).click();
     await expect(chip(page)).toHaveAttribute("aria-expanded", "false");
     await expect(chip(page)).toContainText("Key moments");
-    for (const tile of ["card-home", "card-away", "sub-home", "sub-away", "penalty"]) {
+    await leaveChip(page);
+    for (const id of deep) {
       await expect(
-        v3Tile(page, tile),
-        `${tile} is a band-${CARD_BAND} action — at band 1 it must not be on the board at all`,
+        action(id),
+        `${id} is a band-${CARD_BAND} action — at band 1 it must not be on the board at all`,
       ).toHaveCount(0);
     }
+    // Nor in More: the phone turns that key off when there is nothing left to list.
+    if (phone) await expect(phoneKey(page, "more"), "the penalties were all that More had left").toBeDisabled();
     // ...but the pad never goes blank: band-0 actions stay.
-    await expect(v3Tile(page, "goal-home"), "a goal is band 0 and must survive every pick").toBeVisible();
+    await expect(action("goal-home"), "a goal is band 0 and must survive every pick").toBeVisible();
 
     // --- and picking it back restores them ---------------------------------
+    await openChip(page);
     await chip(page).click();
     await bandRow(page, 3).click();
-    await expect(v3Tile(page, "card-home")).toBeVisible({ timeout: 10_000 });
+    await leaveChip(page);
+    await expect(card).toBeVisible({ timeout: 10_000 });
 
     // --- a COMMUNITY org records the band-2 card, end to end ----------------
-    await v3Tile(page, "card-home").click();
-    const sheet = pad(page).locator('[data-role="v3-sheet"]');
-    await expect(sheet).toBeVisible({ timeout: 10_000 });
-    await sheet.locator('[data-choice-option-id="yellow"]').click();
+    await card.click();
     // The Law 12 offence step is itself band >= 2 — reaching it at all is half
-    // the proof that the depth is free.
-    await expect(sheet).toContainText("What was the offence?");
-    await sheet.locator('[data-choice-option-id="dissent"]').click();
-    const dock = pad(page).locator('[data-role="v3-dock"]');
-    await expect(dock).toBeVisible({ timeout: 10_000 });
-    await dock.getByRole("button", { name: `FS Booked ${TAG}${width}`, exact: true }).click();
-    await dock.getByRole("button", { name: "Send now", exact: true }).click();
+    // the proof that the depth is free. The phone's key is the colour, and it asks for the player before the offence.
+    if (phone) {
+      await phonePerson(page, fx.personIds[`FS Booked ${TAG}${width}`]!).click();
+      await expect(phoneSheet(page)).toContainText("What was the offence?");
+      await phoneSheet(page).locator('[data-role="phone-follow-up"] [data-answer="dissent"]').click();
+    } else {
+      const sheet = pad(page).locator('[data-role="v3-sheet"]');
+      await expect(sheet).toBeVisible({ timeout: 10_000 });
+      await sheet.locator('[data-choice-option-id="yellow"]').click();
+      await expect(sheet).toContainText("What was the offence?");
+      await sheet.locator('[data-choice-option-id="dissent"]').click();
+      const dock = pad(page).locator('[data-role="v3-dock"]');
+      await expect(dock).toBeVisible({ timeout: 10_000 });
+      await dock.getByRole("button", { name: `FS Booked ${TAG}${width}`, exact: true }).click();
+      await dock.getByRole("button", { name: "Send now", exact: true }).click();
+    }
     await expect
       .poll(async () => ledgerTypes(page.request, fx.fixtureId), { timeout: 20_000 })
       .toContain("football.card");
@@ -377,18 +439,11 @@ test("the band-1 label fits the chip at 320 in every locale", async ({ page }) =
   });
   const path = await fixturePath(page.request, fx.fixtureId);
   await page.setViewportSize({ width: 320, height: 900 });
-  await page.goto(path);
-  await expect(pad(page)).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("button", { name: "Start match", exact: true }).click();
-  await expect
-    .poll(async () => {
-      const r = await apiJson<{ type: string }[]>(page.request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`);
-      return (r.data ?? []).map((e) => e.type);
-    }, { timeout: 20_000 })
-    .toContain("core.start");
+  await openLiveConsole(page, fx);
 
   // Band 1 is the longest label on every locale's ladder; pick it once, and it
   // persists per fixture so each locale reload lands back on it.
+  await openChip(page);
   await chip(page).click();
   await page.locator('[data-band="1"]').click();
   await expect(chip(page)).toHaveAttribute("aria-expanded", "false", { timeout: 10_000 });
@@ -418,7 +473,8 @@ test("the band-1 label fits the chip at 320 in every locale", async ({ page }) =
       { name: "seazn_locale", value: locale, url: new URL(page.url()).origin },
     ]);
     await page.goto(path, { waitUntil: "load" });
-    await expect(chip(page)).toBeVisible({ timeout: 20_000 });
+    await openPhonePad(page);
+    await openChip(page);
     // The value span is the third child: meter, lead, value, chevron.
     const fit = await chip(page)
       .locator("span")

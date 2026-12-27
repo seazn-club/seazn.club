@@ -17,6 +17,9 @@ export const phoneDoor = (page: Page): Locator => page.getByTestId("phone-pad-op
 export const phoneKeys = (page: Page): Locator => phonePad(page).locator('[data-role="phone-keys"]');
 /** A key by the id of its tile (`run4`, `wide`, `wicket`), or `undo` and `more`. */
 export const phoneKey = (page: Page, id: string): Locator => phoneKeys(page).locator(`[data-key="${id}"]`);
+/** A key wherever it is on the pad. A board with a clock and two columns (football) has most of its keys on the board, by these ids:
+ *  `goal-home`, `yellow-home`, `red-home`, `sub-home`, `clock`. */
+export const phoneBoardKey = (page: Page, id: string): Locator => phonePad(page).locator(`[data-key="${id}"]`);
 /** A board of two halves (badminton): a half is the button that gives its side the point. */
 export const phoneHalf = (page: Page, side: "home" | "away"): Locator => phonePad(page).locator(`${PHONE_PAD_MARKER} [data-half="${side}"]`);
 /** That board's Undo: beside the words that say what was last recorded, not among the keys. */

@@ -1,7 +1,23 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { apiJson, fixturePath, seedRosteredFixture, expectNoHorizontalScroll, TAG } from "./helpers";
 import { answerStartToss } from "./helpers/start-toss";
-import { PHONE_PAD_MARKER, PHONE_PAD_SCOPE, answerBowler, answerOpeners, openPhonePad, phoneGuardGone, phoneKey, phonePad, startWithToss } from "./helpers/phone-pad";
+import {
+  PHONE_PAD_MARKER,
+  PHONE_PAD_SCOPE,
+  answerBowler,
+  answerOpeners,
+  openPhoneMore,
+  openPhonePad,
+  phoneBoardKey,
+  phoneGuardGone,
+  phoneKey,
+  phoneOption,
+  phonePad,
+  phonePerson,
+  phoneSheet,
+  phoneStart,
+  startWithToss,
+} from "./helpers/phone-pad";
 import {
   HIT_TARGET_FLOOR_PX,
   floorViolationLines,
@@ -151,8 +167,22 @@ async function expectPadA11yClean(page: Page, opts: { phonePad?: boolean } = {})
 }
 
 /**
- * R3/task D — football moved to the v3 chassis, so the four football flows in
- * this file drive the v3 pad's own DOM. Three helpers the converted tests
+ * Football has the phone pad at this file's width: the page has the way to it, and the match starts there.
+ */
+async function openLivePhonePad(page: Page, fx: { fixtureId: string }): Promise<void> {
+  await page.goto(await fixturePath(page.request, fx.fixtureId));
+  await openPhonePad(page);
+  await phoneStart(page).click();
+  await expect
+    .poll(async () => (await ledger(page.request, fx.fixtureId)).map((e) => e.type), { timeout: 20_000 })
+    .toContain("core.start");
+  await expect(phonePad(page).locator(PHONE_PAD_MARKER)).toBeVisible({ timeout: 20_000 });
+}
+/** One team's column of the phone's board: its name, its score and its keys. */
+const phoneColumn = (page: Page, side: "home" | "away") => phonePad(page).locator(`[data-role="phone-column"][data-side="${side}"]`);
+
+/**
+ * R3/task D — the v3 pad's own DOM. Three helpers the converted tests
  * share, all chassis-generic (they name nothing football-specific):
  *
  * `v3Tile` addresses a tile by `TileSpec.id` (`data-tile-id`, tile-grid.tsx)
@@ -194,6 +224,9 @@ function stripItem(page: Page, id: string) {
 async function sendHeldNow(page: Page): Promise<void> {
   await v3Dock(page).getByRole("button", { name: "Send now", exact: true }).click();
 }
+
+/** The break that ends the first quarter, in words. */
+const QUARTER_TIME = "Quarter-time";
 
 /** One half of the v3 scorebug, home first — the visible score, which is what
  *  the pre-conversion versions of these tests asserted through the v2 skin's
@@ -428,25 +461,23 @@ test("football skin: a side-only goal", async ({ page, request }) => {
     ],
     away: [{ fullName: `Skins FB Away Keeper ${TAG}`, positionKey: "GK" }],
   });
-  await openLiveConsole(page, fx);
+  await openLivePhonePad(page, fx);
+  const score = (side: "home" | "away") => phoneColumn(page, side).locator('[data-role="phone-score"]');
 
-  await expect(scorebugHalf(page, 0)).toContainText("Home");
-  await expect(scorebugHalf(page, 0), "the home half must open on zero").toContainText("0");
+  await expect(phoneColumn(page, "home").locator('[data-role="phone-column-name"]')).toContainText("Home");
+  await expect(score("home"), "the home half must open on zero").toHaveText("0");
 
   // R3/task D — v3: a goal COMMITS ON THE TAP. `scorer`/`assist` are both
   // `.optional()` on `FootballGoal`, so the event the engine receives is
-  // already complete; the Detail Dock then offers the attribution as
-  // enrichment rather than as a modal before every goal. There is NO Confirm
-  // button on this path at all — the v2 control the pre-conversion version of
-  // this test clicked does not exist on the v3 pad.
+  // already complete; the phone pad then asks for the attribution as
+  // enrichment rather than before every goal. There is NO Confirm
+  // button on this path at all.
   //
   // This test keeps its original subject: the SIDE-ONLY goal, both attribution
-  // slots left unpicked. The dock is dismissed with "Send now" (an immediate
-  // flush, not a cancel) instead of waiting out the 6s hold — the payload is
-  // identical either way, and the hold's own timing is owned by
-  // scorepad-v3-cricket.spec.ts's two undo tests.
-  await v3Tile(page, "goal-home").click();
-  await sendHeldNow(page);
+  // slots left unpicked. The question is left with its own "Don't know", which
+  // sends the goal at once instead of waiting out the hold.
+  await phoneBoardKey(page, "goal-home").click();
+  await phoneSheet(page).locator('[data-role="phone-follow-up-skip"]').click();
   await expect
     .poll(
       async () => (await ledger(request, fx.fixtureId)).filter((e) => e.type === "football.goal").length,
@@ -454,10 +485,11 @@ test("football skin: a side-only goal", async ({ page, request }) => {
     )
     .toBe(1);
 
-  await expect(scorebugHalf(page, 0), "the goal must reach the visible score").toContainText("1");
-  await expect(scorebugHalf(page, 1), "the away half must be untouched").toContainText("0");
+  await expect(score("home"), "the goal must reach the visible score").toHaveText("1");
+  await expect(score("away"), "the away half must be untouched").toHaveText("0");
   // S13/#422 W11 cutover — football's own scan.
-  await expectPadA11yClean(page);
+  await phoneGuardGone(page);
+  await expectPadA11yClean(page, { phonePad: true });
   await expectNoHorizontalScroll(page);
 
   const goal = (await ledger(request, fx.fixtureId)).find((e) => e.type === "football.goal")!;
@@ -566,26 +598,25 @@ test("football skin: a substitution, through the SAME reducer core.lineup.substi
     ],
     away: [{ fullName: `Skins FB Sub Away ${TAG}` }],
   });
-  await openLiveConsole(page, fx);
+  await openLivePhonePad(page, fx);
 
   const off = fx.personIds[`Skins FB OnPitch ${TAG}`]!;
   const on = fx.personIds[`Skins FB Bench ${TAG}`]!;
 
-  // R3/task D — v3: the per-side Sub tile opens that side's OWN `SwapSlot`
+  // R3/task D — v3: the per-side Sub key opens that side's OWN `SwapSlot`
   // (`swap: "sub-home"`, football.tsx's `swapSlotId`), the chassis primitive
   // R3's own sub-wave fixed for this wave's first real use of it. Off step,
   // then on step; candidates carry `data-candidate-id` (context-strip.tsx's
   // shared `renderCandidateRow`, which the swap sheet reuses), so this
   // addresses PEOPLE BY ID and can never click the wrong one of two similarly
   // named seeds.
-  await v3Tile(page, "sub-home").click();
-  const swap = pad(page).locator('[data-role="v3-swap"]');
-  await expect(swap, "the Sub tile must open this side's swap sheet").toBeVisible({ timeout: 10_000 });
-  await expect(swap).toHaveAttribute("data-swap-slot-id", "sub-home");
-  await swap.locator(`[data-candidate-id="${off}"]`).click();
+  await phoneBoardKey(page, "sub-home").click();
+  const swap = phoneSheet(page);
+  await expect(swap, "the Sub key must open this side's swap sheet").toHaveAccessibleName(/\bHome\b/, { timeout: 10_000 });
+  await phonePerson(page, off).click();
   // Picking the ON player is the last decision — it dispatches immediately,
   // the same "last required attribution auto-submits" rule the v2 flow had.
-  await swap.locator(`[data-candidate-id="${on}"]`).click();
+  await phonePerson(page, on).click();
 
   // No "Send now" here: `buildDock` returns null for `football.sub`, so the
   // tap submits immediately (usesSoftCommit) — poll the ledger, not HOLD_MS.
@@ -633,19 +664,17 @@ test("football skin: a penalty awarded and its outcome, through the v3 guided sh
     home: [{ fullName: `Skins FB Taker ${TAG}`, positionKey: "FW" }],
     away: [{ fullName: `Skins FB Penalty Away ${TAG}`, positionKey: "GK" }],
   });
-  await openLiveConsole(page, fx);
+  await openLivePhonePad(page, fx);
 
-  await v3Tile(page, "penalty").click();
-  const sheet = v3Sheet(page);
-  await expect(sheet, "the Penalty tile must open the skin's guided sheet").toBeVisible({ timeout: 10_000 });
-  // Step 1 — the awarded side. The options are entrant ids labelled with the
-  // shared `scorepad.attribution.*` copy, so this clicks the ID and the label
-  // is what the assertion below proves reached the payload.
-  await sheet.locator(`[data-choice-option-id="${fx.homeEntrantId}"]`).click();
+  // Step 1 — the awarded side: the phone's More has a row for each team, so the row is the answer.
+  await openPhoneMore(page);
+  await phoneSheet(page).locator('[data-more="penalty-home"]').click();
+  const sheet = phoneSheet(page);
+  await expect(sheet, "the Penalty row must open the skin's guided sheet").toBeVisible({ timeout: 10_000 });
   // Steps 2 and 3 — who took it, from that team's pitch, and the other team's goalkeeper, whom this scorer does not know.
   const taker = fx.personIds[`Skins FB Taker ${TAG}`]!;
   await expect(sheet).toContainText("Who took it?");
-  await sheet.locator(`[data-candidate-id="${taker}"]`).click();
+  await phonePerson(page, taker).click();
   await expect(sheet).toContainText("Goalkeeper");
   await sheet.getByRole("button", { name: "Don't know", exact: true }).click();
   // Step 4 — `outcome`, REQUIRED on `FootballPenalty` (it is what keeps the
@@ -655,7 +684,7 @@ test("football skin: a penalty awarded and its outcome, through the v3 guided sh
     sheet.locator('[data-choice-option-id="scored"]'),
     "a converted penalty is a goal, never this event — 'scored' must not be offered",
   ).toHaveCount(0);
-  await sheet.locator('[data-choice-option-id="saved"]').click();
+  await phoneOption(page, "saved").click();
 
   await expect
     .poll(
@@ -770,22 +799,20 @@ test("football skin: mini-soccer quarters — a QT period marker under the non-d
     home: [{ fullName: `Skins FB Qtr Home ${TAG}` }],
     away: [{ fullName: `Skins FB Qtr Away ${TAG}` }],
   });
-  await openLiveConsole(page, fx);
+  await openLivePhonePad(page, fx);
 
-  // R3/task D — v3: ONE "End of period" tile whose sheet asks WHICH break.
-  // `periodMarkersOf(cfg)` mirrors the engine's own private `periodMarkers`,
-  // so a quarters cfg offers QT/HT/3QT/FT and a halves cfg offers only HT/FT
-  // — driving QT through the real sheet is what proves the variant is live on
-  // the pad rather than merely declared in the engine, which is exactly what
-  // the pre-conversion version of this test proved through the v2 tile.
-  await v3Tile(page, "period").click();
-  const sheet = v3Sheet(page);
-  await expect(sheet, "the period tile must open the 'Which break?' sheet").toBeVisible({ timeout: 10_000 });
-  await expect(
-    sheet.locator('[data-choice-option-id="QT"]'),
-    "a quarters cfg must offer the quarter-time marker a halves cfg never can",
-  ).toBeVisible();
-  await sheet.locator('[data-choice-option-id="QT"]').click();
+  // ONE key ends the period, named after the only break that can come next:
+  // a quarters cfg has quarter-time first and a halves cfg half-time — driving
+  // QT through the real sheet is what proves the variant is live on the pad
+  // rather than merely declared in the engine. Right after the start there is
+  // nothing to end, so a goal comes first.
+  await phoneBoardKey(page, "goal-home").click();
+  await phoneSheet(page).locator('[data-role="phone-follow-up-skip"]').click();
+  await expect(phoneSheet(page)).toHaveCount(0);
+  await expect(phoneBoardKey(page, "period-end"), "a quarters cfg must offer the quarter-time marker a halves cfg never can").toContainText(QUARTER_TIME);
+  await phoneBoardKey(page, "period-end").click();
+  await expect(phoneSheet(page).getByTestId("pad-sheet-summary"), "the sheet says which break").toContainText(QUARTER_TIME);
+  await phoneSheet(page).getByTestId("pad-sheet-confirm").click();
 
   await expect
     .poll(

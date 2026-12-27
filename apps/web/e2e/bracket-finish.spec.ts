@@ -10,6 +10,7 @@ import { ARMAGEDDON_RESULTS, TIEBREAK_RUNGS } from "@seazn/engine/sports/boardga
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { openMatchActions } from "./helpers/match-actions";
+import { phoneGuardGone } from "./helpers/phone-pad";
 import { DEFAULT_SETTLED_POLL_MS } from "../src/components/public-site/match-centre/use-live-fixture";
 
 // W2a spec §9 (format-matrix W2a, loop H): a bracket always finishes.
@@ -560,7 +561,10 @@ test.describe("W2a — the console settles a held bracket fixture (Task 11)", ()
         await p.setViewportSize({ width: w, height: 900 });
         await expectNoHorizontalScroll(p);
         // Loop R M7(a): nothing to score, hand over or stream — so no "Scoring" card over nothing, at any width.
-        await expect(p.locator('[data-role="console-scoring"]'), `${w}: no empty Scoring card`).toBeHidden();
+        // Below 768 football's card is not empty: it has the score and the way to the phone pad, which keeps the match in sight.
+        const card = p.locator('[data-role="console-scoring"]');
+        if (w >= 768) await expect(card, `${w}: no empty Scoring card`).toBeHidden();
+        else await expect(card.getByTestId("phone-pad-open"), `${w}: no empty Scoring card`).toBeVisible();
         if (w >= 768) {
           // m5 (fix round 2): the note sits under the Scoring card, above the ledger and lineups — in the first screen.
           await p.evaluate(() => window.scrollTo(0, 0));
@@ -664,13 +668,16 @@ const chip = (page: Page, id: string) => page.getByTestId(`pad-dock-chip-${id}`)
 const dockChipIds = (page: Page) =>
   page.locator('[data-testid^="pad-dock-chip-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")!.slice("pad-dock-chip-".length)));
 /** The point at the element's centre hits the element (or something inside it): `boundingBox()` measures paint, not a tap. */
-const hitsItself = (loc: Locator) =>
-  loc.evaluate((el) => {
+const hitsItself = async (loc: Locator) => {
+  // A panel of the pad that has just come up is under a guard for a moment, against a double tap.
+  await phoneGuardGone(loc.page());
+  return loc.evaluate((el) => {
     el.scrollIntoView({ block: "center" });
     const r = el.getBoundingClientRect();
     const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     return at !== null && (at === el || el.contains(at) || (el instanceof HTMLInputElement && el.labels?.[0]?.contains(at) === true));
   });
+};
 const ARMAGEDDON_HINT = "In Armageddon a draw means Black advances.";
 const LOTS_HINT = "Decided by lot? Ask the organiser to settle the match.";
 const back = (page: Page) => pad(page).getByRole("button", { name: "Back", exact: true });
