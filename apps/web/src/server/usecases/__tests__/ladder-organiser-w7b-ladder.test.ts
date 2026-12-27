@@ -16,7 +16,8 @@ import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants, deleteEntrant, patchEntrant } from "../entrants";
 import { OrganiserLadder } from "@/server/api-v1/schemas";
-import { organiserLadder, publicLadder, type PublicLadder } from "../ladder";
+import { organiserLadder } from "../ladder";
+import { publicLadder, type PublicLadder } from "../ladder/public-view";
 import {
   cancelLadderChallenge, completeStage, createStages, issueChallenge, patchLadderStage, placeOnLadder, previewReplaceStages, replaceStages, setLadderAway,
 } from "../stages";

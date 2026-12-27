@@ -101,6 +101,28 @@ describe("W7b T4b: a level result stands on a ladder", () => {
     });
   }
 
+  // Two shapes of an abandon: cricket's records a no-result (CK-AB-2), a level result like any other; football's decides nobody. The format
+  // matrix settles the second on every ladder but a cricket one (tools/matrix/lib/scenarios/ladder-loop.ts).
+  it.skipIf(!HAS_DB)("RB7-D31, CK-AB-2: an abandoned cricket match is a no-result: it stands, nobody moves, no settle is taken and Finish is not blocked", async () => {
+    const r = await ladder("cricket");
+    await play(r, r.fx, [["core.start"], ["core.abandon", { reason: "rain" }]]);
+    expect(await match(r.fx)).toEqual({ status: "decided", kind: "no_result" });
+    expect((await resultsOf(r.stageId)).map((e) => e.outcome)).toEqual(["draw"]);
+    await expect(play(r, r.fx, [["core.settle", { winner: r.ids[4]!, method: "lot" }]])).rejects.toMatchObject({ code: "SETTLE_NOT_APPLICABLE" });
+    expect(await order(r)).toBe("123456");
+    expect((await completeStage(r.auth, r.stageId)).completed).toBe(true);
+  });
+
+  it.skipIf(!HAS_DB)("X-AB-5, RB7-D1: an abandoned football match decided nobody: the organiser settles it, and a challenger given the win leapfrogs", async () => {
+    const r = await ladder("football");
+    await play(r, r.fx, [["core.start"], ["core.abandon", { reason: "rain" }]]);
+    expect(await match(r.fx)).toEqual({ status: "abandoned", kind: null });
+    expect(await resultsOf(r.stageId)).toEqual([]);
+    await play(r, r.fx, [["core.settle", { winner: r.ids[4]!, method: "lot" }]]);
+    expect(await match(r.fx)).toEqual({ status: "decided", kind: "win" });
+    expect(await order(r)).toBe("152346");
+  });
+
   it.skipIf(!HAS_DB)("RB7-D31, RB7-D4: a draw corrected to a win for the challenger is a leapfrog, on the same row of the log", async () => {
     const r = await ladder("generic");
     await play(r, r.fx, LEVEL_MATCH.generic!);

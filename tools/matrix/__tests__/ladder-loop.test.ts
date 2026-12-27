@@ -236,9 +236,10 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
     });
   });
 
-  it("a second sport, the registry swept: every sport plays the same sweep to the same rule order; the loop posts NO draw, and the organiser's settle of an abandoned match is posted on the first climb and the first non-climbing step", async () => {
+  it("a second sport, the registry swept: every sport plays the same sweep to the same rule order; the loop posts NO draw, and the organiser's settle of an abandoned match is posted on the first climb and the first non-climbing step - but not in cricket, whose abandoned match is a no-result that stands", async () => {
     let judged = 0;
     let deciders = 0;
+    const withoutSettle: string[] = [];
     for (const sport of SPORT_KEYS) {
       const driver = new FakeLadderDriver();
       const { out, state, checks } = await runOn(driver, "LIFECYCLE", { row: "ladder", sport });
@@ -253,7 +254,14 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
       expect(drawsAllowed(sport, cfg, "ladder"), `${sport}: drawsAllowed on a ladder`).toBe(false);
       const loss = firstNonClimb(driver.entrants.length);
       expect(loss, sport).not.toBeNull();
-      const hardSteps = [1, loss!];
+      // CK-AB-2: a cricket match abandoned is a no-result. A level result stands on a ladder (RB7-D31), so nobody settles it.
+      const hardSteps = sport === "cricket" ? [] : [1, loss!];
+      const exercised = checks.find((c) => c.id === "life-bracket-decider-exercised");
+      expect(exercised?.verdict, `${sport}: the decider check`).toBe(sport === "cricket" ? "abstain" : "pass");
+      if (exercised?.verdict === "abstain") {
+        expect(exercised.reason, sport).toMatch(/not owed: .*abandoned cricket match/);
+        withoutSettle.push(sport);
+      }
       const byStep = new Map(driver.issuedChallenges().map((c) => [c.step, driver.fixtures.find((f) => f.id === c.fixtureId)!.outcome as { kind: string; method?: string } | null]));
       expect(driver.decidedChallenges().filter((c) => c.kind === "draw"), sport).toEqual([]);
       expect(byStep.size, sport).toBe(driver.entrants.length - 1);
@@ -276,7 +284,8 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
     process.stdout.write(`ladder registry sweep: ${judged} sports judged, ${deciders} deciders\n`);
     expect(judged).toBe(SPORT_KEYS.length);
     expect(judged).toBeGreaterThan(0);
-    expect(deciders).toBe(judged * 2); // anti-vacuity: the two hard steps ran in every sport
+    expect(withoutSettle).toEqual(["cricket"]);
+    expect(deciders).toBe((judged - withoutSettle.length) * 2); // anti-vacuity: the two hard steps ran in every other sport
     // The positive pair, so the declaration is not a constant false: a table stage still declares draws for a sport.
     expect(SPORT_KEYS.some((sport) => drawsAllowed(sport, resolveSportCfg(sport, variantFor(sport)), "league"))).toBe(true);
   });

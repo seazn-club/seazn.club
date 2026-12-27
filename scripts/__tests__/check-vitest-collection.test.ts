@@ -268,6 +268,10 @@ const REST = [
   // Online chess round status (#293): the public page's status line while a round, a stage or a challenge is still to come. Begins
   // with "h", so it belongs here rather than in C_GLOBBED.
   "src/server/public-site/__tests__/hub-stage-to-come-db.test.ts",
+  // W7b PR 1: the ladder's public surfaces and its public loader. Neither begins with "c", so both belong here rather than in C_GLOBBED;
+  // this gate reddened on them in PR #1487's CI (listed=99 vs 97).
+  "src/server/public-site/__tests__/ladder-surfaces-w7b-ladder.test.ts",
+  "src/server/public-site/__tests__/public-ladder-loader-w7b-ladder.test.ts",
 ];
 const EXCLUDE_C = "**/public-site/__tests__/c*";
 

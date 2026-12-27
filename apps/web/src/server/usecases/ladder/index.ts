@@ -9,7 +9,9 @@ import "server-only";
 //   challenges.ts  the row a challenge leaves, and how one ends with no result
 //   players.ts     a player leaves, is Away, is put on a rung; and what a replaced stage hands on of that
 //   table.ts       the ladder's standings: its rungs, top first
-//   view.ts        what a screen draws: the organiser's ladder and the public page's, each in one call
+//   view.ts        what the organiser's screen draws, in one call
+//   public-view.ts what the public page draws, in one call. Imported by its path, never from here: it reads through public-site/, and
+//                  re-exported it would close an import cycle through every writer that imports this folder
 //
 // Who judges what: "has this ladder started" and "who is on it" are questions to the log, never to the cache. A writer holds the division's
 // `division:` lock, save the result hook, which holds its match's `fixture:`.
@@ -22,5 +24,5 @@ export { cancelChallenge, recordChallenge } from "./challenges";
 export { leaveLadder, placeOnRung, refoldStoredTable, restoreStanding, setAway, standingOf } from "./players";
 export type { LadderStanding } from "./players";
 export { isLadderTable, ladderTable } from "./table";
-export { organiserLadder, publicLadder } from "./view";
-export type { LadderBlock, LadderPlayer, OrganiserLadder, OrganiserLadderRung, PublicLadder } from "./view";
+export { organiserLadder } from "./view";
+export type { LadderBlock, LadderPlayer, OrganiserLadder, OrganiserLadderRung } from "./view";

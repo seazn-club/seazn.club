@@ -633,7 +633,7 @@ export default async function DivisionHomePage({ params }: Props) {
           ids={[...DIVISION_TABS]}
           labels={[
             t(dict, "division.tab.schedule"),
-            t(dict, ladderOnly ? "division.tab.ladder" : "division.tab.standings"),
+            ladderOnly ? t(dict, "division.tab.ladder") : t(dict, "division.tab.standings"),
             t(dict, "division.tab.entrants"),
           ]}
           label={t(dict, "division.tabsLabel")}

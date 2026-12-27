@@ -6,7 +6,7 @@ import { sql } from "@/lib/db";
 import { levelResultKind } from "@/lib/level-result-rule";
 import { resolveModule } from "@/server/engine-db";
 import { resolveFixtureCfg } from "@/server/engine-db/fixture-cfg";
-import { publicLadder, type PublicLadder } from "@/server/usecases/ladder";
+import { publicLadder, type PublicLadder } from "@/server/usecases/ladder/public-view";
 import { cachedIfFound } from "./cache-found";
 import { competitionTag, divisionTag } from "./cache-tags";
 import { REVALIDATE_FAST } from "./data";

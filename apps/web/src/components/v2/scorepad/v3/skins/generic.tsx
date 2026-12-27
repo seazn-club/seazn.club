@@ -60,7 +60,8 @@
 //     mirror of the engine with nothing to say.
 "use client";
 import type { SquadState } from "@seazn/engine/core";
-import { needsAWinner } from "@/lib/level-result-rule";
+// Relative, not `@/`: tools/bench loads this file outside the app, where a value import has no alias (scorer-driver.test.ts).
+import { needsAWinner } from "../../../../../lib/level-result-rule";
 import { genericPadRules, POST_PHASES } from "@seazn/engine/pad";
 import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";

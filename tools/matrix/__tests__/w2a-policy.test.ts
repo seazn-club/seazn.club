@@ -204,6 +204,21 @@ describe("life-bracket-decider-exercised - owed only if a hard-path slot reached
     expect(judged).toBe(BRACKETS.length);
   });
 
+  it("a ladder whose loop recorded that no settle is owed (RB7-D31) abstains with that reason; the record excuses that stage alone, and never a settle that was posted", () => {
+    const excused = (posted: { settles?: number } = {}): Recorder => {
+      const rec = recorded([], [], posted);
+      rec.deciderNotOwed.set("s1", "the reason the loop gave");
+      return rec;
+    };
+    expect(bracketDeciderExercised(excused(), run("ladder", [fx("f1")]))).toMatchObject({ verdict: "abstain", checked: 0, reason: "not owed: the reason the loop gave" });
+    // Another stage of the same run still owes its decider.
+    const both = run("ladder", [fx("f1")]);
+    both.stages.push({ ...run("knockout", [fx("f2")]).stages[0]!, id: "s2", seq: 2 });
+    expect(bracketDeciderExercised(excused(), both)).toMatchObject({ verdict: "fail", evidence: [expect.stringMatching(/no decider posted/)] });
+    // A settle that was posted is read back, whatever the record says.
+    expect(bracketDeciderExercised(excused({ settles: 1 }), run("ladder", [fx("f1")]))).toMatchObject({ verdict: "fail" });
+  });
+
   it("a slot passed over that the policy never asked is no exemption either: only an asked slot can be consumed", () => {
     expect(bracketDeciderExercised(recorded([], ["f9"]), run("knockout", [fx("f1")]))).toMatchObject({ verdict: "fail" });
     // …and an unasked pass-over cannot stand in for an asked slot that was reached (f4 is still owed).

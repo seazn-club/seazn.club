@@ -62,6 +62,9 @@ export function ActionMenu({
     };
   }, [open]);
 
+  // A menu with hints wraps at 19rem and gives the focus back on a choice. One without them (the directory pages) is as it was before hints.
+  const hinted = items.some((item) => item.hint !== undefined);
+
   // Nothing to choose from: no trigger (a ⋯ over an empty menu is a dead control).
   if (items.length === 0) return null;
 
@@ -86,7 +89,7 @@ export function ActionMenu({
         aria-label={label}
         data-testid={`${testId}-panel`}
         hidden={!open}
-        className="absolute right-0 top-full z-30 mt-1 w-max min-w-[11rem] max-w-[min(85vw,19rem)] rounded-xl border border-purple-100 bg-white py-1 shadow-lg"
+        className={`absolute right-0 top-full z-30 mt-1 w-max min-w-[11rem] ${hinted ? "max-w-[min(85vw,19rem)]" : "max-w-[85vw]"} rounded-xl border border-purple-100 bg-white py-1 shadow-lg`}
       >
         {items.map((item) => (
           <button
@@ -100,15 +103,21 @@ export function ActionMenu({
               if (item.disabled) return;
               setOpen(false);
               // The item is about to be hidden: a dialog it opens gives the focus back to the trigger, not to nothing.
-              triggerRef.current?.focus();
+              if (hinted) triggerRef.current?.focus();
               void item.onSelect();
             }}
-            className={`flex min-h-11 w-full flex-col items-start justify-center px-3 py-1.5 text-left text-sm hover:bg-purple-50 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed ${
+            className={`flex min-h-11 w-full ${item.hint === undefined ? "items-center px-3" : "flex-col items-start justify-center px-3 py-1.5"} text-left text-sm hover:bg-purple-50 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed ${
               item.disabled && item.hint !== undefined ? "text-slate-500" : item.tone === "danger" ? "text-red-700 hover:text-red-800" : "text-slate-700 hover:text-purple-800"
             }`}
           >
-            <span>{item.label}</span>
-            {item.hint !== undefined && <span className="text-xs text-slate-500">{item.hint}</span>}
+            {item.hint === undefined ? (
+              item.label
+            ) : (
+              <>
+                <span>{item.label}</span>
+                <span className="text-xs text-slate-500">{item.hint}</span>
+              </>
+            )}
           </button>
         ))}
       </div>

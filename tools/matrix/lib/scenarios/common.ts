@@ -234,6 +234,9 @@ export class Recorder {
    *  life-bracket-decider-exercised reads both, so "owed" comes from the run's own record, not from a table of rows. */
   readonly hardPathSlots: string[] = [];
   readonly hardPathPassedOver = new Set<string>();
+  /** W7b (RB7-D31): the bracket stages whose loop owes no decider, each with its reason: a ladder in a sport whose abandoned match is
+   *  already a result, so nothing on it is ever settled. Written by playLadder alone. */
+  readonly deciderNotOwed = new Map<string, string>();
   /** W2a (ruling T15-R3): every bracket fixture the harness drove, with what the product answered — what
    *  life-reference-bracket-finish judges against the reference family. */
   readonly bracketDrives: BracketDrive[] = [];

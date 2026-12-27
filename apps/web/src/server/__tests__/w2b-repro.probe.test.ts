@@ -194,17 +194,16 @@ describe.runIf(HAS_DB)("W2b reproduction probes (server)", () => {
     );
   });
 
-  it("LD-WD: a ladder withdrawal walks the pending challenge over (X-WD-2)", async () => {
+  it("LD-WD: a ladder withdrawal cancels the pending challenge and nobody wins it (RB7-D26, which replaced X-WD-2 on a ladder)", async () => {
     // single-sport: badminton; seedBracket issues seed 2's challenge against seed 1, the holder, who withdraws.
     const s = await seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind: "ladder", entrants: 4 });
     const challenge = s.fixtureIds[0]!;
     const holder = await entrantBySeed(s.divisionId, 1);
-    const challenger = await entrantBySeed(s.divisionId, 2);
     await withdrawEntrantCascade(s.auth, holder);
     const after = await fixtureRow(challenge);
     expectFacts(
       { status: after.status, abandons: await activeAbandons(challenge), winner: await nameOf(after.outcome?.winner) },
-      { status: "forfeited", abandons: 0, winner: await nameOf(challenger) },
+      { status: "cancelled", abandons: 0, winner: null },
     );
   });
 
