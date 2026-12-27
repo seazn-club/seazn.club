@@ -175,8 +175,9 @@ function sideIndexOf(payload: Payload, sides: readonly [SideT, SideT]): 0 | 1 | 
 /** Sport notation, never prose: "23'" from a deprecated `minute`, else the
  *  minute being played from the `GameTime` stamp ("24'" for 23:10), the one the
  *  pad and the live score say (`minuteOf`: football and field hockey). A stamp
- *  that has no such minute (ice hockey, or a period this match does not play)
- *  reads as recorded, "P2 7:23".
+ *  that has no such minute (ice hockey, a period this match does not play, or
+ *  the whistle that ends a period, `PERIOD_WHISTLES`) reads as recorded,
+ *  "P2 7:23".
  *
  *  NOT the phase a `football.period` / `*.period.advance` event names, though
  *  it used to be: those two put the phase in their SENTENCE, so a marker would
@@ -204,6 +205,11 @@ function markerOf(payload: Payload, minuteAt: MinuteAt): string | null {
 
 /** The minute being played at a stamp, without its mark, or null when the sport or the period has none. */
 type MinuteAt = (at: GameAt) => string | null;
+
+const NO_MINUTE: MinuteAt = () => null;
+
+/** The whistles that end a period. The time is over, so no minute is being played: half-time at 45:00 reads "H1 45:00", not "45+1'". */
+const PERIOD_WHISTLES = new Set(["football.period", "hockey.period.advance", "icehockey.period.advance"]);
 
 function minuteReader(sportKey: string, module: AnySportModule, cfg: unknown): MinuteAt {
   let plan: string[] | undefined;
@@ -573,7 +579,7 @@ function recordedLine(
   personOf: (personId: string) => PersonT,
   statuses: SideStatuses = NO_SIDE_STATUSES,
   online: OnlineFacts = {},
-  minuteAt: MinuteAt = () => null,
+  minuteAt: MinuteAt = NO_MINUTE,
 ): TimelineLineT {
   const payload = asPayload(event.payload);
   const sideIndex = sideIndexOf(payload, sides);
@@ -587,7 +593,7 @@ function recordedLine(
   return {
     seq: event.seq,
     at: event.recordedAt,
-    marker: markerOf(payload, minuteAt),
+    marker: markerOf(payload, PERIOD_WHISTLES.has(event.type) ? NO_MINUTE : minuteAt),
     sideIndex,
     text,
     emphasis: emphasisOf(event.type),

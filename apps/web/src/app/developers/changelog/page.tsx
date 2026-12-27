@@ -10,7 +10,7 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
     title: "The minute of a football or field hockey goal is the minute being played",
     lines: [
       "Changed: `minute` in GET /public/fixtures/{id}/overlay (in `scorers`, and in `derived` of a recent event) is the minute being played, as the scoring pad says it. A football goal at 23:10 is `24` and one at 47:05 of the first half is `45+3`. They were `23` and `45+2`. Field hockey counts the same way over the whole match.",
-      "Changed: `marker` on a line of `match_centre.timeline` in GET /public/fixtures/{id} is that minute, `24'`. It was the period and the time in it, `H1 23:10`. Ice hockey is unchanged: a period, and the time in it.",
+      "Changed: `marker` on a line of `match_centre.timeline` in GET /public/fixtures/{id} is that minute, `24'`. It was the period and the time in it, `H1 23:10`. The line for the end of a period, and every line in ice hockey, still says the period and the time in it.",
       "These land in v1 in place, with no new version. Details: docs/api-v1-breaking-changes.md.",
     ],
   },

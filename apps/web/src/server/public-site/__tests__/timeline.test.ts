@@ -331,6 +331,15 @@ describe("buildTimeline", () => {
     expect(lines.find((l) => l.seq === 1)!.marker).toBe(marker);
   });
 
+  // A whistle ends a period and is not played in a minute: half-time at 45:00 is not the first added minute.
+  it.each([
+    ["football", "football.period", { phase: "HT", at: { period: "H1", elapsed: 2700 } }, "H1 45:00"],
+    ["hockey", "hockey.period.advance", { to: "Q2", at: { period: "Q1", elapsed: 900 } }, "Q1 15:00"],
+  ])("%s: the end of a period is marked with the time it was blown", (sportKey, type, payload, marker) => {
+    const lines = linesOf(args({ sportKey, events: [env(0, "core.start", {}), env(1, type, payload)] }));
+    expect(lines.find((l) => l.seq === 1 && l.text.key === TIMELINE_KEY_FOR[type])!.marker).toBe(marker);
+  });
+
   it("every recorded event produces AT LEAST one line — a type with no template is never dropped", () => {
     const ledger = [...footballLedger, env(5, "some.future.type", {})];
     const lines = linesOf(args({ sportKey: "football", events: ledger }));
