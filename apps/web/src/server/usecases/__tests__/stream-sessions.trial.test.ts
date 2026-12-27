@@ -15,12 +15,25 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/sentry", () => ({ captureError: vi.fn() }));
+/** The quick match's seven-day clock, which one test breaks. */
+const clock = vi.hoisted(() => ({ broken: false }));
+vi.mock("../quick-match-activity", async (orig) => {
+  const real = await orig<typeof import("../quick-match-activity")>();
+  return {
+    ...real,
+    touchQuickMatchActivityForFixture: async (...a: Parameters<typeof real.touchQuickMatchActivityForFixture>) => {
+      if (clock.broken) throw new Error("the clock is down");
+      return real.touchQuickMatchActivityForFixture(...a);
+    },
+  };
+});
 
-import { sql } from "@/lib/db";
+import { sql, statementTexts } from "@/lib/db";
 import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { systemAuth } from "@/lib/quick-match-auth";
 import { DESTINATION_NOT_ALLOWED } from "@/lib/stream-destinations";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { log } from "@/server/logger";
 import { FakeIngest, FakeRunner } from "@/server/relay/fakes";
 import { pairPresentPhone, rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
 import { postStart } from "../capture-phone";
@@ -206,6 +219,71 @@ describe.skipIf(!HAS_DB)("the free trial — length and price", () => {
     await streamOnce(r, m1);
     await streamOnce(r, m2);
     expect(await refusalOf(phoneStart(m1)), "all three are used").toMatchObject({ status: 402, code: "no_credit" });
+  });
+});
+
+describe.skipIf(!HAS_DB)("the free trial — a quick match never expires while it streams", () => {
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  const expiresAt = async (competitionId: string) =>
+    (await sql<{ expires_at: Date }[]>`select expires_at from quick_matches where competition_id = ${competitionId}`)[0]!.expires_at.getTime();
+  /** An unsaved quick match with an hour to live. */
+  async function nearlyExpired(r: Relay) {
+    const qm = await quickMatch();
+    const soon = new Date(r.deps.now().getTime() + HOUR);
+    await sql`update quick_matches set expires_at = ${soon} where competition_id = ${qm.competitionId}`;
+    return { ...qm, soon: soon.getTime() };
+  }
+  /** The phone's own start: no guest and no page has a part in it. */
+  async function phoneStart(r: Relay, fixtureId: string): Promise<string> {
+    const { qr } = await ensureStreamCode(systemAuth(), fixtureId);
+    const { phone } = await pairPresentPhone(fixtureId, { phone: phoneId("trial"), at: r.deps.now() });
+    const { sid } = await postStart(qr.code, qr.tok, { phone }, r.deps, r.deps.now());
+    started.push(sid);
+    return sid;
+  }
+
+  it("the phone's own start gives it seven more days, as the guest's does; a refused start gives none", async () => {
+    const r = relay();
+    const byPhone = await nearlyExpired(r);
+    await phoneStart(r, byPhone.matches[0]!);
+    expect(await expiresAt(byPhone.competitionId) - r.deps.now().getTime(), "from the phone").toBe(7 * DAY);
+    const byGuest = await nearlyExpired(r);
+    await goLive(r, byGuest.matches[0]!);
+    expect(await expiresAt(byGuest.competitionId) - r.deps.now().getTime(), "from the page").toBe(7 * DAY);
+
+    const { soon } = byPhone;
+    await sql`update quick_matches set expires_at = ${new Date(soon)} where competition_id = ${byPhone.competitionId}`;
+    expect(await refusalOf(phoneStart(r, byPhone.matches[1]!)), "PREMISE: another match is on air").toMatchObject({ status: 503 });
+    expect(await expiresAt(byPhone.competitionId), "nothing started").toBe(soon);
+  });
+
+  it("a club's start asks nothing of any quick match", async () => {
+    const r = relay();
+    const c = await club();
+    const qm = await quickMatch();
+    const asked = () => statementTexts().filter((t) => /\bquick_matches\b/.test(t)).length;
+    const before = asked();
+    await goLive(r, c.fixtureId, c);
+    expect(asked() - before, "a club's").toBe(0);
+    await goLive(r, qm.matches[0]!);
+    expect(asked() - before, "a quick match's own start does").toBeGreaterThan(0);
+  });
+
+  it("a clock that fails is logged, and the stream that started stays started", async () => {
+    const r = relay();
+    const qm = await nearlyExpired(r);
+    const logged = vi.spyOn(log, "error");
+    clock.broken = true;
+    try {
+      const sid = await phoneStart(r, qm.matches[0]!);
+      expect(await row(sid)).toMatchObject({ state: "warming" });
+      expect(await expiresAt(qm.competitionId), "PREMISE: the clock did fail").toBe(qm.soon);
+      expect(logged.mock.calls.filter(([o]) => (o as { sid?: string }).sid === sid), "one line, naming the stream").toHaveLength(1);
+    } finally {
+      clock.broken = false;
+      logged.mockRestore();
+    }
   });
 });
 

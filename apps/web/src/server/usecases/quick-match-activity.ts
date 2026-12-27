@@ -26,7 +26,8 @@ import "server-only";
 //   - `touchQuickMatchActivity(id)`: the home's own actions (plan 2's Score tap);
 //   - `touchQuickMatchActivityForFixture(fixtureId)`: the scoring path, after an append commits (Task 8, D5). It finds the
 //     row through fixtures → divisions → quick_matches.competition_id (unique, so indexed) in ONE statement, and touches
-//     nothing for a fixture outside a quick match.
+//     nothing for a fixture outside a quick match. A stream that starts on a quick match's fixture comes through it too
+//     (stream-sessions/start.ts, the one start path), so a quick match never expires while it streams.
 //
 // PRIVILEGED (the pooled `sql`, not a tenant transaction): the scoring caller holds no system-org session, and runs this
 // after its own transaction has closed. Import-light on purpose — the db client, the constants, the outbox's cancel leaf

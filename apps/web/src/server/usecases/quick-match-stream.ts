@@ -9,16 +9,17 @@ import "server-only";
 // all are the same 404.
 //
 // THE LIMITS are not here. Three streams a quick match, one at a time, three on the whole site, the recording minutes left for clubs, and
-// Seazn's own hosting of the phone's own picture are asked inside the one start path (stream-sessions/trial.ts), which the phone's own
-// start takes too. This module only says how many are left.
+// Seazn's own hosting of the phone's own picture are asked inside the one start path (stream-sessions/start.ts, trial.ts), which the
+// phone's own start takes too. So is the week a start gives the quick match. This module only says how many are left.
 //
 // WHAT A GUEST IS TOLD. The stream usecases answer an organiser: their refusals name the plan, the credits, the free minutes, and an
 // unexpected error's own message would reach the page. `guestSafe` turns all of that into the seven codes the page words, or one plain
 // `stream_unavailable`; the answers are fields named one by one. The inside goes on the log (ids and codes) and on the error's `cause`,
 // which `handler` reports for a fault. No token, stream code or signed address is ever logged or put in a message.
 //
-// RATE LIMIT. Code, Go live and Stop share one bucket per quick match, spent after the match is known to be the guest's own, so a guess at
-// someone else's match costs nobody anything. Its 429 passes through as it is, with its `Retry-After`.
+// RATE LIMIT. Per quick match: Code and Go live share one bucket, and Stop has its own, so a person can always stop filming however often
+// the other two were tapped. Spent after the match is known to be the guest's own, so a guess at someone else's match costs nobody
+// anything. A 429 passes through as it is, with its `Retry-After`.
 import { sql } from "@/lib/db";
 import { captureQrV2Text } from "@/lib/capture-qr";
 import { HttpError } from "@/lib/errors";
@@ -31,7 +32,6 @@ import { log } from "@/server/logger";
 import { isTerminal } from "@/server/relay/domain/session";
 import { seaznOfferable } from "@/server/relay/seazn-offerable";
 import { seaznFixtureVideoForOrg, seaznReplayPartNosForOrg } from "@/server/video/seazn-video";
-import { touchQuickMatchActivityForFixture } from "./quick-match-activity";
 import type { QuickMatchRow } from "./quick-match-row";
 import { ensureStreamCode, startModeFor } from "./stream-codes";
 import { streamPhone } from "./stream-phone";
@@ -62,10 +62,10 @@ async function ownFixture(qm: QuickMatchRow, fixtureId: string): Promise<void> {
   if (!own) throw new HttpError(404, "fixture not found");
 }
 
-/** One tap: the match is the guest's own, then the quick match's bucket. */
-async function ownTap(qm: QuickMatchRow, fixtureId: string): Promise<void> {
+/** One tap: the match is the guest's own, then the quick match's bucket for that kind of tap. */
+async function ownTap(qm: QuickMatchRow, fixtureId: string, bucket: "qm-stream" | "qm-stream-stop"): Promise<void> {
   await ownFixture(qm, fixtureId);
-  await rateLimit(`qm-stream:${qm.id}`, DEVICE_LINK_MINT_LIMIT);
+  await rateLimit(`${bucket}:${qm.id}`, DEVICE_LINK_MINT_LIMIT);
 }
 
 /** The refusals the page tells apart, each worded for a guest. Any other is `stream_unavailable`. */
@@ -97,28 +97,25 @@ async function guestSafe<T>(qm: QuickMatchRow, fixtureId: string | null, work: (
 
 /** The text a phone scans to become this match's camera: its stream code, made now if it has none. Idempotent. */
 export async function showGuestStreamCode(qm: QuickMatchRow, fixtureId: string): Promise<{ text: string }> {
-  await ownTap(qm, fixtureId);
+  await ownTap(qm, fixtureId, "qm-stream");
   return guestSafe(qm, fixtureId, async () => ({ text: captureQrV2Text((await ensureStreamCode(systemAuth(), fixtureId)).qr) }));
 }
 
-/** Go live on the match's phone, to Seazn, and keep the quick match for another week. */
+/** Go live on the match's phone, to Seazn. */
 export async function startGuestStream(qm: QuickMatchRow, fixtureId: string, deps: SessionDeps): Promise<{ sessionId: string }> {
-  await ownTap(qm, fixtureId);
-  const { sessionId } = await guestSafe(qm, fixtureId, async () => {
+  await ownTap(qm, fixtureId, "qm-stream");
+  return guestSafe(qm, fixtureId, async () => {
     const [target] = await sql<{ id: string }[]>`
       select id from org_stream_targets where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and kind = 'seazn' and archived_at is null`;
     if (!target) throw new Error("the quick matches' organisation has no Seazn destination");
-    return createSession(systemAuth(), fixtureId, { mode: startModeFor(), targetId: target.id }, deps);
+    const { sessionId } = await createSession(systemAuth(), fixtureId, { mode: startModeFor(), targetId: target.id }, deps);
+    return { sessionId };
   });
-  // The stream is running: a touch that fails must not answer an error the guest would retry into `active_session`.
-  await touchQuickMatchActivityForFixture(fixtureId, deps.now()).catch((err: unknown) =>
-    log.error({ err, quickMatchId: qm.id, fixtureId }, "quick match stream: the expiry was not moved; the stream is running"));
-  return { sessionId };
 }
 
 /** End the match's stream. Idempotent; a stream of any other match is a 404. */
 export async function stopGuestStream(qm: QuickMatchRow, fixtureId: string, sessionId: string, deps: SessionDeps): Promise<void> {
-  await ownTap(qm, fixtureId);
+  await ownTap(qm, fixtureId, "qm-stream-stop");
   assertUuid(sessionId, "stream");
   await guestSafe(qm, fixtureId, () => stopSession(systemAuth(), fixtureId, sessionId, deps));
 }

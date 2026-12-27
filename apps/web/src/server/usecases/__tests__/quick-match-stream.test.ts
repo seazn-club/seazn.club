@@ -327,7 +327,7 @@ describe.skipIf(!HAS_DB)("what a guest is told when it is refused", () => {
     expect((faults.start as Error).cause, "the inside goes to the error report, for us").toMatchObject({ message: secret });
   });
 
-  it("code, Go live and Stop share ten a minute per quick match; the eleventh is a 429 that says when to come back", async () => {
+  it("code and Go live share ten a minute per quick match, then 429 with when to come back; Stop has its own, so filming can always be ended", async () => {
     const { qm, m } = await quickMatch();
     const other = await quickMatch();
     const counts = new Map<string, number>();
@@ -337,19 +337,23 @@ describe.skipIf(!HAS_DB)("what a guest is told when it is refused", () => {
       return { count: counts.get(key)!, ttlMs: 42_000 };
     });
     const sid = await live(qm, m[0]!);   // a code and a start
-    await stopGuestStream(qm, m[0]!, sid, r.deps);
-    expect(counts.get(`qm-stream:${qm.id}`), "three taps, one bucket").toBe(3);
-    for (let i = 4; i <= 10; i++) await showGuestStreamCode(qm, m[0]!);
+    expect(counts.get(`qm-stream:${qm.id}`), "two taps, one bucket").toBe(2);
+    for (let i = 3; i <= 10; i++) await showGuestStreamCode(qm, m[0]!);
     let refused = 0;
-    for (const call of [
-      () => showGuestStreamCode(qm, m[0]!), () => startGuestStream(qm, m[0]!, r.deps), () => stopGuestStream(qm, m[0]!, sid, r.deps),
-    ]) {
+    for (const call of [() => showGuestStreamCode(qm, m[0]!), () => startGuestStream(qm, m[0]!, r.deps)]) {
       expect(await refusalOf(call())).toMatchObject({ status: 429, headers: { "Retry-After": "42" } });
       refused += 1;
     }
-    expect(refused).toBe(3);
+    expect(refused).toBe(2);
     await readGuestStream(qm, m[0]!, r.deps);
-    expect(counts.get(`qm-stream:${qm.id}`), "a read is not a tap").toBe(13);
+    expect(counts.get(`qm-stream:${qm.id}`), "a read is not a tap").toBe(12);
+
+    expect(await streamRow(sid), "PREMISE: still filming").toMatchObject({ state: "live" });
+    await stopGuestStream(qm, m[0]!, sid, r.deps);
+    expect(await streamRow(sid), "the other bucket is used up, and Stop still stops").toMatchObject({ state: "completed" });
+    expect(counts.get(`qm-stream:${qm.id}`), "Stop spent nothing of it").toBe(12);
+    for (let i = 2; i <= 10; i++) await stopGuestStream(qm, m[0]!, sid, r.deps);
+    expect(await refusalOf(stopGuestStream(qm, m[0]!, sid, r.deps)), "Stop's own ten").toMatchObject({ status: 429, headers: { "Retry-After": "42" } });
     await showGuestStreamCode(other.qm, other.m[0]!);
     expect(counts.get(`qm-stream:${other.qm.id}`), "another quick match has its own").toBe(1);
   });

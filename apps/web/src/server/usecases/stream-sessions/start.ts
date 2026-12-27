@@ -41,6 +41,7 @@ import { creditBalance, ensureMonthlyStreamGrant, restartAllowance, takeOrgLock 
 import { DestinationNotAllowedError, seaznClosed } from "../stream-targets";
 import { clearLatchAfterStart, writeStreamSettings } from "../stream-codes";
 import { assertCompetitionNotFrozen } from "../entitlement-freeze";
+import { touchQuickMatchActivityForFixture } from "../quick-match-activity";
 import { type SessionDeps, youtubeOf } from "./deps";
 import { fixtureContext, activeSessionIdFor } from "./lookups";
 import { isSeaznTarget, targetConnectionId } from "./destination";
@@ -647,7 +648,19 @@ export async function startBroadcast(
   // Phase 0 review I1: the automatic start's channel window is cleared only now that its session has started (prepare cleared a
   // person's at once), so a start abandoned after a clean prepare keeps counting the window up.
   if (prepared !== null && opts.startCause === "automatic") await clearAutoBackoffAfterStart(prepared, deps.now());
+  if (trial) await keepQuickMatch(fixtureId, sessionId, deps.now());
   return { sessionId };
+}
+
+/** An unsaved quick match never expires while it streams (spec 2026-12-27-quick-match-streaming-design.md): each start gives it seven more
+ *  days, whoever started it. The stream is running by now, so a failure is logged and never answered: a guest would retry it into
+ *  `active_session`. */
+async function keepQuickMatch(fixtureId: string, sessionId: string, now: Date): Promise<void> {
+  try {
+    await touchQuickMatchActivityForFixture(fixtureId, now);
+  } catch (err) {
+    log.error({ err, sid: sessionId, fixtureId }, "stream session: the quick match's expiry was not moved; the stream is running");
+  }
 }
 
 type GuardRow = {

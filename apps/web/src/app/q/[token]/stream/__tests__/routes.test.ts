@@ -223,7 +223,7 @@ describe.skipIf(!HAS_DB)("the guest streaming doors", () => {
     expect(spent.map((k) => k.split(":")[0])).toEqual(["pubv1poll"]);
     spent = [];
     for (const door of ["code", "start", "stop"] as const) await call(door, token, m[0]!);
-    expect(spent).toEqual([`qm-stream:${id}`, `qm-stream:${id}`, `qm-stream:${id}`]);
+    expect(spent, "Stop has a bucket of its own").toEqual([`qm-stream:${id}`, `qm-stream:${id}`, `qm-stream-stop:${id}`]);
   });
 
   it("no home token, stream code or signed address reaches a log line or an event, refusals included", async () => {
