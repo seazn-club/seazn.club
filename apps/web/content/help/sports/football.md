@@ -8,7 +8,7 @@ related: scoring/basics, scoring/knockout-deciders, scoring/lineups, scoring/att
 
 You score football on one pad with a tile for each action, one per side where it belongs to a side. A goal is one tap. The details come after it.
 
-![The football pad at 2 to 1 in the first half of an 11-a-side match. The score board shows Home 2 and Away 1 with Period First half, then a Clock at 0:00 with Start. Under the board are tiles for Goal, Card, Substitution and Injured, no sub on each side, plus End of period, Penalty and More, then the notice Goal recorded with Take back and the Recording chip set to Every detail.](/help/sports/football-pad.webp "The football pad in the first half of an 11-a-side match")
+![The football pad at 2 to 1 in the first half of an 11-a-side match. The score board shows Home 2 and Away 1 with Period First half and Clock 23:41, then the match clock at 23:41 with Start. Under it are the notice Goal recorded, with the player's shirt number and the minute, and Take back beside it, then the Recording chip set to Every detail. Below are tiles for Goal, Card, Substitution and Injured, no sub on each side, then End of period, Missed penalty and More.](/help/sports/football-pad.webp "The football pad in the first half of an 11-a-side match, as a tablet or a computer shows it")
 
 ## On a phone
 
