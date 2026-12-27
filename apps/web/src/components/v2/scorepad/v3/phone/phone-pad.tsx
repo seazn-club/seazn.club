@@ -3,7 +3,7 @@
 // The phone pad: the skin's board, the last-tap line, the keys, and one sheet at a time over them. The host (pad-host.tsx) owns
 // every value and every handler here; this file only decides where they go. What a key does is its tile's business (`placeKeys`),
 // and nothing here asks which sport it is.
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { padLabel, type MsgFn } from "@/lib/scoring-vocab";
 import type { PadActionView } from "../../view-model";
@@ -89,6 +89,9 @@ export interface PhonePadProps {
   /** Opens that question again for the held tap, in place of `detail`. Null when there is none. */
   onAsk: (() => void) | null;
   activity: (onAmend: (eventId: string) => void) => ReactNode;
+  /** The question a key opened that had no answer when the scorer left the pad, by its id, and how the pad says which that would be. */
+  unanswered: string | null;
+  onUnanswered: (id: string | null) => void;
   /** Reopens a row for its missing detail. Answers with the id of the held tap that replaces it, or null when there is none, or when the question
    *  about it is open already. */
   onAmend: (eventId: string) => Promise<string | null>;
@@ -222,7 +225,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const [steps, setSteps] = useState(0);
   const nextStep = () => setSteps((count) => count + 1);
   /** The question a key or a row of More opened, by its id. The skin offers it for as long as an answer still counts. */
-  const [askingFor, setAskingFor] = useState<string | null>(null);
+  const [askingFor, setAskingFor] = useState(props.unanswered);
   /** The correction of the clock is open, for the period of these words. */
   const [correcting, setCorrecting] = useState<string | null>(null);
 
@@ -284,6 +287,10 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const asking = [...extraActions.flatMap((extra) => ("question" in extra ? [extra.question] : [])), ...onKeys].find(({ id }) => id === askingFor);
   if (askingFor !== null && asking === undefined) setAskingFor(null);
   const changing = asking === undefined ? null : answerable(asking);
+  // This component goes with the pad, and the question is there again with it. One that has its answer is only a list to change it in.
+  const { onUnanswered } = props;
+  const unanswered = changing !== null && changing.slots.some(({ personId }) => personId === undefined) ? changing.question.id : null;
+  useEffect(() => onUnanswered(unanswered), [unanswered, onUnanswered]);
 
   /** Routed by the action's shape, as the desktop grid does (tile-grid.tsx). */
   const tapTile = ({ action }: TileSpec) => ("sheet" in action ? props.onOpenSheet(action.sheet) : props.onAction(action));

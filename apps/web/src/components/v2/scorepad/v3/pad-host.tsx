@@ -2343,6 +2343,7 @@ export function PadHostV3(props: PadHostV3Props) {
   // is showing" — with one sheet per skin there was nothing else to say.
   const [openSwapId, setOpenSwapId] = useState<string | null>(null);
   const [openSheet, setOpenSheet] = useState<OpenSheetRef | null>(null);
+  const [unanswered, setUnanswered] = useState<string | null>(null);
   /** Counts the questions the open sheet has moved on by: every step of it is under the same name. */
   const [steps, setSteps] = useState(0);
   const nextStep = useCallback(() => setSteps((count) => count + 1), []);
@@ -2471,7 +2472,11 @@ export function PadHostV3(props: PadHostV3Props) {
   // G4 #192: the open sheet's spec, read from THIS render's view (see `OpenSheetRef`). A sheet that no longer resolves - its key gone from the skin,
   // or a More entry the skin stopped answering - closes in the same render rather than showing the spec it had.
   const openSpec = openSheetSpec(openSheet, phoneSheets === undefined ? sheets : { ...sheets, ...phoneSheets }, (eventType) => props.skin.moreSheet?.(eventType, view) ?? null);
-  if (openSheet !== null && openSheet.kind !== "action" && openSpec === null) setOpenSheet(null);
+  //
+  // While the scorer is out of the phone pad its board has no sheets, and that closes none: a question waits for its answer. More is a list to read,
+  // and is closed on the way out, as the match details and the activity are (`PhonePad`).
+  const padLeft = phone?.open === false && phoneMode === "phone";
+  if (openSheet !== null && (padLeft ? openSheet.kind === "action" : openSheet.kind !== "action" && openSpec === null)) setOpenSheet(null);
   // Kept here, beside `openSpec`, not down by its effect: a method call on a value derived from `sheets` AFTER the `useMemo`s that list `sheets`
   // reads as a mutation of it, and React Compiler then refuses to preserve those memos (react-hooks/preserve-manual-memoization).
   const sanctionSheetOpen = openSpec !== null && openSpec.event.endsWith(".sanction");
@@ -3729,6 +3734,8 @@ export function PadHostV3(props: PadHostV3Props) {
           detail={dockSpec === null ? null : detailBody}
           followUp={followUp === null ? null : { spec: followUp, onAnswer: (answer) => void answerFollowUp(answer).catch(answerLost), onSkip: skipFollowUp, onClose: () => setAsking(null) }}
           onAsk={held === null || asking !== null ? null : asker(held)}
+          unanswered={unanswered}
+          onUnanswered={setUnanswered}
           activity={(onAmend) => activityPanel(false, onAmend, false)}
           onAmend={handleAmend}
           recording={recordingChip}

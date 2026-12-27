@@ -333,6 +333,23 @@ describe("a kick", () => {
     expect(["taker", "scored", "missed"].map((id) => keyIn(html, id).off)).toEqual([true, false, false]);
   });
 
+  it("the question about the taker is still there after leaving the pad, until he is picked; to change him is none", async () => {
+    const pad = await mount();
+    await pad.first("home");
+    await pad.key("taker");
+    await pass(400);
+    const asked = pad.sheet();
+    await pad.away(5_000);
+    expect([asked, pad.sheet()]).toEqual(["Who is taking it? / Westbrook FC", asked]);
+    await pad.tap("data-candidate-id", "H-p8");
+    await pass(400);
+    await pad.key("taker");
+    await pass(400);
+    expect(pad.sheet(), "rig: open again").toBe(asked);
+    await pad.away(5_000);
+    expect([pad.sheet(), pad.taker().startsWith("8 ")]).toEqual([null, true]);
+  });
+
   it("the question about the taker closes when another scorer records that kick, and nobody is picked for the next one", async () => {
     const pad = await mount();
     await pad.first("home");

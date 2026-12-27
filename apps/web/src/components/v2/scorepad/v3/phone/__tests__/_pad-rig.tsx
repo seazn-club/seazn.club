@@ -174,6 +174,11 @@ export async function mount(match: Match) {
       (propsOf(found(PhoneSheet)!).onDismiss as () => void)();
       await pass(400);
     },
+    /** A tap on one of the two buttons of the bar. */
+    async bar(name: "onDetails" | "onActivity") {
+      (propsOf(elements().find((e) => propsOf(e)[name] !== undefined)!)[name] as () => void)();
+      await pass(400);
+    },
     /** Who the open sheet offers, from the top. */
     people: () => elements().flatMap((e) => (typeof propsOf(e)["data-candidate-id"] === "string" ? [propsOf(e)["data-candidate-id"] as string] : [])),
     /** This name in the open sheet. */
