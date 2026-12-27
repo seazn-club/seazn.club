@@ -255,7 +255,7 @@ describe.each(SPORTS)("$key: nowOf", (s) => {
 });
 
 // ---------------------------------------------------------------------------
-// The time left: the board's cards and the strip of the pad from 768 up (`boxOf`) never say two different ones
+// The time left: the board's cards and the strip of the pad from 768 up (`boxOf`) say the same one, but for past the end of the last period
 // ---------------------------------------------------------------------------
 
 describe.each(SPORTS)("$key: a card's time left, where the clock was used in the first period and then not", (s) => {
@@ -263,6 +263,7 @@ describe.each(SPORTS)("$key: a card's time left, where the clock was used in the
   const third = nextAdvanceOf(s.module, padOf(s, firstPeriod(s)).state as PeriodStateLike)!;
   /** The first period with its clock, its whistle, and a card of two minutes in that break. Five entries: the card is entry 4. */
   const inBreak = [...firstPeriod(s), card(s, short, at(second, 0), { person: "H-p5" })];
+  const lateGoal = [...firstPeriod(s), goal(s, at(s.first, s.length)), card(s, short, at(second, 0), { person: "H-p5" })];
   const setPiece: Entry = [`${s.key}.set_piece`, { by: "H", kind: s.setPiece }];
   const shot: Entry = [`${s.key}.shot`, { by: "H", outcome: "saved" }];
   const rows: readonly (readonly [name: string, ledger: readonly Entry[], clockAt: GameTimeShape | undefined, left: number | null])[] = [
@@ -284,6 +285,10 @@ describe.each(SPORTS)("$key: a card's time left, where the clock was used in the
     ["no clock in the match", [...withoutClock(s), card(s, short, at(second, 0), { person: "H-p5" })], undefined, null],
     ["a card in the next break", [...firstPeriod(s), whistle(s, third, at(second, 0)), card(s, short, at(third, 0), { person: "H-p5" })], undefined, 120],
     ["a goal in the period before does not count", [...firstPeriod(s), goal(s), whistle(s, third, at(second, 0)), card(s, short, at(third, 0), { person: "H-p5" })], undefined, 120],
+    // Which period a goal is of, its own time says, as in `breakAfter`.
+    ["a goal of the last second, saved after the whistle, then the card", lateGoal, undefined, 120],
+    ["and then a goal of this period", [...lateGoal, goal(s)], undefined, null],
+    ["then a goal with its time, the whistle taken back and given again", [...inBreak, goal(s, at(second, 5), { by: "H" }), undo(3), [`${s.key}.period.advance`, { to: second }]], undefined, null],
   ];
 
   it.each(rows)("%s", (_, ledger, clockAt, left) => {
@@ -291,9 +296,38 @@ describe.each(SPORTS)("$key: a card's time left, where the clock was used in the
     expect(boxOf(view).map(({ remaining }) => remaining), "the strip").toEqual([left]);
     expect(shown(cardsIn(s, view)), "the board").toEqual([[short, "H-p5", left]]);
   });
+
+  it("a card carried over the whistle keeps its time on the board when a goal of the last second is saved late", () => {
+    const { first, length, long } = s;
+    const carried = [START, clock(s, true, at(first, 0)), card(s, long, at(first, length - 60), { person: "H-p4" }), whistle(s, second, at(first, length))];
+    for (const [name, ledger] of [["the break", carried], ["with the late goal", [...carried, goal(s, at(first, length))]]] as const) {
+      const view = padOf(s, ledger);
+      expect(breakIn(s, view), name).toBe(first);
+      expect(shown(cardsIn(s, view)), `${name}: the board`).toEqual([[long, "H-p4", 240]]);
+      // The strip does not count over a whistle: a word there, with the goal and without it.
+      expect(boxOf(view).map(({ remaining }) => remaining), `${name}: the strip`).toEqual([null]);
+    }
+  });
 });
 
-describe("the strip and the board never show two different times left for a card", () => {
+describe.each(SPORTS)("$key: past the end of the last period", (s) => {
+  // The engine has no later period to put the card's end in. The board stands still from the end on, and the strip counts through.
+  it("is the one place where the strip and the board have two different numbers", () => {
+    const { overtime, periods } = s.cfg as { overtime: { minutes: number } | null; periods: { minutes: number } };
+    const last = s.module.playPhases!(s.cfg as never).filter((phase) => phase !== "SHOOTOUT").at(-1)!;
+    const end = (overtime ?? periods).minutes * 60;
+    const ledger = [...onTo(s, last, firstPeriod(s)), clock(s, true, at(last, 0)), card(s, s.long, at(last, end - 60), { person: "H-p4" })];
+    const both = (elapsed: number) => {
+      const view = padOf(s, ledger, at(last, elapsed));
+      return { strip: boxOf(view).map(({ remaining }) => remaining), board: cardsIn(s, view).map(({ left }) => left) };
+    };
+    expect(both(end - 30)).toEqual({ strip: [270], board: [270] });
+    expect(both(end)).toEqual({ strip: [240], board: [240] });
+    expect(both(end + 60)).toEqual({ strip: [180], board: [240] });
+  });
+});
+
+describe("the strip and the board show the same time left for a card, up to the end of the last period", () => {
   /** What a scorer can do next. Each entry gets the time the pad gives it. Null: the pad does not offer it here. */
   type Step = (s: Sport, view: PadHostView, entries: readonly Entry[]) => Entry | null;
   const phaseOf = (view: PadHostView) => (view.state as PeriodStateLike).phase as string;

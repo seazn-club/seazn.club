@@ -494,13 +494,25 @@ function untouched(view: PadHostView): boolean {
   });
 }
 
+/** Whether a goal has been scored in this phase. Which phase a goal is of its own time says, wherever it stands: one of the last second can be
+ *  saved after the whistle. Without a time it is of the phase it was saved in. */
+function goalInPhase(view: PadHostView): boolean {
+  const phase = readPhase(view.state);
+  const since = new Set(sinceOpened(view));
+  return standingOf(view).some((entry) => entry.type.endsWith(".goal") && (gameTimeOf(entry.payload)?.period ?? (since.has(entry) ? phase : null)) === phase);
+}
+
 /**
  * Whether a card's time left can be shown: the strip here (`boxOf`) and the
- * board's cards (`period-live.ts`) both ask this, so they never show two
- * different numbers. One can show a number where the other has a word, by
- * design (O2): the strip does not count over a whistle, so a card carried over
- * from the last period is a word there and a number on the board, until an entry
- * has a time in the new period, or for as long as it ends in a later one.
+ * board's cards (`period-live.ts`) both ask this, so they show the same number
+ * where both show one, but for one place: past the end of the last period. The
+ * engine gives a card's end no later period there, so the board's number stands
+ * still from the end of the period on (`timeLeft`), and the strip counts on.
+ *
+ * One can show a number where the other has a word, by design (O2): the strip
+ * does not count over a whistle, so a card carried over from the last period is
+ * a word there and a number on the board, until an entry has a time in the new
+ * period, or for as long as it ends in a later one.
  *
  * It can once somebody has read a clock in this phase. It can too in the break
  * before it (O2), in a match with a clock: nothing has been played, so all of
@@ -512,7 +524,7 @@ function untouched(view: PadHostView): boolean {
 export function showsTimeLeft(view: PadHostView): boolean {
   if (!isPlayPhaseToken(readPhase(view.state)) || laterPhaseStands(view)) return false;
   if (clockReadInPhase(view)) return true;
-  return standingOf(view).some(isClockEntry) && untouched(view) && !sinceOpened(view).some(({ type }) => type.endsWith(".goal"));
+  return standingOf(view).some(isClockEntry) && untouched(view) && !goalInPhase(view);
 }
 
 /**
