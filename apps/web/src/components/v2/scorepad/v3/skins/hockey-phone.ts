@@ -16,6 +16,7 @@ export const HOCKEY_PHONE_TEXT: Readonly<Record<string, string>> = {
   "pad.hockey.phone.corner": "Corner",
   "pad.hockey.phone.end.quarter": "End the quarter?",
   "pad.hockey.phone.greenBefore": "Has a green card",
+  "pad.hockey.phone.hasYellow": "Has a yellow card",
   "pad.hockey.phone.offForRest": "Off for the rest of the match.",
   "pad.hockey.phone.stroke.title": "How did the stroke end?",
   "pad.hockey.phone.noGoalAdded": "This adds no goal. If it went in, tap Goal too.",
@@ -52,6 +53,8 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
   cardSavedAt: "person",
   sendsOff: ["red"],
   noMoreCards: ["red"],
+  // FIH Outdoor Tournament Regulations, Appendix 12, 16a. A red takes him off every list (`sendsOff`).
+  outOfShootout: ["yellow"],
   // A green is always its two minutes; a yellow is five or more.
   minutesChange: ["yellow"],
   servedByOf: [],
@@ -74,6 +77,7 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
     endEarly: (t) => hockeyText(t, "pad.hockey.phone.endEarly"),
     extraAttempts: (t) => t("pad.phone.shootout.suddenDeath"),
     hasTaken: (t) => phoneText(t, "pad.phone.shootout.hasTaken"),
+    outOfShootout: (t) => hockeyText(t, "pad.hockey.phone.hasYellow"),
     atFloor: (time, t) => t("pad.phone.clock.atFloor", { minute: time }),
     // Won by goals, or by attempts: then the score stays level. Anything else (a forfeit, an abandoned match, a draw) is no "won 3–2".
     result(view, t) {

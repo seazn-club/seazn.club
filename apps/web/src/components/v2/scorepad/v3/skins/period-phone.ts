@@ -207,6 +207,8 @@ export interface PeriodPhoneFacts {
   sendsOff: readonly string[];
   /** Those whose player can get no further card either. */
   noMoreCards: readonly string[];
+  /** Classes that, given in the shoot-out, end the player's part in it. He stays on the list, with the word for it beside his name. */
+  outOfShootout: readonly string[];
   /** Classes whose minutes the scorer can change, of those that have any. */
   minutesChange: "all" | readonly string[];
   /** Classes that ask who serves in place of who it was. Read only where `cardSavedAt` is "class". */
@@ -239,6 +241,8 @@ export interface PeriodPhoneFacts {
     extraAttempts: (t: TFn) => string;
     /** Beside a player who has taken one in this series. */
     hasTaken: (t: TFn) => string;
+    /** Beside one with a card of `outOfShootout`. */
+    outOfShootout: (t: TFn) => string;
     /** Why the clock cannot be put back past the last entry. `time`: what the face read then. */
     atFloor: (time: string, t: TFn) => string;
     /** How the match was won. Null: the words every sport has for it. */
@@ -489,8 +493,14 @@ export function takersGone(view: PadHostView, side: Side, before = false): Reado
 interface Taker {
   readonly id: string;
   readonly lead?: string;
-  /** He has gone. */
+  /** He has gone, or has a card that keeps him out of the rest of it. */
   readonly tag?: string;
+}
+
+/** Who got a card of these classes since the shoot-out began: after the last whistle that stands. */
+function cardedInShootout(pad: Pad, classes: readonly string[]): ReadonlySet<string> {
+  const { advance } = eventTypesOf(pad.spec);
+  return whoHas(pad, classes, standingOf(pad.view).findLastIndex(({ type }) => type === advance) + 1);
 }
 
 /** Everybody of this team who may take one, the bench too, in shirt order and those who have gone last. None below the level that records players. */
@@ -500,7 +510,11 @@ function takersOf(pad: Pad, side: Side, before = false): readonly Taker[] {
   const { playing, bench } = squadOf(pad, side);
   const shirts = shirtNumbersOf(view.squads);
   const gone = takersGone(view, side, before);
-  const people = byShirt([...playing, ...bench], shirts).map((id): Taker => ({ id, ...(shirts[id] === undefined ? {} : { lead: shirts[id] }), ...(gone.has(id) ? { tag: facts.words.hasTaken(t) } : {}) }));
+  const out = cardedInShootout(pad, facts.outOfShootout);
+  const people = byShirt([...playing, ...bench], shirts).map((id): Taker => {
+    const tag = out.has(id) ? facts.words.outOfShootout(t) : gone.has(id) ? facts.words.hasTaken(t) : undefined;
+    return { id, ...(shirts[id] === undefined ? {} : { lead: shirts[id] }), ...(tag === undefined ? {} : { tag }) };
+  });
   return [...people.filter(({ id }) => !gone.has(id)), ...people.filter(({ id }) => gone.has(id))];
 }
 
@@ -998,11 +1012,11 @@ export function endKeys(pad: Pad, cards: readonly EndRow[]): readonly PhoneBoard
 // Who can be named
 // ---------------------------------------------------------------------------
 
-/** Who has a card of these classes, less those taken back. The engine leaves them in the team. */
-function whoHas({ spec, view }: Pad, classes: readonly string[]): ReadonlySet<string> {
+/** Who has a card of these classes, less those taken back. The engine leaves them in the team. `from`: only among the entries after so many. */
+function whoHas({ spec, view }: Pad, classes: readonly string[], from = 0): ReadonlySet<string> {
   const { suspStart } = eventTypesOf(spec);
   return new Set(
-    standingOf(view).flatMap(({ type, payload }) => {
+    standingOf(view).slice(from).flatMap(({ type, payload }) => {
       const { class: classKey, person } = payload as { class?: string; person?: string };
       return type === suspStart && classKey !== undefined && person !== undefined && classes.includes(classKey) ? [person] : [];
     }),

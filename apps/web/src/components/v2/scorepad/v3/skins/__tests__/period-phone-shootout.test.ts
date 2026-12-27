@@ -2,7 +2,7 @@
 // keeps (who goes first, and who takes the next one).
 //
 // Each test taps like a scorer, and every entry is folded by the engine with the rules the server takes a new one by (`strictFromSeq: 0`). Whose turn it
-// should be is written here by hand from the rulebook (FIH, Appendix 13: series of five, and the team that went second opens the next series); the rest
+// should be is written here by hand from the rulebook (FIH, Appendix 12: series of five, and the team that went second opens the next series); the rest
 // is typed from the phone pad's hockey design (section 8).
 //
 // Field hockey, because this is its shoot-out. "Another sport" gives the same builder ice hockey's order and words. NOT IN HERE, because it is the pad's
@@ -367,6 +367,17 @@ describe("an attempt", () => {
     expect([...takersGone(phone.view, "home")], "the series is full, so for the next one nobody has gone").toEqual([]);
   });
 
+  it("the list about a retake keeps the mark of the team's last taker: a retake is no attempt", () => {
+    const phone = new Phone().theirs("+9 -4").press("retake");
+    expect(phone.question!.note).toBe("Retake, Westbrook");
+    const last = () => phone.question!.groups[0]!.rows.flatMap(({ lead, note }) => (note === undefined ? [] : [`${lead} ${note}`]));
+    expect(last()).toEqual(["9 Has taken one"]);
+    // Of the attempt itself: he had not gone before it.
+    phone.undo().press("scored");
+    expect(last()).toEqual(["9 Has taken one"]);
+    expect(new Phone().theirs("+ -").press("scored").question!.groups[0]!.rows.filter(({ note }) => note !== undefined)).toEqual([]);
+  });
+
   it("says whether it went in, or that it is taken again, on the question and beside Undo; of another entry the history says it", () => {
     const missed = new Phone().press("first-home").press("missed");
     expect([missed.question!.note, missed.spec.last]).toEqual(["Missed, Westbrook", "Missed · Westbrook"]);
@@ -410,7 +421,7 @@ describe("an attempt", () => {
 });
 
 describe("whose turn it is", () => {
-  /** FIH, Appendix 13: the teams take turns, and the team that did not go first opens the next series. */
+  /** FIH, Appendix 12: the teams take turns, and the team that did not go first opens the next series. */
   const turn = (first: Side, taken: number, series: number): Side => {
     const pair = Math.floor(taken / 2);
     const opens = Math.floor(pair / series) % 2 === 0 ? first : other(first);
@@ -573,6 +584,28 @@ describe("who takes it", () => {
     expect([phone.board.ask, phone.takers]).toEqual(["Next: Westbrook", after(4)]);
   });
 
+  // FIH Outdoor Tournament Regulations, Appendix 12, 16a: who gets a yellow during the shoot-out takes no further part in it. The pad says it and stops nobody.
+  it("a player with a yellow card of the shoot-out says so by his name, before the attempt and after it; one of the match does not", () => {
+    const yellow = (shirt: number, side: Side = "home"): Entry => ["hockey.suspension.start", { by: by(side), class: "yellow", person: no(side, shirt) }];
+    const phone = new Phone({ before: [yellow(3)] }).press("first-home");
+    expect(phone.takers, "given in the match").toEqual(FRESH);
+    phone.record(...yellow(5)).record(...yellow(6, "away"));
+    const tagged = FRESH.map((shirt) => (shirt === "5" ? "5 Has a yellow card" : shirt));
+    expect(phone.takers).toEqual(tagged);
+    phone.press("scored");
+    expect(phone.question!.groups[0]!.rows.map(({ lead, note }) => [lead, note].filter(Boolean).join(" "))).toEqual(tagged);
+    expect(phone.takers, "the other team's own").toEqual(FRESH.map((shirt) => (shirt === "6" ? "6 Has a yellow card" : shirt)));
+    // Taken back, it says nothing any more. A green one says nothing at all.
+    const wrong = new Phone().press("first-home").record(...yellow(5));
+    expect(wrong.takers).toEqual(tagged);
+    expect(wrong.undo().record("hockey.suspension.start", { by: "H", class: "green", person: no("home", 5) }).takers).toEqual(FRESH);
+  });
+
+  it("who has gone and then got a yellow says the card, which matters more, and still stands last", () => {
+    const phone = new Phone().theirs("+4 +1").record("hockey.suspension.start", { by: "H", class: "yellow", person: no("home", 4) });
+    expect(phone.takers).toEqual([...FRESH.filter((shirt) => shirt !== "4"), "4 Has a yellow card"]);
+  });
+
   it("a player with a red card is not on it, and one picked before he got it is picked no more", () => {
     const phone = new Phone({ before: [["hockey.suspension.start", { by: "H", class: "red", person: no("home", 9) }]] }).press("first-home");
     expect(phone.takers).toEqual(FRESH.filter((shirt) => shirt !== "9"));
@@ -648,6 +681,12 @@ describe("the result", () => {
     const won = new Phone().theirs("+ + + + + - - - -").theirs("-");
     expect([won.phase, won.spec.result, won.board.rows.map(({ score }) => score)]).toEqual(["done", "Westbrook won 3–2 in the shootout", ["3", "2"]]);
     expect(new Phone().theirs("+ + + + - + - - -").spec.result).toBe("Eastfield won 3–2 in the shootout");
+  });
+
+  it("in sudden death: the first series, and after the line the last two rounds, on the result too", () => {
+    const { board, spec } = new Phone().theirs("+ + + - - + + + + + + + - - + -");
+    expect([spec.result, board.count, board.rows.map(({ score }) => score)]).toEqual(["Eastfield won 6–5 in the shootout", null, ["5", "6"]]);
+    expect(drawn({ board } as Phone)).toEqual([marks("++-++|--"), marks("+-+++|-+")]);
   });
 
   it("whoever the list names, from the bench too, the attempt is complete", () => {
