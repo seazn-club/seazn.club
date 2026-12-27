@@ -1041,7 +1041,8 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
     const cards = linesOf(args({ sportKey, events: ledger, cfg }))
       .filter((line) => line.text.key === TIMELINE_KEY_FOR[`${sportKey}.suspension.start`])
       .sort((one, other) => one.seq! - other.seq!);
-    expect(cards.map(({ marker }) => marker)).toEqual([null, `${first} 1:15`, null]);
+    // Field hockey says the minute being played, as football does; ice hockey the time in its period.
+    expect(cards.map(({ marker }) => marker)).toEqual([null, sportKey === "hockey" ? "2'" : `${first} 1:15`, null]);
   });
 
   it("every KEY_OVERRIDE branch returns a key the gates know about", () => {
