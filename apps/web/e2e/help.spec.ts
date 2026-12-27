@@ -287,7 +287,9 @@ test.describe("the reading style", () => {
 
   test("the article's column is a post's, and organiser prose does not take the style", async ({ page }) => {
     await visit(page, "/blog/how-standings-points-work");
-    const post = (await page.getByTestId("blog-post").boundingBox())!;
+    // Blog posts widen the outer `blog-post` container to 896px on desktop for media breakout;
+    // compare the 704px prose track that Help articles and blog body paragraphs share.
+    const post = (await page.locator(".blog-prose > p").first().boundingBox())!;
     await visit(page, LONG);
     const prose = (await page.locator(".reading-prose").boundingBox())!;
     expect([Math.round(prose.x), Math.round(prose.width)]).toEqual([Math.round(post.x), Math.round(post.width)]);
