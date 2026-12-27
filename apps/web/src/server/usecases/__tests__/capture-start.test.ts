@@ -109,6 +109,9 @@ describe("phoneStartRefusal — §6.7.2's table, every internal refusal (pure)",
     // PR 4 D2: the organisation streams as many courts as its plan allows. The phone has no word of its own for it (its copy is the
     // capture app's); a court ending frees one, so it is the retryable "try again", never a destination to fix.
     ["courts_at_once", new HttpError(402, "x", "courts_at_once", { limit: 1 }), { status: 503, code: "unavailable" }],
+    // Quick match's free trial: the phone's existing words for "none left" and "try again".
+    ["trial_used", new HttpError(409, "x", "trial_used"), { status: 402, code: "no_credit" }],
+    ["trial_busy", new HttpError(409, "x", "trial_busy"), { status: 503, code: "unavailable" }],
     ["DestinationNotAllowedError", new DestinationNotAllowedError("host"), { status: 409, code: "no_destination" }],
     ["unreadable key (replace)", new TargetUnreadableError("replace_key"), { status: 409, code: "no_destination" }],
     ["unreadable key (remove)", new TargetUnreadableError("remove"), { status: 409, code: "no_destination" }],

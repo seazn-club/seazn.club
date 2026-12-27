@@ -1,0 +1,366 @@
+// Quick match streaming, Task 1: the free trial's limits, inside the ONE start path (`startBroadcast`), so a guest's Go live
+// (`createSession` as the system user) and the phone's own start (`postStart`) obey the same rules. Real Postgres, a real quick
+// match (`createQuickMatchTree`), the fake relay on an injected clock.
+//
+// Expected values come from the design's limits table (docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md §6),
+// typed here: 60 minutes a stream, 3 streams a quick match, 1 at once in one quick match, 3 at once on the whole site, 300
+// recording minutes left for clubs, 0 credits. A club's 180 minutes and 1 credit are the rules it had before. Never read from
+// the module under test.
+//
+// Every quick match shares ONE organisation, so a stream left running by one test takes a place from the next: `afterEach`
+// ends whatever this file started.
+//
+// ONE SPORT, on purpose (TEST-STRATEGY rule 6): the start path never reads a sport rule; every quick match here is badminton.
+import { randomBytes, randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/sentry", () => ({ captureError: vi.fn() }));
+
+import { sql } from "@/lib/db";
+import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
+import { systemAuth } from "@/lib/quick-match-auth";
+import { DESTINATION_NOT_ALLOWED } from "@/lib/stream-destinations";
+import type { AuthCtx } from "@/server/api-v1/auth";
+import { FakeIngest, FakeRunner } from "@/server/relay/fakes";
+import { pairPresentPhone, rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
+import { postStart } from "../capture-phone";
+import { createQuickMatchTree, sealNewHomeToken } from "../quick-match-create";
+import { hashVisitorKey, mintVisitorKey } from "../quick-match-tokens";
+import { ensureStreamCode } from "../stream-codes";
+import { creditBalance, ensureMonthlyStreamGrant, grantCredits } from "../stream-credits";
+import {
+  ACTIVE_STATES, type SessionDeps, createSession, currentSession, stopSession, storageReservations, tickSession,
+} from "../stream-sessions";
+import { trialUse } from "../stream-sessions/trial";
+import { phoneId } from "./_capture-rig";
+import { seedOrg, startedDivisionWithFixture } from "./_rig";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+const SYSTEM_ORG = QUICK_MATCH_SYSTEM_ORG_ID;
+const SEC = 1000;
+const MIN = 60 * SEC;
+const ROOMY_STORAGE_MINUTES = 100_000_000;
+
+const ENV_KEYS = ["RELAY_KEK", "AUTH_SECRET"] as const;
+const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+let badminton: string;
+let trialTarget: string;
+
+beforeAll(async () => {
+  process.env.RELAY_KEK = randomBytes(32).toString("hex");
+  process.env.AUTH_SECRET ??= "stream-trial-test-secret";
+  if (!HAS_DB) return;
+  const [variant] = await sql<{ key: string }[]>`
+    select key from sport_variants where sport_key = 'badminton' and is_system and org_id is null order by key limit 1`;
+  if (!variant) throw new Error("no system badminton variant: run `npm run sync:sports` against this database");
+  badminton = variant.key;
+  const [seazn] = await sql<{ id: string }[]>`
+    select id from org_stream_targets where org_id = ${SYSTEM_ORG} and kind = 'seazn' and archived_at is null`;
+  if (!seazn) throw new Error("the quick match system org has no Seazn destination (V541)");
+  trialTarget = seazn.id;
+  // A run killed before its `afterEach` leaves guest streams active, and each one holds a place on the whole site.
+  await sql`update fixture_stream_sessions set state = 'failed', ended_at = now()
+             where org_id = ${SYSTEM_ORG} and state in ${sql([...ACTIVE_STATES])} and created_at < now() - interval '10 minutes'`;
+});
+beforeEach(() => {
+  vi.stubEnv("SEAZN_HOSTED_LIVE", "true");
+  vi.stubEnv("SEAZN_VIDEO_ORIGINS", "seazn.club");
+});
+
+/** Every session this file started, so none outlives its test. */
+const started: string[] = [];
+const retire = (ids: readonly string[]) => sql`
+  update fixture_stream_sessions set state = 'failed', ended_at = now()
+   where id in ${sql([...ids])} and state in ${sql([...ACTIVE_STATES])}`;
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  if (started.length > 0) await retire(started.splice(0));
+});
+afterAll(async () => {
+  for (const k of ENV_KEYS) {
+    if (savedEnv[k] === undefined) delete process.env[k];
+    else process.env[k] = savedEnv[k];
+  }
+  if (!HAS_DB) return;
+  const g = globalThis as { _sql?: { end(): Promise<void> } };
+  const client = g._sql;
+  g._sql = undefined;
+  await client?.end();
+});
+
+/** The fake relay on its own clock. `connectAfterMs` past the ten warming minutes is a phone whose picture never arrives. */
+function relay(opts: { connectAfterMs?: number } = {}) {
+  let now = Date.now();
+  const ingest = new FakeIngest({ clock: () => now, connectAfterMs: opts.connectAfterMs ?? 3 * SEC });
+  ingest.storage = { totalStorageMinutes: 0, totalStorageMinutesLimit: ROOMY_STORAGE_MINUTES, videoCount: 0 };
+  const deps: SessionDeps = { drivers: { ingest, runner: new FakeRunner() }, now: () => new Date(now), appUrl: "http://app.test" };
+  return { ingest, deps, tick: (ms: number) => { now += ms; } };
+}
+type Relay = ReturnType<typeof relay>;
+
+/** A real quick match, four sides in a league: six matches. */
+async function quickMatch(): Promise<{ competitionId: string; matches: string[] }> {
+  const made = await createQuickMatchTree(
+    {
+      name: `Trial ${randomUUID().slice(0, 8)}`, sport_key: "badminton", variant_key: badminton, format: "league",
+      sides: ["Ravi & Sam", "Priya & Tom", "Lee & Ana", "Jo & Max"], plays: 1, email: null, locale: "en",
+    },
+    "pair",
+    { visitorHash: hashVisitorKey(mintVisitorKey()), home: sealNewHomeToken() },
+  );
+  const rows = await sql<{ id: string; competition_id: string }[]>`
+    select f.id, d.competition_id from fixtures f join divisions d on d.id = f.division_id
+      join quick_matches q on q.competition_id = d.competition_id
+     where q.id = ${made.id} order by f.round_no, f.id`;
+  expect(rows.length, "PREMISE: a league of four has six matches").toBe(6);
+  return { competitionId: rows[0]!.competition_id, matches: rows.map((r) => r.id) };
+}
+
+/** The guest's Go live as Task 2 will call it: a present phone, then `createSession` as the system user. */
+async function goLive(r: Relay, fixtureId: string, opts: { auth?: AuthCtx; targetId?: string } = {}): Promise<string> {
+  await pairPresentPhone(fixtureId, { at: r.deps.now() });
+  const { sessionId } = await createSession(
+    opts.auth ?? systemAuth(), fixtureId, { mode: "passthrough", targetId: opts.targetId ?? trialTarget }, r.deps);
+  started.push(sessionId);
+  return sessionId;
+}
+const row = async (sid: string) => (await sql<{
+  state: string; started_at: Date | null; end_reason: string | null; max_duration_minutes: number; credit_cost: number;
+}[]>`select state, started_at, end_reason, max_duration_minutes, credit_cost from fixture_stream_sessions where id = ${sid}`)[0]!;
+/** The phone's picture arrives: warming to live. */
+async function pictureArrives(r: Relay, sid: string) {
+  r.tick(4 * SEC);
+  await tickSession(sid, r.deps, "sweep");
+  expect(await row(sid), "PREMISE: the stream is live").toMatchObject({ state: "live", started_at: expect.anything() });
+}
+async function stop(r: Relay, fixtureId: string, sid: string) {
+  await stopSession(systemAuth(), fixtureId, sid, r.deps);
+  for (let i = 0; i < 3 && (await row(sid)).state !== "completed"; i++) await currentSession(systemAuth(), fixtureId, r.deps);
+  expect((await row(sid)).state, "PREMISE: the stream ended").toBe("completed");
+}
+/** One whole stream on a match: Go live, a picture, Stop. */
+async function streamOnce(r: Relay, fixtureId: string) {
+  const sid = await goLive(r, fixtureId);
+  await pictureArrives(r, sid);
+  await stop(r, fixtureId, sid);
+}
+const refusalOf = (p: Promise<unknown>): Promise<unknown> => p.then(() => null, (e: unknown) => e);
+const sessionsOn = async (fixtureId: string) =>
+  (await sql<{ n: number }[]>`select count(*)::int as n from fixture_stream_sessions where fixture_id = ${fixtureId}`)[0]!.n;
+
+/** A club with one started match, a phone, and its own Seazn destination. */
+async function club() {
+  const seeded = await seedOrg();
+  const auth = { ...seeded.auth, userId: await rigUser() };
+  const { fixtureId } = await startedDivisionWithFixture(auth);
+  await grantCredits({ orgId: auth.orgId, delta: 2, createdBy: await rigUser(), note: "trial test club", idempotencyKey: randomUUID() });
+  const [seazn] = await sql<{ id: string }[]>`select id from org_stream_targets where org_id = ${auth.orgId} and kind = 'seazn'`;
+  return { auth, fixtureId, targetId: seazn!.id };
+}
+
+describe.skipIf(!HAS_DB)("the free trial — length and price", () => {
+  it("a trial start runs 60 minutes and costs no credit", async () => {
+    const r = relay();
+    const qm = await quickMatch();
+    await ensureMonthlyStreamGrant(SYSTEM_ORG);   // the first start of a month would grant it, and move the balance for that reason
+    const balanceBefore = await creditBalance(sql, SYSTEM_ORG);
+    const sid = await goLive(r, qm.matches[0]!);
+    await pictureArrives(r, sid);
+    expect(await row(sid)).toMatchObject({ max_duration_minutes: 60, credit_cost: 0 });
+    expect(await creditBalance(sql, SYSTEM_ORG), "going live took no credit").toBe(balanceBefore);
+    // The hour is the session's own: live a minute before it, ending a minute after it.
+    r.tick(58 * MIN);
+    await tickSession(sid, r.deps, "sweep");
+    expect((await row(sid)).state, "still live inside the hour").toBe("live");
+    r.tick(3 * MIN);
+    await tickSession(sid, r.deps, "sweep");
+    expect((await row(sid)).end_reason, "the hour is up").toBe("max_duration");
+  });
+
+  it("a club's start still runs 180 minutes and costs one credit", async () => {
+    const r = relay();
+    const c = await club();
+    await ensureMonthlyStreamGrant(c.auth.orgId);
+    const balanceBefore = await creditBalance(sql, c.auth.orgId);
+    const sid = await goLive(r, c.fixtureId, c);
+    await pictureArrives(r, sid);
+    expect(await row(sid)).toMatchObject({ max_duration_minutes: 180, credit_cost: 1 });
+    expect(await creditBalance(sql, c.auth.orgId)).toBe(balanceBefore - 1);
+  });
+
+  it("the phone's own start obeys the trial too: 60 minutes, no credit, busy then used up, each in the phone's own words", async () => {
+    const r = relay();
+    const qm = await quickMatch();
+    const [m1, m2] = qm.matches as [string, string];
+    const phoneStart = async (fixtureId: string) => {
+      const { qr } = await ensureStreamCode(systemAuth(), fixtureId);
+      const { phone } = await pairPresentPhone(fixtureId, { phone: phoneId("trial"), at: r.deps.now() });
+      const { sid } = await postStart(qr.code, qr.tok, { phone }, r.deps, r.deps.now());
+      started.push(sid);
+      return sid;
+    };
+    const sid = await phoneStart(m1);
+    expect(await row(sid)).toMatchObject({ max_duration_minutes: 60, credit_cost: 0 });
+    expect(await refusalOf(phoneStart(m2)), "another match is on air: try again").toMatchObject({ status: 503, code: "unavailable" });
+    await pictureArrives(r, sid);
+    await stop(r, m1, sid);
+    await streamOnce(r, m1);
+    await streamOnce(r, m2);
+    expect(await refusalOf(phoneStart(m1)), "all three are used").toMatchObject({ status: 402, code: "no_credit" });
+  });
+});
+
+describe.skipIf(!HAS_DB)("the free trial — three streams, one at a time", () => {
+  it("the fourth stream is refused trial_used; stopping and starting the same match again counts again", async () => {
+    const r = relay();
+    const qm = await quickMatch();
+    const [m1, m2] = qm.matches as [string, string];
+    expect(await trialUse(sql, qm.competitionId), "the empty case: nothing used").toEqual({ used: 0, active: null });
+    await streamOnce(r, m1);
+    await streamOnce(r, m1);
+    await streamOnce(r, m2);
+    expect(await trialUse(sql, qm.competitionId)).toEqual({ used: 3, active: null });
+    const before = [await sessionsOn(m1), await sessionsOn(m2)];
+    for (const m of [m1, m2]) expect(await refusalOf(goLive(r, m)), "refused").toMatchObject({ status: 409, code: "trial_used" });
+    expect([await sessionsOn(m1), await sessionsOn(m2)], "a refused start writes no session").toEqual(before);
+    // Another quick match has its own three.
+    const other = await quickMatch();
+    expect(await row(await goLive(r, other.matches[0]!))).toMatchObject({ max_duration_minutes: 60 });
+  });
+
+  it("a stream that never went live does not count: it holds a place while it starts, and gives it back", async () => {
+    const r = relay();
+    const noPicture = relay({ connectAfterMs: 24 * 60 * MIN });
+    const qm = await quickMatch();
+    const [m1, m2] = qm.matches as [string, string];
+    await streamOnce(r, m1);
+    await streamOnce(r, m1);
+    const dead = await goLive(noPicture, m2);
+    expect(await trialUse(sql, qm.competitionId), "starting: it holds the last place").toEqual({ used: 3, active: { sessionId: dead, fixtureId: m2 } });
+    noPicture.tick(11 * MIN);   // past the ten warming minutes
+    await tickSession(dead, noPicture.deps, "sweep");
+    expect(await row(dead), "PREMISE: it failed without a picture").toMatchObject({ state: "failed", started_at: null });
+    expect(await trialUse(sql, qm.competitionId), "the place is back").toEqual({ used: 2, active: null });
+    await streamOnce(r, m2);
+    expect(await refusalOf(goLive(r, m2))).toMatchObject({ status: 409, code: "trial_used" });
+  });
+
+  it("a stream whose match was deleted still counts", async () => {
+    const r = relay();
+    const qm = await quickMatch();
+    const [m1] = qm.matches as [string];
+    await streamOnce(r, m1);
+    await sql`delete from fixtures where id = ${m1}`;
+    expect(await trialUse(sql, qm.competitionId)).toEqual({ used: 1, active: null });
+  });
+
+  it("two starts at once on the last stream: one session, one trial_used", async () => {
+    const r = relay();
+    const qm = await quickMatch();
+    const [m1, m2] = qm.matches as [string, string];
+    await streamOnce(r, m1);
+    await streamOnce(r, m1);
+    for (const m of [m1, m2]) await pairPresentPhone(m, { at: r.deps.now() });
+    const settled = await Promise.allSettled([m1, m2].map((m) =>
+      createSession(systemAuth(), m, { mode: "passthrough", targetId: trialTarget }, r.deps)));
+    const won = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value.sessionId] : []));
+    started.push(...won);
+    const lost = settled.flatMap((s) => (s.status === "rejected" ? [s.reason as unknown] : []));
+    expect(won, "one start took it").toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect(lost[0]).toMatchObject({ status: 409, code: "trial_used" });
+    expect(await trialUse(sql, qm.competitionId)).toMatchObject({ used: 3, active: { sessionId: won[0] } });
+  });
+
+  it("a second match of the same quick match is refused trial_busy; the streaming match itself still answers active_session, on its last stream too", async () => {
+    const r = relay();
+    const qm = await quickMatch();
+    const [m1, m2] = qm.matches as [string, string];
+    const first = await goLive(r, m1);
+    expect(await refusalOf(goLive(r, m2))).toMatchObject({ status: 409, code: "trial_busy" });
+    expect(await refusalOf(goLive(r, m1))).toMatchObject({ status: 409, code: "active_session", extra: { sessionId: first } });
+    await pictureArrives(r, first);
+    await stop(r, m1, first);
+    await streamOnce(r, m2);
+    const last = await goLive(r, m1);
+    await pictureArrives(r, last);
+    expect(await refusalOf(goLive(r, m1)), "three are used, and this match is the one on air").toMatchObject({ code: "active_session", extra: { sessionId: last } });
+    expect(await refusalOf(goLive(r, m2)), "three are used: none left for another match").toMatchObject({ code: "trial_used" });
+  });
+});
+
+describe.skipIf(!HAS_DB)("the free trial — what it leaves for clubs", () => {
+  /** Tries before a pool that never settles is a red: other files share this database, and the pool is the whole database's. */
+  const POOL_TRIES = 5;
+  /** Start with exactly `headroom` recording minutes free. The limit is set from what is reserved a few statements before the
+   *  admission reads it, and the attempt counts only when the admission's own snapshot recorded that headroom. */
+  async function startWithHeadroom(r: Relay, headroom: number, start: () => Promise<string>): Promise<{ sessionId: string | null; refusal: unknown }> {
+    const roomy = r.ingest.storageUsage;
+    r.ingest.storageUsage = async () => {
+      const reserved = (await storageReservations(sql, r.deps.now())).reduce((n, x) => n + x.minutes, 0);
+      return { totalStorageMinutes: 0, totalStorageMinutesLimit: reserved + headroom, videoCount: 0 };
+    };
+    const read: number[] = [];
+    try {
+      for (let i = 0; i < POOL_TRIES; i++) {
+        r.tick(SEC);   // each attempt's snapshot is found by its own instant
+        const outcome = await start().then((sessionId) => ({ sessionId, refusal: null as unknown }), (refusal: unknown) => ({ sessionId: null, refusal }));
+        const snaps = await sql<{ headroom: number }[]>`
+          select headroom_minutes as headroom from stream_storage_snapshots where source = 'admission' and taken_at = ${r.deps.now()}`;
+        if (snaps.length !== 1) throw outcome.refusal ?? new Error(`expected one admission snapshot, found ${snaps.length}`);
+        read.push(snaps[0]!.headroom);
+        if (snaps[0]!.headroom === headroom) return outcome;
+        if (outcome.sessionId) await retire([outcome.sessionId]);
+      }
+    } finally {
+      r.ingest.storageUsage = roomy;
+    }
+    throw new Error(`the pool never settled at ${headroom} minutes: read ${read.join(", ")}`);
+  }
+
+  it("a start that would leave under 300 minutes is storage_exhausted; a club's is admitted", async () => {
+    const r = relay();
+    const qm = await quickMatch();
+    const c = await club();
+    // A passthrough start holds 30 minutes, so 330 free is the least that leaves a club its 300.
+    const refused = await startWithHeadroom(r, 329, () => goLive(r, qm.matches[0]!));
+    expect(refused.refusal, "329 free would leave 299; the figure reported is the measured one").toMatchObject({ status: 503, code: "storage_exhausted", extra: { headroomMinutes: 329 } });
+    expect(await sessionsOn(qm.matches[0]!)).toBe(0);
+    const clubs = await startWithHeadroom(r, 329, () => goLive(r, c.fixtureId, c));
+    expect(clubs, "the reserve is the clubs' own").toMatchObject({ sessionId: expect.any(String), refusal: null });
+    const admitted = await startWithHeadroom(r, 330, () => goLive(r, qm.matches[0]!));
+    expect(admitted, "330 free leaves exactly 300").toMatchObject({ sessionId: expect.any(String), refusal: null });
+  });
+
+  it("the fourth guest stream on the site is courts_at_once, and it uses up nothing", async () => {
+    const r = relay();
+    const [limit] = await sql<{ int_value: number | null }[]>`
+      select int_value from org_entitlement_overrides where org_id = ${SYSTEM_ORG} and feature_key = 'streaming.courts_at_once.max'`;
+    expect(limit?.int_value, "the migration's row holds the design's three").toBe(3);
+    const matches = [];
+    for (let i = 0; i < 4; i++) matches.push(await quickMatch());
+    const running: string[] = [];
+    for (const qm of matches.slice(0, 3)) running.push(await goLive(r, qm.matches[0]!));
+    expect(running, "three quick matches stream at once").toHaveLength(3);
+    const last = matches[3]!;
+    expect(await refusalOf(goLive(r, last.matches[0]!))).toMatchObject({ status: 402, code: "courts_at_once", extra: { limit: 3 } });
+    expect(await trialUse(sql, last.competitionId), "a full site takes no stream from the quick match").toEqual({ used: 0, active: null });
+    await pictureArrives(r, running[0]!);
+    await stop(r, matches[0]!.matches[0]!, running[0]!);
+    expect(await row(await goLive(r, last.matches[0]!)), "one ended: the fourth starts").toMatchObject({ max_duration_minutes: 60 });
+  });
+
+  it("a trial destination that is not Seazn is refused before the relay is asked anything", async () => {
+    const r = relay();
+    const qm = await quickMatch();
+    const targetId = await rigTarget(SYSTEM_ORG, `Trial ${randomUUID().slice(0, 8)}`, "youtube");
+    const asked = vi.spyOn(r.ingest, "storageUsage");
+    try {
+      expect(await refusalOf(goLive(r, qm.matches[0]!, { targetId }))).toMatchObject({ status: 422, code: DESTINATION_NOT_ALLOWED });
+      expect(asked).not.toHaveBeenCalled();
+      expect(await sessionsOn(qm.matches[0]!)).toBe(0);
+    } finally {
+      await sql`update org_stream_targets set archived_at = now() where id = ${targetId}`;
+    }
+  });
+});

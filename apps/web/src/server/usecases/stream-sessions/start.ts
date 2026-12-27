@@ -3,6 +3,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { hasFeature, overrideRow } from "@/lib/entitlements";
+import { QUICK_MATCH_STREAM_MINUTES, QUICK_MATCH_STREAM_RESERVE_MINUTES } from "@/lib/quick-match-constants";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { CreateStreamSession } from "@/server/api-v1/schemas";
 import { checkDestination } from "@/lib/stream-destinations";
@@ -49,6 +50,7 @@ import { targetHolderFor, tearDownPriorMachines, releasePriorOutputs, targetInUs
 import { refuse, unreadableRefusal, refuseUnreadableTarget, pooledKeyRefusal, seaznUnavailable, seaznVideoUnconfigured, isSerializationFailure, refuseRaceLoss } from "./refusals";
 import { provisionSession } from "./provision";
 import { countCourtSessions, courtsAtOnceMax } from "./courts";
+import { assertTrialStart, isTrialOrg, trialDestinationRefused } from "./trial";
 import { endOtherCourtSessions } from "../court-stream-sessions";
 
 /** T11 (TEST-STRATEGY rule 4): the destination's source decides whether a broadcast was prepared, so a mismatch at the insert is
@@ -256,6 +258,9 @@ export async function startBroadcast(
   const { orgId, competitionId } = await fixtureContext(fixtureId);
   if (orgId !== actor.orgId) throw new HttpError(404, "fixture not found");
   const actorUserId = actor.userId;
+  // A quick match's free trial (./trial.ts): its own length, price, count and storage reserve, whoever starts it.
+  const trial = isTrialOrg(orgId);
+  const maxDurationMinutes = trial ? QUICK_MATCH_STREAM_MINUTES : MAX_DURATION_MINUTES;
   // Seazn-hosted video (Task 11): the destination's kind is read FIRST. The Seazn destination has no output of its own — viewers
   // play the session's OUTPUT input back (server/video/output-input.ts). Stage A (plan Task 6, owner decision 22): it runs the mode
   // the caller resolved, like any destination — passthrough, whose camera input becomes the output; the composed coercion is gone.
@@ -314,6 +319,8 @@ export async function startBroadcast(
     log.warn({ fixtureId, orgId }, "stream session: the Seazn destination is not offered (deployment flag or the org's switch off) — start refused");
     throw seaznUnavailable();
   }
+  // The trial is Seazn's own hosting and nothing else. A target this org cannot start on has no kind, and stays `admit`'s 404.
+  if (trial && target.kind !== null && !seazn) throw trialDestinationRefused();
   // R2001: a composed start on a deployment with no compositor runner is refused HERE — admission's FIRST gate, asked
   // alone (`admitMode`) because nothing later on the ladder can change its answer. No session row, input, credit or
   // runner is created: it comes before the expiry, the destination teardown, the monthly grant, the storage read, the
@@ -407,7 +414,7 @@ export async function startBroadcast(
   // order it always has and answers it 404 after the balance gate.
   const creditCost = target.kind === null
     ? 1
-    : streamCost(streamPathOf({ mode: body.mode, targetKind: target.kind }), { ownChannelFree }).credits;
+    : streamCost(streamPathOf({ mode: body.mode, targetKind: target.kind }), { ownChannelFree, trial }).credits;
   // W5 BEFORE the storage read (controller ruling, B4 fix round): a Go live with no phone to stream from asks Cloudflare
   // nothing. The probe is `admit` itself on everything it can weigh without storage, so the plan gates and
   // `active_session` (F-A5) still outrank W5 in admit's own order; only W5's answers are taken here — `phone_not_paired`
@@ -418,7 +425,7 @@ export async function startBroadcast(
     overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg: true, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
     courts: { streaming: courtsEarly, max: courtsMax },
     // R2004: room for every recording THIS mode makes, so the probe can never refuse on storage (it has not read it).
-    headroomMinutes: reservationMinutes(body.mode, MAX_DURATION_MINUTES), maxDurationMinutes: MAX_DURATION_MINUTES,
+    headroomMinutes: reservationMinutes(body.mode, maxDurationMinutes), maxDurationMinutes,
     activeSessionId: (await activeSessionIdFor(fixtureId)) ?? priorMachineSessionId,
   });
   // D2 fix 1 (M1): the courts limit is taken here too. Left to the admission, a start this count refused had no broadcast prepared
@@ -436,7 +443,7 @@ export async function startBroadcast(
   const probed = !seazn && await refuseUnreadableTarget(orgId, fixtureId, body.targetId, (activeSessionId) => admit({
     overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg: true, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
     courts: { streaming: courtsEarly, max: courtsMax },
-    headroomMinutes: reservationMinutes(body.mode, MAX_DURATION_MINUTES), maxDurationMinutes: MAX_DURATION_MINUTES,   // storage not weighed yet: it cannot refuse here (R2004: in either mode)
+    headroomMinutes: reservationMinutes(body.mode, maxDurationMinutes), maxDurationMinutes,   // storage not weighed yet: it cannot refuse here (R2004: in either mode)
     activeSessionId: activeSessionId ?? priorMachineSessionId,
   }).ok);
   // YouTube Connect T11 (spec §6.2): an API-backed destination streams into a broadcast prepared at YouTube HERE — once the
@@ -473,6 +480,7 @@ export async function startBroadcast(
     // the last free court. Taken before the target row and the court's settings row below, never after one of them. `takeOrgLock`,
     // not `lockOrg`: admission writes no money, so it needs only its place in the order, not the ledger's pass expiry.
     await takeOrgLock(tx, orgId);
+    if (trial) await assertTrialStart(tx, { competitionId, fixtureId });   // under the lock: two starts never both take the last stream
     const courtsStreaming = await countCourtSessions(tx, orgId, opts.courtLinkId ?? null);
     // Spec §5.2: the target ROW LOCK, taken inside the admission transaction and BEFORE admit reads it — Replace key and
     // Remove take the same lock, so a Remove cannot interleave with this Go live. An archived target is absent here
@@ -499,10 +507,12 @@ export async function startBroadcast(
     const headroom = await storageHeadroomMinutes(tx, usage, deps.now(), "admission");   // E1: a negative reading is reported, never enforced on a running stream
     const snapshot = { source: "admission" as const, usedMinutes: usage.totalStorageMinutes, limitMinutes: usage.totalStorageMinutesLimit,
       reservedMinutes: usage.totalStorageMinutesLimit - usage.totalStorageMinutes - headroom, headroomMinutes: headroom, takenAt: deps.now() };
+    // A trial is admitted on what is left after the clubs' reserve; the snapshot and the refusal keep the measured figure.
+    const headroomMinutes = trial ? headroom - QUICK_MATCH_STREAM_RESERVE_MINUTES : headroom;
     const verdict = admit({
-      overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg, headroomMinutes: headroom, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
+      overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg, headroomMinutes, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
       courts: { streaming: courtsStreaming, max: courtsMax },   // D2: counted under the organisation's lock, above
-      maxDurationMinutes: MAX_DURATION_MINUTES, activeSessionId: (await activeSessionIdFor(fixtureId, tx)) ?? priorMachineSessionId,   // m2: on the tx, never a 2nd pooled connection
+      maxDurationMinutes, activeSessionId: (await activeSessionIdFor(fixtureId, tx)) ?? priorMachineSessionId,   // m2: on the tx, never a 2nd pooled connection
     });
     if (!verdict.ok) {
       refusedSnapshot = { ...snapshot, sessionId: null };   // recorded once this transaction has rolled back with the refusal (M2, above)
@@ -550,8 +560,8 @@ export async function startBroadcast(
                                            start_cause, code_id, pairing_id, court_link_id, overlay_delay_ms, api_backed, youtube_broadcast_id,
                                            credit_cost)
       select ${fixtureId}, ${orgId}, ${body.mode}, 'requested', ${body.targetId},
-             ${MAX_DURATION_MINUTES}, ${actorUserId},
-             ${usage.totalStorageMinutes}, ${reservationMinutes(body.mode, MAX_DURATION_MINUTES)}, (select kind from org_stream_targets where id = ${body.targetId}),
+             ${maxDurationMinutes}, ${actorUserId},
+             ${usage.totalStorageMinutes}, ${reservationMinutes(body.mode, maxDurationMinutes)}, (select kind from org_stream_targets where id = ${body.targetId}),
              d.sport_key, d.competition_id, f.division_id, f.scheduled_at,
              c.venue_id, v.address, o.timezone, ${viaOverride},
              ${opts.startCause}, ${pairing?.code_id ?? null}, ${actor.pairingId}, ${opts.courtLinkId ?? null},

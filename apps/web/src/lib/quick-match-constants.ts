@@ -64,6 +64,12 @@ export const QUICK_MATCH_ENDS_ON_DAYS = 365;
  *  anyone with the home link can add. Bounds anonymous writes (spec §4; plan 2 pre-flight D4). The refusal's copy,
  *  `quickMatch.flash.adhocLimit`, interpolates this number as `{max}`. */
 export const QUICK_MATCH_MAX_ADHOC = 10;
+/** The free streaming trial (spec 2026-12-27-quick-match-streaming-design.md §6): streams one quick match may have, how long each
+ *  runs, and the recording minutes a guest's start must leave free for clubs. How many run at once on the whole site is not here:
+ *  it is the system org's `streaming.courts_at_once.max` override (V608), which staff can change without a release. */
+export const QUICK_MATCH_STREAM_MAX = 3;
+export const QUICK_MATCH_STREAM_MINUTES = 60;
+export const QUICK_MATCH_STREAM_RESERVE_MINUTES = 300;
 
 /** Every quick match refusal's code (the third `HttpError` argument). The English message is for logs and API callers;
  *  plan 2 maps the code to copy, so a code a quick match path throws belongs here. quick-match-create.ts re-exports it. */

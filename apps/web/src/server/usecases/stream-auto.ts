@@ -17,6 +17,7 @@ import { isPresent } from "@/server/relay/domain/pairing";
 import { ACTIVE_STATES } from "@/server/relay/domain/session";
 import { fixtureStreamTarget, startModeFor } from "./stream-codes";
 import { startBroadcast, type SessionDeps } from "./stream-sessions";
+import { TRIAL_BUSY, TRIAL_USED } from "./stream-sessions/trial";
 
 export type AutoStartResult =
   | { fired: false; why: "not_due" | "claim_lost" | "already_running" }
@@ -42,6 +43,10 @@ export function autoStartRefusalOf(err: unknown): AutoStartRefusal | "already_ru
     // PR 4 D2: at the organisation's courts limit. V431's closed vocabulary has no word for it; it is retried after the spacing, and the
     // try after a court ends starts the match.
     case "courts_at_once": return "unavailable";
+    // Quick match's free trial, as the phone's start maps it. Nothing turns automatic start on for a quick match today; mapped so that
+    // it could never be a rethrown "bug" on every beat.
+    case TRIAL_USED: return "no_credit";
+    case TRIAL_BUSY: return "unavailable";
     case "target_in_use": return "destination_in_use";
     case DESTINATION_NOT_ALLOWED:
     case TARGET_UNREADABLE:

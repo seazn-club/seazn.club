@@ -40,17 +40,22 @@ const COST: Readonly<Record<StreamPath, { waivedBy: "own_channel_free" | null }>
 
 export type StreamCostReason = "event_pass" | "per_match";
 
+/** What one destination costs, as the panels show it. */
+export type StreamCostShown = { credits: 0 | 1; reason: StreamCostReason };
+
 /** What a stream on `path` costs. `ownChannelFree` is the competition's `streaming.own_channel_free`, read by the caller
- *  (`hasFeature` with the competition, so a live pass answers it). A path outside the table is refused by name, never priced. */
-export function streamCost(path: StreamPath, a: { ownChannelFree: boolean }): { credits: 0 | 1; reason: StreamCostReason } {
+ *  (`hasFeature` with the competition, so a live pass answers it). A path outside the table is refused by name, never priced.
+ *  `trial`: a quick match's free trial (spec 2026-12-27 §7), free on `seazn` alone. Its reason stays out of `StreamCostReason`,
+ *  the reasons the organisers' panels word: no panel ever shows a guest's stream. */
+export function streamCost(path: StreamPath, a: { ownChannelFree: boolean; trial?: false }): StreamCostShown;
+export function streamCost(path: StreamPath, a: { ownChannelFree: boolean; trial?: boolean }): { credits: 0 | 1; reason: StreamCostReason | "trial" };
+export function streamCost(path: StreamPath, a: { ownChannelFree: boolean; trial?: boolean }): { credits: 0 | 1; reason: StreamCostReason | "trial" } {
   const row = Object.hasOwn(COST, path) ? COST[path] : undefined;
   if (row === undefined) throw new RangeError(`streamCost: no cost for path "${String(path)}"`);
+  if (a.trial === true && path === "seazn") return { credits: 0, reason: "trial" };
   if (row.waivedBy === "own_channel_free" && a.ownChannelFree) return { credits: 0, reason: "event_pass" };
   return { credits: 1, reason: "per_match" };
 }
-
-/** What one destination costs, as the panels show it. The same two fields `streamCost` answers. */
-export type StreamCostShown = ReturnType<typeof streamCost>;
 
 /** The cost of every destination kind in each mode, for ONE competition (PR 4 D3). The panel's picker and the court sheet are
  *  handed this and read their cell; neither decides a cost, so the rule above stays the only place one is decided. Asked per

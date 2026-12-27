@@ -34,6 +34,7 @@ import "server-only";
 //   provision     provisioning a new session: ingest inputs, their credentials, the first runner edge
 //   start         Go live: createSession and the ONE start path every start comes through
 //   courts        courts streaming at once: the plan's limit and the count of sessions that hold a court (D2)
+//   trial         a quick match's free trial: how many streams it has used, and may it start one
 //   nudge         the capture push nudges: a session move's reason, the pairing it goes to, the claim's and the code end's pings
 //   panel-reads   the organiser panels' readers: the credits card, the run sheet's open-stream states
 //   phone-lost    the phone-lost ends: the facts they judge on, the camera evidence, endIfPhoneLost
