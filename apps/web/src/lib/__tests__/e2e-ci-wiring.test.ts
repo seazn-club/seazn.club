@@ -1273,7 +1273,7 @@ describe("e2e CI wiring", () => {
   // the CONFIG's width projects, each in exactly one leg, every leg on one worker (the widths in a leg share its setup org).
   // 2026-12-08: the last pair, 390/430, hit the same cap at test 319 of 334. Every width now has its own leg, and that shape is
   // pinned too: two widths put back on one leg would pass the exactly-once check and be cancelled at the cap again.
-  it("e2e-mobile dispatches every width project of the config in exactly one leg, one width per leg, on one worker", async () => {
+  it("e2e-mobile dispatches every width project of the config, one width per leg (320 as two shards), on one worker", async () => {
     const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8")
       .split("\n")
       .map((line) => line.replace(/(^|\s)#.*$/, ""))
@@ -1302,11 +1302,14 @@ describe("e2e CI wiring", () => {
       expect(l.projects, `${l.group}: a leg runs exactly one width`).toHaveLength(1);
       checked += l.projects.length;
     }
+    // Only 320 is sharded (2026-12-27, owner): a repeated project is its two shards, and the run-every-spec-once guard
+    // below proves the shards are complete. Any other repeat runs a width twice.
     expect(
-      legs.flatMap((l) => l.projects).sort(),
-      "every width project in exactly one leg (a missing one never runs in CI; a repeated one runs twice)",
+      [...new Set(legs.flatMap((l) => l.projects))].sort(),
+      "every width project has a leg (a missing one never runs in CI)",
     ).toEqual(widths);
-    expect(checked, "anti-vacuity: widths dispatched").toBe(7);
+    expect(legs.flatMap((l) => l.projects).sort(), "only the 320 width has two legs").toEqual([...widths, "mobile-320"].sort());
+    expect(checked, "anti-vacuity: legs dispatched").toBe(8);
     const slugs = legs.map((l) => l.slug);
     expect(new Set(slugs).size, `duplicate slug among ${slugs.join(", ")}`).toBe(slugs.length);
     expect(slugs.filter((x) => !/^[a-z0-9-]+$/.test(x)), "a slug unfit for an artifact name").toEqual([]);
@@ -1340,7 +1343,7 @@ describe("e2e CI wiring", () => {
     const largePhones = ["mobile-14", "mobile-430"];
     const widths = (await configFor(undefined)).projects.map((p) => p.name ?? "");
     for (const w of largePhones) expect(widths, `premise: the config has the ${w} project`).toContain(w);
-    expect(legs.length, "premise: e2e-mobile's legs were read").toBe(7);
+    expect(legs.length, "premise: e2e-mobile's legs were read").toBe(8);
     let checked = 0;
     for (const leg of legs) {
       checked += 1;
@@ -1348,7 +1351,7 @@ describe("e2e CI wiring", () => {
         largePhones.includes(leg.project) ? "30" : null,
       );
     }
-    expect(checked, "anti-vacuity: legs checked").toBe(7);
+    expect(checked, "anti-vacuity: legs checked").toBe(8);
     expect(legs.filter((l) => l.minutes === "30").map((l) => l.project).sort(), "exactly the two large phones").toEqual(largePhones.slice().sort());
   });
 

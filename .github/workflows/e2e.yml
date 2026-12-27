@@ -2780,6 +2780,10 @@ jobs:
     # Setup is ~3.2 min per leg. Each width alone is predicted at half the
     # pair's step, ~7-9 min, so ~10-12 min job. PREDICTED, not measured. Every
     # width now has its own leg; e2e-ci-wiring.test.ts holds that.
+    #
+    # 320 SPLIT IN TWO, 2026-12-27 (owner). Main took 19 minutes and the football
+    # phone pad's run was CANCELLED at the 20 cap with 219 of 220 tests done
+    # (run 52162660708). Sharded, not given more time: the limit stays 20.
     strategy:
       fail-fast: false # one width band's failure must not hide another's
       matrix:
@@ -2789,9 +2793,12 @@ jobs:
         # what a shared literal across three legs would produce). `slug` is the
         # artifact-safe half; do not collapse the two back into one field.
         include:
-          - group: phone 320
-            slug: phone-320
-            projects: --project=mobile-320
+          - group: phone 320 1/2
+            slug: phone-320-1
+            projects: --project=mobile-320 --shard=1/2
+          - group: phone 320 2/2
+            slug: phone-320-2
+            projects: --project=mobile-320 --shard=2/2
           - group: phone 360
             slug: phone-360
             projects: --project=mobile-360
