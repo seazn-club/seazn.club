@@ -403,6 +403,8 @@ describe.each(SPORTS)("$key: breakAfter", (s) => {
   const { first, second } = s;
   const third = nextAdvanceOf(s.module, padOf(s, firstPeriod(s)).state as PeriodStateLike)!;
   const secondOver = whistle(s, third, at(second, 0));
+  /** Without a time: the engine takes none here that is before what stands of the next period. */
+  const again: Entry = [`${s.key}.period.advance`, { to: second }];
   /** The ledger is one of the two first periods, then these. The whistle is entry 3 with a clock and entry 1 without. */
   const rows: readonly (readonly [name: string, ledger: readonly Entry[], after: string | null])[] = [
     ["the period has ended", firstPeriod(s), first],
@@ -426,6 +428,14 @@ describe.each(SPORTS)("$key: breakAfter", (s) => {
     ["the next period has ended too", [...firstPeriod(s), clock(s, true, at(second, 0)), secondOver], second],
     ["and that whistle taken back", [...firstPeriod(s), clock(s, true, at(second, 0)), secondOver, undo(5)], null],
     ["and that whistle taken back, nothing played since the first", [...withoutClock(s), secondOver, undo(2)], first],
+    // The entry's own time says which period it is of. Without one it is of the period it was saved in.
+    ["the next clock started, the whistle taken back and given again", [...firstPeriod(s), clock(s, true, at(second, 0)), undo(3), again], null],
+    ["a goal with its time, the whistle taken back and given again", [...firstPeriod(s), goal(s, at(second, 5)), undo(3), again], null],
+    ["a goal without a time, the whistle taken back and given again", [...withoutClock(s), goal(s), undo(1), again], first],
+    ["the next clock put right, the whistle taken back and given again", [...firstPeriod(s), clock(s, false, at(second, 3)), undo(3), again], first],
+    ["then a goal of the last second, saved late", [...firstPeriod(s), goal(s, at(first, s.length))], first],
+    ["then a clock of the period that ended, saved late", [...firstPeriod(s), clock(s, true, at(first, s.length))], first],
+    ["then a goal saved late, then Start", [...firstPeriod(s), goal(s, at(first, s.length)), clock(s, true, at(second, 0))], null],
     ["before the start", [], null],
     ["before the first Start", [START], null],
     ["into the shoot-out", onTo(s, "SHOOTOUT", firstPeriod(s)), null],

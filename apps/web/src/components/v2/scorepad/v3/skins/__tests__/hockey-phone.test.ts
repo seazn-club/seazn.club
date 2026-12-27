@@ -364,10 +364,8 @@ describe("a Start taken back", () => {
     for (const [name, entries, watching, right] of TAKEN_BACK) expect(seen(entries, { later: 65, watching, openedNow: true }), name).toEqual(right);
   });
 
-  // FAILS TODAY, and not in the board: `followAnchor` (../../clock.ts) keeps this pad's clock running when the entry that started it is taken
-  // back, so the break has "Pause" on its wide key and the card runs out. The pad session puts that right. These go red with that change:
-  // then take the `.fails` away. The test above holds the same boards on a pad opened later, so nothing else can be what fails here.
-  it.fails.each(TAKEN_BACK)("%s: a minute later the clock is still not started", (_name, entries, watching, right) => {
+  // The pad was there when the clock was started, and its own clock has to stop with it.
+  it.each(TAKEN_BACK)("%s: a minute later the clock is still not started", (_name, entries, watching, right) => {
     expect(seen(entries, { later: 65, watching })).toEqual(right);
   });
 });
@@ -658,10 +656,13 @@ it("no board has a field without a value, or a player's id anywhere in it", () =
 
 it("the texts not in a dictionary yet are used only where it has none", () => {
   const tables = { ...PERIOD_PHONE_TEXT, ...HOCKEY_PHONE_TEXT };
+  const keys = Object.keys(tables);
+  expect(keys.length).toBeGreaterThan(0);
+  expect(keys.filter((key) => lookup(uiEn as Dict, key) !== undefined), "in the dictionary, so no longer here").toEqual([]);
   const translated: TFn = (key, vars) => (key in tables ? `[${key}]` : t(key, vars));
-  const spec = makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(viewOf(FIRST_QUARTER, { lineups: { home: { ...TEAMS.home, slots: [] }, away: TEAMS.away } }), translated)!;
+  const spec = makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(viewOf(FIRST_QUARTER), translated)!;
   expect(spec.board.clock).toMatchObject({ shown: "Quarter-time", words: "[pad.hockey.phone.next]", button: { stopped: "[pad.hockey.phone.start]" } });
-  expect([columnOf(spec, "home").note, columnOf(spec, "home").small[1]?.label, endKeyOf(spec)?.label]).toEqual(["[pad.phone.noLineup]", "[pad.hockey.phone.corner]", "[pad.phone.periodEnd]"]);
+  expect([columnOf(spec, "home").small[1]?.label, endKeyOf(spec)?.label]).toEqual(["[pad.hockey.phone.corner]", "[pad.phone.periodEnd]"]);
 });
 
 // ---------------------------------------------------------------------------
@@ -680,7 +681,7 @@ describe("the builder names no sport", () => {
       direction: "down",
       small: ["card"],
       mark: (_classKey, minutes) => ({ look: "plain", word: minutes === null ? null : `${minutes} min` }),
-      goal: { kindFirst: false },
+      goal: { kindFirst: false, switches: [] },
       leftOut: [],
       breakIs: "digits",
       strengthColoured: true,

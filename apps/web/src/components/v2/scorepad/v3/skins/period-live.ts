@@ -10,6 +10,7 @@
 // FOR WHOEVER DRAWS FROM THIS. Never use `RunningCard.id` as the id of a tile or a row, or in the DOM: the phone pad writes a
 // tile's id into the page, where analytics can read it, and this one holds a player's id. And a result screen has to leave the
 // cards and the strength out itself: after the match a card for good is still here, and its team still one short.
+import { gameTimeOf } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { GameTimeShape } from "@/lib/period-clock";
 import type { PadHostView } from "../types";
@@ -63,6 +64,10 @@ export function nowOf(view: PadHostView): GameTimeShape | null {
  * standing whistle until the clock is started or a goal is scored, whichever comes first: the goal is for the scorer who never
  * uses the clock. A card, a set piece, a substitution and a corrected clock happen in a break and do not end it.
  *
+ * Which period such an entry is of, its own time says, wherever it stands. One of the period that comes can stand before the whistle,
+ * when the whistle was taken back and given again; one of the period that ended can stand after it, when another device saved it late.
+ * Without a time it is of the period it was saved in.
+ *
  * NOT WHERE A NEW CARD GETS ITS TIME. In a match without a clock, a corner, a shot or a card's end recorded first in the break leaves
  * this at "break", and the next card is saved without a time. And after a Start is taken back this says break while the pad's clock
  * counts on. A sentence such as "Its time starts with the next period" has to ask `suspensionStamp`.
@@ -73,9 +78,11 @@ export function breakAfter(view: PadHostView, types: PeriodEventTypes, order: re
   const standing = standingOf(view);
   const whistle = standing.findLastIndex(({ type }) => type === types.advance);
   if (whistle < 0) return null;
-  const playing = standing
-    .slice(whistle + 1)
-    .some(({ type, payload }) => type === types.goal || (type === types.clock && (payload as { running?: unknown } | null)?.running === true));
+  const playing = standing.some(
+    ({ type, payload }, place) =>
+      (type === types.goal || (type === types.clock && (payload as { running?: unknown } | null)?.running === true)) &&
+      (gameTimeOf(payload)?.period ?? (place > whistle ? phase : null)) === phase,
+  );
   return playing ? null : (order[order.indexOf(phase) - 1] ?? null);
 }
 
