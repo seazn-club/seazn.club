@@ -79,12 +79,12 @@ describe("needsDecision = bracket kind AND the kernel's settleApplies (ruling C1
     expect(cfgs).toBeGreaterThanOrEqual(visited);
   });
 
-  it("a level outcome needs a decision in every bracket kind, and never outside brackets", () => {
+  it("a level outcome needs a decision in every bracket kind, and never outside brackets or on a ladder (RB7-D31)", () => {
     let checked = 0;
     let positives = 0;
     for (const outcome of [{ kind: "draw" }, { kind: "tie" }, { kind: "no_result" }]) {
       for (const k of StageKind.options) {
-        const want = BRACKET_KINDS.has(k);
+        const want = BRACKET_KINDS.has(k) && k !== "ladder";
         expect(needsDecision(plain, { outcome, state: {}, stageKind: k, events: [start] }), `${outcome.kind} ${k}`).toBe(want);
         checked++;
         if (want) positives++;
@@ -92,7 +92,7 @@ describe("needsDecision = bracket kind AND the kernel's settleApplies (ruling C1
     }
     expect(checked).toBe(3 * StageKind.options.length);
     // Both answers are reached: a sweep whose every row says false would pass a `return false` body.
-    expect(positives).toBe(3 * BRACKET_KINDS.size);
+    expect(positives).toBe(3 * (BRACKET_KINDS.size - 1));
     expect(checked - positives).toBeGreaterThan(0);
   });
 
@@ -293,24 +293,25 @@ describe("X-AB-5 table copy: a TABLE stage's held abandon speaks of the winner, 
       <NeedsDecisionBlock msg={msgEn as never} cause={cause} table={table} home={{ id: "h", name: "Riverside" }} away={{ id: "a", name: "Summit" }} busy={false} settle={async () => ({ ok: true })} />,
     );
 
-  it("inTableStage is the complement of the bracket kinds, for every kind and for no stage at all (counted)", () => {
+  it("inTableStage is the complement of the bracket kinds that need a winner (not a ladder: RB7-D31), for every kind and for no stage at all (counted)", () => {
     let checked = 0;
     for (const k of StageKind.options) {
-      expect(inTableStage(k), k).toBe(!BRACKET_KINDS.has(k));
+      expect(inTableStage(k), k).toBe(!BRACKET_KINDS.has(k) || k === "ladder");
       checked++;
     }
     expect(checked).toBe(BRACKET_KINDS.size + DRAW_KINDS.size);
     expect(inTableStage(null), "no stage").toBe(true);
   });
 
-  it("only the abandoned cause changes in a table; a bracket keeps every sentence it had", () => {
+  it("the abandoned cause and the owed tie-break change in a table; a bracket keeps every sentence it had", () => {
     for (const cause of CAUSES) {
       expect(heldBodyKey(cause, false), `bracket body ${cause}`).toBe(cause === "abandoned" ? "score.needsDecision.body.abandoned" : cause === "level" ? "score.needsDecision.body" : "score.needsDecision.body.tiebreak");
       expect(heldWaitingKey(cause, false), `bracket waiting ${cause}`).toBe(cause === "tiebreak" ? "score.needsDecision.waiting.tiebreak" : "score.needsDecision.waiting");
     }
     expect(heldBodyKey("abandoned", true)).toBe("score.needsDecision.body.abandoned.table");
     expect(heldWaitingKey("abandoned", true)).toBe("score.needsDecision.waiting.table");
-    // The causes a table never reaches fall back to the bracket sentence rather than to a missing key.
+    expect(heldBodyKey("tiebreak", true), "a ladder's tie-break").toBe("score.needsDecision.body.tiebreak.table");
+    // What a table never says of its own falls back to the bracket sentence rather than to a missing key.
     expect(heldBodyKey("level", true)).toBe("score.needsDecision.body");
     expect(heldWaitingKey("tiebreak", true)).toBe("score.needsDecision.waiting.tiebreak");
   });

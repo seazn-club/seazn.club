@@ -822,8 +822,8 @@ describe.skipIf(!HAS_DB)("X-SR-4 the lock classifies a division key by the ENGIN
       const tie = await sql.begin((tx) =>
         divisionRefusals(tx, c.divisionId, { configKeys: ["tieBoard"], variant: false }, { module: carrom, variantKey: "icf", divisionConfig: {} }));
       // The oracle is the engine's own declaration of what a bracket stage forces: a stage that forces the tie board ignores
-      // the division's, every other kind reads it.
-      const forcesTieBoard = forbidsLevelResult(kind) && Object.hasOwn(carrom.bracketDeciders(carrom.configSchema.parse({}) as never), "tieBoard");
+      // the division's, every other kind reads it - a ladder too, where a level match stands (RB7-D31).
+      const forcesTieBoard = kind !== "ladder" && forbidsLevelResult(kind) && Object.hasOwn(carrom.bracketDeciders(carrom.configSchema.parse({}) as never), "tieBoard");
       expect(tie.length, `${kind}: carrom tieBoard`).toBe(forcesTieBoard ? 0 : 1);
       tieBoardLocked += tie.length;
       swept++;
@@ -833,7 +833,7 @@ describe.skipIf(!HAS_DB)("X-SR-4 the lock classifies a division key by the ENGIN
     expect(withoutTable).toBe(BRACKET_KINDS.size);
     expect(withTable, "at least one kind with a table was swept").toBeGreaterThan(0);
     expect(withoutTable, "at least one kind without a table was swept").toBeGreaterThan(0);
-    expect(tieBoardLocked, "tieBoard locked on exactly the kinds that do not force it").toBe(DRAW_KINDS.size);
+    expect(tieBoardLocked, "tieBoard locked on exactly the kinds that do not force it").toBe(DRAW_KINDS.size + 1);
   });
 
   it("M-b a knockout and a league both started: the table refusal names the league (the stage with a table), the format refusal the knockout (first by seq)", async () => {

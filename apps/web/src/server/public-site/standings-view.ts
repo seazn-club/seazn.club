@@ -450,6 +450,8 @@ export type DisplayLayout = TableLayout & {
   /** P2 #218: the stage can reach a draw (its rules' `reachable` holds "draw", the engine's `reachableOutcomes`), so the table
    *  prints D from the start instead of growing it at the first draw. */
   readonly draws?: true;
+  /** W7b T7 (S9): a ladder. Its rows are places alone (every count is 0, points included), so its table has no columns after the name. */
+  readonly placesOnly?: true;
 };
 
 /** W2d T17 (spec §5.7) — the stage's result-column layout (IIHF's OTW/OTL, chess's half-points), from its rules; a
@@ -457,6 +459,7 @@ export type DisplayLayout = TableLayout & {
  *  (`stages.kind`): "swiss" turns on the Swiss ladders' format (`derivedText`); absent or any other kind leaves the engine's text. */
 export function tableLayoutFor(rules: TableRulesLike | null | undefined, stageKind?: string): DisplayLayout {
   const layout = rules === null || rules === undefined ? PLAIN_LAYOUT : tableLayoutOf(rules.points, rules.reachable, rules.ballsPerOver);
+  if (stageKind === "ladder") return { ...layout, placesOnly: true };
   const draws = rules?.reachable.includes("draw") === true;
   if (stageKind !== "swiss" && !draws) return layout;
   return { ...layout, ...(stageKind === "swiss" ? { swiss: true as const } : {}), ...(draws ? { draws: true as const } : {}) };
@@ -518,6 +521,7 @@ export function tableColumns(
   rows: readonly StandingsRow[],
   layout: DisplayLayout,
 ): StandingsColumn[] {
+  if (layout.placesOnly === true) return [];
   return standingsColumns(metricSpecs, cascade, rows, DERIVED_METRICS, layout.apart.length > 0, layout.draws === true).filter(
     (c) => !(c.kind === "metric" && Object.hasOwn(METRIC_REPEATS_STRUCTURAL, c.key)),
   );

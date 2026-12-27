@@ -48,6 +48,9 @@
 // format save re-freezes the lines a league or group withdrawal expunged before play onto what they resolve to now (commit 5f55b9f1e9).
 // A FIXTURE-level read: it passes `{ config_snapshot: null, rules_override: r.rules_override }` (the row's own override over the
 // live format, as its first event would have frozen it), with the line's stage kind. Its row takes the override (no `override: false`).
+//
+// W7b T7: the 23rd, `public-site/ladder.ts` `canEndLevel` - whether a match of a ladder can end level, for the rules line of the public page and
+// the organiser's settings. A STAGE-level read like the chip's (`config_snapshot: null, rules_override: null`), so its row says `override: false`.
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -85,6 +88,7 @@ import { fixtureFormatLines, loadFixtureMatchRules, loadFixturePadCfg } from "@/
 import { draftPostsForDecidedFixture } from "@/server/usecases/org-posts";
 import { computePlayerStats } from "@/server/usecases/player-stats";
 import { fixtureConfigPanel, resnapshotFixtureConfig } from "@/server/usecases/admin-fixture-config";
+import { readPublicLadder } from "@/server/public-site/ladder";
 import { stageFormatLines } from "@/server/public-site/stage-format-lines";
 import { patchDivision } from "@/server/usecases/divisions";
 import { writeFixtureRulesOverride } from "@/server/usecases/fixture-rules";
@@ -218,12 +222,14 @@ const SITES: readonly { file: string; count: number; case: string; override?: fa
   { file: "apps/web/src/server/usecases/quick-match-sports.ts", count: 1, case: "quick-match-sports.ts offerFor", override: false },
   // W7a lane B: a format save re-freezes a league/group withdrawal's expunged lines onto the live resolution, over each line's own override.
   { file: "apps/web/src/server/usecases/expunged-line-refreeze.ts", count: 1, case: "expunged-line-refreeze.ts refreezeExpungedBeforePlay" },
+  // W7b T7: whether a ladder's match can end level, on the cfg its next challenge will play - a stage's read, with no fixture.
+  { file: "apps/web/src/server/public-site/ladder.ts", count: 1, case: "public-site/ladder.ts readPublicLadder", override: false },
 ];
 /** The ledger's total, which the source scan and the driven set must both reach. */
 const SITE_TOTAL = SITES.reduce((n, s) => n + s.count, 0);
 
 describe("bracket overlay reaches every resolveFixtureCfg caller (spec §5.4.1)", () => {
-  it("the site ledger is exact: 22 production calls, and none unlisted", () => {
+  it("the site ledger is exact: 23 production calls, and none unlisted", () => {
     const files: string[] = [];
     (function walk(d: string) {
       for (const e of readdirSync(d)) {
@@ -242,8 +248,8 @@ describe("bracket overlay reaches every resolveFixtureCfg caller (spec §5.4.1)"
       if (n > 0) found.set(rel, n);
     }
     expect(Object.fromEntries(found)).toEqual(Object.fromEntries(SITES.map((s) => [s.file, s.count])));
-    expect([...found.values()].reduce((a, b) => a + b, 0)).toBe(22);
-    expect(SITE_TOTAL, "the ledger's own rows add up to the scan").toBe(22);
+    expect([...found.values()].reduce((a, b) => a + b, 0)).toBe(23);
+    expect(SITE_TOTAL, "the ledger's own rows add up to the scan").toBe(23);
   });
 
   it("the comment stripper keeps a call and drops prose (both directions)", () => {
@@ -664,11 +670,34 @@ describe("bracket overlay reaches every resolveFixtureCfg caller (spec §5.4.1)"
     }
   }, 120_000);
 
-  // M3 (review): the ledger above pins the 22 sites in the SOURCE; this pins that the cases DROVE all 22 - 20 with the
-  // override, and the stage line and the quick match knockout offer without one (their rows say `override: false`). Sites come from the spy's own caller frames (`callSite`), so a case cannot vouch for a site it never
+  it.skipIf(!HAS_DB)("public-site/ladder.ts readPublicLadder: whether a ladder's match can end level is asked with NO bracket overlay and NO match override", async () => {
+    // Carrom again, and the division plays a drawn tie board: a ladder sends nobody on, so the extra board of a bracket must not reach it.
+    const carrom = builtinModules.find((m) => m.key === "carrom")!;
+    const s = await seedBracket({
+      sport: "carrom",
+      variant: "icf",
+      stageKind: "ladder",
+      entrants: 2,
+      divisionConfig: { ...(carrom.variants.icf as Record<string, unknown>), tieBoard: "draw" },
+      stageRules: "division",
+    });
+    await sql`update competitions set visibility = 'public' where id = ${s.competitionId}`;
+
+    spy.mockClear();
+    const shown = await readPublicLadder(s.stageId);
+    const calls = seen();
+    expect(calls.length, JSON.stringify(calls)).toBe(1); // one stage, one resolution
+    expect(calls[0]!.kind).toBe("ladder");
+    expect(calls[0]!.out?.tieBoard, "the division's drawn tie board, with no extra board over it").toBe("draw");
+    expect(expectNoOverrideArg()).toBe(1);
+    expect(shown!.draws, "so the page says that a draw moves nobody").toBe(true);
+  });
+
+  // M3 (review): the ledger above pins the 23 sites in the SOURCE; this pins that the cases DROVE all 23 - 20 with the
+  // override, and the stage line, the quick match knockout offer and the public ladder without one (their rows say `override: false`). Sites come from the spy's own caller frames (`callSite`), so a case cannot vouch for a site it never
   // reached. Declared last: vitest runs a file's cases in order, so every case above has run (or was filtered out
   // with -t, in which case this one is filtered out too).
-  it.skipIf(!HAS_DB)("every one of the 22 call sites was driven (20 with the override, the two stage-level reads without), per the spy's caller frames", () => {
+  it.skipIf(!HAS_DB)("every one of the 23 call sites was driven (20 with the override, the three stage-level reads without), per the spy's caller frames", () => {
     const tally = (driven: ReadonlySet<string>) => {
       const byFile = new Map<string, number>();
       for (const site of driven) {
@@ -691,7 +720,7 @@ describe("bracket overlay reaches every resolveFixtureCfg caller (spec §5.4.1)"
       SITES.filter((s) => s.override === false).map((s) => s.file).sort(),
     );
     expect(DRIVEN.size + DRIVEN_NO_OVERRIDE.size, "anti-vacuity: the sites checked").toBe(SITE_TOTAL);
-    expect(SITE_TOTAL).toBe(22);
+    expect(SITE_TOTAL).toBe(23);
   });
 });
 

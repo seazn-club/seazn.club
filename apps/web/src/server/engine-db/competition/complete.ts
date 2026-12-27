@@ -99,7 +99,7 @@ export interface CompleteResult {
  * americano) snapshot per pool as before; bracket kinds (knockout/
  * double_elim/stepladder/page_playoff) rebuild BracketFixture[] from each
  * fixture's outcome + ext_key and snapshot bracketRanks() wrapped as a single
- * pool (placementTable); ladder snapshots config.ladder_order once every
+ * pool (placementTable); ladder snapshots its log's order once every
  * challenge fixture is settled. seedNextStage (usecases/stages/carry-over.ts, pass 3)
  * reads these snapshots to qualify entrants into the next stage.
  */
@@ -171,11 +171,12 @@ export async function completeStageIfReady(
       // Jul3/08 §6 — no table/bracket shape of its own: complete once every
       // challenge fixture is settled (SETTLED per the engine status — decided,
       // walkover or void), ranked by the ladder position players fought their
-      // way into (usecases/scoring.ts swaps winner/loser on each decided
-      // challenge). Zero fixtures ever issued is NOT complete — same as an
-      // empty table stage (isTableStageComplete) — nothing has happened yet
-      // to rank, and config.ladder_order isn't even set until the first
-      // issueChallenge.
+      // way into: the order the ladder's log replays to (usecases/ladder/).
+      // Only the organiser's Complete comes here: a ladder never completes
+      // itself (scoring.ts `maybeAutoAdvance`). Zero fixtures ever issued is
+      // NOT complete — same as an empty table stage (isTableStageComplete) —
+      // nothing has happened yet to rank, and the log only starts with the
+      // first issueChallenge.
       const open = inputs.fixtures.some((f) => {
         // D-G1: an abandoned challenge nobody settled is still open (recorded-abandon.ts), not the void it used to read as.
         const status = completionEngineStatus(inputs.kind, f);
@@ -184,21 +185,27 @@ export async function completeStageIfReady(
       if (inputs.fixtures.length === 0 || open) {
         return { completed: false, events: [] };
       }
-      const finalRanks = inputs.stage.config?.ladder_order;
-      if (finalRanks === undefined || finalRanks.length === 0) {
-        // Defensive: issueChallenge always sets ladder_order before its first
-        // fixture insert, so settled fixtures with no order is a data bug,
-        // not a "not ready yet" — surface it instead of snapshotting nothing.
+      // Loaded for a writer first, under the stage row's lock: a result whose hook failed is put on the log (`logMissedResults`), so
+      // the final ranks never miss one. Then the ladder's own table, the one a result stores: its rungs, and nobody who has left
+      // (RB7-D24, D30). Imported at the call: the ladder module is a use-case and this file is under them.
+      const { ladderTable, loadLadder } = await import("@/server/usecases/ladder");
+      await loadLadder(tx, stageId);
+      const { rows } = await ladderTable(tx, stageId);
+      const finalRanks = rows.map((r) => r.entrantId);
+      if (finalRanks.length === 0) {
+        // Defensive: issueChallenge starts the log before its first fixture
+        // insert, so settled fixtures with no order is a data bug, not a
+        // "not ready yet" — surface it instead of snapshotting nothing.
         throw new EngineError(
           "CONFIG_INVALID",
-          `ladder stage ${stageId} has settled fixtures but no ladder_order`,
+          `ladder stage ${stageId} has settled fixtures but nobody on the ladder`,
           { stageId },
         );
       }
       events = [
         { type: "stage_completed", stageId, finalRanks: [...finalRanks], places: finalRanks.map((entrantId, i) => ({ entrantId, rank: i + 1 })) },
       ];
-      await writeSnapshot(tx, stageId, null, placementTable(finalRanks).rows, inputs.division.seq, "roster");
+      await writeSnapshot(tx, stageId, null, rows, inputs.division.seq, "roster");
     } else if (isBracketKind(inputs.kind)) {
       const { bracketStage, bracketFixtures } = await readBracketStage(tx, inputs, stageId);
 

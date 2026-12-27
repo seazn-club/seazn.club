@@ -282,6 +282,11 @@ const RULES: RouteRule[] = [
   { method: "PATCH", path: "/stages/:id", scope: "manage", pin: "stage" },
   { method: "GET", path: "/stages/:id/americano", scope: "read", pin: "stage" },
   { method: "POST", path: "/stages/:id/challenges", scope: "manage", pin: "stage" },
+  // W7b: what an organiser does on a running ladder, beside its challenges.
+  { method: "GET", path: "/stages/:id/ladder", scope: "read", pin: "stage" },
+  { method: "POST", path: "/stages/:id/ladder/place", scope: "manage", pin: "stage" },
+  { method: "POST", path: "/stages/:id/ladder/away", scope: "manage", pin: "stage" },
+  { method: "POST", path: "/stages/:id/ladder/challenges/:fixtureId/cancel", scope: "manage", pin: "stage" },
   { method: "POST", path: "/stages/:id/complete", scope: "manage", pin: "stage" },
   { method: "GET", path: "/stages/:id/court-tags", scope: "read", pin: "stage" },
   { method: "PUT", path: "/stages/:id/court-tags", scope: "manage", pin: "stage" },

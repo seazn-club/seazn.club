@@ -1092,6 +1092,8 @@ export async function readPublicDivisionDetail(
   // Measured 2026-09-27, the statement without the last two keys returned one
   // division's ties in two different orders under its own custom and generic
   // plans. The embed read (embed-data.ts) orders the same way.
+  // A challenge that was cancelled (its player left, went Away, or the organiser took it back) is no match to come and has no result, so no
+  // public list carries it (W7b T7, RB7-D27). Ladders only.
   // (No backticks in here: this is inside a tagged template.)
   const readFixtures = async () =>
     withCourtVenueNames(
@@ -1117,6 +1119,7 @@ export async function readPublicDivisionDetail(
           ) e on true
           left join stages st on st.id = v.stage_id
           where v.division_id = ${division.id}
+            and (v.status <> 'cancelled' or st.kind is distinct from 'ladder')
           order by v.round_no, v.seq_in_round, st.seq, v.id`
       ).map(normalizeFixture),
     );

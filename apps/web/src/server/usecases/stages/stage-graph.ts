@@ -38,6 +38,9 @@ import type { CreateStages } from "@/server/api-v1/schemas";
 import { afterScheduleWrite, divisionLockState } from "../schedule";
 import { carryStageMatchMinutes } from "../schedule/settings";
 import { refuseUnfillableFromFinishedSources } from "./carry-over";
+import { refuseLadderSettingsChange } from "./ladder-settings";
+import { restoreStanding, standingOf, type LadderStanding } from "../ladder";
+import { LADDER_SETTING_KEYS, type LadderSettingKey } from "@/lib/ladder/settings";
 import { schedulePlayerStatsRefresh } from "../player-stats-refresh";
 // The division freeze (`divisions.schedule_locked`), said the same way here as
 // at every other refusing site. IMPORT the constants, never retype the
@@ -188,6 +191,8 @@ export interface StageCarry {
   byeCredit?: unknown;
   matchLength?: unknown;
   roundMinutes?: unknown;
+  /** W7b (RB7-D14 to D18): a ladder slot's challenge limits (`PATCH /stages/{id}`), kept in the same way. */
+  ladder?: Partial<Record<LadderSettingKey, unknown>>;
 }
 
 /** W2c Task 12 — the config each stage of a batch is inserted with: its rules validated on the stage PUT's terms and
@@ -210,7 +215,7 @@ function stageConfigsAtCreate(
     const carry = carried.get(`${s.seq}:${s.kind}`);
     const sent = (s.config ?? {}) as Record<string, unknown>;
     // Each own table value the body does not send is the slot's carry (a body's own replaces it whole; null drops it).
-    const config: Record<string, unknown> = { ...sent };
+    const config: Record<string, unknown> = { ...carry?.ladder, ...sent };
     for (const key of ["points", "tiebreakers", "crossGroupTiebreakers", "chess", "bracketReset", "extraGames", "byeCredit", "matchLength", "roundMinutes"] as const) {
       if (carry?.[key] !== undefined && sent[key] === undefined) config[key] = carry[key];
     }
@@ -754,6 +759,7 @@ async function runReplaceStages(
         if ((await divisionLockState(tx, divisionId)).frozen) {
           throw new HttpError(422, SCHEDULE_LOCKED_MESSAGE, SCHEDULE_LOCKED_CODE);
         }
+        await refuseLadderSettingsChange(tx, divisionId, inputs);
         // A board being streamed is a match the audience is watching: its session would be unbound (SET NULL) mid-stream
         // (`streamGate`, above).
         if (streaming) {
@@ -807,7 +813,11 @@ async function runReplaceStages(
       const rows = await tx<{ id: string; seq: number; kind: string; config: Record<string, unknown> }[]>`
         select id, seq, kind, config from stages where division_id = ${divisionId}`;
       const keep = new Map<string, StageCarry>();
+      // W7b: and a ladder slot's order and Away marks (RB7-D19, D23). They are its log's and its own, not settings a body can name, so they are
+      // written once the new stage stands.
+      const standings = new Map<string, LadderStanding>();
       for (const r of rows) {
+        if (r.kind === "ladder") standings.set(`${r.seq}:${r.kind}`, await standingOf(tx, r));
         const rules = r.config?.rules;
         // Keyed on seq AND kind. A format override belongs to a stage SLOT, and
         // "the knockout is Best-of-5" does not mean "whatever now sits at seq 2
@@ -848,6 +858,7 @@ async function runReplaceStages(
           ...(americano && r.config?.byeCredit !== undefined ? { byeCredit: r.config.byeCredit } : {}),
           ...(americano && r.config?.matchLength !== undefined ? { matchLength: r.config.matchLength } : {}),
           ...(americano && r.config?.roundMinutes !== undefined ? { roundMinutes: r.config.roundMinutes } : {}),
+          ...(r.kind === "ladder" ? { ladder: Object.fromEntries(LADDER_SETTING_KEYS.filter((k) => r.config?.[k] !== undefined).map((k) => [k, r.config[k]])) } : {}),
         });
       }
       await tx`delete from stages where division_id = ${divisionId}`;
@@ -856,6 +867,10 @@ async function runReplaceStages(
       // R-T13-3: the recreate runs in THIS transaction, so every refusal it raises — the body's and the carry's rules and
       // points, the 404, the frozen 402, the cap, a CHECK, SEEDING_RULES_MISSING — rolls the delete above back with it.
       const created = await insertStageBatch(tx, divisionId, inputs, stageCap, frozen, keep);
+      for (const stage of created) {
+        const standing = standings.get(`${stage.seq}:${stage.kind}`);
+        if (standing !== undefined) stage.config = await restoreStanding(tx, stage.id, standing);
+      }
       // The per-stage match lengths live in the schedule settings, keyed by stage id: they follow their slot to the new rows.
       await carryStageMatchMinutes(tx, divisionId, rows, created);
       // FMT5: the dry run ends here, rolled back, with every refusal above already asked.

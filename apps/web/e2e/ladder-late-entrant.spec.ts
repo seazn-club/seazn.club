@@ -1,12 +1,13 @@
 import { test, expect } from "@playwright/test";
 import { apiJson, TAG, divisionPath, expectNoHorizontalScroll } from "./helpers";
+import { challengeInPanel, ladderNames, offeredChallengers, pickChallenger } from "./ladder-kit";
 
 // A player added to a RUNNING ladder joins its bottom rung, and can play.
 //
 // Before this fix `config.ladder_order` was written once, by the first challenge, and a later arrival sat in no rung:
 // the ladder panel (which lists the order) never showed them and every challenge naming them was refused
 // LADDER_ENTRANT_FOREIGN. The vitest (`ladder-late-entrant.test.ts`) drives the doors; this drives the console, which
-// is what an organiser sees: the new name appears at the bottom, is offered by the pickers, and a challenge they are in
+// is what an organiser sees: the new name appears at the bottom, is offered by the form, and a challenge they are in
 // goes through. Desktop only (a spec outside e2e/mobile/); e2e/mobile/ladder-late-entrant.spec.ts runs the same flow at the seven phone/tablet widths.
 const GENERIC_CONFIG = { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false };
 
@@ -28,21 +29,14 @@ test("a late entrant appears at the bottom of the ladder panel and can be challe
   expect(late.status, JSON.stringify(late.error)).toBe(201);
 
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
-  const rows = page.locator("table tbody tr").filter({ has: page.locator("td:first-child", { hasText: /^\s*\d+\s*$/ }) });
-  await expect(rows).toHaveCount(4);
-  expect((await rows.locator("td:first-child").allTextContents()).map((t) => t.trim())).toEqual(["1", "2", "3", "4"]);
-  await expect(rows.nth(3), "the late entrant holds the bottom rung").toContainText("Late Larry");
-  for (const i of [0, 1, 2]) await expect(rows.nth(i), "nobody else moved").not.toContainText("Late Larry");
+  expect(await ladderNames(page, 4), "the late entrant holds the bottom rung, nobody else moved").toEqual(["Rung 1", "Rung 2", "Rung 3", "Late Larry"]);
 
-  // Offered by the pickers, and a challenge naming them is accepted (it was refused before).
-  await expect(page.locator("select").filter({ hasText: "Late Larry" })).toHaveCount(2);
-  const selects = page.locator("select");
-  await selects.nth(0).selectOption(late.data![0]!.id);
-  await selects.nth(1).selectOption(ents.data![2]!.id);
-  await page.getByRole("button", { name: /issue challenge/i }).click();
-  await expect(page.locator("p.text-red-600")).toHaveCount(0);
+  // Offered by the form, and a challenge naming them is accepted (it was refused before).
+  expect(await offeredChallengers(page)).toContain("Late Larry");
+  expect(await pickChallenger(page, "Late Larry"), "the whole ladder is within reach of 5").toEqual(["Rung 1", "Rung 2", "Rung 3"]);
+  await challengeInPanel(page, "Late Larry", "Rung 3");
   // POSITIVE: the challenge exists - a fixture between the late entrant and the rung above appears in the division's
-  // fixtures (a refusal and a silent no-op would both leave the red banner absent, so the absence proves nothing alone).
+  // fixtures.
   await expect
     .poll(async () => {
       const fx = await apiJson<{ home_entrant_id: string | null; away_entrant_id: string | null }[]>(request, `/api/v1/divisions/${divisionId}/fixtures`);

@@ -112,10 +112,12 @@ describe("the division page's own call (source contract)", () => {
   );
   const src = readFileSync(SRC, "utf8");
 
-  it("passes the four dictionary keys, and no hardcoded label array", () => {
+  it("passes the five dictionary keys, and no hardcoded label array", () => {
     for (const key of [
       "division.tab.schedule",
       "division.tab.standings",
+      // W7b (RB7-D27): what the Standings tab is called on a division that is a ladder and nothing else.
+      "division.tab.ladder",
       "division.tab.entrants",
       "division.tabsLabel",
     ]) {

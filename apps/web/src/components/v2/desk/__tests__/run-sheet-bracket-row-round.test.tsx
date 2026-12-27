@@ -78,4 +78,10 @@ describe("P2 #8/#210: a knockout row says its round's role, as its bar does", ()
     expect(rowText(html, 2)).toContain(say("en", "schedule.round", 2));
     expect(rowText(html, 2)).not.toContain(say("en", "bracket.round.final"));
   });
+
+  it("a ladder's row says Challenge: its rounds only count the challenges sent", () => {
+    const html = sheet([fx(1, 1), fx(2, 2)], "ladder", "en");
+    expect(rowText(html, 2)).toContain(say("en", "schedule.challenge"));
+    expect(rowText(html, 2)).not.toContain(say("en", "schedule.round", 2));
+  });
 });

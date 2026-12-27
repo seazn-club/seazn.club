@@ -28,10 +28,11 @@
 // none answers null (its caller keeps the preset name) rather than a guess. A line is the
 // format (the family's describer), then how a tied match ENDS (`describeDeciders`), then an
 // abandon policy the stage changed (`describeAbandon`).
-import { forbidsLevelResult, type StageKind } from "@seazn/engine/core";
+import type { StageKind } from "@seazn/engine/core";
 import { bracketMayEndLevel, deciderKeysFor, stageKeysFor, type AnySportModule } from "@seazn/engine/sport";
 import { effectiveRungs, type TiebreakRung } from "@seazn/engine/sports/boardgame";
 import { configKeysFor } from "@/lib/match-rules";
+import { levelResultKind, needsAWinner } from "@/lib/level-result-rule";
 import { GAME_UNIT_SPORTS } from "@/lib/public-site";
 import type { MsgT } from "./match-centre-schema";
 
@@ -422,8 +423,10 @@ const DECIDERS: Record<string, DeciderDescriber> = {
   /** Cricket (limited overs): a super over. */
   superOver: (c) => (c.superOver === true ? [{ key: "format.rules.decider.superOver" }] : null),
   /** Chess: the rungs in the STAGE'S order; absent plays every rung in the engine's order and `[]` plays none (BG-KO-1,
-   *  `effectiveRungs`). */
+   *  `effectiveRungs`). None is played while the tie-break itself is off (`tiebreak`): a knockout always has it on, a ladder
+   *  only when its organiser names the games (`playsBracketDeciders`). */
   tiebreakRungs: (c) => {
+    if (c.tiebreak !== true) return null;
     const rungs = effectiveRungs({ tiebreakRungs: Array.isArray(c.tiebreakRungs) ? (c.tiebreakRungs as TiebreakRung[]) : undefined });
     return rungs.length === 0 ? null : rungs.map((rung) => ({ key: `format.rules.decider.${rung}` }));
   },
@@ -473,10 +476,11 @@ export function detailHostIsOn(module_: AnySportModule, key: string, c: Record<s
  * How a tied match ends in a stage of this `kind`, as clauses - from the engine's own declarations
  * (`deciderKeysFor`) and the parsed, BRACKET-RESOLVED config:
  *  - a decider that is ON is said, with its numbers (the stage's, never the division's);
- *  - in a BRACKET stage (`forbidsLevelResult`) where none is on, "level matches wait for the organiser" is said - that
+ *  - in a BRACKET stage that needs a winner (`needsAWinner`) where none is on, "level matches wait for the organiser" is said - that
  *    stage cannot end level, so the spectator is told what happens instead; where one IS on but the engine says a match can
  *    still end level behind it (`canEndLevel`), "still level after that, the organiser decides" follows the deciders. A TABLE stage says nothing for a decider
- *    that is off: a drawn league match is a result, not a pending decision;
+ *    that is off: a drawn league match is a result, not a pending decision. Nor does a ladder (RB7-D31), and a match still
+ *    level after a ladder's own decider is a draw;
  *  - a bracket stage plays the sport's `bracketDeciders` on top (carrom's extra board, whatever the division's
  *    `tieBoard`): they are laid over the config here too, so the answer is the same whether or not the caller resolved
  *    them already, and a decider the overlay forces counts even where its key is declared for table stages only;
@@ -492,13 +496,14 @@ export function describeDeciders(
   if (declared.length === 0) return [];
   const parsed = module_.configSchema.safeParse(cfg);
   if (!parsed.success) return [];
-  const bracket = forbidsLevelResult(kind);
+  const bracket = needsAWinner(kind);
   const base = parsed.data as Record<string, unknown>;
   const forced = bracket && typeof module_.bracketDeciders === "function" ? (module_.bracketDeciders(base as never) as Record<string, unknown>) : {};
   const c = { ...base, ...forced };
   // A stage kind is a database string with no parse (`PublicStage.kind`, `FixtureStageSource.kind`): an unknown one
   // narrows nothing, exactly as `ruleKeyApplies` treats it.
-  const applicable = new Set(deciderKeysFor(module_, (kind ?? null) as StageKind | null, null));
+  // A ladder also plays what a table plays: a carrom division's extra board, which the engine declares for the table kinds.
+  const applicable = new Set([kind, levelResultKind(kind)].flatMap((k) => deciderKeysFor(module_, (k ?? null) as StageKind | null, null)));
   const out: RulesLineT = [];
   let considered = 0;
   let on = false;

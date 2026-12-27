@@ -2659,29 +2659,34 @@ describe("stageScopedFoldCfg — the PRODUCT's stage composition (lib/stage-deci
     expect(source, "no hand mirror of a product constant").not.toContain("STAGE_DECIDER_KEYS");
   });
 
-  it("a new stage folds under its kind's PRESET (the engine's stageDefaults), every sport x variant x kind (counted)", () => {
+  it("a new stage folds under its kind's PRESET (the engine's stageDefaults), and a ladder under none (RB7-D31), every sport x variant x kind (counted)", () => {
     let presetKeys = 0;
     let identities = 0;
+    let laddersWithout = 0; // ladders the engine declares a preset for, and the product gives none
     for (const m of builtinModules as readonly AnySportModule[]) {
       for (const variant of Object.keys(m.variants)) {
         const r = resolveDivisionCfg(m, { variantKey: variant, cfgOverrides: {} });
         if (!r.ok) throw new Error(`${m.key}/${variant}: ${r.reason}`);
         for (const kind of StageKind.options) {
           const cfg = stageScopedFoldCfg(m, r.cfg, { kind, config: {} }, variant) as Record<string, unknown>;
-          const preset = stageDefaultsFor(m, kind, variant);
+          // RB7-D31 (owner ruling 320): a level match on a ladder is a draw, so a new ladder starts with no decider, although the
+          // engine, which counts a ladder as a bracket, declares one for it.
+          const preset = kind === "ladder" ? {} : stageDefaultsFor(m, kind, variant);
           for (const [k, v] of Object.entries(preset)) {
             expect(cfg[k], `${m.key}/${variant}/${kind}.${k}`).toEqual(v);
             presetKeys++;
           }
-          if (!BRACKET_KINDS.has(kind) && Object.keys(preset).length === 0) {
-            expect(cfg, `${m.key}/${variant}/${kind}: no preset, no bracket: the division's own cfg`).toBe(r.cfg);
+          if ((kind === "ladder" || !BRACKET_KINDS.has(kind)) && Object.keys(preset).length === 0) {
+            expect(cfg, `${m.key}/${variant}/${kind}: no preset, no bracket that needs a winner: the division's own cfg`).toBe(r.cfg);
             identities++;
+            if (kind === "ladder" && Object.keys(stageDefaultsFor(m, kind, variant)).length > 0) laddersWithout++;
           }
         }
       }
     }
     expect(presetKeys, "anti-vacuity: preset keys were checked").toBeGreaterThan(0);
     expect(identities, "anti-vacuity: table stages were checked").toBeGreaterThan(0);
+    expect(laddersWithout, "anti-vacuity: some ladder would have had a preset").toBeGreaterThan(0);
   });
 
   it("the division's VARIANT reaches the preset: a youth knockout plays a 3-kick shoot-out (11-a-side: 5)", () => {

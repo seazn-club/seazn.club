@@ -12,6 +12,9 @@ import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { publicThemeStyle } from "@/lib/public-theme";
 import type { MetricSpecLike } from "@/lib/public-site";
 import { StandingsTable } from "@/components/public-site/standings-table";
+import { LadderView } from "@/components/public-site/ladder-view";
+import { readPublicLadder } from "@/server/public-site/ladder";
+import { entrantNounOf } from "@/lib/standings-display";
 import { colourSteps, primaryColour } from "@/components/ui/namesake-colours";
 import { loadRrLateJoins, rowFactsFor } from "@/server/public-site/table-row-facts";
 import { loadTableWithdrawals } from "@/server/public-site/table-withdrawals";
@@ -145,13 +148,10 @@ export default async function EmbedWidgetPage({ params }: Props) {
     if (!f.away_entrant_id) slotLabels[`${f.id}:away`] = namer.seat(f.id, "away", f.away_slot_label);
   }
   // N1d d5: the schedule's round view heads each group with the round's NAME,
-  // the hub rail's own label ("Round {n}" in the org's locale only for a
-  // fixture whose stage the namer does not know). N1e e5: every other word it
+  // the hub rail's own label. N1e e5: every other word it
   // shows or announces comes from the same org-locale dictionaries, and its
   // dates are written in the org's locale.
-  const roundLabels = Object.fromEntries(
-    fixtures.map((f) => [f.id, namer.roundLabel(f.id) ?? lookup("schedule.round", { n: f.round_no })]),
-  );
+  const roundLabels = Object.fromEntries(fixtures.map((f) => [f.id, namer.roundHeading(f)]));
   // W2b Task 13 (review I-2): the forfeit tags and sentences ride the schedule copy, so the schedule rows AND the
   // bracket tiles tag a credited result — in the org's locale like the rest of the copy.
   const scheduleCopy = { ...publicScheduleCopy(dict, lookup), forfeit: forfeitCopyOf((k) => t(dict, k)) };
@@ -232,6 +232,10 @@ export default async function EmbedWidgetPage({ params }: Props) {
       entrantStatuses,
       entrantNames,
     });
+    // W7b T7 (RB7-D27): a ladder is drawn as its rungs, as the division page draws it. Its stored standings are places alone, every count 0.
+    const ladders = new Map(
+      await Promise.all(stages.filter((s) => s.kind === "ladder").map(async (s) => [s.id, await readPublicLadder(s.id)] as const)),
+    );
     body = (
       <div className="space-y-5">
         {stages.map((stage) => {
@@ -244,6 +248,19 @@ export default async function EmbedWidgetPage({ params }: Props) {
               <section key={stage.id}>
                 <h3 className="mb-3 font-display text-lg font-semibold text-ink">{stage.name}</h3>
                 {bracketOf(stage)}
+              </section>
+            );
+          }
+          if (stage.kind === "ladder") {
+            const ladder = ladders.get(stage.id);
+            return (
+              <section key={stage.id}>
+                <h3 className="mb-3 font-display text-lg font-semibold text-ink">{stage.name}</h3>
+                {ladder == null ? (
+                  <p className="p-2 text-sm text-zinc-500">{t(dict, "division.standingsEmpty")}</p>
+                ) : (
+                  <LadderView ladder={ladder} noun={entrantNounOf(Object.values(entrantKinds))} dict={dict} locale={orgLocale} tz={tz} />
+                )}
               </section>
             );
           }

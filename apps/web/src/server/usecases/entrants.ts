@@ -57,6 +57,7 @@ import { refuseRemovalAfterStart } from "./entrant-removal"; // G5 #59: remove a
 import { knockoutRefusal } from "./knockout-refusal";
 // A running ladder takes a late player at the bottom of its order (ladder-late-entry.ts, one owner of the rule).
 import { appendToLadderOrder } from "./ladder-late-entry";
+import { leaveLadders, refoldLeftLadders } from "./ladder-leave"; // W7b: and lets go of one who leaves (RB7-D24)
 import { admitTableLateEntrant, afterTableLateEntry, hasRootTableStage, type TableAdmission } from "./roundrobin-late-entry";
 import { classifyPairRosterChange } from "@/lib/pair-roster-change";
 import { roundRobinRefusal } from "./roundrobin-refusal";
@@ -721,6 +722,9 @@ export async function deleteEntrant(auth: AuthCtx, id: string): Promise<void> {
     // T15 fix round 2 (O-1's sibling door): a drawn americano or mexicano seats PERSONS in pair entrants of its own, which this delete never
     // reaches, and it is not drawn again at Start: the player leaves it here, and its rounds are drawn without them.
     if (inTheField(row)) await markAmericanoLeave(tx, auth.userId, row.division_id, id);
+    // W7b (RB7-D24, D26): off the division's ladders, their open challenges cancelled. The match keeps its row with an empty seat: it is on the
+    // record as cancelled, and it no longer holds the ladder open. The refold below closes the stored table up.
+    const { cancelled } = await leaveLadders(tx, row.division_id, id, auth.userId);
     // The division's stages that have a table to refresh (W2d concern 2, review
     // I1): any with fixtures (the generate stored a table) or a stored table
     // (one an undo left behind).
@@ -730,7 +734,7 @@ export async function deleteEntrant(auth: AuthCtx, id: string): Promise<void> {
          and (exists (select 1 from fixtures f where f.stage_id = s.id)
               or exists (select 1 from standings_snapshots ss where ss.stage_id = s.id))`;
     await tx`delete from entrants where id = ${id}`;
-    return { where, tables };
+    return { where, tables, cancelled };
   });
   // The generate stored each table stage's LEVEL table, this entrant's row in
   // it. The FK nulls the seats, not the snapshot, so without this refold the
@@ -739,6 +743,7 @@ export async function deleteEntrant(auth: AuthCtx, id: string): Promise<void> {
   // shells, an undone generate) takes its stored table with it.
   for (const stage of refresh.tables) await refoldStageTable(auth.orgId, stage, "drop");
   refreshEntrantPublicPages(refresh.where, { entrantId: id, deleted: true });
+  publishCancelledChallenges(refresh.where, refresh.cancelled);
 }
 
 /** `entrants.status` values that mean "no longer in the field" — the
@@ -1023,6 +1028,11 @@ function refreshEntrantPublicPages(scope: EntrantPublicScope, context: Record<st
   }
 }
 
+/** W7b: the matches a leaver's ladder challenges were, off every screen that showed them: the boards and the public pages, and their own. */
+function publishCancelledChallenges(scope: EntrantPublicScope, cancelled: readonly string[]): void {
+  if (cancelled.length > 0 && scope.competitionId !== null) afterScheduleWrite(scope.divisionId, scope.competitionId, "schedule", [...cancelled]);
+}
+
 /**
  * W5 T10 + T10b (X-RP-2, X-RP-3; RB5-R2, RB5-R3, R12; rulings 282, 290, 292): what a roster edit of a PAIR means once its
  * division has started (`divisionHasStarted`, the late-entry door's own "running" reading) - in ANY format (ruling 292, owner
@@ -1198,7 +1208,7 @@ export async function writeEntrantPatch(
   id: string,
   patch: PatchEntrant,
   opts: { refuseDuplicateName?: boolean } = {},
-): Promise<EntrantWithMembers & { late_entry?: LateEntryResult }> {
+): Promise<EntrantWithMembers & { late_entry?: LateEntryResult; challenges_cancelled?: number }> {
   // A roster replace seats people: on an online division each must hold a Lichess link that plays, as `createEntrants` demands.
   // Asked out here, before the transaction (see online-seat-gate.ts); a patch that names no roster seats nobody and asks nothing.
   // A status that puts a DEPARTED entrant back in the field is a Reinstate: it takes a place again, judged against the plan's cap (and
@@ -1217,7 +1227,7 @@ export async function writeEntrantPatch(
       : undefined;
   // undefined when nothing is reinstated, or the entrant has no division to ask about (it is then not found, below).
   const capGuard = mayReinstate && home && DEPARTED_STATUSES.has(home.status) ? await openPlanCapGuard(home.division_id) : undefined;
-  const { out, fieldChanged, departed, pinsDroppedIn, refresh, americanoStages } = await withTenant(auth.orgId, async (tx) => {
+  const { out, fieldChanged, departed, pinsDroppedIn, refresh, americanoStages, cancelled } = await withTenant(auth.orgId, async (tx) => {
     // RS011: `eligibility_override` is request metadata for the gate below,
     // never an `entrants` column — destructured out alongside `members` so
     // it never reaches the `update entrants set ...` below.
@@ -1273,6 +1283,9 @@ export async function writeEntrantPatch(
     // sign-up was promoted into their place) refuses them: the plan's 402 before Start, and for an online chess division the online cap
     // and size too. A running division is held to its online capacity alone. Fails closed when the plan was never read (re-review n2).
     if (reinstating) await assertReinstateRoom(tx, prior!.division_id, readPlanLimit(capGuard));
+    // W7b (RB7-D24, D26): off the division's ladders and their open challenges cancelled, in the transaction that writes the status, whichever
+    // door asked (the cascade's final write, a bare status change). Before the row's update: it takes the locks of the matches it cancels.
+    const leftLadders = departing ? await leaveLadders(tx, prior!.division_id, id, auth.userId) : null;
     let row: EntrantRow | undefined;
     if (Object.keys(fields).length > 0) {
       const cols = Object.keys(fields);
@@ -1283,6 +1296,7 @@ export async function writeEntrantPatch(
       [row] = await tx<EntrantRow[]>`select ${tx(COLS)} from entrants where id = ${id}`;
     }
     if (!row) throw new HttpError(404, "entrant not found");
+    if (leftLadders !== null) await refoldLeftLadders(tx, leftLadders);
     // UI5 fix round 1 (ruling Q3): a reinstated entrant brings its roster back into the field, so the one-team rule asks
     // again (`heldMemberships`, the roster write's own predicate) — a player who joined another entrant of the division
     // while this one was away is refused by name, and the transaction writes nothing. A patch that also replaces the
@@ -1326,8 +1340,8 @@ export async function writeEntrantPatch(
       // organiser's tap reverses their own walkover (`placeWaitingKnockoutEntrant`).
       //
       // W4 B5a T11 (X-CH-3, plan Decision 3): the ONE exception - a finalist of a final the departures left VACANT. Their seat was never taken,
-      // so the reinstate reverses the departure write itself (`reviveVacantFinal`) and nobody waits. A running ladder: a reinstated entrant who
-      // held no rung (out of the field at its first challenge) joins the bottom; one who held a rung finds it kept and nothing is written.
+      // so the reinstate reverses the departure write itself (`reviveVacantFinal`) and nobody waits. A running ladder: a reinstated entrant
+      // joins the bottom rung, whichever rung they left (RB7-D25, ruling 318: leaving took them off the ladder); the organiser may place them.
       await appendToLadderOrder(tx, row.division_id);
       const revived = await reviveVacantFinal(tx, id);
       late = revived
@@ -1408,7 +1422,9 @@ export async function writeEntrantPatch(
         ...(await withMembers(tx, row)),
         ...(late ? { late_entry: late } : {}),
         ...(americanoUnseated ? { americano_unseated: AMERICANO_LATE_ENTRY_NEEDS_PERSON } : {}),
+        ...(leftLadders !== null && leftLadders.cancelled.length > 0 ? { challenges_cancelled: leftLadders.cancelled.length } : {}),
       },
+      cancelled: leftLadders?.cancelled ?? [],
       fieldChanged,
       // W5 T11: this write took her OUT of the field (the other direction of `fieldChanged` is a Reinstate).
       departed: fieldChanged && DEPARTED_STATUSES.has(row.status),
@@ -1421,6 +1437,7 @@ export async function writeEntrantPatch(
   // seed, status or badge edit) reached the public pages only when their 30s
   // cache ran out.
   refreshEntrantPublicPages(refresh, { entrantId: id });
+  publishCancelledChallenges(refresh, cancelled);
   await afterAmericanoLateEntry(auth.orgId, [out.late_entry]);
   await refoldAmericanoStages(auth.orgId, americanoStages);
   // W5 T13 fix round 1: a table whose pin went with her reads its pins again (the stored snapshot still holds her pinned place).

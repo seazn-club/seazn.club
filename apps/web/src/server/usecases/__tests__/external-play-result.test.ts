@@ -281,7 +281,7 @@ function rulebook(status: string, winner: Colour | null, bracket: boolean): Expe
   // draw is written through the engine, whose bracket decider
   // (boardgame.bracketDeciders) opens the tie-break; ship 1 cannot create a
   // tie-break Lichess game, so the organiser is told (controller R2).
-  // `bracket` here = a bracket kind (the engine's BRACKET_KINDS) whose fixture
+  // `bracket` here = a bracket kind (the engine's BRACKET_KINDS, not a ladder) whose fixture
   // carries the decider, as every fixture frozen after W2a does.
   if (base.wrote === "draw" && bracket) return { wrote: "needs_organiser", reason: "tiebreak_owed", draw: base.method };
   return base;
@@ -295,9 +295,11 @@ function answerOf(e: Expect) {
 /** Lichess's OWN status list: the recorded OpenAPI enum (the same 14 as
  *  scalachess Status.scala), plus T3's explicit "unrecognised" marker. */
 // The engine's two halves of StageKind (packages/engine/src/core/types.ts):
-// a level result is forbidden / allowed. Read, never typed here.
-const BRACKETS_ALL = StageKind.options.filter((k) => BRACKET_KINDS.has(k));
-const DECIDING_ALL = StageKind.options.filter((k) => DRAW_KINDS.has(k));
+// a level result is forbidden / allowed. Read, never typed here, but for the
+// ladder: the engine counts it a bracket, and a draw stands on it (RB7-D31).
+const needsWinner = (k: string) => k !== "ladder" && (BRACKET_KINDS as ReadonlySet<string>).has(k);
+const BRACKETS_ALL = StageKind.options.filter((k) => needsWinner(k));
+const DECIDING_ALL = StageKind.options.filter((k) => k === "ladder" || DRAW_KINDS.has(k));
 
 const DECLARED_STATUSES: string[] = (() => {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "../../external-play/__fixtures__/lichess");
@@ -735,8 +737,8 @@ describe.runIf(HAS_DB)("writeResultFrom — the pre→live→done sequence", () 
 
 describe.runIf(HAS_DB)("writeResultFrom — a draw: decided where the stage allows one, the engine's to hold in a bracket", () => {
   // W2a (main V432, spec §5.4) and controller ruling R2 (fix round 1). A
-  // level result in a bracket kind (the engine's BRACKET_KINDS —
-  // forbidsLevelResult) is never decided. T12 writes the draw THROUGH the
+  // level result in a bracket kind (the engine's BRACKET_KINDS, but for a
+  // ladder) is never decided. T12 writes the draw THROUGH the
   // engine like any result and the engine holds it:
   //   - chess's bracket decider (boardgame.bracketDeciders, merged into the
   //     cfg frozen at the fixture's first event) opens the tie-break: the
@@ -926,7 +928,7 @@ describe.runIf(HAS_DB)("writeResultFrom — a draw: decided where the stage allo
       expect(BRACKET_KINDS.has(c.kind) || DRAW_KINDS.has(c.kind), `${label}: premise — a kind the engine classifies`).toBe(true);
       const g = await readyGame({ kind: c.kind });
       const s = snap(g, { status: c.status, winner: null });
-      const first = rulebook(c.status, null, BRACKET_KINDS.has(c.kind));
+      const first = rulebook(c.status, null, needsWinner(c.kind));
       expect(await writeResultFrom(s, g.fixtureId), `${label}: first call`).toEqual(answerOf(first));
       const auth = await mintOrgOwnerAuth(g.orgId);
       const [res] = await sql<{ id: string }[]>`
@@ -1657,7 +1659,7 @@ describe.runIf(HAS_DB)("writeResultFrom — property: status × fixture state ×
             const kind = cell.bracket ? bracketKind : decidingKind;
             const whiteAway = cell.whiteAway;
             const g = await build(pre, kind, whiteAway);
-            const bracket = BRACKET_KINDS.has(kind);
+            const bracket = needsWinner(kind);
             expect(bracket, "premise: the cell's kind is the cell's class").toBe(cell.bracket);
             const s = snap(g, outcome.status === "unrecognised"
               ? { status: "unrecognised", rawStatus: "laterStatus", winner: outcome.winner }

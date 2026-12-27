@@ -234,6 +234,9 @@ export class Recorder {
    *  life-bracket-decider-exercised reads both, so "owed" comes from the run's own record, not from a table of rows. */
   readonly hardPathSlots: string[] = [];
   readonly hardPathPassedOver = new Set<string>();
+  /** W7b (RB7-D31): the bracket stages whose loop owes no decider, each with its reason: a ladder in a sport whose abandoned match is
+   *  already a result, so nothing on it is ever settled. Written by playLadder alone. */
+  readonly deciderNotOwed = new Map<string, string>();
   /** W2a (ruling T15-R3): every bracket fixture the harness drove, with what the product answered — what
    *  life-reference-bracket-finish judges against the reference family. */
   readonly bracketDrives: BracketDrive[] = [];
@@ -562,8 +565,8 @@ export function tiebreakAt(n: number, winner: Side): RequestedOutcome {
 /** The `n`th (0-based) HARD-path request a bracket stage makes, ending in a win by `winner`: chess takes its tie-break
  *  (BG-KO-1), and everything else a settle — after a level result where the sport's generator can build one under this
  *  (stage-overlaid) cfg, alternating with an abandon at score, and after an abandon alone where it cannot (generic,
- *  GN-KO-1). The method and rung rotate through the engine's own lists. Shared by the fixture policy and the ladder loop,
- *  so a ladder (a bracket kind played through challenges) owes its deciders by the same rule. */
+ *  GN-KO-1). The method and rung rotate through the engine's own lists. A ladder does not ask this: a level match stands there
+ *  (ladder-loop.ts, RB7-D31). */
 export function hardPath(sport: string, cfg: unknown, n: number, winner: Side): RequestedOutcome {
   if (sport === "boardgame") return tiebreakAt(n, winner);
   const level = levelReachable(sport, cfg, "knockout") && n % 2 === 0;
@@ -1133,12 +1136,11 @@ export function byeDeclared(sport: string, cfg: unknown, stageKind: string, f: O
   return { home: seatedHome ? won.points : 0, away: seatedHome ? 0 : won.points, forOutcome: f.outcome };
 }
 
-/** W1-driving Task 9: a ladder's `ladder_order` is the raw stored order — the
- *  product writes it at the first challenge and on every decided swap
- *  (usecases/stages/, scoring.ts:774-786) and never prunes it; it is NOT
- *  ruling 53's "live" (pruned) order. The StageRef a play carries is the
- *  setup-time copy, which predates both writes. I9 compares finalRanks with
- *  the raw stored order as the product holds it at the end of the run, so it
+/** W1-driving Task 9: a ladder's `ladder_order` is the stored order — the
+ *  product writes it at the first challenge and on every event of the ladder's
+ *  log (usecases/ladder/), a leaver's included. The StageRef a play carries is the
+ *  setup-time copy, which predates them. I9 compares finalRanks with
+ *  the stored order as the product holds it at the end of the run, so it
  *  is read once, for the ladder stages only — every other kind keeps the copy
  *  it was played with (a config edit probe must not leak into
  *  abstainOnStageConfig). A ladder the product lists without an order keeps

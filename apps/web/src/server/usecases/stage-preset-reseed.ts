@@ -13,14 +13,15 @@ import "server-only";
 //   - anything else is the organiser's (a changed value, a key removed to inherit, a key no preset names): kept, and the
 //     division save then asks it the new variant's allowlist (M1, `refuseInvalidatedStageRules`, refused by name).
 // A STARTED stage is never touched: the variant lock (`rule-locks.ts` `divisionRefusals`) refuses a variant change while
-// any stage has started, and this passes one by regardless. One `stage.rules_reseeded` audit row per stage re-seeded.
+// any stage has started, and this passes one by regardless. A ladder has no preset (`stagePresetFor`, RB7-D31), so nothing is
+// written on one, and a decider it stores (its organiser's, or one an older version stored) is kept like any other choice. One `stage.rules_reseeded` audit row per stage re-seeded.
 //
 // Its own module, importing no other usecase but the lock predicate, so `divisions.ts` imports it without a cycle.
 import { isDeepStrictEqual } from "node:util";
 import type { StageKind } from "@seazn/engine/core";
-import { stageDefaultsFor, type AnySportModule } from "@seazn/engine/sport";
+import type { AnySportModule } from "@seazn/engine/sport";
 import type { Tx } from "@/lib/db";
-import { withoutNulls } from "@/lib/stage-decider-off";
+import { stagePresetFor, withoutNulls } from "@/lib/stage-decider-off";
 import { lockedStageIdsAmong } from "./rule-locks";
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -66,7 +67,7 @@ export async function reseedStagePresets(
   for (const s of stages) {
     if (started.has(s.id)) continue;
     const before = isObj(s.rules) ? s.rules : null;
-    const after = reseededRules(before, stageDefaultsFor(module, s.kind, fromVariant), stageDefaultsFor(module, s.kind, toVariant));
+    const after = reseededRules(before, stagePresetFor(module, s.kind, fromVariant), stagePresetFor(module, s.kind, toVariant));
     if (isDeepStrictEqual(reseededRules(before, {}, {}), after)) continue; // nothing this change owns moved
     if (after === null) await tx`update stages set config = config - 'rules' where id = ${s.id}`;
     else await tx`update stages set config = config || ${tx.json({ rules: after } as never)} where id = ${s.id}`;

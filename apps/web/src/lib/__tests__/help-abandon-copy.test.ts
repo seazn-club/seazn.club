@@ -47,18 +47,20 @@ describe("help: if a match is abandoned", () => {
     expect(DECIDERS).toContain("(/help/scoring/basics#if-a-match-is-abandoned)");
   });
 
-  it("every stage kind is named, bracket kinds in the held bullet and table kinds in the other (counted)", () => {
+  it("every stage kind is named, bracket kinds in the held bullet and table kinds, and a ladder (RB7-D31), in the other (counted)", () => {
     expect(Object.keys(KIND_NAME).sort()).toEqual([...StageKind.options].sort());
     const [bracketBullet, tableBullet] = SECTION.split("\n").filter((l) => l.startsWith("- **") && /\*\*:?\*\*|:\*\*/.test(l) && /Knockout|League/.test(l.slice(0, 80)));
     expect(bracketBullet, "a bullet for the bracket kinds").toBeTruthy();
     expect(tableBullet, "a bullet for the table kinds").toBeTruthy();
     const head = (b: string) => b.slice(0, b.indexOf(":**") + 3);
+    // A whole word: "stepladder" does not name the ladder.
+    const names = (b: string, kind: keyof typeof KIND_NAME) => new RegExp(`\\b${KIND_NAME[kind]}\\b`, "i").test(head(b));
     let checked = 0;
     for (const kind of StageKind.options) {
-      const inBracket = head(bracketBullet!).toLowerCase().includes(KIND_NAME[kind].toLowerCase());
-      const inTable = head(tableBullet!).toLowerCase().includes(KIND_NAME[kind].toLowerCase());
-      expect(inBracket, `${kind} in the bracket bullet`).toBe(BRACKET_KINDS.has(kind));
-      expect(inTable, `${kind} in the table bullet`).toBe(DRAW_KINDS.has(kind));
+      const inBracket = names(bracketBullet!, kind);
+      const inTable = names(tableBullet!, kind);
+      expect(inBracket, `${kind} in the bracket bullet`).toBe(BRACKET_KINDS.has(kind) && kind !== "ladder");
+      expect(inTable, `${kind} in the table bullet`).toBe(DRAW_KINDS.has(kind) || kind === "ladder");
       checked++;
     }
     expect(checked).toBe(BRACKET_KINDS.size + DRAW_KINDS.size);

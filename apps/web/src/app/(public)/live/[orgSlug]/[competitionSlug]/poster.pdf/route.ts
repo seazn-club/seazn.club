@@ -143,6 +143,8 @@ export async function GET(req: Request, { params }: Ctx) {
         fixtures: detail.fixtures,
         entrantNames,
         seatText: (fixtureId, seat, label) => namer.seat(fixtureId, seat, label),
+        // W7b T7: a ladder's matches print under "Challenges", as every other public list has them; the other formats keep "Round N".
+        roundText: (f) => (kindById.get(f.stage_id) === "ladder" ? namer.roundHeading(f) : null),
         // The org-locale pool label from the pool's key, never its stored
         // English name (`lib/pool-label.ts`).
         poolText: (key) => poolLabel(dict, key),

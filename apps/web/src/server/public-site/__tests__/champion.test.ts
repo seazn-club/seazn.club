@@ -1067,3 +1067,15 @@ describe("W7a T15 N3 an americano/mexicano is decided only when its stage is com
     expect(divisionTitle([league], allDecided("lg"), [snapshot({ stage_id: "lg", rows })], null)).toEqual({ kind: "champion", champion: "a" });
   });
 });
+
+describe("W7b a ladder is decided only when its stage is complete", () => {
+  // A ladder plays one challenge at a time and its stored table is its live rungs, so "every fixture decided" is every day it waits
+  // for the next challenge: its top rung has not won the division.
+  const rows = [{ entrantId: "a", rank: 1 }, { entrantId: "b", rank: 2 }];
+  const played = [fixture({ stage_id: "ld", status: "decided", outcome: { winner: "a" } })];
+  it("an ACTIVE ladder with every challenge played names nobody; the same ladder, complete, names its top rung", () => {
+    const ladder = (status: string) => stage({ id: "ld", seq: 1, kind: "ladder", status });
+    expect(divisionTitle([ladder("active")], played, [snapshot({ stage_id: "ld", rows })], null)).toBeNull();
+    expect(divisionTitle([ladder("complete")], played, [snapshot({ stage_id: "ld", rows })], null)).toEqual({ kind: "champion", champion: "a" });
+  });
+});

@@ -90,6 +90,14 @@ describe("formatChangeRefusalText: every refusal the dialog can meet, in words (
     expect(checked).toBe(cases.length);
   });
 
+  it("RB7-D21: a challenged ladder's locked limits are said in the reader's language", () => {
+    const err = new ApiV1Error("the wire's English", 409, "LADDER_SETTINGS_LOCKED", {});
+    const byLocale = Object.keys(LOCALES).map((locale) => formatChangeRefusalText(err, msg, "FALLBACK", locale));
+    expect(byLocale[0]).toBe("The challenge rules are locked: this ladder already has its first challenge.");
+    expect(new Set(byLocale).size).toBe(4);
+    expect(byLocale).not.toContain("the wire's English");
+  });
+
   it("a live stream names its match, or 'This match' when the refusal carries no number", () => {
     expect(said("FORMAT_STREAM_LIVE", { fixture_no: 7 })).toBe(D["formatChange.err.FORMAT_STREAM_LIVE"]!.replace("{match}", "Match 7"));
     expect(said("FORMAT_STREAM_LIVE")).toBe(D["formatChange.err.FORMAT_STREAM_LIVE"]!.replace("{match}", D["rules.err.thisMatch"]!));

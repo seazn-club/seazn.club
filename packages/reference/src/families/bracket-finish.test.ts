@@ -146,6 +146,11 @@ const LEVEL_PLAY_BY_KO_ROW: Readonly<Record<string, Readonly<Partial<Record<Leve
   "CK-KO-1": { tie: HELD_BY_X_BR_2, no_result: HELD_BY_X_BR_2 },
 };
 const KO_ROW = /^[A-Z]+-KO-\d+$/;
+/** RB7-D31 (rulebook-W7-americano-mexicano-ladder.md, OWNER 320), typed from the row: "a level result, in a sport that allows one (chess, football,
+ *  hockey, icehockey, cricket, generic), is recorded as a draw. The defender holds and nobody moves" — over, nobody advances, nothing refused. The
+ *  row is later than X-BR-2 and the KO rows, and it is the ladder's own, so on a ladder it answers in their place. Chess's registry key is boardgame. */
+const LADDER_LEVEL_SPORTS = ["boardgame", "football", "hockey", "icehockey", "cricket", "generic"];
+const LADDER_DRAW: BracketExpect = { status: "decided", advances: null, refused: [] };
 /** The level kind BG-KO-1 sends to a tie-break: "a drawn chess game" (the table above answers it in_play). */
 const DRAWN: LevelKind = "draw";
 
@@ -286,13 +291,14 @@ describe("bracket-finish, swept over the registry (X-BR-2 and each sport's own K
     expect([...LEVEL_KINDS].sort()).toEqual([...LEVEL_KINDS_FROM_ROWS].sort());
   });
 
-  it("X-BR-2 / BG-KO-1 / CA-KO-1 / GN-KO-1 / CK-KO-1: every X-BR-1 level kind, in every bracket kind, for every registered sport, answers by the sport's KO row that names that kind, or else X-BR-2", () => {
+  it("X-BR-2 / BG-KO-1 / CA-KO-1 / GN-KO-1 / CK-KO-1 / RB7-D31: every X-BR-1 level kind, in every bracket kind, for every registered sport, answers by the sport's KO row that names that kind, or else X-BR-2 — and on a ladder is a recorded draw", () => {
     // every KO row in the directory is classified, and every classification names a real row
     const koRows = ROWS.filter((r) => KO_ROW.test(r.id)).map((r) => r.id).sort();
     expect(koRows.length).toBeGreaterThan(0);
     expect(Object.keys(LEVEL_PLAY_BY_KO_ROW).sort()).toEqual(koRows);
     const reached = new Map<string, number>();
     const perKind = new Map<string, number>();
+    const ladder = { drawn: 0, ruledOut: 0 };
     let judged = 0;
     const sports = forEachSport(({ key }) => {
       for (const as of LEVEL_KINDS_FROM_ROWS) {
@@ -300,7 +306,13 @@ describe("bracket-finish, swept over the registry (X-BR-2 and each sport's own K
         expect(naming, `${key} ${as}: two of its rows answer it`).toBeLessThanOrEqual(1);
         for (const stageKind of bracketFinish.stageKinds) {
           const c: BracketCase = { stageKind, sport: key, play: { kind: "level", as }, actions: [], hasLoserLine: true };
-          if (want === "ruled-out") expect(() => expectBracketFinish(c), `${key} ${as} ${stageKind}`).toThrow(new RegExp(id));
+          if (stageKind === "ladder" && LADDER_LEVEL_SPORTS.includes(key)) {
+            expect(expectBracketFinish(c), `${key} ${as} ${stageKind}`).toEqual(LADDER_DRAW);
+            ladder.drawn++;
+          } else if (stageKind === "ladder") {
+            expect(() => expectBracketFinish(c), `${key} ${as} ${stageKind}`).toThrow(/RB7-D31/); // a sport outside the row's list records no level result
+            ladder.ruledOut++;
+          } else if (want === "ruled-out") expect(() => expectBracketFinish(c), `${key} ${as} ${stageKind}`).toThrow(new RegExp(id));
           else expect(expectBracketFinish(c), `${key} ${as} ${stageKind}`).toEqual(want);
           judged++;
           perKind.set(as, (perKind.get(as) ?? 0) + 1);
@@ -311,6 +323,8 @@ describe("bracket-finish, swept over the registry (X-BR-2 and each sport's own K
     expect(sports).toBeGreaterThan(0);
     expect(judged).toBeGreaterThan(0);
     expect(judged).toBe(sports * LEVEL_KINDS_FROM_ROWS.length * bracketFinish.stageKinds.length);
+    expect(judged).toBe(165); // 11 sports × 3 level kinds × 5 bracket kinds, the ladder among them
+    expect(ladder).toEqual({ drawn: 18, ruledOut: 15 }); // RB7-D31: its 6 sports × 3 level kinds, and the other 5 sports × 3
     for (const as of LEVEL_KINDS_FROM_ROWS) expect(perKind.get(as) ?? 0, as).toBe(sports * bracketFinish.stageKinds.length);
     // every (row, level kind) answer was reached by a registered sport, and so was X-BR-2 for every level kind (no row,
     // and no level kind of a row, is dead text)
@@ -359,6 +373,58 @@ describe("bracket-finish, swept over the registry (X-BR-2 and each sport's own K
     // single-sport: CA-KO-1 is carrom's row
     for (const as of ["draw", "tie"] as const) expect(() => expectBracketFinish({ ...base, sport: "carrom", play: { kind: "level", as } }), as).toThrow(RULED_OUT["carrom-level"]);
     expect(expectBracketFinish({ ...base, sport: "carrom", play: { kind: "level", as: "no_result" } })).toEqual(HELD_BY_X_BR_2);
+  });
+});
+
+describe("bracket-finish on a ladder: a level match is a draw, never held (RB7-D31, owner ruling 320)", () => {
+  const settle = (method: "lot" | "higher_seed" | "organiser"): Action => ({ kind: "settle", winner: "away", method, by: "organiser" });
+
+  it("RB7-D31: what comes after the draw — it can be finalized, and a settle, a tie-break and a forfeit are refused as on any match that is over (RB7-D24: a leaver's played results stand), for each of the row's sports and each level kind", () => {
+    let judged = 0;
+    const reached: string[] = [];
+    forEachSport(({ key }) => {
+      if (!LADDER_LEVEL_SPORTS.includes(key)) return;
+      reached.push(key);
+      for (const as of LEVEL_KINDS_FROM_ROWS) {
+        for (const hasLoserLine of [false, true]) {
+          const at = `${key} ${as} ${hasLoserLine}`;
+          const after = (...actions: Action[]): BracketExpect => expectBracketFinish({ stageKind: "ladder", sport: key, play: { kind: "level", as }, actions, hasLoserLine });
+          expect(after(), at).toEqual({ status: "decided", advances: null, refused: [] });
+          expect(after({ kind: "finalize" }), at).toEqual({ status: "finalized", advances: null, refused: [] });
+          for (const method of ["lot", "higher_seed", "organiser"] as const) {
+            expect(after(settle(method)), `${at} ${method}`).toEqual({ status: "decided", advances: null, refused: [{ index: 0, code: "SETTLE_NOT_APPLICABLE" }] });
+          }
+          // X-WD-1 walks a HELD match over; this one is not held, so the withdrawal leaves the draw as it was played
+          const withdrew: Action = { kind: "forfeit", offender: "home", reason: "withdrew", by: "cascade" };
+          expect(after(withdrew), at).toEqual({ status: "decided", advances: null, refused: [{ index: 0, code: "ALREADY_DECIDED" }] });
+          expect(after(withdrew, { kind: "finalize" }), at).toEqual({ status: "finalized", advances: null, refused: [{ index: 0, code: "ALREADY_DECIDED" }] });
+          // an abandon of a decided match, and a void with nothing to undo, stay the kernel's (P2-2, P2-8)
+          expect(() => after({ kind: "abandon" }), at).toThrow(OUT_OF_SCOPE["abandon-decided"]);
+          expect(() => after({ kind: "void-last" }), at).toThrow(OUT_OF_SCOPE["void-nothing"]);
+          judged++;
+        }
+      }
+    });
+    expect(reached.sort()).toEqual([...LADDER_LEVEL_SPORTS].sort()); // every sport the row names is a registered one
+    expect(judged).toBe(36); // 6 sports × 3 level kinds × with and without a loser line
+    // single-sport: BG-KO-1 is chess's row. A drawn ladder game has no tie-break to wait for; the same game in a knockout has.
+    const game: BracketCase = { ...base, sport: CHESS, actions: [{ kind: "tiebreak", rung: "rapid", winner: "home" }] };
+    expect(expectBracketFinish({ ...game, stageKind: "ladder" })).toEqual({ status: "decided", advances: null, refused: [{ index: 0, code: "TIEBREAK_NOT_APPLICABLE" }] });
+    expect(expectBracketFinish(game)).toEqual({ status: "decided", advances: { winner: "home", loser: null, method: "tiebreak_rapid" }, refused: [] });
+  });
+
+  it("RB7-D31 speaks of a level result only: a ladder match nobody has played is scheduled, one abandoned with no result is still the organiser's to settle (X-ST-1), and a win is a win — for every sport", () => {
+    let judged = 0;
+    const sports = forEachSport(({ key }) => {
+      const on = (play: PlayResult, ...actions: Action[]): BracketExpect => expectBracketFinish({ stageKind: "ladder", sport: key, play, actions, hasLoserLine: false });
+      expect(on({ kind: "none" }), key).toEqual({ status: "scheduled", advances: null, refused: [] });
+      expect(on({ kind: "none" }, { kind: "abandon" }), key).toEqual({ status: "abandoned", advances: null, refused: [] });
+      expect(on({ kind: "none" }, { kind: "abandon" }, settle("organiser")), key).toEqual({ status: "decided", advances: { winner: "away", loser: null, method: "settled_organiser" }, refused: [] });
+      expect(on({ kind: "win", winner: "home" }), key).toEqual({ status: "decided", advances: { winner: "home", loser: null, method: "play" }, refused: [] });
+      judged++;
+    });
+    expect(sports).toBe(11);
+    expect(judged).toBe(11);
   });
 });
 
@@ -574,7 +640,7 @@ describe("bracket-finish never guesses: OutOfScope names kernel behaviour W2a do
     expect(expectBracketFinish({ ...base, sport: "football", play: { kind: "none" }, actions: [{ kind: "abandon" }, { kind: "finalize" }] }).refused).toEqual([{ index: 1, code: "LEVEL_RESULT_IN_BRACKET" }]);
   });
 
-  it("CA-KO-1 / BG-KO-1 / X-BR-1 / BG-DW-1 / X-WD-3: RuledOut names its row — a level carrom bracket match, a tie-break outside chess, a draw kind, a double walkover by play outside chess, a dead seat that played, a dead seat on a ladder", () => {
+  it("CA-KO-1 / BG-KO-1 / X-BR-1 / BG-DW-1 / X-WD-3: RuledOut names its row — a level carrom bracket match, a tie-break outside chess, a draw kind, a double walkover by play outside chess, a dead seat that played, a dead seat on a ladder, a level ladder match in a sport RB7-D31 does not name", () => {
     const reasons = Object.keys(RULED_OUT);
     expect(reasons.length).toBeGreaterThan(0);
     const cases: Readonly<Record<keyof typeof RULED_OUT, BracketCase>> = {
@@ -584,6 +650,7 @@ describe("bracket-finish never guesses: OutOfScope names kernel behaviour W2a do
       "double-walkover-play-not-chess": { ...base, sport: "football", play: { kind: "double_walkover" } },
       "dead-seat-played": { ...base, sport: "football", play: { kind: "win", winner: "home" }, deadSeats: ["away"] },
       "ladder-dead-seat": { ...base, sport: "football", stageKind: "ladder", play: { kind: "none" }, deadSeats: ["away"] },
+      "ladder-level-sport": { ...base, sport: "badminton", stageKind: "ladder" },
     };
     expect(Object.keys(cases).sort()).toEqual([...reasons].sort());
     for (const r of reasons as (keyof typeof RULED_OUT)[]) {

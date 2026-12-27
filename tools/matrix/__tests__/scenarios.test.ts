@@ -2918,7 +2918,7 @@ describe("page_playoff_only: the field is the FORMAT's, not a fixed 8 (W1-drivin
     expect(none.checks.find((c) => c.id === "r4-policy-reported")).toMatchObject({ verdict: "fail", evidence: ["policy none, expected walkover (1 pending at withdrawal; the bracket branch's rule, rulings 53 + 106)"] });
   });
   it("policyFamilyFor: a table kind answers by the table branch; every other kind's policy is derived from what was pending (rulings 53 + 106)", () => {
-    // Typed from rulings 53 + 106 (a withdrawal on any bracket kind, a ladder or a page_playoff with nothing pending
+    // Typed from rulings 53 + 106 (a withdrawal on any bracket kind or a page_playoff with nothing pending
     // answers none; 106 extends 53 to every bracket kind) and ruling
     // 51/T15-R6 (americano's derived rule); the table kinds are the ones withdrawTableEntrant answers for.
     const rows: [string, "table" | "pending"][] = [
@@ -2936,7 +2936,7 @@ describe("page_playoff_only: the field is the FORMAT's, not a fixed 8 (W1-drivin
       ["knockout", ["decided", "scheduled"], { want: "walkover", pending: 1 }],
       ["knockout", ["in_play"], { want: "walkover", pending: 1 }],
       ["knockout", ["needs_decision"], { want: "walkover", pending: 1 }],
-      ["ladder", ["needs_decision"], { want: "walkover", pending: 1 }],
+      ["ladder", ["needs_decision", "scheduled", "decided"], { want: "none", pending: 2 }], // W7b, RB7-D26: cancelled, never walked over
       ["page_playoff", ["forfeited"], { want: "none", pending: 0 }],
       ["stepladder", ["abandoned"], /^cannot derive the policy: f-abandoned is abandoned, and whether its abandon is still active is not observed$/],
     ];

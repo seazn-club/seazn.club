@@ -15,10 +15,12 @@
 //       (the loser of a bye line, of a fated bye, or the winner of a line with both seats dead). A Swiss bye shell is the
 //       one bye the engine does not draw; it is read with the product's `isByeLine` and its COUNT held to the rulebook's.
 //
-// Scope (owner 2026-11-09, T26c brief's SCOPE RULING): ladder belongs to W7b and is excluded BY KEY with its wave named (americano and
-// mexicano came in at W7a app PR A T12: their own describes below, RB7-A9 and RB7-M9), and the exclusion's size is pinned so a new template cannot slip into it. double_elim was W6's and is IN
-// SCOPE since W6 app PR A (T6-g): its line fates come from the engine's `generateDoubleElim`, and the lines it keeps off the
-// timetable are cross-checked against the reference's dead-seat table.
+// Scope (owner 2026-11-09, T26c brief's SCOPE RULING): every template of the catalogue is swept and NONE is excluded any more; the
+// exclusion's size stays pinned, at 0, so a new template cannot slip into it. americano and mexicano came in at W7a app PR A T12
+// (their own describes below, RB7-A9 and RB7-M9). double_elim was W6's and is IN SCOPE since W6 app PR A (T6-g): its line fates come
+// from the engine's `generateDoubleElim`, and the lines it keeps off the timetable are cross-checked against the reference's dead-seat table.
+// ladder came in at W7b PR 1 T9 (RB7-D29): Generate draws it NO rows, its matches are challenges. So the sweep counts zero rows after
+// Generate, issues challenges through the real `issueChallenge`, and holds their rows to the verdict every other match gets.
 // Combos the builder's size gate refuses (`stageGraphSizeGate`)
 // are not placed - the server's own refusal is asserted to be the gate's named code instead: a root knockout a field of 3
 // cannot fill (ko_plate, qualifying_main) and a page playoff fed by fewer entrants than its size (group_playoffs,
@@ -81,7 +83,7 @@ import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { applySchedule, autoSchedule, putScheduleSettings } from "../schedule";
-import { createStages, generateStageFixtures } from "../stages";
+import { createStages, generateStageFixtures, issueChallenge } from "../stages";
 import { createCourt, createVenue } from "../venues";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 import { fixturesOf, playGeneric } from "./_americano-truth-rig";
@@ -102,13 +104,12 @@ afterAll(async () => {
 
 // ─── What is enumerated ────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Out of this sweep by owner ruling (2026-11-09), each with the wave that owes its placement proof. */
-const EXCLUDED: Readonly<Record<string, string>> = {
-  ladder: "W7b (ladder): placement proof owed - its rows come from challenges, none at Generate",
-};
-/** How many keys the exclusion holds. A fourth key is a ruling, not an edit: this pin is what makes it one. W6 (T6-g) took
+/** Out of this sweep by owner ruling (2026-11-09), each with the wave that owes its placement proof. Nothing is owed any more: W7b
+ *  (T9) took the last key, ladder, out of it. */
+const EXCLUDED: Readonly<Record<string, string>> = {};
+/** How many keys the exclusion holds. A first key is a ruling, not an edit: this pin is what makes it one. W6 (T6-g) took
  *  double_elim out of it: a line fed by a bye line's loser is judged here from the engine's own bracket, like a knockout's. */
-const EXCLUDED_COUNT = 1;
+const EXCLUDED_COUNT = 0;
 
 /** W7a app PR A (T12): the two formats that seat PAIRS of persons. They are IN SCOPE of this file, but swept by their own
  *  describes below (RB7-A9, RB7-M9) - they are offered only to a sport with individual players that can score, so they are not
@@ -241,6 +242,11 @@ function engineBracket(kind: string, k: number, config: Record<string, unknown>)
 
 const BRACKET_KINDS = new Set(Object.keys(ENGINE_BRACKETS));
 const TABLE_KINDS = new Set(["league", "group", "swiss"]);
+
+/** RB7-D29: the challenges the sweep issues on a ladder of `n`, as rungs from the top: 2 challenges 1, 4 challenges 3, ... Every one is
+ *  legal by the rulebook: one rung up (D14's range is three), and no player sends or receives a second (D15). */
+const ladderChallenges = (n: number): Array<{ challenger: number; defender: number }> =>
+  Array.from({ length: Math.floor(n / 2) }, (_, i) => ({ challenger: 2 * i + 2, defender: 2 * i + 1 }));
 
 /** The field a stage is drawn at: the division's for a root stage, else the size of its take (the engine's expansion of
  *  the rules over the source's shape - its pool keys, from the source's own config). */
@@ -376,6 +382,8 @@ describe.skipIf(!HAS_DB)("every in-scope format template is generated as the eng
   const refusedGroups: Array<{ label: string; entrants: number; required: number }> = [];
   /** W4 T8: the first-loss plates the sweep met with no day-one lines (one per ko_plate combo that reached its stage loop). */
   let platesWithoutLines = 0;
+  /** RB7-D29: the ladders the sweep generated, with the rows each held straight after Generate, before any challenge. */
+  const laddersAtGenerate: Array<{ label: string; rows: number }> = [];
 
   async function runCombo(template: string, sport: SportPick, n: number, third: boolean): Promise<void> {
     const drafts = draftsFor(template, n, third);
@@ -441,6 +449,13 @@ describe.skipIf(!HAS_DB)("every in-scope format template is generated as the eng
       return;
     }
     for (const s of stages) await generateStageFixtures(auth, s.id);
+    // RB7-D29: a ladder's matches are its challenges, so they are issued here, between the Generate press and Auto-schedule.
+    for (const s of stages.filter((x) => x.kind === "ladder")) {
+      const [{ rows: drawn }] = await sql<{ rows: number }[]>`select count(*)::int as rows from fixtures where stage_id = ${s.id}`;
+      laddersAtGenerate.push({ label, rows: drawn });
+      const rungs = await sql<{ id: string }[]>`select id from entrants where division_id = ${divisionId} order by seed`; // RB7-D6
+      for (const c of ladderChallenges(n)) await issueChallenge(auth, s.id, { challenger_id: rungs[c.challenger - 1]!.id, opponent_id: rungs[c.defender - 1]!.id });
+    }
     for (const s of stages) await place(auth, s.id);
 
     const rows = await sql<Row[]>`
@@ -500,6 +515,11 @@ describe.skipIf(!HAS_DB)("every in-scope format template is generated as the eng
           if (mine.length !== expected) problems.push(`${label} / ${draft.name}: ${mine.length} rows, the engine draws ${expected} (pools ${sizes.join("+")})`);
           for (const r of mine) judge(draft.name, r, true, draft.kind);
         }
+      } else if (draft.kind === "ladder") {
+        // RB7-D29: the rows are the challenges issued above and nothing else, and every one is a match.
+        const expected = ladderChallenges(n).length;
+        if (mine.length !== expected) problems.push(`${label} / ${draft.name}: ${mine.length} rows for ${expected} challenges`);
+        for (const r of mine) judge(draft.name, r, true, "challenge");
       } else {
         throw new Error(`${label}: stage kind '${draft.kind}' is in no kind set this sweep reads - an in-scope template grew a kind`);
       }
@@ -531,6 +551,15 @@ describe.skipIf(!HAS_DB)("every in-scope format template is generated as the eng
       expect(n, `${s.kind} is drawn`).toBeGreaterThan(0);
     }
   }, 120_000);
+
+  it("RB7-D29 a ladder: no row at Generate, and every challenge's row is placed with a time AND a court like any match", () => {
+    const ladders = checked.filter((c) => c.template === "ladder");
+    expect(laddersAtGenerate.length, "every (sport, field) of a ladder was generated and read back").toBe(SPORTS.length * FIELDS.length);
+    expect(laddersAtGenerate.filter((l) => l.rows !== 0), "ladders that held a row before any challenge").toEqual([]);
+    // Fields 3, 5 and 8 take one, two and four challenges (rung 2 at 1, 4 at 3, 6 at 5, 8 at 7): seven rows a sport, all of them placed.
+    expect(ladders.map((c) => [c.rows, c.placed, c.off])).toEqual(SPORTS.flatMap(() => [[1, 1, 0], [2, 2, 0], [4, 4, 0]]));
+    expect(ladders.length, "anti-vacuity: ladder combos checked").toBe(SPORTS.length * FIELDS.length);
+  });
 
   it("the verdicts: every match placed with a time AND a court, every bye off the timetable, gates refused by name, owed lines exactly the named ones", () => {
     const by = (key: (c: Checked) => string) =>
@@ -1023,7 +1052,7 @@ describe("the sweep's line-fate oracle (no database)", () => {
       expect(t, `${key} is a STAGE_TEMPLATES entry`).toBeDefined();
     }
     expect(Object.keys(EXCLUDED), "the excluded keys").toHaveLength(EXCLUDED_COUNT);
-    expect(Object.keys(EXCLUDED), "only the ladder (W7b) is left out").toEqual(["ladder"]);
+    expect(Object.keys(EXCLUDED), "no template is left out").toEqual([]);
     for (const key of PAIR_FORMATS) expect(STAGE_TEMPLATES.some((t) => t.key === key), `${key} is a live template, swept by the pair describes`).toBe(true);
     // The catalogue's size, as a literal (17; P1 G3 added groups_super_ko, swept): a template added or removed is a scope decision this
     // sweep must take, not one it absorbs into IN_SCOPE unseen. W5 T14 added group_only (a group stage drawn and placed like
@@ -1031,7 +1060,9 @@ describe("the sweep's line-fate oracle (no database)", () => {
     expect(STAGE_TEMPLATES.map((t) => t.key), "the STAGE_TEMPLATES catalogue").toHaveLength(17);
     expect(IN_SCOPE, "group_only is swept").toContain("group_only");
     expect(IN_SCOPE, "groups_super_ko is swept").toContain("groups_super_ko");
-    expect(IN_SCOPE.length, "anti-vacuity: templates in scope").toBeGreaterThan(0);
+    expect(IN_SCOPE, "ladder is swept (W7b T9)").toContain("ladder");
+    // The whole catalogue but the two pair formats, which their own describes sweep: 17 - 2 (14 while the ladder was left out).
+    expect(IN_SCOPE, "templates in scope").toHaveLength(15);
     expect(SPORTS.length, "two or more sports (one per declared default entrant kind)").toBeGreaterThanOrEqual(2);
     expect(new Set(SPORTS.map((s) => s.kind)).size, "the sports differ in entrant model").toBe(SPORTS.length);
   });

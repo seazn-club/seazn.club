@@ -30,10 +30,10 @@ describe("batch 5 claims have teeth", () => {
     expect(checked, "anti-vacuity: batch 5 claims checked").toBeGreaterThanOrEqual(B5.length * 2);
   });
 
-  it("ladder: a ladder that did not swap on a win, or a refusal inside the reach, is caught", () => {
-    const noSwap = clone("ladder-challenge");
-    noSwap.table!.rows[0]![3] = noSwap.table!.rows[1]![3] = "Ana, Ben, Cy, Dev, Eli, Fay";
-    expect(failing("ladder-challenge", noSwap).length).toBeGreaterThan(0);
+  it("ladder: a ladder that did not move on a win, or a refusal inside the reach, is caught", () => {
+    const noClimb = clone("ladder-challenge");
+    noClimb.table!.rows[0]![3] = noClimb.table!.rows[1]![3] = "Ana, Ben, Cy, Dev, Eli, Fay";
+    expect(failing("ladder-challenge", noClimb).length).toBeGreaterThan(0);
     const reach = clone("ladder-challenge");
     reach.facts.reach = 4; // a reach of 4 would have allowed the refused 4-place challenge
     expect(failing("ladder-challenge", reach).length).toBeGreaterThan(0);

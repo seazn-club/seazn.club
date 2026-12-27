@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { deciderKeysFor, type AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
-import { CreateStage, PutStageRules, STAGE_DECIDER_MOVED, StageConfig } from "@/server/api-v1/schemas";
+import { CreateStage, LADDER_AWAY_NOT_SETTABLE, LADDER_ORDER_NOT_SETTABLE, PutStageRules, STAGE_DECIDER_MOVED, StageConfig } from "@/server/api-v1/schemas";
 
 /** Every key with a real reader. Derived from the reader/writer sweep, not
  *  typed from memory — if one is dropped from the schema it becomes
@@ -28,7 +28,12 @@ const KNOWN: Record<string, unknown> = {
   chess: true,
   pairing: "rank_adjacent",
   challengeRange: 3,
-  ladder_order: ["ent-1"],
+  // W7b (RB7-D15 to D18): a ladder's challenge limits (lib/ladder/settings.ts).
+  maxOpenSent: 1,
+  maxOpenReceived: 1,
+  replyDays: 3,
+  playDays: 14,
+  rematchCooldownDays: 7,
   qualified: ["ent-1"],
   h2h_scope: "overall",
   rngSeed: 42,
@@ -76,6 +81,13 @@ describe("StageConfig closes the key set", () => {
 
   it("accepts all of them together, as a real multi-kind config arrives", () => {
     expect(StageConfig.safeParse(KNOWN).success).toBe(true);
+  });
+
+  it("refuses a client's ladder order by name: the server writes it from the ladder's log", () => {
+    const r = CreateStage.safeParse({ ...stage({ challengeRange: 3, ladder_order: ["ent-1"] }), kind: "ladder" });
+    expect(r.error?.issues.map((i) => [i.path, i.message])).toEqual([[["config", "ladder_order"], LADDER_ORDER_NOT_SETTABLE]]);
+    const away = CreateStage.safeParse({ ...stage({ ladder_away: ["ent-1"] }), kind: "ladder" });
+    expect(away.error?.issues.map((i) => [i.path, i.message])).toEqual([[["config", "ladder_away"], LADDER_AWAY_NOT_SETTABLE]]);
   });
 
   it("still type-checks the values this file owns", () => {

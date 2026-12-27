@@ -78,6 +78,8 @@ export function fixtureRoundLabel(
   fixture: RoundRoleFixture,
   stageKind: string,
 ): string {
+  // A ladder's round_no counts its challenges, one match each: "Round 7" would name nothing a spectator knows (W7b T7).
+  if (stageKind === "ladder") return ui("schedule.challenge");
   return roundRoleLabel(
     ui,
     roundRoleFor(
@@ -175,6 +177,9 @@ export interface PublicRoundNamer {
   /** The fixture's round name, the text the Knockout rail shows for its round;
    *  null when the fixture's stage is unknown. */
   roundLabel(fixtureId: string): string | null;
+  /** What heads the group of matches the schedule's round view puts this one in: its round's name ("Round {n}" when its stage is unknown); a
+   *  ladder's matches share one group, "Challenges". */
+  roundHeading(fixture: { id: string; stage_id: string; round_no: number }): string;
   /** An unfilled side's text, its feeder looked up in `stageId`: the side's OWN
    *  stage, because a league's round 1 match 2 and a knockout's share a
    *  `{round, seq}`.
@@ -340,6 +345,8 @@ export function publicRoundNamer(a: {
 
   return {
     roundLabel: (fixtureId) => nameById.get(fixtureId) ?? null,
+    roundHeading: (f) =>
+      a.stageKind(f.stage_id) === "ladder" ? a.ui("schedule.challenges") : (nameById.get(f.id) ?? a.ui("schedule.round", { n: f.round_no })),
     slot: say,
     seat: (fixtureId, which, stored) => {
       const stageId = stageOf.get(fixtureId);

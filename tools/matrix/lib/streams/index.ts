@@ -5,8 +5,9 @@
 // W2b (finding 10, D3): a walkover goes in BEFORE core.start — the phase guard refuses one after it — and a
 // retirement or disqualification AFTER core.start and some play (the sport's `partial`). forfeitPosting is the one
 // composition the stream builder and every driver share, so the two cannot drift.
-import { forbidsLevelResult, isLevelOutcome, type MatchOutcome } from "@seazn/engine/core";
+import { isLevelOutcome, type MatchOutcome } from "@seazn/engine/core";
 import { foldStream } from "../fold.ts";
+import { needsWinner } from "../needs-winner.ts";
 import { drawsAllowed, sportModule } from "../sport-cfg.ts";
 import { boardgameGenerator } from "./boardgame.ts";
 import { carromGenerator } from "./carrom.ts";
@@ -147,8 +148,8 @@ export function settleableOutcome(outcome: MatchOutcome | null): boolean {
  *  game that opens a tie-break, a football match that plays on to extra time) is not a level result there. */
 function levelStream(req: StreamRequest, gen: SportStreamGenerator): StreamEvent[] {
   const label = outcomeLabel(req.outcome);
-  if (!forbidsLevelResult(req.stageKind)) {
-    throw new OutcomeUnreachable(req.sportKey, label, `'${req.stageKind}' is not a bracket kind: a level result there is a draw or a tie — request that`);
+  if (!needsWinner(req.stageKind)) {
+    throw new OutcomeUnreachable(req.sportKey, label, `'${req.stageKind}' needs no winner: a level result there is a draw or a tie — request that`);
   }
   const refusal = gen.levelRefusal?.(req.cfg) ?? null;
   if (refusal !== null) throw new OutcomeUnreachable(req.sportKey, label, refusal);
@@ -219,6 +220,11 @@ export function generateStream(req: StreamRequest): StreamEvent[] {
     if (!settleableOutcome(after)) {
       throw new OutcomeUnreachable(req.sportKey, label, `the stream folds to '${after?.kind}', not a level outcome: core.settle does not apply (X-ST-1)`);
     }
+    // Where a level result stands (a table, a ladder: RB7-D31), an abandon that recorded one is a result, and only one that decided
+    // nobody is the organiser's (X-AB-5). A cricket abandon is a no-result (CK-AB-2), so the product refuses a settle after it there.
+    if (after !== null && !needsWinner(req.stageKind)) {
+      throw new OutcomeUnreachable(req.sportKey, label, `the stream folds to '${after.kind}', which is a result on a '${req.stageKind}' stage: core.settle does not apply (RB7-D31)`);
+    }
     return [...base, { type: "core.settle", payload: { winner: idOf(req, o.then), method: o.method } }];
   }
   if (o.kind === "tiebreak") {
@@ -239,10 +245,20 @@ export function generateStream(req: StreamRequest): StreamEvent[] {
  *  before it requests `level`. Answered by the generator itself (one authority): a request it would refuse by
  *  name (OutcomeUnreachable, or GeneratorUnsupported for a shape it does not build) is not reachable. */
 export function levelReachable(sportKey: string, cfg: unknown, stageKind: StreamRequest["stageKind"]): boolean {
+  return buildable(sportKey, cfg, stageKind, { kind: "level" });
+}
+
+/** W7b: does an abandoned match of this sport wait for the organiser's settle in this stage kind, under this cfg - what the ladder loop asks
+ *  before it requests one. Answered by the generator, as `levelReachable` is. */
+export function abandonSettles(sportKey: string, cfg: unknown, stageKind: StreamRequest["stageKind"]): boolean {
+  return buildable(sportKey, cfg, stageKind, { kind: "settle", then: "home", method: "organiser", after: "abandon" });
+}
+
+function buildable(sportKey: string, cfg: unknown, stageKind: StreamRequest["stageKind"], outcome: RequestedOutcome): boolean {
   // An unregistered sport is a defect, not "no level result": generateStream's own refusal, not caught below.
-  if (STREAM_GENERATORS[sportKey] === undefined) throw new GeneratorUnsupported(sportKey, "level", "no generator registered");
+  if (STREAM_GENERATORS[sportKey] === undefined) throw new GeneratorUnsupported(sportKey, outcomeLabel(outcome), "no generator registered");
   try {
-    generateStream({ sportKey, cfg, stageKind, home: "level-home", away: "level-away", outcome: { kind: "level" } });
+    generateStream({ sportKey, cfg, stageKind, home: "level-home", away: "level-away", outcome });
     return true;
   } catch (e) {
     if (e instanceof OutcomeUnreachable || e instanceof GeneratorUnsupported) return false;

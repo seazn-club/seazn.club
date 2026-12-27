@@ -238,7 +238,7 @@ Each rule is stated once. The rulebook carries the rows (`RB7-…`) and the deri
 - **`formats.advanced`** still gates americano (mexicano included) and ladder. V471 freed only `stages.per_division.max` and `standings.carry_over` (`V471__all_stages_free.sql:12-15`).
   - The gate reads the kind (`format-gates.ts:56`) and is enforced at `stage-graph.ts:281`, `templates.ts:168` and `ad-hoc.ts:45`.
   - **Denied-state case:** an org without the entitlement is refused at the builder and the server, with guidance, for each of americano and ladder. It is observed as ⛔ (brief "Done when").
-- **Ladder player actions behind the gate (REC applied):** a ladder already running in an org that loses the entitlement keeps today's behaviour, so `issueChallenge` stays gated. Flagged as an open item in §11.
+- **Ladder actions and the gate (corrected 2026-12-25).** Only *creating* a ladder is gated. A ladder that already exists carries on in an org that loses the entitlement: `issueChallenge` and every other action on it are ungated (**OWNER 2026-12-08**, "nothing stops mid-event when a pass ends"). This replaces the call written here on 2026-12-03 (REC applied), which kept `issueChallenge` gated and left an open item in §11. That item is closed.
 
 ### 5.9 Ladder (OWNER 315–318; RB7-D1–D30)
 
@@ -519,22 +519,22 @@ Every model asserts it saw at least one item (R25).
 | D2 no door for round 2 | HOLDS | `generators.ts:136-164`, `summaries.ts:294,301`, `stage-rail.tsx:238`, `ad-hoc.ts:265-266` | W7a PR A |
 | Tie order: table by name, draw by id | HOLDS | `americano.ts:61`; engine `americano.ts:94` | W7a PR A (table), engine + PR B (draw) |
 | Stale engine comment | HOLDS | engine `americano.ts:32-33` vs `:58` | W7a engine |
-| FX-G6 ladder late joiner | FIXED #1264 | `ladder-late-entry.ts:39-80`; test `:126-136` | W7b PR 1 adds organiser placement (318) |
+| FX-G6 ladder late joiner | FIXED #1264 | `ladder-late-entry.ts:39-80`; test `:126-136` | Organiser placement (318) added by W7b PR 1 (2026-12-25) |
 | FX-G8 rotation misses pairs | HOLDS | sim 21/28, 33/66, 45/120 | W7a engine + PR B |
 | FX-G9 pivot never sits | HOLDS | sim 5 → 4,3,3,3,3 | W7a engine + PR B |
 | FX-G11 mexicano blocks on non-decided | PARTIAL (#1264 exempts expunged) | `generators.ts:144,155`; `americano.ts:59` | W7a PR A |
 | FX-G12 positional keys, late adds | HOLDS (read) | `generate-tx.ts:635`, `entrants.ts:455` | W7a PR B (redraw) |
-| ST-G19 no public ladder | HOLDS | `page.tsx:286` | W7b PR 1 |
-| ST-G30 no recompute for ladder | HOLDS | `scoring.ts:126,1294` | W7b PR 1 |
+| ST-G19 no public ladder | FIXED, W7b PR 1 (2026-12-25); held on 2026-12-03 | was `page.tsx:286`; now `components/public-site/ladder-view.tsx`, `server/public-site/ladder.ts` | W7b PR 1 |
+| ST-G30 no recompute for ladder | FIXED, W7b PR 1 (2026-12-25); held on 2026-12-03 | was `scoring.ts:126,1294`; now `refoldLadderTable` (`engine-db/competition/standings.ts`), called after every ladder result | W7b PR 1 |
 | C9 ladder challenge facts | Accurate; refusal order 404 → 422 → LOCKED → FOREIGN → WITHDRAWN → NOT_UPWARD → OUT_OF_RANGE | `ad-hoc.ts:109-183` | W7b PR 1/2 (caps, cooldown, Away, self-serve) |
-| Unlimited open/repeat challenges | NEW, HOLDS (read) | `ad-hoc.ts:36-215` | W7b PR 1 (317) |
+| Unlimited open/repeat challenges | FIXED, W7b PR 1 (2026-12-25); held on 2026-12-03 | was `ad-hoc.ts:36-215`; now `usecases/ladder/book.ts` | W7b PR 1 (317) |
 | `americano-night` cannot score | HOLDS | `americano-night.json:11` | W7a PR B (308) |
 | C9 10 L1 cells, server refusal | Builder ✅; server MISSING | `stage-graph.ts:241`, `generators.ts:112-114`, `templates.ts` | W7a PR A |
 | Template path lacks the chess refusal | NEW, latent | `templates.ts` | W7a PR A |
-| `formats.advanced` denied state | HOLDS (still paid) | `V471…sql:12-15`, `format-gates.ts:56` | W7a PR A (americano), W7b PR 1 (ladder) |
+| `formats.advanced` denied state | Still paid. Both denied states are now tested: `americano-denied-state.test.ts`; `ladder-denied-state-w7b-ladder.test.ts` (2026-12-25) | `V471…sql:12-15`, `format-gates.ts:56` | W7a PR A (americano), W7b PR 1 (ladder) |
 | Dead `PAYMENT_REQUIRED` branch | NEW | `americano-panel.tsx:72-73` | W7a PR A |
 | Mexicano points query ≠ leaderboard | NEW | `generators.ts:155` vs `americano.ts:59` | W7a PR A |
-| Placement sweep excludes 3 | PARTIAL (count 3, not 4) | `template-placement-sweep.test.ts:98-104` | W7a PR A (→1), W7b PR 1 (→0) |
+| Placement sweep excludes 3 | FIXED, W7b PR 1 (2026-12-25): `EXCLUDED_COUNT` is 0; partial on 2026-12-03 (count 3, not 4) | `template-placement-sweep.test.ts` | W7a PR A (→1), W7b PR 1 (→0) |
 | NEW-W1d-1 mexicano counts minted pairs | FIXED #1264 | `generators.ts:118` | — (backlog line stale; record in `_INDEX`) |
 | NEW-W1d-2 withdrawn americano re-seated | FIXED #1264 | `withdrawal.ts americanoPairsHolding` | — (same) |
 | Blog tripwire D1/D2 | HOLDS | `blog-held-posts.test.ts:47,61,69` | W7a PR A (D2), PR B (D1) |
@@ -603,7 +603,7 @@ The brief counts "20 unfit americano/mexicano cells": every sport but generic, �
 13. Ladder settings lock at the first challenge (§5.9).
 14. For a pair entrant either player acts; for a team entrant, a team role acts if one exists, else the organiser (§5.9).
 15. The template path refuses boardgame americano too, latent today (§5.8).
-16. A ladder in an org that loses `formats.advanced` keeps today's gated behaviour (§5.8; open item §11).
+16. ~~A ladder in an org that loses `formats.advanced` keeps today's gated behaviour (§5.8; open item §11).~~ Replaced by the owner's ruling of 2026-12-08: it carries on (§5.8).
 17. W7b may start once W7a PR B merges, and never before (§4).
 18. **Rotation exactness.** Exact whist tables for n ∈ {4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24}; a deterministic heuristic for the rest. The reference asserts legality and the bound, not the optimum, for redraws too (§5.2).
 19. **Field cap.** The field is capped at 32 players; more is refused at setup with guidance (§5.2).
@@ -636,7 +636,7 @@ Calls made after approval, during the W7a plan reviews (2026-12-03). They are no
   - timers: cron or the email-outbox worker, for 48h, 3 days and 14 days;
   - the notification channel: email outbox and/or realtime push nudges;
   - team ladder roles: is there a manager or captain role that can act for a team entrant?
-- **Entitlement:** what a player sees on a ladder whose org lost `formats.advanced`. Put this to the owner as a recommendation if the re-pin finds a live paid ladder.
+- **Entitlement:** what a player sees on a ladder whose org lost `formats.advanced`. *Closed 2026-12-08 by the owner's ruling: nothing changes for them (§5.8).*
 - **Engine release:** major or minor, and whether a rows-only release goes first (W5 deadlock shape).
 - **Census:** the prod census of americano, mexicano and ladder stages at the first re-pin.
 - **Absent mark:** the schema shape of the per-player "absent" mark on a fixture (§5.7).

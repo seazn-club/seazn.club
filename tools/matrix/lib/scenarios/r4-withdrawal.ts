@@ -38,7 +38,7 @@
 import type { CheckResult } from "../results.ts";
 import type { FixtureRow } from "../driver/types.ts";
 import { fieldSizeFor } from "../field-size.ts";
-import { DEPARTED_STATUSES, FORFEIT_MODEL_KINDS, PENDING_STATUSES, X_WD_2_KINDS, sameResult, snap, toObservedOutcome, winnerOf, type CompleteObs, type FixtureSnap, type ObservedFixture, type ObservedStage, type WithdrawalObs } from "../observed.ts";
+import { FORFEIT_MODEL_KINDS, PENDING_STATUSES, X_WD_2_KINDS, sameResult, snap, toObservedOutcome, winnerOf, type FixtureSnap, type ObservedFixture, type ObservedStage, type WithdrawalObs } from "../observed.ts";
 import { routeTo } from "../routing.ts";
 import { advanceSeededAsDeclared } from "./advance.ts";
 import { assertion, bracketDeciderExercised, builtAsPosted, foldParity, lineupsPut, loopBounded, resultsAsPosted, stageCompleted, withCanary, type Item } from "./assertions.ts";
@@ -65,7 +65,7 @@ const voidedBy = (b: FixtureSnap, a: ObservedFixture) => a.status === "abandoned
 
 /** W1-driving Task 7 (false premise 16), re-keyed by W2b (X-WD-2, X-WD-3): how a walkover treats a pending fixture,
  *  by family.
- *  - forfeit (table and bracket kinds, and — X-WD-2 — page playoff and ladder): forfeited to the OPPONENT. A seat whose
+ *  - forfeit (table and bracket kinds, and — X-WD-2 — page playoff): forfeited to the OPPONENT. A seat whose
  *    opponent was still TBD is never voided (X-WD-3): the cascade empties the withdrawn entrant's seat and stamps it
  *    dead (withdrawal.ts departSeat "tbd"), and counts that departure as one of its walkovers; the opponent who ARRIVES
  *    there is walked over, and one who never arrived leaves the fixture pending. Her seat still held is the cascade not
@@ -90,19 +90,22 @@ export const WALKOVER_MODEL: Readonly<Record<"forfeit" | "abandon", WalkoverMode
   },
   abandon: (b, a) => ({ item: { ok: a.status === "abandoned", note: `${b.id}: ${a.status} after an open-format walkover, expected abandoned` }, forfeited: false, voided: voidedBy(b, a) }),
 });
-/** The walkover model a stage kind's withdrawal takes (W2b: X-WD-2's open formats walk over as knockout does). */
+/** The walkover model a stage kind's withdrawal takes (W2b: X-WD-2's open format walks over as knockout does). */
 export const walkoverModelFor = (kind: string): keyof typeof WALKOVER_MODEL => (FORFEIT_MODEL_KINDS.includes(kind) || X_WD_2_KINDS.includes(kind) ? "forfeit" : "abandon");
 /** C-2 (loop F): the HELD status a bracket-path withdrawal walks over beside the pending ones (a level result waiting
  *  for the organiser's settle). */
 const HELD = "needs_decision";
+const LADDER = "ladder";
+/** A ladder challenge still owed a result when its player leaves (RB7-D26). */
+const OPEN_CHALLENGE: readonly string[] = [...PENDING_STATUSES, HELD];
 /** The bracket path of a withdrawal (withdrawal.ts WITHDRAWAL_WALKOVER_KINDS): the bracket kinds, and X-WD-2's page
- *  playoff and ladder. */
+ *  playoff. */
 const onBracketPath = (kind: string): boolean => BRACKET_KINDS.includes(kind as BracketKind) || X_WD_2_KINDS.includes(kind);
 /** Which POLICY rule a kind's withdrawal answers by. "table": the product's table branch (the forfeit family less the
  *  bracket kinds: withdrawTableEntrant names a policy for every entrant with fixtures in the stage, never "none").
  *  "pending": every other kind's policy is DERIVED from what the entrant had pending — the bracket path (owner rulings
- *  53 + 106, loop F: a withdrawal on any bracket kind, a ladder or a page_playoff with nothing pending answers "none";
- *  106 extends 53 to every bracket kind), and americano's open-format rule (T15-R6). */
+ *  53 + 106, loop F: a withdrawal on any bracket kind or a page_playoff with nothing pending answers "none";
+ *  106 extends 53 to every bracket kind), a ladder's (always "none", RB7-D26), and americano's open-format rule (T15-R6). */
 export const policyFamilyFor = (kind: string): "table" | "pending" => (FORFEIT_MODEL_KINDS.includes(kind) && !onBracketPath(kind) ? "table" : "pending");
 
 /** What each policy implies for the withdrawn entrant's fixtures
@@ -110,6 +113,8 @@ export const policyFamilyFor = (kind: string): "table" | "pending" => (FORFEIT_M
  *  - expunge: every fixture it touched is abandoned, except locked ones;
  *  - walkover: each PENDING fixture is judged by the stage kind's
  *    WALKOVER_MODEL; finished ones stand;
+ *  - none, on a ladder: each open challenge is cancelled with no result
+ *    (W7b, RB7-D24 and D26); decided ones stand;
  *  and the reported walkover count equals the forfeits observed, and the
  *  reported voided count equals the fixtures the cascade itself abandoned.
  *  `kind`: the stage kind the fixtures belong to. */
@@ -126,6 +131,8 @@ export function cascadeItems(policy: WithdrawalObs["policy"], w: string, before:
       if (j.forfeited) forfeitedByCascade++;
       if (j.voided) voidedByCascade++;
       items.push(j.item);
+    } else if (policy === "none" && kind === LADDER && OPEN_CHALLENGE.includes(b.status)) {
+      items.push({ ok: a.status === "cancelled" && a.outcome === null, note: `${b.id}: ${a.status}/${winnerOf(a.outcome)} after ${w} left the ladder, expected cancelled with no result` });
     } else if (policy === "expunge" && !LOCKED.has(b.status)) {
       if (voidedBy(b, a)) voidedByCascade++;
       items.push({ ok: a.status === "abandoned", note: `${b.id}: ${a.status} after expunge` });
@@ -148,7 +155,7 @@ export function skippedItem(policy: WithdrawalObs["policy"], before: readonly Fi
 
 /** R4's family: the ladder's timing and policy (D14) differ from every other kind's. */
 type R4Family = "default" | "ladder";
-const familyOf = (kind: string): R4Family => (kind === "ladder" ? "ladder" : "default");
+const familyOf = (kind: string): R4Family => (kind === LADDER ? "ladder" : "default");
 
 /** D14 (ruling 51): WHEN seed 3 withdraws, per family — after round 1, or on
  *  a ladder after the first challenge that seats seed 3 (a challenge batch is
@@ -161,9 +168,11 @@ export const R4_TRIGGER: Readonly<Record<R4Family, (round: number, batch: readon
 /** Owner rulings 53 + 106 (loop F): the policy a bracket-path withdrawal owes — "walkover" only when the entrant had something
  *  pending, else "none". Pending is PENDING_STATUSES and a HELD line (C-2: a needs_decision line walks over too); an
  *  abandoned line walks over only while its abandon is active, which a snapshot does not show, so it abstains by name.
- *  A kind off the bracket path is refused: a table kind answers by its own branch, americano by
+ *  A ladder owes "none" whatever was open: its challenges are cancelled, never walked over (RB7-D26).
+ *  Any other kind off the bracket path is refused: a table kind answers by its own branch, americano by
  *  americanoPolicyExpectation. */
 export function expectedPolicy(before: readonly FixtureSnap[], kind: string): AmericanoPolicyExpectation {
+  if (kind === LADDER) return { want: "none", pending: before.filter((f) => OPEN_CHALLENGE.includes(f.status)).length };
   if (!onBracketPath(kind)) throw new Error(`expectedPolicy: ${kind} takes no bracket-path withdrawal`);
   const abandoned = before.find((f) => f.status === "abandoned");
   if (abandoned !== undefined) return { abstain: `cannot derive the policy: ${abandoned.id} is abandoned, and whether its abandon is still active is not observed` };
@@ -171,9 +180,6 @@ export function expectedPolicy(before: readonly FixtureSnap[], kind: string): Am
   return { want: pending > 0 ? "walkover" : "none", pending };
 }
 
-/** Ruling 53: a withdrawn player's ladder finalRanks rung is a rulebook
- *  question, recorded as a note and never asserted either way. */
-const LADDER_RANKS_ROUTE = routeTo("W7", "a withdrawn player keeps a ladder finalRanks rung (the raw ladder_order) — ruling 53");
 /** Ruling 51: the americano withdrawal's predicted product red. */
 export const KEPT_PLAYING_ROUTE = routeTo("W7", "r4-withdrawn-player-kept-playing: an americano withdrawal touches only the entrant's own fixtures, and the pair entrants holding the person play on (ruling 51, D14)");
 
@@ -282,47 +288,31 @@ export function americanoPolicyExpectation(w: Pick<WithdrawalObs, "entrantId" | 
 export interface NotChallengedLaterInput {
   readonly kind: string;
   readonly seed3: string;
-  /** Seed 3's index in the RAW ladder_order when its withdrawal answered (-1: absent). */
-  readonly heldAt: number;
-  /** The RAW ladder_order at the end of the run. */
-  readonly raw: readonly string[];
-  /** The entrants the product holds as departed (DEPARTED_STATUSES). */
-  readonly departed: ReadonlySet<string>;
+  /** The stored ladder_order at the end of the run. */
+  readonly order: readonly string[];
   /** The challenge fixtures playLadder issued AFTER the withdrawal step, as
    *  observed — or the bare id of one the division no longer lists. */
   readonly later: readonly (ObservedFixture | string)[];
 }
 
 /** Ruling 53 (D14): the ladder's twin of r4-not-paired-later. Items: seed 3
- *  is off the LIVE ladder (raw minus departed, the product's read-time
- *  filter); seed 3 still holds its rung in the RAW order (usecases/stages/ never
- *  prunes it); and no later challenge seats seed 3 (one item each — the
- *  product would refuse one LADDER_ENTRANT_WITHDRAWN). Ladder only; no later
+ *  is off the stored ladder, everybody below it moved up (W7b, RB7-D24; until
+ *  then it kept its rung there); and no later challenge seats seed 3 (one item
+ *  each — the product would refuse one LADDER_ENTRANT_WITHDRAWN). Ladder only; no later
  *  challenge is an abstain with its reason, never a pass (TEST-STRATEGY rule 2). */
 export function notChallengedLater(i: NotChallengedLaterInput): CheckResult {
   const id = "r4-not-challenged-later";
   if (i.kind !== "ladder") return assertion(id, [], "ladder only: challenges exist on ladder stages alone");
   if (i.later.length === 0) return assertion(id, [], "no challenge followed the withdrawal");
-  const live = i.raw.filter((e) => !i.departed.has(e));
   return assertion(id, [
-    { ok: !live.includes(i.seed3), note: `withdrawn ${i.seed3} is still on the live ladder` },
-    { ok: i.heldAt >= 0 && i.raw.indexOf(i.seed3) === i.heldAt, note: `withdrawn ${i.seed3} at raw rung ${i.raw.indexOf(i.seed3)}, held rung ${i.heldAt} at withdrawal` },
+    { ok: i.order.length > 0 && !i.order.includes(i.seed3), note: `withdrawn ${i.seed3} is still on the ladder (${i.order.join(",")})` },
     ...i.later.map((f) => (typeof f === "string"
       ? { ok: false, note: `${f}: a later challenge the division no longer lists` }
       : { ok: f.home !== i.seed3 && f.away !== i.seed3, note: `${f.id}: a later challenge seats withdrawn ${i.seed3}` })),
   ]);
 }
 
-/** What the observed /complete says of a withdrawn player's finalRanks rung (review m-4): the rung it holds, that it holds
- *  none, or that no finalRanks exists — each with the raw rung it held when its withdrawal answered. */
-function ladderRanksNote(complete: CompleteObs | null, entrantId: string, heldAt: number): string {
-  const ranks = complete?.finalRanks ?? null;
-  if (ranks === null) return `ladder finalRanks: ${complete?.completed === true ? "stage completed with no finalRanks" : "stage not complete"}, no rung observed for withdrawn ${entrantId} (raw held ${heldAt})`;
-  const rung = ranks.indexOf(entrantId);
-  return rung < 0 ? `ladder finalRanks hold no rung for withdrawn ${entrantId} (raw held ${heldAt})` : `ladder finalRanks rung ${rung} for withdrawn ${entrantId} (raw held ${heldAt})`;
-}
-
-/** The stage's RAW ladder_order as the product lists it ([] before any challenge). */
+/** The stage's stored ladder_order as the product lists it ([] before any challenge). */
 async function ladderOrderOf(ctx: Parameters<Scenario["run"]>[0], divisionId: string, stageId: string): Promise<string[]> {
   const listed = (await ctx.driver.listStages(divisionId)).find((s) => s.id === stageId)?.config.ladder_order;
   return Array.isArray(listed) ? listed.filter((x): x is string => typeof x === "string") : [];
@@ -338,7 +328,6 @@ export const r4Withdrawal: Scenario = {
     const seed3 = setup.idOfSeed(3);
     const family = familyOf(setup.stage.kind);
     let withdrawal: WithdrawalObs | null = null;
-    let heldAt = -1;
     /** T15-R6: the stage's rows immediately before the withdrawal call. */
     let atWithdrawal: RowAtWithdrawal[] = [];
     // D12: the withdrawal hook runs on stage 1 only (playDivision).
@@ -371,7 +360,6 @@ export const r4Withdrawal: Scenario = {
         rec.withdrawn.add(seed3);
         if (out.policy === "expunge") rec.facts.add("expunged");
         withdrawal = { entrantId: seed3, afterRound: round, policy: out.policy, walkovers: out.walkovers, voided: out.voided, skippedCancelled: out.skipped_cancelled, before, ...(heldBefore.length > 0 ? { heldBefore } : {}) };
-        if (family === "ladder") heldAt = (await ladderOrderOf(ctx, setup.division.id, setup.stage.id)).indexOf(seed3);
       },
     });
     const observed = await snapshot(ctx, rec, setup, plays, { configEdit: null, withdrawal });
@@ -389,9 +377,6 @@ export const r4Withdrawal: Scenario = {
       };
     }
     const kind = setup.stage.kind;
-    // Ruling 53 / review m-4: the W7 note is written AFTER the snapshot, from the finalRanks the product actually minted —
-    // what was seen, never a finalRanks fact claimed at withdrawal time. Recorded, never asserted.
-    if (family === "ladder") rec.notes.push(`${ladderRanksNote(observed.stages[0].complete, w.entrantId, heldAt)} — ${LADDER_RANKS_ROUTE.wave} rulebook question`);
     // Ruling 51 (D14): an americano stage, either mode — the note only when its second leg is seen.
     if (kind === "americano") {
       const note = keptPlayingNote(w, setup.persons.get(w.entrantId) ?? [], observed.stages[0]);
@@ -420,7 +405,7 @@ export const r4Withdrawal: Scenario = {
           [{ ok: w.policy === derived.want, note: kind === "americano"
             // W1d item 24: the persons' COUNT, never their ids (a team's roster is its persons, every one of them).
             ? `policy ${w.policy}, expected ${derived.want} (${derived.pending} pending game(s) of the withdrawn entrant (${personsLabel((setup.persons.get(w.entrantId) ?? []).length)}) at withdrawal, through any entrant; withdrawal.ts open-format rule)`
-            : `policy ${w.policy}, expected ${derived.want} (${derived.pending} pending at withdrawal; the bracket branch's rule, rulings 53 + 106)` }],
+            : `policy ${w.policy}, expected ${derived.want} (${derived.pending} pending at withdrawal; ${kind === LADDER ? "a ladder walks nothing over, RB7-D26" : "the bracket branch's rule, rulings 53 + 106"})` }],
           [{ ok: w.policy === (derived.want === "none" ? "walkover" : "none"), note: `policy ${w.policy}, expected ${derived.want === "none" ? "walkover" : "none"}` }],
           ctx.spec.canary,
         );
@@ -433,12 +418,11 @@ export const r4Withdrawal: Scenario = {
       : { policy: w.policy, opposite: opposite as WithdrawalObs["policy"], before: w.before };
     const challenged = family === "ladder"
       ? notChallengedLater({
-        kind, seed3: w.entrantId, heldAt,
-        raw: await ladderOrderOf(ctx, setup.division.id, setup.stage.id),
-        departed: new Set((await ctx.driver.listEntrants(setup.division.id)).filter((e) => DEPARTED_STATUSES.includes(e.status)).map((e) => e.id)),
+        kind, seed3: w.entrantId,
+        order: await ladderOrderOf(ctx, setup.division.id, setup.stage.id),
         later: rec.ladderSteps.filter((s) => s.step > w.afterRound).map((s) => observed.stages[0].fixtures.find((f) => f.id === s.fixtureId) ?? s.fixtureId),
       })
-      : notChallengedLater({ kind, seed3: w.entrantId, heldAt, raw: [], departed: new Set(), later: [] });
+      : notChallengedLater({ kind, seed3: w.entrantId, order: [], later: [] });
     return {
       observed,
       events: rec.events,

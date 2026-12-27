@@ -124,6 +124,7 @@ describe.skipIf(!HAS_DB)("X-SR-6 P7 a new stage stores its sport's preset", () =
   it("X-SR-6 P7 a new stage stores its sport's preset: every sport x every variant x every kind (counted; a table kind stores none; a kind the sport refuses is refused, counted apart)", async () => {
     let checked = 0;
     let withPreset = 0;
+    let laddersLeftBare = 0;
     let tableKinds = 0;
     let refusedTables = 0;
     const observed = observedRefusals();
@@ -154,7 +155,9 @@ describe.skipIf(!HAS_DB)("X-SR-6 P7 a new stage stores its sport's preset", () =
           }
           // One stage at a time (the stages-per-division cap), each removed once read: every kind meets a clean division.
           const [st] = await createStagesWithLegacy(auth, divisionId, { seq: 1, kind, name: kind, config: configFor(kind), progression: null });
-          const expected = stageDefaultsFor(m, kind, variant);
+          // RB7-D31: a level match on a ladder is a draw, so a new ladder starts with no decider, whatever the engine presets for it.
+          const expected = kind === "ladder" ? {} : stageDefaultsFor(m, kind, variant);
+          if (kind === "ladder" && Object.keys(stageDefaultsFor(m, "ladder", variant)).length > 0) laddersLeftBare++;
           const cfg = await stageConfig(st!.id);
           // Extra games are an ONLINE knockout's (owner, 2026-12-22): every division here is played over the board, chess among them.
           expect(Object.hasOwn(cfg, "extraGames"), `${m.key}/${variant}/${kind}: no extra games over the board`).toBe(false);
@@ -201,11 +204,13 @@ describe.skipIf(!HAS_DB)("X-SR-6 P7 a new stage stores its sport's preset", () =
     expect(tableKinds + refusedTables, "every table kind was asked").toBe(variants * DRAW_KINDS.size);
     // Anti-vacuity, from the engine: the (sport, variant, kind) triples it presets, and the sports that declare a preset.
     const engineTriples = (builtinModules as readonly AnySportModule[]).reduce(
-      (n, m) => n + Object.keys(m.variants).reduce((k, v) => k + StageKind.options.filter((kind) => Object.keys(stageDefaultsFor(m, kind, v)).length > 0).length, 0),
+      (n, m) => n + Object.keys(m.variants).reduce((k, v) => k + StageKind.options.filter((kind) => kind !== "ladder" && Object.keys(stageDefaultsFor(m, kind, v)).length > 0).length, 0),
       0,
     );
     expect(engineTriples, "the engine presets some bracket stage").toBeGreaterThan(0);
     expect(withPreset, `${withPreset} stages stored a preset`).toBe(engineTriples);
+    // Football's 6 variants, cricket's 3 limited-overs, ice hockey's 2 and hockey's 3: the engine presets a decider for a ladder there.
+    expect(laddersLeftBare, "RB7-D31: ladders that stored no decider where the engine presets one").toBe(14);
     expect([...presetSports].sort(), "the sports that declare a preset").toEqual(
       builtinModules.filter((m) => m.stageDefaults !== undefined).map((m) => m.key).sort(),
     );

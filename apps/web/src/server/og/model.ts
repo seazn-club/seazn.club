@@ -49,9 +49,10 @@ export interface StandingsCardRow {
   /** As the public table prints it (`rankText`): the place, or "–" on a level table (X-TB-6). */
   rank: string;
   name: string;
-  played: number;
+  /** Null, as `points` is, on a ladder: its rows are places alone (W7b T7). */
+  played: number | null;
   /** As the public table prints it (`pointsText` under the stage's unit): chess's half-points read "1½" (RB2B-17). */
-  points: string;
+  points: string | null;
   /** The row drawn as first: the top row of a table that has one — never on a level table (anti-goal 3). */
   leader: boolean;
 }
@@ -119,6 +120,8 @@ interface StandingsInput {
   names: Record<string, string>;
   /** W2d T17: the stage's loaded rules (`PublicStage.table_rules`) — how its points print. Null: none (whole points). */
   rules: TableRulesLike | null;
+  /** That stage's kind. */
+  stageKind?: string;
   /** ST-G26 / W4: what the division's deciding bracket crowned (`divisionTitle`); null = nothing to name. A vacant
    *  title names nobody, so it falls through to the table (or its fallback line) exactly like no title. */
   title?: DivisionTitle | null;
@@ -167,7 +170,7 @@ export function standingsCardModel(input: StandingsInput): StandingsCardModel {
     };
   }
   // W2d T17 (RB2B-17, X-TB-6): the public table's own helpers — its unit, its level test, its rank text.
-  const unit = tableLayoutFor(input.rules).unit;
+  const { unit, placesOnly } = tableLayoutFor(input.rules, input.stageKind);
   const level = isLevelTable(input.rows);
   const rows = input.rows
     .slice()
@@ -177,8 +180,8 @@ export function standingsCardModel(input: StandingsInput): StandingsCardModel {
       // A row the ranking pass left without a place keeps the card's "–" (as before W2d).
       rank: r.rank === null ? LEVEL_RANK : rankText({ rank: r.rank }, level),
       name: input.names[r.entrantId] ?? "—",
-      played: r.played,
-      points: pointsText(r.points, unit),
+      played: placesOnly ? null : r.played,
+      points: placesOnly ? null : pointsText(r.points, unit),
       leader: !level && i === 0,
     }));
   return {

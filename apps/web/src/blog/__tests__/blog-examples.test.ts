@@ -299,7 +299,7 @@ describe("the pilot's result reads like copy: no key, no identifier, no develope
   it("stringLeaves reaches a diagram's strings, a nested array and a fact (a leak hidden there is found)", () => {
     const g: ExampleResult = {
       facts: { a: "fact_leak" },
-      diagram: { kind: "ladder", title: "A title", rungs: ["Ana", "rung_leak"], challenger: "Ben", target: "Cy", swapped: true },
+      diagram: { kind: "ladder", title: "A title", rungs: ["Ana", "rung_leak"], challenger: "Ben", target: "Cy", climbed: true },
       text: ["plain"],
     };
     const leaves = stringLeaves(g);

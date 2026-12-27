@@ -569,7 +569,7 @@ export async function publicSchedule(
              v.is_final, v.third_place, v.joint_winners_at, v.live_stale
       from public_fixtures_v v
       left join stages st on st.id = v.stage_id
-      where v.division_id = ${division.id}
+      where v.division_id = ${division.id} and (v.status <> 'cancelled' or st.kind is distinct from 'ladder')
       order by v.round_no, v.seq_in_round, st.seq, v.id`;
     // P9 cutover (finding #2): venue/court_label are frozen since the
     // venues/courts entities cutover — every consumer of this endpoint saw

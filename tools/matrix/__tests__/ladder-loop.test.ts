@@ -1,7 +1,8 @@
 // W1-driving Task 7 (D8, D14; rulings 51, 52, 53): a ladder is driven through
 // challenges, never through generate. Expected values come from the RULE
-// (an adjacent upward challenge that the challenger wins swaps the two;
-// anything else moves nobody — usecases/scoring.ts:774-786), from the
+// (an adjacent upward challenge that the challenger wins, on court or by a
+// walkover, makes the two change places: RB7-D1; anything else moves nobody:
+// RB7-D2, D31), from the
 // product's text (product-text.ts) or from the engine's declarations
 // (supportsDraws via drawsAllowed) — never from ladder-loop.ts itself.
 //
@@ -13,7 +14,6 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SETTLE_METHODS, StageKind } from "@seazn/engine/core";
-import { TIEBREAK_RUNGS } from "@seazn/engine/sports/boardgame";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { SPORT_KEYS } from "../lib/catalogue.ts";
@@ -236,9 +236,10 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
     });
   });
 
-  it("a second sport, the registry swept: every sport plays the same sweep to the same rule order; a ladder is a bracket kind (X-DR-1) so NO sport posts a draw, and the hard path (a settle, a chess tie-break) is posted on the first climb and the first non-climbing step", async () => {
+  it("a second sport, the registry swept: every sport plays the same sweep to the same rule order; the loop posts NO draw, and the organiser's settle of an abandoned match is posted on the first climb and the first non-climbing step - but not in cricket, whose abandoned match is a no-result that stands", async () => {
     let judged = 0;
     let deciders = 0;
+    const withoutSettle: string[] = [];
     for (const sport of SPORT_KEYS) {
       const driver = new FakeLadderDriver();
       const { out, state, checks } = await runOn(driver, "LIFECYCLE", { row: "ladder", sport });
@@ -246,13 +247,21 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
       expect(failing, sport).toEqual([]);
       expect(state, sport).toBe("works");
       expect(driver.ladderOrder(), sport).toEqual(swapRule(driver.entrantsBySeed()));
-      // X-DR-1, from the engine's own declaration (supportsDraws, called directly): a ladder declares no draw, in any sport.
+      // X-DR-1, from the engine's own declaration (supportsDraws, called directly): the engine still declares no draw on a ladder, in any
+      // sport. The product asks it as a league does (RB7-D31, apps/web lib/level-result-rule.ts).
       const cfg = resolveSportCfg(sport, variantFor(sport));
       expect(sportModule(sport).supportsDraws(cfg, "ladder"), `${sport}: supportsDraws on a ladder`).toBe(false);
       expect(drawsAllowed(sport, cfg, "ladder"), `${sport}: drawsAllowed on a ladder`).toBe(false);
       const loss = firstNonClimb(driver.entrants.length);
       expect(loss, sport).not.toBeNull();
-      const hardSteps = [1, loss!];
+      // CK-AB-2: a cricket match abandoned is a no-result. A level result stands on a ladder (RB7-D31), so nobody settles it.
+      const hardSteps = sport === "cricket" ? [] : [1, loss!];
+      const exercised = checks.find((c) => c.id === "life-bracket-decider-exercised");
+      expect(exercised?.verdict, `${sport}: the decider check`).toBe(sport === "cricket" ? "abstain" : "pass");
+      if (exercised?.verdict === "abstain") {
+        expect(exercised.reason, sport).toMatch(/not owed: .*abandoned cricket match/);
+        withoutSettle.push(sport);
+      }
       const byStep = new Map(driver.issuedChallenges().map((c) => [c.step, driver.fixtures.find((f) => f.id === c.fixtureId)!.outcome as { kind: string; method?: string } | null]));
       expect(driver.decidedChallenges().filter((c) => c.kind === "draw"), sport).toEqual([]);
       expect(byStep.size, sport).toBe(driver.entrants.length - 1);
@@ -260,10 +269,10 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
         expect(o?.kind, `${sport} step ${step}`).toBe("win"); // every step ends in a WIN: never a draw, never undecided
         const method = o?.method ?? "";
         if (hardSteps.includes(step)) {
-          // The hard path leaves its method on the outcome: a settle's (SETTLE_METHODS) or a chess tie-break's rung (TIEBREAK_RUNGS).
-          const prefix = sport === "boardgame" ? "tiebreak_" : "settled_";
+          // The settle leaves its method on the outcome, in every sport: chess too owes no tie-break on a ladder.
+          const prefix = "settled_";
           const rest = method.slice(prefix.length);
-          expect(method.startsWith(prefix) && (sport === "boardgame" ? TIEBREAK_RUNGS : SETTLE_METHODS).includes(rest as never), `${sport} step ${step}: method ${method}`).toBe(true);
+          expect(method.startsWith(prefix) && SETTLE_METHODS.includes(rest as never), `${sport} step ${step}: method ${method}`).toBe(true);
           deciders++;
         } else {
           expect(method.startsWith("settled_") || method.startsWith("tiebreak_"), `${sport} step ${step}: a plain step is a plain win`).toBe(false);
@@ -275,17 +284,23 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
     process.stdout.write(`ladder registry sweep: ${judged} sports judged, ${deciders} deciders\n`);
     expect(judged).toBe(SPORT_KEYS.length);
     expect(judged).toBeGreaterThan(0);
-    expect(deciders).toBe(judged * 2); // anti-vacuity: the two hard steps ran in every sport
+    expect(withoutSettle).toEqual(["cricket"]);
+    expect(deciders).toBe((judged - withoutSettle.length) * 2); // anti-vacuity: the two hard steps ran in every other sport
     // The positive pair, so the declaration is not a constant false: a table stage still declares draws for a sport.
     expect(SPORT_KEYS.some((sport) => drawsAllowed(sport, resolveSportCfg(sport, variantFor(sport)), "league"))).toBe(true);
   });
 });
 
 describe("FakeLadderDriver mirrors issueChallenge (stages.ts:5503-5657)", () => {
-  it("its four refusal codes are the product's own, and the default reach is the product's", () => {
+  it("its refusal codes are the product's own, and the default limits are the product's", () => {
     const t = ladderText();
-    expect(t.codes).toEqual(["LADDER_ENTRANT_FOREIGN", "LADDER_ENTRANT_WITHDRAWN", "LADDER_CHALLENGE_NOT_UPWARD", "LADDER_CHALLENGE_OUT_OF_RANGE"]);
-    expect(t.defaultRange).toBeGreaterThan(0);
+    expect(t.codes).toEqual([
+      "LADDER_FINISHED", "LADDER_ENTRANT_WITHDRAWN", "LADDER_ENTRANT_FOREIGN", "LADDER_CHALLENGE_NOT_UPWARD", "LADDER_CHALLENGE_OUT_OF_RANGE",
+      "LADDER_CHALLENGER_AWAY", "LADDER_OPPONENT_AWAY",
+      "LADDER_CHALLENGE_ALREADY_OPEN", "LADDER_CHALLENGE_SENT_LIMIT", "LADDER_CHALLENGE_RECEIVED_LIMIT", "LADDER_REMATCH_COOLDOWN",
+    ]);
+    // Rulebook W7 RB7-D14 to D18.
+    expect(t.defaults).toEqual({ challengeRange: 3, maxOpenSent: 1, maxOpenReceived: 1, replyDays: 3, playDays: 14, rematchCooldownDays: 7 });
     expect(t.fieldStatuses.length).toBeGreaterThan(0);
     expect([...DEPARTED_STATUSES].sort()).toEqual(departedStatusesText().sort());
     expect(DEPARTED_STATUSES).toContain("withdrawn");
@@ -304,40 +319,61 @@ describe("FakeLadderDriver mirrors issueChallenge (stages.ts:5503-5657)", () => 
     expect(await code(d.challenge(setup.stage.id, s4!, s3!))).toBe("issued");
     expect(d.ladderOrder()).toEqual([s1, s2, s3, s4]); // written by seed on the first issued challenge
     await d.withdraw(s3!);
-    // Departed beats not-upward (both apply: s3 is below s1 raw, and departed).
     expect(await code(d.challenge(setup.stage.id, s1!, s3!))).toBe("LADDER_ENTRANT_WITHDRAWN");
     // Reach counts LIVE rungs (F7): with s3 gone, s4 → s2 is one place.
     expect(await code(d.challenge(setup.stage.id, s4!, s2!))).toBe("issued");
-    expect(d.ladderOrder()).toEqual([s1, s2, s3, s4]); // raw, never pruned
-    expect(d.fixtures.map((f) => [f.home_entrant_id, f.away_entrant_id, f.round_no, f.status])).toEqual([[s4, s3, 1, "forfeited"], [s4, s2, 2, "scheduled"]]); // W2b X-WD-2: walked over, never voided
+    expect(d.ladderOrder()).toEqual([s1, s2, s4]); // RB7-D24: off the ladder, everybody below moves up
+    expect(d.fixtures.map((f) => [f.home_entrant_id, f.away_entrant_id, f.round_no, f.status])).toEqual([[s4, s3, 1, "cancelled"], [s4, s2, 2, "scheduled"]]); // RB7-D26: no walkover
     expect(d.refusedChallenges().map((r) => r.code)).toEqual(["LADDER_ENTRANT_FOREIGN", "LADDER_CHALLENGE_NOT_UPWARD", "LADDER_CHALLENGE_OUT_OF_RANGE", "LADDER_ENTRANT_WITHDRAWN"]);
   });
 });
 
-describe("FakeLadderDriver's swap (usecases/scoring.ts:774-786)", () => {
-  it("only a decided WIN by the lower player swaps: an award to the challenger (a walkover) and a settled loss move nobody — each the differing case against a swap", async () => {
+describe("FakeLadderDriver's limits (usecases/ladder/challenges.ts, W7b RB7-D15 and D18)", () => {
+  it("one open sent, one open received, one between a pair, and no rematch until the cooldown is over", async () => {
     const d = new FakeLadderDriver();
+    const ctx = ctxFor(d, "LIFECYCLE");
+    const rec = new Recorder();
+    const setup = await setUpDivision(ctx, rec, 5);
+    const [, s2, s3, s4, s5] = [1, 2, 3, 4, 5].map((n) => setup.idOfSeed(n));
+    const code = (challenger: string, opponent: string) => d.challenge(setup.stage.id, challenger, opponent).then(() => "issued", (e: { code?: string }) => e.code);
+    expect(await code(s4!, s3!)).toBe("issued");
+    expect(await code(s4!, s3!)).toBe("LADDER_CHALLENGE_ALREADY_OPEN");
+    expect(await code(s4!, s2!)).toBe("LADDER_CHALLENGE_SENT_LIMIT");
+    expect(await code(s5!, s3!)).toBe("LADDER_CHALLENGE_RECEIVED_LIMIT");
+    const match = (await ctx.driver.listFixtures(setup.division.id))[0]!;
+    await decideFixture(ctx, rec, setup, match, { kind: "win", winner: "away" });
+    expect(await code(s4!, s3!)).toBe("LADDER_REMATCH_COOLDOWN");
+    expect(await code(s5!, s3!)).toBe("issued");
+    const last = (await ctx.driver.listFixtures(setup.division.id))[1]!;
+    await decideFixture(ctx, rec, setup, last, { kind: "win", winner: "away" });
+    expect((await d.completeStage()).completed).toBe(true);
+    expect(await code(s4!, s2!)).toBe("LADDER_FINISHED");
+  });
+});
+
+describe("FakeLadderDriver's move (the fake's own; the product's ladder is replayed by lib/ladder/replay.ts)", () => {
+  it("the challenger who wins takes the opponent's rung, on court or by a walkover (RB7-D1); one who loses moves nobody (RB7-D2)", async () => {
+    const d = new FakeLadderDriver({ rematchCooldownDays: 0 }); // the same players meet again
     const ctx = ctxFor(d, "LIFECYCLE");
     const rec = new Recorder();
     const setup = await setUpDivision(ctx, rec, 3);
     const [s1, s2, s3] = [1, 2, 3].map((n) => setup.idOfSeed(n));
-    const issue = async () => {
-      const { fixture_id } = await d.challenge(setup.stage.id, s3!, s2!);
+    const issue = async (challenger: string, opponent: string) => {
+      const { fixture_id } = await d.challenge(setup.stage.id, challenger, opponent);
       return (await ctx.driver.listFixtures(setup.division.id)).find((f) => f.id === fixture_id)!;
     };
     // Award to the challenger: s2 (home is the challenger, s3) does not turn up.
-    const walkover = await issue();
+    const walkover = await issue(s3!, s2!);
     await decideFixture(ctx, rec, setup, walkover, { kind: "forfeit", by: "away", reason: "walkover", at: "before_start" });
     expect([d.decidedChallenges().at(-1)!.kind, d.decidedChallenges().at(-1)!.winner]).toEqual(["award", s3]);
-    expect(d.ladderOrder()).toEqual([s1, s2, s3]);
-    // A settled loss for the challenger (a ladder is a bracket kind, X-DR-1: no draw exists here; the hard path is a settle).
-    expect(drawsAllowed("generic", ctx.cfg, "ladder")).toBe(false);
-    await decideFixture(ctx, rec, setup, await issue(), { kind: "settle", then: "away", method: "lot", after: "abandon" });
-    const settledLoss = d.decidedChallenges().at(-1)!;
-    expect([settledLoss.kind, settledLoss.winner, d.ladderOrder()]).toEqual(["win", s2, [s1, s2, s3]]);
-    // The positive pair: the challenger's WIN swaps.
-    await decideFixture(ctx, rec, setup, await issue(), { kind: "win", winner: "home" });
     expect(d.ladderOrder()).toEqual([s1, s3, s2]);
+    // A settled loss for the challenger: the organiser settles an abandoned match.
+    await decideFixture(ctx, rec, setup, await issue(s2!, s3!), { kind: "settle", then: "away", method: "lot", after: "abandon" });
+    const settledLoss = d.decidedChallenges().at(-1)!;
+    expect([settledLoss.kind, settledLoss.winner, d.ladderOrder()]).toEqual(["win", s3, [s1, s3, s2]]);
+    // A win from two rungs below: everyone between drops one (a swap would leave s1 last).
+    await decideFixture(ctx, rec, setup, await issue(s2!, s1!), { kind: "win", winner: "home" });
+    expect(d.ladderOrder()).toEqual([s2, s1, s3]);
   });
 });
 
@@ -435,43 +471,28 @@ describe("R4 on the ladder — D14 (rulings 51, 53)", () => {
     expect(canary.checks.find((c) => c.id === "r4-policy-reported")?.verdict).toBe("fail");
   });
 
-  it("R4 on a ladder (ruling 53): seed 3 is gone from the LIVE order, still in the RAW ladder_order at its held index; the finalRanks rung is a W7 note, not a check", async () => {
+  it("R4 on a ladder (W7b, RB7-D24): seed 3 leaves the ladder, no later challenge seats it, and the finished ladder does not rank it", async () => {
     const driver = new FakeLadderDriver({ challengeRange: 3 });
     const { out, checks } = await runOn(driver, "R4", { row: "ladder" });
     const seed3 = driver.entrantsBySeed()[2]!;
-    const heldAt = driver.rawOrderAtWithdrawal().indexOf(seed3);      // the fake's raw order the moment withdraw() answered
-    expect(heldAt).toBeGreaterThanOrEqual(0);
-    expect(driver.ladderOrder().indexOf(seed3)).toBe(heldAt);         // raw: never pruned (usecases/stages/)
-    expect(driver.ladderOrder().filter((e) => !driver.withdrawnIds().has(e))).not.toContain(seed3);
+    expect([...driver.ladderOrder()].sort()).toEqual(driver.entrantsBySeed().filter((e) => e !== seed3).sort());
     const later = checks.find((c) => c.id === "r4-not-challenged-later")!;
     expect(later.verdict).toBe("pass");
-    // Items: live absence, raw rung, and one per later challenge (under D8 with 8 entrants, step 6 alone).
-    expect(later.checked).toBe(3);
-    // W7 (review m-4): the note is written AFTER the snapshot, from the finalRanks the product minted — what was seen, not
-    // what must be true. The product snapshots the RAW order (competition.ts:606), so here the rung equals the held one.
-    const ranks = out.observed.stages[0]!.complete?.finalRanks ?? null;
-    expect(ranks?.[heldAt]).toBe(seed3);
-    const w7 = out.notes.filter((n) => /W7/.test(n));
-    expect(w7).toEqual([`ladder finalRanks rung ${ranks!.indexOf(seed3)} for withdrawn ${seed3} (raw held ${heldAt}) — W7 rulebook question`]);
-    expect(out.notes.some((n) => /\bkeep\b/.test(n))).toBe(false);
-    expect(checks.some((c) => /finalRanks/.test(c.id))).toBe(false);  // recorded, never asserted either way…
-    // …and I9 (T9-R1), which does read finalRanks, passes with the withdrawn entrant keeping its rung.
-    expect(ranks).toContain(seed3);
+    // Items: off the ladder, and one per later challenge (under D8 with 8 entrants, step 6 alone).
+    expect(later.checked).toBe(2);
+    expect(out.observed.stages[0]!.complete?.finalRanks).toEqual(driver.ladderOrder());
     expect(checks.find((c) => c.id === "I9-ladder-order-is-the-field")).toMatchObject({ verdict: "pass", checked: driver.entrants.length });
   });
 
-  it("R4 on a ladder with a PENDING challenge at withdrawal (fake option withdrawWhilePending): walked over to the opponent, never voided (W2b X-WD-2)", async () => {
+  it("R4 on a ladder with a PENDING challenge at withdrawal (fake option withdrawWhilePending): cancelled with no result, no walkover (W7b, RB7-D26)", async () => {
     // withdrawWhilePending: seed 3's first challenge is issued and the hook withdraws BEFORE its result lands.
-    // The differing case: the right answer ("walkover") differs from the D8 default ("none"), so a hard-coded "none" is killed.
     const driver = new FakeLadderDriver({ challengeRange: 3, withdrawWhilePending: true });
     const { out, checks } = await runOn(driver, "R4", { row: "ladder" });
     const w = out.observed.withdrawal!;
     expect(w.before.filter((f) => PENDING.has(f.status)).length).toBe(1);
-    expect([w.policy, w.walkovers, w.voided]).toEqual(["walkover", 1, 0]);          // X-WD-2: one walkover, nothing voided
+    expect([w.policy, w.walkovers, w.voided]).toEqual(["none", 0, 0]);
     const pending = out.observed.stages[0]!.fixtures.find((f) => f.id === w.before.find((b) => PENDING.has(b.status))!.id)!;
-    const opponent = pending.home === w.entrantId ? pending.away : pending.home;
-    expect(opponent).not.toBeNull();
-    expect([pending.status, pending.outcome?.kind, (pending.outcome as { winner?: string } | null)?.winner]).toEqual(["forfeited", "award", opponent]);
+    expect([pending.status, pending.outcome]).toEqual(["cancelled", null]);
     expect(out.observed.stages[0]!.fixtures.filter((f) => f.status === "abandoned")).toEqual([]);
     expect(checks.find((c) => c.id === "r4-policy-reported")?.verdict).toBe("pass");
     expect(checks.find((c) => c.id === "r4-cascade-consistent")?.verdict).toBe("pass");  // kind-aware (false premise 16)
@@ -479,24 +500,23 @@ describe("R4 on the ladder — D14 (rulings 51, 53)", () => {
   });
 
   it("r4-not-challenged-later: ladder only (abstains elsewhere, checked 0); zero challenges after the withdrawal is an abstain with its reason, never a pass; each item reds alone", () => {
-    const base = { kind: "ladder", seed3: "e3", heldAt: 2, raw: ["e1", "e2", "e3", "e4"], departed: new Set(["e3"]) };
+    const base = { kind: "ladder", seed3: "e3", order: ["e1", "e2", "e4"] };
     const later = (home: string, away: string): ObservedFixture => ({ id: `f-${home}-${away}`, stageId: "s1", poolId: null, roundNo: 9, home, away, status: "decided", outcome: { kind: "win", winner: home }, declared: null });
     const off = notChallengedLater({ ...base, kind: "league", later: [later("e2", "e1")] });
     expect([off.verdict, off.checked]).toEqual(["abstain", 0]);
     expect(off.reason).toMatch(/ladder only/);
     const none = notChallengedLater({ ...base, later: [] });
     expect([none.verdict, none.checked, none.reason]).toEqual(["abstain", 0, "no challenge followed the withdrawal"]);
-    expect(notChallengedLater({ ...base, later: [later("e2", "e1")] })).toMatchObject({ verdict: "pass", checked: 3 });
-    // Seed 3 seated later; seed 3 still live (not departed); seed 3 moved off its held rung.
-    expect(notChallengedLater({ ...base, later: [later("e4", "e3")] })).toMatchObject({ verdict: "fail", checked: 3 });
-    expect(notChallengedLater({ ...base, departed: new Set(), later: [later("e2", "e1")] })).toMatchObject({ verdict: "fail", checked: 3 });
-    expect(notChallengedLater({ ...base, raw: ["e1", "e3", "e2", "e4"], later: [later("e2", "e1")] })).toMatchObject({ verdict: "fail", checked: 3 });
-    expect(notChallengedLater({ ...base, heldAt: -1, later: [later("e2", "e1")] })).toMatchObject({ verdict: "fail" });
+    expect(notChallengedLater({ ...base, later: [later("e2", "e1")] })).toMatchObject({ verdict: "pass", checked: 2 });
+    // Seed 3 seated later; seed 3 still on the ladder; no ladder read at all.
+    expect(notChallengedLater({ ...base, later: [later("e4", "e3")] })).toMatchObject({ verdict: "fail", checked: 2 });
+    expect(notChallengedLater({ ...base, order: ["e1", "e2", "e3", "e4"], later: [later("e2", "e1")] })).toMatchObject({ verdict: "fail", checked: 2 });
+    expect(notChallengedLater({ ...base, order: [], later: [later("e2", "e1")] })).toMatchObject({ verdict: "fail", checked: 2 });
     // A later challenge the division no longer lists is a failing item, never a silent pass.
-    expect(notChallengedLater({ ...base, later: ["f-gone"] })).toMatchObject({ verdict: "fail", checked: 3, evidence: ["f-gone: a later challenge the division no longer lists"] });
+    expect(notChallengedLater({ ...base, later: ["f-gone"] })).toMatchObject({ verdict: "fail", checked: 2, evidence: ["f-gone: a later challenge the division no longer lists"] });
   });
 
-  it("cascadeItems is kind-aware (false premise 16; W2b X-WD-2): open-format walkover = every pending abandoned and counted voided; table/bracket and X-WD-2's page playoff and ladder forfeit to the opponent", () => {
+  it("cascadeItems is kind-aware (false premise 16; W2b X-WD-2): open-format walkover = every pending abandoned and counted voided; table/bracket and X-WD-2's page playoff forfeit to the opponent; a ladder cancels (W7b, RB7-D26)", () => {
     // Plan review 3 I-3: product-shaped, typed fixtures, no `as never`. winnerOf reads only outcome.kind ∈ {win, award}
     // (observed.ts), and sameResult reads `before[].outcome`, so both must be real.
     const fx = (id: string, status: string, outcome: ObservedOutcome | null, home: string, away: string): ObservedFixture =>
@@ -508,17 +528,20 @@ describe("R4 on the ladder — D14 (rulings 51, 53)", () => {
     const failing = (items: { ok: boolean; note: string }[]) => items.filter((i) => !i.ok).map((i) => i.note);
     // m-9: the open kinds are every engine stage kind (StageKind.options) outside the product's pinned union — derived, so a
     // new open kind is judged here the day the engine declares it. Each list asserted non-empty, and together they cover the engine.
-    // W2b X-WD-2 (ruling 90): "a withdrawal from page_playoff or ladder walks the remaining fixtures over, as knockout
-    // does; it never voids them" — the two kinds typed from the rule row, never read back from the harness.
-    const xwd2 = ["page_playoff", "ladder"];
+    // W2b X-WD-2 (ruling 90): a withdrawal from page_playoff walks the remaining fixtures over, as knockout does; it never
+    // voids them — the kind typed from the rule row, never read back from the harness.
+    const xwd2 = ["page_playoff"];
     const forfeitKinds = [...TABLE_KINDS_PINNED, ...BRACKET_KINDS_PINNED, ...xwd2];
-    const openKinds = StageKind.options.filter((k) => !TABLE_KINDS_PINNED.has(k) && !BRACKET_KINDS_PINNED.has(k) && !xwd2.includes(k));
+    const openKinds = StageKind.options.filter((k) => !TABLE_KINDS_PINNED.has(k) && !BRACKET_KINDS_PINNED.has(k) && !xwd2.includes(k) && k !== "ladder");
     expect(forfeitKinds.filter((k) => !(StageKind.options as readonly string[]).includes(k)), "a pinned kind the engine does not declare").toEqual([]);
-    expect(openKinds).not.toContain("ladder");
     expect(openKinds).not.toContain("page_playoff");
     expect(openKinds.length).toBeGreaterThan(0);
     expect(forfeitKinds.length).toBeGreaterThan(0);
-    expect(openKinds.length + forfeitKinds.length).toBe(StageKind.options.length);
+    expect(openKinds.length + forfeitKinds.length + 1).toBe(StageKind.options.length); // and the ladder
+    const cancelledAfter: ObservedFixture[] = [fx("f1", "cancelled", null, "w", "x"), fx("f2", "decided", decidedW, "w", "y")];
+    expect(failing(cascadeItems("none", "w", before, cancelledAfter, 0, 0, "ladder"))).toEqual([]);
+    expect(failing(cascadeItems("none", "w", before, forfeitedAfter, 0, 0, "ladder")).length, "ladder: forfeit rejected").toBeGreaterThan(0);
+    expect(failing(cascadeItems("none", "w", before, before.map((b) => fx(b.id, b.status, b.outcome, "w", "x")), 0, 0, "ladder")).length, "ladder: left open rejected").toBeGreaterThan(0);
     for (const kind of openKinds) {
       // POSITIVE: the abandon shape passes. Reds when kind-awareness is removed (forfeit model: f1 abandoned with x seated → item fails).
       expect(failing(cascadeItems("walkover", "w", before, abandonedAfter, 0, 1, kind)), kind).toEqual([]);
@@ -559,7 +582,7 @@ describe("M1 on the ladder — D14 (ruling 51, m-4)", () => {
     expect(ledger.length).toBe(driver.entrants.length - 1);
     expect(ledger.at(-1)!.opponent).toBe(driver.entrantsBySeed()[0]);
     expect([ledger.at(-1)!.kind, ledger.at(-1)!.winner]).toEqual(["award", driver.entrantsBySeed()[0]]);
-    // Seed 1 keeps the top rung (the award's winner already sits above; the award-moves-nobody rule is pinned on the fake below).
+    // Seed 1 keeps the top rung (the award's winner is the opponent, who already sits above).
     expect(driver.ladderOrder()[0]).toBe(driver.entrantsBySeed()[0]);
     expect(checks.find((c) => c.id === "m1-walkover-recorded")?.verdict).toBe("pass");
     expect(checks.find((c) => c.id === "m1-winner-progresses")?.verdict).toBe("abstain");
@@ -582,9 +605,9 @@ describe("rule 10 — playLadder under any withdrawal set and timing (plan revie
       expect(d.refusedChallenges(), "playLadder issued a refused challenge").toEqual([]);
       expect(h.exit).toBe("drained");
       // Oracle: replay the product's decided-challenge ledger over the seed order with the swap rule, then drop the departed.
-      // A swap needs a WIN (an award or a draw has no loser — fed-seats.ts advancingSides; scoring.ts:774-786).
+      // The challenger climbs whenever they win, by a walkover too (RB7-D1).
       const raw = [...d.entrantsBySeed()];
-      for (const c of d.decidedChallenges()) if (c.kind === "win" && c.winner === c.challenger) {
+      for (const c of d.decidedChallenges()) if (c.winner === c.challenger) {
         const i = raw.indexOf(c.challenger), j = raw.indexOf(c.opponent);
         [raw[i], raw[j]] = [raw[j]!, raw[i]!];
       }
@@ -605,44 +628,6 @@ describe("rule 10 — playLadder under any withdrawal set and timing (plan revie
     expect(tally.runs).toBe(200);
     expect(tally.challenges, "challenges judged (anti-vacuity)").toBeGreaterThan(0);
     expect(tally.withdrewMidSweep, "runs where a challenge followed a withdrawal (anti-vacuity)").toBeGreaterThan(0);
-  });
-});
-
-describe("R4 on a ladder: the W7 note on a stage that never completes (review m-4)", () => {
-  it("names no rung when the product minted no finalRanks — the note says what was seen, never a finalRanks fact at withdrawal time", async () => {
-    class NeverCompletes extends FakeLadderDriver {
-      override completeStage(): Promise<{ completed: boolean; events: { type: string; finalRanks?: string[] }[] }> { return Promise.resolve({ completed: false, events: [] }); }
-    }
-    const driver = new NeverCompletes({ challengeRange: 3 });
-    const { out, checks } = await runOn(driver, "R4", { row: "ladder" });
-    const seed3 = driver.entrantsBySeed()[2]!;
-    const heldAt = driver.rawOrderAtWithdrawal().indexOf(seed3);
-    expect(heldAt).toBeGreaterThanOrEqual(0);
-    expect(out.observed.stages[0]!.complete?.finalRanks ?? null).toBeNull();
-    expect(out.notes.filter((n) => /W7/.test(n))).toEqual([`ladder finalRanks: stage not complete, no rung observed for withdrawn ${seed3} (raw held ${heldAt}) — W7 rulebook question`]);
-    expect(checks.some((c) => /finalRanks/.test(c.id))).toBe(false);
-    expect(checks.find((c) => c.id === "life-stage-completed")?.verdict).toBe("fail");   // the run is red for its own reason
-  });
-
-  it("reads the rung from the finalRanks it observed, not the rung held at withdrawal: a product that pruned the withdrawn player is noted as holding none", async () => {
-    class PrunesDeparted extends FakeLadderDriver {
-      override async completeStage(): Promise<{ completed: boolean; events: { type: string; finalRanks?: string[] }[] }> {
-        const out = await super.completeStage();
-        const gone = this.withdrawnIds();
-        return { ...out, events: out.events.map((e) => (e.finalRanks === undefined ? e : { ...e, finalRanks: e.finalRanks.filter((x) => !gone.has(x)) })) };
-      }
-    }
-    const driver = new PrunesDeparted({ challengeRange: 3 });
-    const { out, checks } = await runOn(driver, "R4", { row: "ladder" });
-    const seed3 = driver.entrantsBySeed()[2]!;
-    const heldAt = driver.rawOrderAtWithdrawal().indexOf(seed3);
-    expect(heldAt).toBeGreaterThanOrEqual(0);
-    expect(out.observed.stages[0]!.complete?.finalRanks).not.toContain(seed3);
-    expect(out.notes.filter((n) => /W7/.test(n))).toEqual([`ladder finalRanks hold no rung for withdrawn ${seed3} (raw held ${heldAt}) — W7 rulebook question`]);
-    // Ruling 53 asserts neither way, and that is RUN, not inferred from check ids (T9-R1): I9 reads finalRanks
-    // and passes the pruned shape exactly as it passes the keep-rung one, against the UNPRUNED raw stored order.
-    expect(driver.ladderOrder()).toContain(seed3);
-    expect(checks.find((c) => c.id === "I9-ladder-order-is-the-field")).toMatchObject({ verdict: "pass", checked: driver.entrants.length });
   });
 });
 
@@ -797,7 +782,7 @@ describe("W2a: a scenario's bracketPick decides every ladder step (playLadder)",
     expect(driver.ladderOrder()).toEqual(swapRule(driver.entrantsBySeed()));
     expect(rec.exit).toBe("drained");
   });
-  it("no pick: the ladder asks its own hardPath on the first step and the first non-climb and a plain win elsewhere, and counts no bracket ordinal", async () => {
+  it("no pick: the ladder asks its own settle on the first step and the first non-climb and a plain win elsewhere, and counts no bracket ordinal", async () => {
     const { rec } = await playWith(undefined);
     expect(rec.bracketDrives.length).toBe(7);
     const hard = rec.bracketDrives.map((d, i) => [i + 1, d.asked.kind] as const).filter(([, k]) => k !== "win").map(([s]) => s);

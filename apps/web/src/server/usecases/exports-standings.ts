@@ -112,7 +112,7 @@ export function standingsTableSections(input: StandingsExportInput): DocSection[
   // Task 17 (#122): the name column's word, from who is competing (the entrants' kind, never the sport).
   const kinds = input.entrantKinds;
   const noun = kinds === undefined ? "team" : entrantNounOf(input.rows.flatMap((r) => (kinds[r.entrantId] === undefined ? [] : [kinds[r.entrantId]!])));
-  return buildStandings(input.title, rows, {
+  const { sections } = buildStandings(input.title, rows, {
     ...input.common,
     i18n: {
       ...input.common.i18n,
@@ -126,5 +126,9 @@ export function standingsTableSections(input: StandingsExportInput): DocSection[
     resultColumns: results.map(header),
     derivedColumns: derived.map(header),
     ...(input.liveUrl !== undefined ? { liveUrl: input.liveUrl } : {}),
-  }).sections;
+  });
+  // W7b T7 (S9): the engine's builder always closes a standings table with Pts. A ladder's is places alone, so it is cut after the name.
+  if (layout.placesOnly !== true) return sections;
+  const placeAndName = <T,>(cells: readonly T[]) => cells.slice(0, 2);
+  return sections.map((s) => (s.table === undefined ? s : { ...s, table: { ...s.table, columns: placeAndName(s.table.columns), rows: s.table.rows.map(placeAndName) } }));
 }

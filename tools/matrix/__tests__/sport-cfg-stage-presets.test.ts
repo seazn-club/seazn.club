@@ -27,7 +27,7 @@ const MODULES = builtinModules as readonly AnySportModule[];
 const phaseOf = (state: unknown): unknown => (state as { phase?: unknown } | null)?.phase;
 
 describe("R-T12-3 stageCfg layers the stage's rules the product stores: its preset, then the rules it was posted", () => {
-  it("X-SR-6 every preset key reaches the folded cfg; a kind with no preset and no bracket is untouched (registry sweep, counted)", () => {
+  it("X-SR-6 every preset key reaches the folded cfg; a kind with no preset and no bracket, and a ladder (RB7-D31), is untouched (registry sweep, counted)", () => {
     let presetKeys = 0;
     let untouched = 0;
     for (const m of MODULES) {
@@ -35,12 +35,12 @@ describe("R-T12-3 stageCfg layers the stage's rules the product stores: its pres
         const cfg = resolveSportCfg(m.key, variant);
         for (const kind of StageKind.options) {
           const out = stageCfg(m.key, cfg, kind, variant) as Record<string, unknown>;
-          const preset = stageDefaultsFor(m, kind, variant);
+          const preset = kind === "ladder" ? {} : stageDefaultsFor(m, kind, variant);
           for (const [k, v] of Object.entries(preset)) {
             expect(out[k], `${m.key}/${variant}/${kind}: ${k}`).toEqual(v);
             presetKeys++;
           }
-          if (Object.keys(preset).length === 0 && !forbidsLevelResult(kind)) {
+          if (Object.keys(preset).length === 0 && (kind === "ladder" || !forbidsLevelResult(kind))) {
             expect(out, `${m.key}/${variant}/${kind}: the cfg as it came`).toBe(cfg);
             untouched++;
           }

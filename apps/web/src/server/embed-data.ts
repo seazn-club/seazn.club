@@ -152,6 +152,8 @@ export async function embedDivisionData(divisionId: string): Promise<EmbedResolu
       ) e on true
       left join stages st on st.id = v.stage_id
       where v.division_id = ${divisionId}
+        -- a ladder's cancelled challenges are on no public list (readPublicDivisionDetail)
+        and (v.status <> 'cancelled' or st.kind is distinct from 'ladder')
       order by v.round_no, v.seq_in_round, st.seq, v.id`
       .then((rows) => rows.map(iso))
       // P9 cutover (finding #1): venue_name/court_name — public_fixtures_v

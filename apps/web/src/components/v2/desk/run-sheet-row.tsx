@@ -33,6 +33,7 @@ import { resetFormOf } from "@/lib/reset-row";
 import { queueRowAnchor } from "@/components/v2/external-play-held-copy";
 import type { HoldState } from "@/server/relay/domain/session";
 import { fixtureStatusLabel, VOID_STATUSES } from "@/components/v2/stages-panel";
+import { plainRoundLabel } from "@/lib/round-role-label";
 import { ORGANISER_TAG_FULL_KEY, outcomeTagWords, outcomeTextParts, splitResultTail } from "@/lib/outcome-text";
 import { byeWordKey } from "@/lib/bye-words";
 import { forfeitLedgerOfReason, unseatedForfeitLoser, unseatedWithdrew, type ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
@@ -231,7 +232,7 @@ export function RunSheetRow({
    *  "Not yet scheduled" group used to say it for it. Absent = the row names its own round, as every other mount reads it. */
   inRound?: boolean;
   /** P2 #8/#210: the match's round as its stage card's bar says it - a knockout's "Final", "Semi-finals" (`fixtureRoundLabel`, read by
-   *  the sheet, which holds the stage's fixtures). Absent = "Round N", as every round-numbered stage reads. */
+   *  the sheet, which holds the stage's fixtures). Absent = "Round N", as every round-numbered stage reads, and "Challenge" on a ladder. */
   roundLabel?: string;
   /** Match Day E1 fix round 3: the pool this match belongs to, in the viewer's words ("Group A"), for a group stage's card - which has ONE
    *  bar per round across its pools, so the row has to say which pool it is. Drawn as a small chip (a label, not a control: no tap
@@ -274,7 +275,7 @@ export function RunSheetRow({
   feedLabels?: Record<string, FeedLabelPair>;
 }) {
   const msg = useMsg();
-  const roundWord = roundLabel ?? msg("schedule.round", { n: fixture.round_no });
+  const roundWord = roundLabel ?? plainRoundLabel(msg, stageKind, fixture.round_no);
   // The non-throwing plural reader, like `useMsg`: the stages-panel suites render this row bare (no DictProvider).
   const plural = useMsgPlural();
   const router = useRouter();
@@ -422,8 +423,8 @@ export function RunSheetRow({
     ? (entrantNames[awayId] ?? "?")
     : resolveSlotLabel(seatLabel(fixture.away_slot_label, feed, "away"), msg, "schedule.tbd");
   // Design audit 4.1: the side named in that empty seat WITHDREW, and the result alone ("X won (w/o)") cannot say so —
-  // withdrew shares the walkover tag. Marked as a departed entrant is in the ladder (`ladder-panel.tsx`): her name
-  // muted, then the entrant status's own word in a chip (slate-600, not the ladder's slate-500: 4.3:1 on slate-100).
+  // withdrew shares the walkover tag. Marked as departed: her name muted, then the entrant status's own word in a chip
+  // (slate-600: slate-500 is only 4.3:1 on slate-100).
   // Such a row's names line is the device pad's scan-confirm composition (`device-score-pad.tsx`; loop H F1): each name
   // a `min-w-0 truncate` span, the chip and "vs" `shrink-0`, so at 320 the names shorten and the chip stays whole
   // beside the opponent — one truncating string cut the chip to "With…" and pushed the opponent off the line. The chip

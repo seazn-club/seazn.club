@@ -6,22 +6,22 @@
 // Client-safe like `lib/match-rules/**`: no "use client", no JSX, no `@/server` import except the one pure reader
 // `server/public-site/describe-rules.ts` exports for exactly this (`deciderIsOn`: the public line and this editor read
 // whether a decider is on through ONE table, so they cannot disagree).
-import { forbidsLevelResult, type StageKind } from "@seazn/engine/core";
+import type { StageKind } from "@seazn/engine/core";
 import {
   SHARE_NEEDS_DRAWN_GAME,
   SHARE_NEEDS_DRAWS,
   bracketMayEndLevel,
   deciderKeysFor,
-  stageDefaultsFor,
   type AnySportModule,
 } from "@seazn/engine/sport";
 import { extraGamesOf, type ExtraGamesSetting } from "@/lib/extra-games";
 import { alignBestOfOnePoints, buildRuleOverride, showsOnePointsField, type RuleField } from "@/lib/match-rules";
 import { BEST_OF_ONE_PAIR } from "@/lib/match-rules/best-of-one";
+import { needsAWinner } from "@/lib/level-result-rule";
 import type { MessageKey } from "@/lib/messages";
 import { chessPlaysOnline } from "@/lib/online-time-control";
 import { moduleFor, stageFieldsFor } from "@/lib/rule-scope";
-import { liveStageCfg, offByFalse } from "@/lib/stage-decider-off";
+import { liveStageCfg, offByFalse, stagePresetFor } from "@/lib/stage-decider-off";
 import { deciderIsOn, describeAbandon, describeDeciders, describeMatchRules, detailHostIsOn } from "@/server/public-site/describe-rules";
 import type { RulesClause } from "@/lib/rules-line";
 
@@ -112,7 +112,7 @@ export function detailIsInert(module: AnySportModule, field: RuleField, resolved
  * decides. The same stages as the server's `takesExtraGames` (stage-rules-merge.ts, server-only), which refuses the setting anywhere else.
  */
 export function stageExtraGames(sportKey: string, kind: StageKind, divisionConfig: unknown, config: unknown): ExtraGamesSetting | null {
-  return chessPlaysOnline(sportKey, divisionConfig) && forbidsLevelResult(kind) ? (extraGamesOf(config) ?? "none") : null;
+  return chessPlaysOnline(sportKey, divisionConfig) && needsAWinner(kind) ? (extraGamesOf(config) ?? "none") : null;
 }
 
 /** Each setting's words. */
@@ -231,14 +231,14 @@ function decidersOf(module: AnySportModule, kind: StageKind, c: Record<string, u
 }
 
 /**
- * True when the stage is a bracket kind and every decider its cfg carries is switched OFF in `values` (the RESOLVED cfg,
+ * True when the stage is a bracket kind that needs a winner (a ladder is not: RB7-D31, a level match stands there) and every decider its cfg carries is switched OFF in `values` (the RESOLVED cfg,
  * `resolvedStageCfg`): a level match there is held for the organiser. Off is read through `deciderIsOn`, the public
  * line's own table, so chess's rung LIST is off only when it is EMPTY - an absent list plays every rung (BG-KO-1) and a
  * list of one is a decider - never by truthiness. A table kind, a sport with no decider and a bracket where a decider is
  * forced on (carrom's extra board) are never "off".
  */
 export function decidersAllOff(module: AnySportModule, kind: StageKind, values: Record<string, unknown>): boolean {
-  const isBracket = forbidsLevelResult(kind);
+  const isBracket = needsAWinner(kind);
   const { keys: deciders, cfg } = decidersOf(module, kind, values);
   return isBracket && deciders.length > 0 && deciders.every((key) => !deciderIsOn(module, key, cfg));
 }
@@ -247,16 +247,26 @@ export function decidersAllOff(module: AnySportModule, kind: StageKind, values: 
  * Review M-3: a decider is on and a match can STILL end level behind it - extra time alone, an overtime with no
  * shoot-out, a super over that ties again. The engine says so (`SportModule.canEndLevel`, through `bracketMayEndLevel`),
  * so there is no table of which deciders settle in the web; this is the notice's second mode, beside "every decider
- * off", and the two never both hold.
+ * off", and the two never both hold. Never on a ladder: a match still level after its decider is a draw (RB7-D31).
  */
 export function decidersMayEndLevel(module: AnySportModule, kind: StageKind, values: Record<string, unknown>): boolean {
-  return !decidersAllOff(module, kind, values) && bracketMayEndLevel(module, kind, values);
+  return needsAWinner(kind) && !decidersAllOff(module, kind, values) && bracketMayEndLevel(module, kind, values);
 }
 
 /** Which notice the row shows for a resolved cfg: every decider off, a level match that can remain, or none. */
 export function deciderNotice(module: AnySportModule, kind: StageKind, values: Record<string, unknown>): "off" | "level" | null {
   if (decidersAllOff(module, kind, values)) return "off";
   return decidersMayEndLevel(module, kind, values) ? "level" : null;
+}
+
+/**
+ * The config an ordered-list decider's BLANK value inherits (chess's tie-break games): the division's. On a ladder a level game
+ * stands (RB7-D31), so there a blank is NO game, whatever list the division holds for its knockouts - unless the division itself
+ * plays its tie-breaks everywhere (chess's `tiebreak`), which a ladder follows like a league.
+ */
+export function sequenceInheritsFrom(module: AnySportModule, kind: StageKind, field: RuleField, divisionConfig: Record<string, unknown>): Record<string, unknown> {
+  const key = field.edits[0]!;
+  return needsAWinner(kind) || deciderIsOn(module, key, divisionConfig) ? divisionConfig : { ...divisionConfig, [key]: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -311,10 +321,10 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 /** Whether the stage's stored rules are exactly the preset a new stage of this kind starts with (the knockout defaults:
- *  extra time and a shoot-out, an overtime, a super over). A sport that declares none, and a stage with no rules, have
- *  no preset to name. */
+ *  extra time and a shoot-out, an overtime, a super over). A sport that declares none, a ladder (`stagePresetFor`), and a
+ *  stage with no rules, have no preset to name. */
 export function isStagePreset(module: AnySportModule, kind: StageKind, variant: string | null, rules: Record<string, unknown>): boolean {
-  const preset = stageDefaultsFor(module, kind, variant);
+  const preset = stagePresetFor(module, kind, variant);
   return Object.keys(preset).length > 0 && sameJson(preset, rules);
 }
 

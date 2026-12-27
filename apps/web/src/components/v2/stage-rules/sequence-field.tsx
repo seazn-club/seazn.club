@@ -13,6 +13,8 @@
 //   - EMPTY  -> `field.emptyValue` ("no tie-break games"): a drawn game is held for the organiser, who decides it. This
 //               is a value of its own, never a blank - a blank would drop the stage's saved empty list on the next save
 //               (carry I2, Task 8's review).
+// On a stage where a level match stands (a ladder, RB7-D31: `levelStands`) an empty list means a drawn game IS the result, and it is
+// said so; a blank there is the empty list too (the caller hands it as `inheritedValue`), so there is no default order to go back to.
 // One DOM at every width: every button is a 44px tap target, and the list is a single column, so a phone needs no second
 // tree.
 import { useMsg } from "@/components/i18n/dict-provider";
@@ -51,6 +53,7 @@ export function SequenceField({
   onChange,
   disabled = false,
   inheritedValue,
+  levelStands = false,
 }: {
   field: RuleField;
   value: string;
@@ -59,10 +62,14 @@ export function SequenceField({
   /** The raw list a BLANK value inherits from the division (its `field.read`), when the division holds one. Only the stage
    *  editor passes it: in the division editor a blank list is the engine's default (its reset removes the stored list). */
   inheritedValue?: string;
+  /** A level match stands on this stage (a ladder), so no game listed means a draw, not a match held for the organiser. */
+  levelStands?: boolean;
 }) {
   const msg = useMsg();
   const items = sequenceItems(field, value === "" ? (inheritedValue ?? "") : value);
   const isDefault = value === "";
+  // Nothing to say or go back to where a blank is "no game": the empty sentence above says it.
+  const blankIsNone = levelStands && sequenceItems(field, inheritedValue ?? "").length === 0;
   const fromDivision = inheritedValue !== undefined;
   const labelOf = (v: string): string => fieldOptionText(field, v, msg);
   const fieldLabel = msg(field.labelKey);
@@ -75,7 +82,7 @@ export function SequenceField({
     <div role="group" aria-label={fieldLabel} data-testid={testId} className="mt-1 rounded-lg border border-slate-200 bg-white">
       {items.length === 0 ? (
         <p className="px-3 py-3 text-xs text-slate-700" data-testid={`${testId}-empty`}>
-          {msg("stageRules.sequence.empty")}
+          {msg(levelStands ? "stageRules.sequence.emptyLevelStands" : "stageRules.sequence.empty")}
         </p>
       ) : (
         <ol className="divide-y divide-slate-100">
@@ -119,7 +126,7 @@ export function SequenceField({
           ))}
         </ol>
       )}
-      {(remaining.length > 0 || !isDefault) && (
+      {(remaining.length > 0 || (!isDefault && !blankIsNone)) && (
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-2 py-2">
           {remaining.length > 0 && (
             <select
@@ -140,14 +147,14 @@ export function SequenceField({
               ))}
             </select>
           )}
-          {!isDefault && (
+          {!isDefault && !blankIsNone && (
             <button type="button" className="btn btn-ghost min-h-11 px-3 text-xs" data-testid={`${testId}-reset`} disabled={disabled} onClick={() => onChange("")}>
               {msg(fromDivision ? "stageRules.sequence.resetInherited" : "stageRules.sequence.reset")}
             </button>
           )}
         </div>
       )}
-      {isDefault && <p className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-600">{msg(fromDivision ? "stageRules.sequence.inherited" : "stageRules.sequence.default")}</p>}
+      {isDefault && !blankIsNone && <p className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-600">{msg(fromDivision ? "stageRules.sequence.inherited" : "stageRules.sequence.default")}</p>}
     </div>
   );
 }

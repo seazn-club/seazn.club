@@ -390,7 +390,7 @@ describe("fixtureRoundLabel (P2 #8/#210)", () => {
   const BRONZE = row(3, { third_place: true });
   const STAGE = [...QF, ...SF, FINAL, BRONZE];
 
-  it("a knockout's match says its role, in every locale; a league's says Round N", () => {
+  it("a knockout's match says its role, in every locale; a league's says Round N and a ladder's Challenge", () => {
     let checked = 0;
     for (const locale of LOCALES) {
       const m = (key: MessageKey, vars?: Record<string, string | number>) => msgFor(locale, key, vars);
@@ -403,8 +403,9 @@ describe("fixtureRoundLabel (P2 #8/#210)", () => {
       // The round-numbered kinds keep their number: a league's round 3 is Round 3, never a final.
       expect(said(FINAL, "league"), locale).toBe(m("schedule.round", { n: 3 }));
       expect(fixtureRoundLabel(m, null, FINAL, STAGE), `${locale}: no stage kind known: the number`).toBe(m("schedule.round", { n: 3 }));
-      checked += 7;
+      expect(said(FINAL, "ladder"), `${locale}: a ladder's round is one challenge`).toBe(m("schedule.challenge"));
+      checked += 8;
     }
-    expect(checked).toBe(LOCALES.length * 7);
+    expect(checked).toBe(LOCALES.length * 8);
   });
 });

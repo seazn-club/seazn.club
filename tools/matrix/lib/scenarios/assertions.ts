@@ -247,10 +247,16 @@ export function drawPathExercised(rec: Recorder, observed: ObservedRun, drawOk: 
  *  never reaches a batch), which leaves no other slot: nothing level-capable was left to decide and the check abstains,
  *  naming it. "Owed" is read from the run's own record (Recorder.hardPathSlots / hardPathPassedOver), never from a table
  *  of rows or sports, and only when the record SAYS every asked slot was consumed and nothing was posted: a run that
- *  asked no slot at all (a bracket stage that was never reached) still owes one, because zero is a failure (R25). */
+ *  asked no slot at all (a bracket stage that was never reached) still owes one, because zero is a failure (R25).
+ *
+ *  W7b (RB7-D31): nor is one owed by a ladder whose loop recorded why (Recorder.deciderNotOwed): a cricket abandon is a no-result, which
+ *  stands there. A run whose every bracket stage is excused, and which posted nothing, abstains with that reason. */
 export function bracketDeciderExercised(rec: Recorder, observed: ObservedRun): CheckResult {
   const brackets = observed.stages.filter((s) => forbidsLevelResult(s.kind as StageKind));
   if (brackets.length === 0) return assertion("life-bracket-decider-exercised", [], "no bracket stage in this run: a level result cannot stall it");
+  if (brackets.every((s) => rec.deciderNotOwed.has(s.id)) && rec.settlesPosted + rec.tiebreaksPosted === 0) {
+    return assertion("life-bracket-decider-exercised", [], `not owed: ${[...new Set(brackets.map((s) => rec.deciderNotOwed.get(s.id)))].join("; ")}`);
+  }
   const reached = rec.hardPathSlots.filter((id) => !rec.hardPathPassedOver.has(id));
   if (rec.hardPathSlots.length > 0 && reached.length === 0 && rec.settlesPosted + rec.tiebreaksPosted === 0) {
     return assertion("life-bracket-decider-exercised", [], `not owed: the bracket policy asked for ${rec.hardPathSlots.length} hard-path slot(s) and the run had already finished every one of those fixtures (a walkover or a recorded withdrawal), so no level-capable fixture was left to decide`);

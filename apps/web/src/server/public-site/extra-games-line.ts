@@ -4,7 +4,7 @@ import "server-only";
 // Over the board a drawn knockout game is settled by the rung list the engine holds (rapid, blitz, Armageddon), and `describeDeciders` says it.
 // Online nobody plays that list: Seazn makes the stage's own extra games (`stages.config.extraGames`), and the engine's cfg cannot say which -
 // it holds the one rung every extra game is played on. So the line reads the SETTING, and its clauses stand where the deciders' would.
-import { forbidsLevelResult } from "@seazn/engine/core";
+import { needsAWinner } from "@/lib/level-result-rule";
 import { clockLabel, extraGameClocks, extraGamesOf } from "@/lib/extra-games";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import type { RulesLineT } from "./describe-rules";
@@ -15,7 +15,7 @@ import type { RulesLineT } from "./describe-rules";
  * game: the organiser decides, which is also what a setting of "none" says.
  */
 export function extraGamesLine(sportKey: string, divisionCfg: unknown, kind: string | null | undefined, stageCfg: unknown): RulesLineT | null {
-  if (!divisionPlaysOnline({ sport_key: sportKey, config: divisionCfg }) || !forbidsLevelResult(kind)) return null;
+  if (!divisionPlaysOnline({ sport_key: sportKey, config: divisionCfg }) || !needsAWinner(kind)) return null;
   const [first, second] = extraGameClocks(extraGamesOf(stageCfg)).map(clockLabel);
   if (first === undefined) return [{ key: "format.rules.decider.none" }];
   return [

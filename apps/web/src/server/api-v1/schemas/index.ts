@@ -119,7 +119,7 @@ export type {
   ProgressionInput,
 } from "./stages.ts";
 export {
-  STAGE_DECIDER_MOVED, StageConfig, CreateStage, CreateStages, ReplaceStages, StageRoundCourtTags, PutStageCourtTags, StageCourtTags,
+  STAGE_DECIDER_MOVED, LADDER_ORDER_NOT_SETTABLE, LADDER_AWAY_NOT_SETTABLE, ladderSettingRefusal, StageConfig, CreateStage, CreateStages, ReplaceStages, StageRoundCourtTags, PutStageCourtTags, StageCourtTags,
   PutStageRules, StageRules, PutFixtureRules, FixtureRulesResult, FixtureCurrentRules, DeviceLinkBootstrap,
   RealtimeTokenOut, AddFixture, Stage, TableRulesSourceS, OutcomeKeyS, StageTableRules, StageWithTableRules,
   FormatChangePreview, TieBreakKeyS, TieBreakNoteS, StandingsRow, StandingsSnapshot, PublicDivisionStandings, StagePool, StagePools,
@@ -151,7 +151,7 @@ export {
 } from "./scoring.ts";
 export {
   SwissReshapeResult, SwissRoundsJudgementResult, GenerateResult, GenerateStageInput, RebuildResult, UnpairResult,
-  PatchSwissStage, PatchSwissStageResult, PatchKnockoutStage, PatchKnockoutStageResult, PatchDoubleElimStage, PatchDoubleElimStageResult, PatchAmericanoStage, PatchAmericanoStageResult, AmericanoViewReply, PatchStage, AddSwissRoundResult, FinishSwissResult, SwissCutDriftResult, OpenRoundInput,
+  PatchSwissStage, PatchSwissStageResult, PatchKnockoutStage, PatchKnockoutStageResult, PatchDoubleElimStage, PatchDoubleElimStageResult, PatchAmericanoStage, PatchAmericanoStageResult, LadderSettingsInForce, PatchLadderStage, PatchLadderStageResult, AmericanoViewReply, PatchStage, AddSwissRoundResult, FinishSwissResult, SwissCutDriftResult, OpenRoundInput,
   OpenRoundSkip, OpenRoundResult, InviteProgressQuery, InviteProgressOut, CheckinExtendBoardOut, ExtendRoundCheckinInput, CheckinExtendRoundOut,
   CompleteResult,
 } from "./generation.ts";
@@ -202,7 +202,8 @@ export {
   RestoreCompetitionScheduleRequest, RestoreCompetitionScheduleResult, OverrideStandings,
 } from "./ai-planning.ts";
 export {
-  SeedProposalComputed, SeedProposal, ComputeSeedProposal, ConfirmSeedProposal, ConfirmSeedProposalResult, LadderChallenge,
+  SeedProposalComputed, SeedProposal, ComputeSeedProposal, ConfirmSeedProposal, ConfirmSeedProposalResult, LadderChallenge, LadderChallengeReply,
+  LadderPlace, LadderPlaceReply, LadderAway, LadderAwayReply, LadderChallengeCancelled, OrganiserLadder,
   SuspensionStatus, DisciplineRulesDoc, PutDisciplineRules, DisciplineRulesResponse, CreateSuspension,
   DecideSuspension, Suspension, PutMarkBody, MarkSummary, IncidentKind, ReportIncident, PutReportBody, MatchReport,
   FixtureReport, FixtureSquadMember,

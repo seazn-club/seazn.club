@@ -102,7 +102,8 @@ export type RoundFilterGroup = { stageId: string; stageName: string; options: { 
 /**
  * The Round filter's options, a group per stage in the order the stages are given: every round a stage has (shipped rows and folded tallies),
  * ascending, said as the stage's bars say it - `bracketRoundLabel` for a bracket stage ("Final", "Semi-finals"), "Round N" for the rest.
- * A stage with no rounds has no group. A bracket label needs the stage's rows to name a round by its place; a round known only by its
+ * A stage with no rounds has no group, nor has a ladder: its round numbers only count its challenges, one match each, so there is no
+ * round to pick. A bracket label needs the stage's rows to name a round by its place; a round known only by its
  * tally (folded) falls back to "Round N" there, which `bracketRoundLabel` does itself.
  */
 export function roundFilterGroups(
@@ -112,6 +113,7 @@ export function roundFilterGroups(
   folded: readonly Pick<FoldedRunSheetRound, "stageId" | "round">[],
 ): RoundFilterGroup[] {
   return stages.flatMap((stage) => {
+    if (stage.kind === "ladder") return [];
     const own = fixtures.filter((f) => f.stage_id === stage.id);
     const rounds = [...new Set([...own.map((f) => f.round_no), ...folded.filter((r) => r.stageId === stage.id).map((r) => r.round)])].sort((a, b) => a - b);
     if (rounds.length === 0) return [];

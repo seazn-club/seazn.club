@@ -27,6 +27,18 @@ describe("ActionMenu", () => {
     expect(renderToStaticMarkup(<ActionMenu label="x" testId="t" items={[]} />)).toBe("");
   });
 
+  it("an item with a hint has a second line; disabled, it stays in the tab order and does not run; an item without one is its bare label", () => {
+    const onSelect = vi.fn();
+    const hinted = items({ hint: "Why not", disabled: true, onSelect });
+    const html = renderToStaticMarkup(<ActionMenu label="Actions for X" testId="t" items={hinted} />);
+    expect(html).toMatch(/data-testid="t-item-a"[^>]*aria-disabled="true"[^>]*><span>Alpha<\/span><span[^>]*>Why not<\/span><\/button>/);
+    expect(html.match(/<button[^>]*data-testid="t-item-a"[^>]*>/)![0]).not.toContain('disabled=""');
+    expect(html).toMatch(/data-testid="t-item-b"[^>]*disabled=""[^>]*>Beta<\/button>/);
+    const menu = renderIsland(ActionMenu, { label: "Actions for X", testId: "t", items: hinted });
+    (propsOf(menu.tree().find((e) => propsOf(e)["data-testid"] === "t-item-a")!).onClick as () => void)();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it("opens, and choosing an item closes it and runs the item once", () => {
     const onSelect = vi.fn();
     vi.stubGlobal("document", { addEventListener: () => {}, removeEventListener: () => {} });

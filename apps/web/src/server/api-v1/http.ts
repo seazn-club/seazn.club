@@ -35,7 +35,8 @@ import {
   AMERICANO_ROUNDS_INVALID_EN,
 } from "@/lib/americano-setup-refusals";
 import { AMERICANO_ROUND_MINUTES_REQUIRED, AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "@/lib/round-minutes";
-import { STAGE_DECIDER_MOVED } from "@/server/api-v1/schemas";
+import { STAGE_DECIDER_MOVED, ladderSettingRefusal } from "@/server/api-v1/schemas";
+import { LADDER_SETTING_KEYS } from "@/lib/ladder/settings";
 import { log } from "@/server/logger";
 import { runRequestContext } from "@/server/request-context";
 import { rateLimitHeaders, runV1Context } from "./context";
@@ -271,6 +272,11 @@ export function errorEnvelopeOf(err: unknown): ErrorEnvelope {
     if (country !== null) {
       const row = KNOCKOUT_REFUSALS.COUNTRY_SEPARATION_NOT_OFFERED;
       return envelope(row.status, "COUNTRY_SEPARATION_NOT_OFFERED", row.en, { field: country.field, issues: err.issues });
+    }
+    // W7b T5: a ladder's limit out of its bounds, or not a whole number, is refused by name with the bounds.
+    const limit = ladderSettingOf(err.issues);
+    if (limit !== null) {
+      return envelope(400, "VALIDATION", limit.message, { field: limit.field, issues: err.issues });
     }
     return envelope(400, "VALIDATION", "Invalid input", {
       issues: err.issues,
@@ -567,6 +573,16 @@ export function swissRequestedByesOf(issues: readonly IssueLike[]): { field: str
 export function countrySeparationOf(issues: readonly IssueLike[]): { field: string } | null {
   const path = pathOfIssueMessage(issues, COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE, []);
   return path === null ? null : { field: pathText(path) };
+}
+
+/** W7b T5: the first ladder limit refused for its value (`StageConfig` and `PatchLadderStage`), walked through union arms as the readers
+ *  above are: the field as the client sent it, and what it has to be. Null for any other refusal. */
+export function ladderSettingOf(issues: readonly IssueLike[]): { field: string; message: string } | null {
+  for (const key of LADDER_SETTING_KEYS) {
+    const path = pathOfIssueMessage(issues, ladderSettingRefusal(key), []);
+    if (path !== null) return { field: pathText(path), message: `${pathText(path)} ${ladderSettingRefusal(key)}` };
+  }
+  return null;
 }
 
 /** W7a app PR B Task 7 (RB7-E3, E8): the first americano setup refusal in a refusal - no court (`config.courtCount` under one) before no

@@ -448,7 +448,7 @@ const FAMILY_STRUCTS: FamilyStruct[] = [
     kinds: ["ladder"],
     pro: true,
     cannedStages: [
-      { kind: "ladder", name: "Ladder", config: { challengeRange: 3 }, progression: null },
+      { kind: "ladder", name: "Ladder", config: {}, progression: null },
     ],
   },
 ];

@@ -444,9 +444,7 @@ const MAX_CASCADE_PASSES = 32;
  * "live entrant + permanently dead feeder" — never pre-stamped down the
  * forward chain at generation. A withdrawal is a STATUS FLIP and an entrant
  * can be reinstated, so every stamp written ahead of need hardens a state a
- * human could otherwise undo. Same read-time-not-write-time instinct that made
- * the F7 ladder fix safe (`ladder_order` is never pruned precisely because a
- * prune cannot be un-pruned). `dead-feeder-cascade.test.ts`'s "no seat is
+ * human could otherwise undo. `dead-feeder-cascade.test.ts`'s "no seat is
  * stamped before its sibling feeder resolves" is what fails if this is ever
  * made eager.
  *

@@ -351,7 +351,9 @@ export const STAGE_TEMPLATES: {
   {
     key: "ladder",
     build: () => [
-      { kind: "ladder", name: "Ladder", config: { challengeRange: 3 }, progression: null },
+      // No limit is named: a ladder that sets none plays by lib/ladder/settings.ts, and the Format dialog sends this draft over a ladder
+      // whose organiser may have set their own.
+      { kind: "ladder", name: "Ladder", config: {}, progression: null },
     ],
   },
   {

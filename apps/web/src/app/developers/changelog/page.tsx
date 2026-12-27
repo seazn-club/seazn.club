@@ -20,6 +20,40 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   },
   {
     date: "2026-12-24",
+    title: "A ladder's players: place, mark Away, cancel a challenge, leave and come back",
+    lines: [
+      "New: GET /stages/{id}/ladder is the ladder as its organiser works on it: the rungs, who each player may challenge and the code for those they may not, open challenges, who has left, and the settings in force.",
+      "New: POST /stages/{id}/ladder/place `{ entrant_id, rung }` puts a player on a rung until they have a result there. POST /stages/{id}/ladder/away `{ entrant_id, away }` marks a player Away or back, and Away cancels their open challenges. POST /stages/{id}/ladder/challenges/{fixtureId}/cancel cancels a challenge with no result yet; its match becomes `cancelled`. An API key needs the manage scope for these three.",
+      "Changed: a player who withdraws, is disqualified or is deleted leaves the ladder, before Start too. The players below move up, and their open challenges are cancelled with no result. They used to be walked over. The withdraw answer counts them in `challenges_cancelled`. A reinstated player joins on the bottom rung.",
+      "Changed: GET /entrants/{id}/withdrawal-preview lists a ladder with `mode: challenges_cancelled` and `undo: bottom_rung`.",
+      "Changed: POST /stages/{id}/challenges also refuses with LADDER_CHALLENGER_AWAY and LADDER_OPPONENT_AWAY, both 422.",
+      "Refused: `ladder_away` in the config of a stage you create or replace is 400.",
+      "Changed: PUT /divisions/{id}/stages keeps a ladder's order and its Away players when the slot stays a ladder.",
+      "Changed: GET /public/orgs/{orgSlug}/competitions/{slug}/divisions/{divisionSlug}/schedule no longer lists a ladder's cancelled challenges.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "A ladder limits its challenges, and says when a reply is due",
+    lines: [
+      "New: PATCH /stages/{id} on a ladder takes any of `challengeRange` (1 to 100, default 3), `maxOpenSent` and `maxOpenReceived` (1 to 10, default 1), `replyDays` (1 to 30, default 3), `playDays` (1 to 90, default 14) and `rematchCooldownDays` (0 to 90, default 7). The answer is `{ stage_id, settings }` with all six. The same keys go in the `config` of a ladder you create or replace, where `challengeRange` over 100 used to be accepted.",
+      "New: once a ladder has its first challenge, a change of one of these is 409 LADDER_SETTINGS_LOCKED, on PATCH /stages/{id} and on PUT /divisions/{id}/stages. The same values again are accepted.",
+      "Changed: POST /stages/{id}/challenges answers `reply_due_at` too, and refuses more, all 422: LADDER_CHALLENGE_ALREADY_OPEN (these two have one open), LADDER_CHALLENGE_SENT_LIMIT and LADDER_CHALLENGE_RECEIVED_LIMIT (`max`), LADDER_REMATCH_COOLDOWN (`until`, `days`), and LADDER_FINISHED on a ladder that is complete. By default a player has one open challenge sent and one received, and the same two wait 7 days after a result.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "A ladder's order is the server's own",
+    lines: [
+      "Refused: `ladder_order` in the config of a stage you create or replace (POST and PUT /divisions/{id}/stages, and the `stages` of a new division) is 400. A ladder starts in the order of its seeds, and its results move it. You still read the order in the stage's config.",
+      "Changed: GET /stages/{id}/standings of a ladder answers its rungs, top first, with every count and the points at 0. It used to rank the played matches by points and leave out whoever had not played.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-24",
     title: "A drawn online chess knockout game goes on to an extra game",
     lines: [
       "New: `config.extraGames` on a stage of an online chess division that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): `two` (a 5+3 game, then a 3+2 game if that is drawn too), `one` (a 3+2 game) or `none` (the organiser picks who wins). Such a stage created without it is now stored as `two`. On any other stage it is 400 RULE_NOT_SETTABLE. A stage stored before this has no value and plays no extra game.",

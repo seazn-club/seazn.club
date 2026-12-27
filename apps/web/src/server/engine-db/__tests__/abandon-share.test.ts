@@ -16,6 +16,9 @@ import { seedBracket } from "./helpers/seed-bracket";
 import { isPairRoundStageKind } from "@/lib/pair-round-settle";
 
 const HAS_DB = !!process.env.DATABASE_URL;
+/** RB7-D31 (W7b): a level match stands on a ladder, so there it reads as in a table stage. */
+const HOLDS_LEVEL = [...BRACKET_KINDS].filter((k) => k !== "ladder");
+const LEVEL_STANDS = [...DRAW_KINDS, "ladder"] as const;
 afterAll(async () => {
   if (!HAS_DB) return;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
@@ -192,10 +195,10 @@ describe.skipIf(!HAS_DB)("I3 share applies in table stages only: every stage kin
     return { b, id, f, seq };
   }
 
-  it("every BRACKET kind: the share policy is ignored - the abandon is ACCEPTED and held (outcome null, never a draw), and the settle decides it", async () => {
+  it("every BRACKET kind that needs a winner: the share policy is ignored - the abandon is ACCEPTED and held (outcome null, never a draw), and the settle decides it", async () => {
     let checked = 0;
     for (const sport of sports)
-      for (const kind of BRACKET_KINDS) {
+      for (const kind of HOLDS_LEVEL) {
         const { b, id, f, seq } = await board(sport, kind);
         await appendEvent(b.auth.orgId, id, seq, { type: "core.abandon", payload: { reason: "weather" } }).catch((e: unknown) => {
           throw new Error(`${sport.key} ${kind}: the abandon itself was refused: ${(e as { code?: string }).code ?? String(e)}`);
@@ -205,14 +208,14 @@ describe.skipIf(!HAS_DB)("I3 share applies in table stages only: every stage kin
         expect(await fx(id), `${sport.key} ${kind}: the organiser's settle seats a winner`).toMatchObject({ status: "decided", outcome: { kind: "win" } });
         checked++;
       }
-    expect(checked).toBe(sports.length * BRACKET_KINDS.size);
+    expect(checked).toBe(sports.length * HOLDS_LEVEL.length);
     expect(checked).toBeGreaterThan(0);
   }, 600_000);
 
-  it("the positive pair - every TABLE kind but the pair round keeps the policy: the same abandon under share is a drawn result the table credits", async () => {
+  it("the positive pair - every TABLE kind but the pair round, and a ladder (RB7-D31), keeps the policy: the same abandon under share is a drawn result the table credits", async () => {
     let checked = 0;
     for (const sport of sports)
-      for (const kind of DRAW_KINDS) {
+      for (const kind of LEVEL_STANDS) {
         const { b, id, seq } = await board(sport, kind);
         await appendEvent(b.auth.orgId, id, seq, { type: "core.abandon", payload: { reason: "weather" } });
         // W7a Task 9 (Task 8 review G2): a pair round's abandon credits all four (RB7-O3), never a shared draw - the division's share
@@ -221,9 +224,9 @@ describe.skipIf(!HAS_DB)("I3 share applies in table stages only: every stage kin
         else expect(await fx(id), `${sport.key} ${kind}: shared`).toMatchObject({ status: "decided", outcome: { kind: "draw" } });
         checked++;
       }
-    expect(checked).toBe(sports.length * DRAW_KINDS.size);
+    expect(checked).toBe(sports.length * LEVEL_STANDS.length);
     expect([...DRAW_KINDS].filter((k) => isPairRoundStageKind(k)), "the pair round is a table kind, visited above").toEqual(["americano"]);
-    expect(checked + sports.length * BRACKET_KINDS.size, "every stage kind was visited, by one half or the other").toBe(sports.length * StageKind.options.length);
+    expect(checked + sports.length * HOLDS_LEVEL.length, "every stage kind was visited, by one half or the other").toBe(sports.length * StageKind.options.length);
   }, 600_000);
 
   it("sequence (generic knockout): abandon, undo the abandon, play on to a win - the bracket line behaves as without any policy", async () => {

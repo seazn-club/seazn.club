@@ -3,7 +3,7 @@
 // The table stages read the rows the way the cascade reads them and call the cascade's own decision (`decideTableWithdrawal`),
 // so the copy's count is the count the rule then acts on (withdrawal-preview.test.ts drives both and compares). The skips are
 // the cascade's too: an entrant already departed is owed no cascade (`patchEntrant`'s C6), a finished league or group takes
-// nothing (W5 T8 C1), and before Start a departure is a plain status flip.
+// nothing (W5 T8 C1), and before Start a departure is a plain status flip - but on a ladder, which takes challenges before Start too.
 //
 // `fixtureId`: the disqualification is being recorded IN that match (the pad's sanction ending). The match is then one she has
 // played (RB5-W4: its forfeit decides it), so it is read as decided and is not one of the remaining; on a bracket fixture the
@@ -25,6 +25,7 @@ import { DEPARTED_STATUSES, getEntrant, listEntrants } from "./entrants";
 import { listDivisionFixtures, listEvents } from "./fixtures";
 import { divisionHasStarted, listStages } from "./stages";
 import { mayTakeLuckyLoser } from "./lucky-loser";
+import { ladderInUse } from "./ladder";
 import { WITHDRAWAL_WALKOVER_KINDS, activeAbandons, bracketLineFor, decideBracketWithdrawal, decideTableWithdrawal } from "./withdrawal";
 import type { BracketFixture } from "@seazn/engine/competition";
 
@@ -68,12 +69,12 @@ export async function previewWithdrawal(
   const base: WithdrawalPreview = { entrant_id: entrantId, name: entrant.display_name, as, started: false, cascade: true, stages: [] };
   if (DEPARTED_STATUSES.has(entrant.status)) return { ...base, cascade: false };
   const division = await getDivision(auth, entrant.division_id);
-  if (!(await withTenant(auth.orgId, (tx) => divisionHasStarted(tx, division.id)))) {
-    if (opts.fixtureId !== undefined) throw new HttpError(404, "fixture not found");
-    return base;
-  }
-  const [stages, fixtures, entrants] = await Promise.all([
-    listStages(auth, division.id),
+  const started = await withTenant(auth.orgId, (tx) => divisionHasStarted(tx, division.id));
+  if (!started && opts.fixtureId !== undefined) throw new HttpError(404, "fixture not found");
+  // Before Start only a ladder has anything to say (`leaveLadders`); every other stage is generated again from the field.
+  const stages = (await listStages(auth, division.id)).filter((s) => started || s.kind === "ladder");
+  if (stages.length === 0) return { ...base, started };
+  const [fixtures, entrants] = await Promise.all([
     listDivisionFixtures(auth, division.id),
     listEntrants(auth, division.id),
   ]);
@@ -101,8 +102,25 @@ export async function previewWithdrawal(
   let partial = false;
   for (const stage of stages) {
     // An americano or mexicano stage seats people on its courts, not her entrant: the cascade's per-court handling is not previewed.
-    if (!TABLE_KINDS.has(stage.kind) && !WITHDRAWAL_WALKOVER_KINDS.has(stage.kind) && stage.status !== "complete") partial = true;
+    if (!TABLE_KINDS.has(stage.kind) && !WITHDRAWAL_WALKOVER_KINDS.has(stage.kind) && stage.kind !== "ladder" && stage.status !== "complete") partial = true;
     const rows = mine.filter((f) => f.stage_id === stage.id);
+    if (stage.kind === "ladder") {
+      // RB7-D24, D26: `cancelOpenChallenges`'s own reading of a challenge still owed a result, and `leaveLadders`' of a ladder she leaves.
+      // Listed with no challenge open too: she leaves her rung, and comes back at the bottom.
+      if (stage.status === "complete" || !(await withTenant(auth.orgId, (tx) => ladderInUse(tx, stage.id)))) continue;
+      const pending = rows.filter((f) => f.outcome === null && f.status !== "cancelled");
+      const played = rows.filter((f) => f.outcome !== null).length;
+      out.push({
+        stage_id: stage.id,
+        stage_kind: stage.kind,
+        mode: "challenges_cancelled",
+        played,
+        scheduled: played + pending.length,
+        pending: pending.map((f) => ({ fixture_id: f.id, opponent: opponentOf(f), round_no: f.round_no })),
+        undo: "bottom_rung",
+      });
+      continue;
+    }
     if (rows.length === 0) continue;
     const roundOf = new Map(rows.map((f) => [f.id, f.round_no]));
     if (TABLE_KINDS.has(stage.kind)) {
@@ -156,5 +174,5 @@ export async function previewWithdrawal(
   if (!partial && stages.some((s) => s.kind === "knockout" && s.progression != null) && (await withTenant(auth.orgId, (tx) => mayTakeLuckyLoser(tx, entrantId)))) {
     partial = true;
   }
-  return { ...base, started: true, stages: out, ...(partial ? { partial: true as const } : {}) };
+  return { ...base, started, stages: out, ...(partial ? { partial: true as const } : {}) };
 }

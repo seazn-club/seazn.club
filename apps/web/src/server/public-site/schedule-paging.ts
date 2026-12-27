@@ -62,11 +62,8 @@ export async function publicScheduleContext(
     if (!f.home_entrant_id) slotLabels[`${f.id}:home`] = namer.seat(f.id, "home", f.home_slot_label);
     if (!f.away_entrant_id) slotLabels[`${f.id}:away`] = namer.seat(f.id, "away", f.away_slot_label);
   }
-  // N1d d5: the round view heads each group with the round's NAME from the same namer ("Round {n}" in the org's locale only for
-  // a fixture whose stage the namer does not know).
-  const roundLabels = Object.fromEntries(
-    fixtures.map((f) => [f.id, namer.roundLabel(f.id) ?? lookup("schedule.round", { n: f.round_no })]),
-  );
+  // N1d d5: the round view heads each group with the round's NAME, from the same namer.
+  const roundLabels = Object.fromEntries(fixtures.map((f) => [f.id, namer.roundHeading(f)]));
   // W2b Task 13 (review I-2): the forfeit tags and sentences ride the schedule copy, so the schedule rows AND the bracket tiles
   // tag a credited result — in the org's locale like the rest of the copy.
   const copy: ScheduleCopy = { ...publicScheduleCopy(o.dict, lookup), forfeit: forfeitCopyOf((k) => t(o.dict, k)) };

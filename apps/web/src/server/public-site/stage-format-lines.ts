@@ -14,7 +14,7 @@ import "server-only";
 // whatever the division's tie board) is exactly the kind of thing that drifts.
 import type { AnySportModule } from "@seazn/engine/sport";
 import { pointsRuleAwardReachesTable, type PointsRule } from "@seazn/engine/competition";
-import { forbidsLevelResult } from "@seazn/engine/core";
+import { needsAWinner } from "@/lib/level-result-rule";
 import { pointsLine } from "@/lib/points-line";
 import { resolveFixtureCfg } from "@/server/engine-db/fixture-cfg";
 import { describeDeciders, effectiveRulesLine, type RulesLineT } from "./describe-rules";
@@ -41,8 +41,8 @@ export interface StageFormatLine {
  *    division's: a knockout cannot end level, so what happens to a level match
  *    is part of its rules whether or not the stage changed anything
  *    (`describeDeciders`; "level matches wait for the organiser" when every
- *    decider is off). A table stage never says so: a drawn league match is a
- *    result. Online chess says its extra games there (`extraGamesLine`);
+ *    decider is off). A table stage or a ladder never says so: a drawn match
+ *    there is a result. Online chess says its extra games there (`extraGamesLine`);
  *  - its OWN points rule (`points_rule`, X-PT-1), after the format; its walkover SCORE is part of it where the award
  *    reaches the sport's table (X-WO-1 B: the headline reads the same number).
  *
@@ -73,7 +73,7 @@ export function stageFormatLines(
       const extra = extraGamesLine(sportKey, divisionCfg, kind, { extraGames: stage.extra_games });
       line =
         effectiveRulesLine(sportKey, module_, effective, divisionCfg, kind, extra) ??
-        (forbidsLevelResult(kind) ? (extra ?? describeDeciders(module_, kind, effective)) : []);
+        (needsAWinner(kind) ? (extra ?? describeDeciders(module_, kind, effective)) : []);
     }
     // X-WO-1 B: the rule's walkover score is said where the walkover headline reads it (the award reaches the sport's table);
     // a retired module (none to ask) says nothing of it.

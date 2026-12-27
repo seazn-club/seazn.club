@@ -19,12 +19,28 @@ describe("ladderErrorMessage — mechanics", () => {
     expect(ladderErrorMessage("en", "SCHEDULE_LOCKED", undefined, "frozen")).toBe("frozen");
   });
 
-  it("LADDER_ERROR_CODES lists exactly the four refusals the challenge form can raise", () => {
+  it("LADDER_ERROR_CODES lists exactly the refusals the ladder doors can raise", () => {
     const expected: LadderErrorCode[] = [
       "LADDER_ENTRANT_FOREIGN",
       "LADDER_ENTRANT_WITHDRAWN",
       "LADDER_CHALLENGE_NOT_UPWARD",
       "LADDER_CHALLENGE_OUT_OF_RANGE",
+      // W7b T5: the limits (RB7-D15, D18) and their lock (RB7-D21).
+      "LADDER_CHALLENGE_ALREADY_OPEN",
+      "LADDER_CHALLENGE_SENT_LIMIT",
+      "LADDER_CHALLENGE_RECEIVED_LIMIT",
+      "LADDER_REMATCH_COOLDOWN",
+      "LADDER_SETTINGS_LOCKED",
+      "STAGE_NOT_LADDER",
+      "LADDER_FINISHED",
+      // W7b T6: Away (RB7-D19), a cancel (RB7-D12), and putting a player on a rung (RB7-D23, D25).
+      "LADDER_CHALLENGER_AWAY",
+      "LADDER_OPPONENT_AWAY",
+      "LADDER_CHALLENGE_DECIDED",
+      "LADDER_PLAYER_NOT_ON_LADDER",
+      "LADDER_PLACE_PLAYED",
+      "LADDER_PLACE_OPEN_CHALLENGE",
+      "LADDER_RUNG_OUT_OF_RANGE",
     ];
     expect([...LADDER_ERROR_CODES].sort()).toEqual([...expected].sort());
   });
@@ -60,11 +76,39 @@ describe("ladderErrorMessage — mechanics", () => {
   });
 });
 
+describe("RB7-D15, RB7-D18: a refusal by a limit names it", () => {
+  it("the two caps name the number the server sent, in every locale, and fall back without one", () => {
+    let checked = 0;
+    for (const code of ["LADDER_CHALLENGE_SENT_LIMIT", "LADDER_CHALLENGE_RECEIVED_LIMIT"]) {
+      for (const locale of LOCALES) {
+        expect(ladderErrorMessage(locale, code, { max: 2 }, "fallback"), `${locale} ${code}`).toContain("(2)");
+        expect(ladderErrorMessage(locale, code, {}, "server english")).toBe("server english");
+        checked++;
+      }
+    }
+    expect(checked).toBe(2 * LOCALES.length);
+  });
+
+  it("the cooldown says the day and the time it ends in the reader's words, day before month in English", () => {
+    const until = "2026-12-31T12:00:00.000Z";
+    const months = { en: "31 December 2026", es: "31 de diciembre de 2026", fr: "31 décembre 2026", nl: "31 december 2026" };
+    for (const locale of LOCALES) {
+      const out = ladderErrorMessage(locale, "LADDER_REMATCH_COOLDOWN", { until }, "fallback");
+      expect(out, locale).toContain(months[locale]);
+      expect(out, `${locale} says no time`).toMatch(/\d{1,2}:00/);
+    }
+    for (const bad of [undefined, 7, "soon"]) expect(ladderErrorMessage("fr", "LADDER_REMATCH_COOLDOWN", { until: bad }, "server english")).toBe("server english");
+  });
+});
+
+/** Everything a sentence can name, so no code falls back for want of it. */
+const EXTRA = { range: 3, max: 1, until: "2026-12-31T12:00:00.000Z" };
+
 describe("ladderErrorMessage — real dictionaries, all 4 locales, every code", () => {
   for (const locale of LOCALES) {
     for (const code of LADDER_ERROR_CODES) {
       it(`${locale}: ${code} resolves to real copy — never the raw code, never the PREFIXED key, never empty, no leftover {placeholder}`, () => {
-        const out = ladderErrorMessage(locale, code, { range: 3 }, "SHOULD_NOT_SEE_FALLBACK");
+        const out = ladderErrorMessage(locale, code, EXTRA, "SHOULD_NOT_SEE_FALLBACK");
         expect(out).not.toBe("SHOULD_NOT_SEE_FALLBACK");
         expect(out).not.toBe(code);
         // t()'s missing-key fallback (i18n-runtime.ts) returns the full
@@ -78,7 +122,7 @@ describe("ladderErrorMessage — real dictionaries, all 4 locales, every code", 
 
   it("locales actually differ from English (proves real translation, not a copy-paste)", () => {
     for (const code of LADDER_ERROR_CODES) {
-      const all = LOCALES.map((l) => ladderErrorMessage(l, code, { range: 3 }, "x"));
+      const all = LOCALES.map((l) => ladderErrorMessage(l, code, EXTRA, "x"));
       expect(new Set(all).size, `${code} is not translated in all four locales`).toBe(LOCALES.length);
     }
   });

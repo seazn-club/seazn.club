@@ -41,7 +41,7 @@ const ENTRANTS = 7;
 /** T7-R1: F1's meaning on a ladder. The D8 sweep over the seeded field
  *  issues and decides n − 1 challenges (n from the field, never a literal),
  *  and every seeded entrant holds a rung in the finalRanks the product
- *  minted (competition.ts: the raw ladder_order). Ladder only; abstains on
+ *  minted (the ladder at Finish). Ladder only; abstains on
  *  every other kind, where f1-round-size judges the rounds. */
 export function ladderSweep(kind: string, seeded: readonly string[], steps: readonly { readonly fixtureId: string }[], fixtures: readonly ObservedFixture[], complete: CompleteObs | null): CheckResult {
   const id = "f1-ladder-sweep";

@@ -202,6 +202,12 @@ describe("StagesPanel — the empty card of a stage waiting on its source", () =
     plainView: escapeHtml(EN["schedule.noFixtures.view"]!),
   });
 
+  it("a ladder has nothing to generate: a challenge makes the match", () => {
+    const html = renderToStaticMarkup(<StagesPanel {...baseProps} stages={[{ ...LEAGUE, kind: "ladder" }]} />);
+    expect(html).toContain("No matches yet. Each challenge on the ladder makes one.");
+    expect(html).not.toContain(copy().plainCan);
+  });
+
   it("editor: the waiting card names its source; the plain stage keeps today's copy", () => {
     const { awaitingCan, awaitingView, plainCan, plainView } = copy();
     const html = renderToStaticMarkup(<StagesPanel {...baseProps} />);

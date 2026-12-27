@@ -167,6 +167,8 @@ export const WithdrawCascadeReport = z.object({
   /** Fixtures the cascade wrote nothing to, each still the organiser's to void or settle (an abandoned Swiss board
    *  holds the next round until it is settled, X-AB-5). */
   left_to_organiser: z.array(Uuid),
+  /** W7b (RB7-D24): her open ladder challenges, cancelled with no result. Absent when there were none. */
+  challenges_cancelled: z.number().int().optional(),
   /** W4 T13 (RB4-V2): the lucky loser who took the departed qualifier's main-draw round-1 seat, and that line; null when
    *  none did (the line walked over). */
   lucky_loser: z.object({ entrant_id: Uuid, fixture_id: Uuid }).nullable(),

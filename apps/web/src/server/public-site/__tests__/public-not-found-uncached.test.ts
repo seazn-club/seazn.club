@@ -488,6 +488,7 @@ const CACHE_SITES: Record<string, { via: "cachedIfFound" | "unstable_cache"; fil
   "pub-comp": { via: "cachedIfFound", file: "server/public-site/data.ts", why: "a competition slug may not exist or be private" },
   "pub-fixture-v12": { via: "cachedIfFound", file: "server/public-site/data.ts", why: "a fixture id may not exist in this division" },
   "pub-hub-v6": { via: "cachedIfFound", file: "server/public-site/competition-hub.ts", why: "the hub refuses when its shell does" },
+  "pub-ladder-v1": { via: "cachedIfFound", file: "server/public-site/ladder.ts", why: "the ladder of an archived division or a private competition is not shown" },
   "<keyParts>": { via: "unstable_cache", file: "server/public-site/cache-found.ts", why: "the guard itself: throws instead of storing a miss" },
   "pub-div-v5": { via: "unstable_cache", file: "server/public-site/data.ts", why: "the detail of a division already found; never null" },
   "pub-player-gate-tag": { via: "unstable_cache", file: "server/public-site/data.ts", why: "stores `true` — holds tags, never an answer" },
@@ -564,6 +565,6 @@ describe("every cached read under src/ is classified: routed through the not-fou
     expect(byKey(found)).toEqual(
       byKey(Object.entries(CACHE_SITES).map(([key, { via, file }]) => ({ key, via, file }))),
     );
-    expect(found).toHaveLength(16);
+    expect(found).toHaveLength(17);
   });
 });

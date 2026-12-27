@@ -693,42 +693,49 @@ export class FakeMultiStageDriver extends FakeLeagueDriver {
 //  - Start and generate create NOTHING: a ladder's generator is `gen = []`
 //    (usecases/stages/). Its fixtures come from challenges only.
 //  - issueChallenge (:5503-5657), in its order: 404 an unknown stage; 422
-//    (codeless) a non-ladder stage; on first use `ladder_order` is written
-//    from the field (status registered/confirmed) by seed (:5538-5551) and is
-//    NEVER pruned afterwards; LADDER_ENTRANT_FOREIGN when either side is off
-//    the raw order; LADDER_ENTRANT_WITHDRAWN when either is departed
-//    (departedEntrantIds, :4750); LADDER_CHALLENGE_NOT_UPWARD on RAW indices;
-//    LADDER_CHALLENGE_OUT_OF_RANGE when the LIVE distance exceeds
-//    config.challengeRange ?? DEFAULT (:5601-5640, extra `{range}`). Then ONE
+//    STAGE_NOT_LADDER; then usecases/ladder/book.ts challengeRefusal: LADDER_FINISHED once the stage is complete; on first use
+//    `ladder_order` is written from the field (status registered/confirmed) by seed; LADDER_ENTRANT_WITHDRAWN when either side has
+//    departed, LADDER_ENTRANT_FOREIGN when either is off the ladder; LADDER_CHALLENGE_NOT_UPWARD;
+//    LADDER_CHALLENGE_OUT_OF_RANGE when the distance exceeds
+//    config.challengeRange ?? DEFAULT (extra `{range}`). Then ONE
 //    scheduled fixture, challenger home, round_no = count + 1, ext_key
 //    `ch-<n>`; the answer is `{fixture_id, ladder_order}` as it stood at issue.
-//    No guard stops an entrant holding two open challenges.
-//  - A decided WIN whose winner sits below its loser in the raw order swaps
-//    the two (scoring.ts:774-786). An award (forfeit) has no loser
-//    (fed-seats.ts advancingSides), so it moves nobody; nor does a draw.
+//    After the reach (nobody is Away in the fake): a pair with a challenge open, a challenger at
+//    config.maxOpenSent, an opponent at config.maxOpenReceived, a pair whose last match was decided within config.rematchCooldownDays. No
+//    time passes in the fake, so any cooldown but 0 holds a decided pair for the whole run.
+//  - A challenger who wins from below, on court or by a walkover (an award),
+//    takes the opponent's rung, and everyone from there down drops one
+//    (usecases/ladder/log.ts ladderOutcomeOf, lib/ladder/replay.ts; RB7-D1).
+//    The opponent's win and a draw move nobody (RB7-D2, D31).
 //  - Complete (engine-db/competition.ts:590-618): not complete with no
-//    fixture or any scheduled/in_play one; else finalRanks = the RAW order.
-//  - Withdraw (withdrawal.ts:213-217, the open-format branch): every pending
-//    fixture of the entrant is voided → abandoned and counted in `voided`;
-//    nothing is forfeited; the policy is `walkover` only when something was
-//    pending, else `none`. A repeat is a codeless 409 (:133-135).
+//    fixture or any scheduled/in_play one; else finalRanks = the ladder.
+//  - Withdraw (W7b RB7-D24, D26, usecases/ladder-leave.ts): the entrant leaves the order, everybody below moves up; every
+//    challenge of theirs with no result is `cancelled`, nothing is forfeited or voided, and the policy is `none`. A repeat
+//    is a codeless 409.
 
 /** The product's ladder rules, read from its text once (product-text.ts). */
 const LADDER = ladderText();
 const DEPARTED = new Set(departedStatusesText());
 const FIELD = new Set(LADDER.fieldStatuses);
-/** The four refusal codes, by name — each asserted to be one the product throws. */
-const LADDER_CODE = ((): Readonly<Record<"foreign" | "withdrawn" | "notUpward" | "outOfRange", string>> => {
-  const named = { foreign: "LADDER_ENTRANT_FOREIGN", withdrawn: "LADDER_ENTRANT_WITHDRAWN", notUpward: "LADDER_CHALLENGE_NOT_UPWARD", outOfRange: "LADDER_CHALLENGE_OUT_OF_RANGE" } as const;
-  for (const c of Object.values(named)) if (!LADDER.codes.includes(c)) throw new Error(`fake: ${c} is not a code stages.ts issueChallenge throws (${LADDER.codes.join(", ")})`);
+/** The refusal codes, by name — each asserted to be one the product throws. */
+const LADDER_CODE = (() => {
+  const named = {
+    foreign: "LADDER_ENTRANT_FOREIGN", withdrawn: "LADDER_ENTRANT_WITHDRAWN", notUpward: "LADDER_CHALLENGE_NOT_UPWARD", outOfRange: "LADDER_CHALLENGE_OUT_OF_RANGE",
+    finished: "LADDER_FINISHED", alreadyOpen: "LADDER_CHALLENGE_ALREADY_OPEN", sent: "LADDER_CHALLENGE_SENT_LIMIT", received: "LADDER_CHALLENGE_RECEIVED_LIMIT", cooldown: "LADDER_REMATCH_COOLDOWN",
+  } as const;
+  for (const c of Object.values(named)) if (!LADDER.codes.includes(c)) throw new Error(`fake: ${c} is not a code issueChallenge throws (${LADDER.codes.join(", ")})`);
   return named;
 })();
 
+/** The one instant the fake ladder lives at: every result was confirmed now. */
+const FAKE_NOW = Date.UTC(2026, 11, 24);
+
 export interface FakeLadderOptions {
-  /** The reach the fake ENFORCES, in place of the stage config's (usecases/stages/ad-hoc.ts
-   *  reads config.challengeRange ?? DEFAULT_LADDER_CHALLENGE_RANGE). A test
-   *  seam: 1 makes every non-adjacent challenge refuse. */
+  /** The reach the fake ENFORCES, in place of the stage config's (`ladderSettingsOf`,
+   *  lib/ladder/settings.ts). A test seam: 1 makes every non-adjacent challenge refuse. */
   readonly challengeRange?: number;
+  /** The cooldown the fake ENFORCES, in the same way: 0 lets a decided pair meet again at once. */
+  readonly rematchCooldownDays?: number;
   /** Refuse EVERY challenge with this code: a product that lets nothing be played. */
   readonly refuseAll?: string;
   /** Seed 3's FIRST challenge takes the harness's events but its result never
@@ -758,20 +765,18 @@ export interface IssuedChallenge {
 /** A challenge whose fixture finished with a result: `winner` null for a draw. */
 export interface DecidedChallenge extends IssuedChallenge { readonly kind: string; readonly winner: string | null }
 
-interface LadderWithdrawal { readonly entrantId: string; readonly afterStep: number; readonly rawOrder: readonly string[] }
+interface LadderWithdrawal { readonly entrantId: string; readonly afterStep: number }
 
 export class FakeLadderDriver extends FakeLeagueDriver {
   readonly opts: FakeLadderOptions;
-  /** stage.config.ladder_order: RAW, written on the first challenge, never pruned. */
+  /** stage.config.ladder_order: written on the first challenge, without whoever has left since. */
   #raw: string[] | null = null;
   readonly #issued: IssuedChallenge[] = [];
   readonly #refused: { challenger: string; opponent: string; code: string | null }[] = [];
-  readonly #swapped = new Set<string>();
+  readonly #replayed = new Set<string>();
   readonly #withdrawals: LadderWithdrawal[] = [];
   /** withdrawWhilePending: the challenge whose result is withheld. */
   #held: string | null = null;
-  /** W2b X-WD-2: the withdrawal's own walkover is written, not withheld — the hold ends with the withdrawal. */
-  #released = false;
   constructor(opts: FakeLadderOptions = {}, orgId = "org-fake") {
     super(orgId);
     this.opts = opts;
@@ -799,7 +804,7 @@ export class FakeLadderDriver extends FakeLeagueDriver {
   entrantsBySeed(): string[] {
     return [...this.entrants].sort((a, b) => (a.seed ?? Number.MAX_SAFE_INTEGER) - (b.seed ?? Number.MAX_SAFE_INTEGER) || (a.id < b.id ? -1 : 1)).map((e) => e.id);
   }
-  /** The RAW ladder_order, as the product stores it ([] before any challenge). */
+  /** The ladder_order, as the product stores it ([] before any challenge). */
   ladderOrder(): string[] { return [...(this.#raw ?? [])]; }
   refusedChallenges(): { challenger: string; opponent: string; code: string | null }[] { return this.#refused.map((r) => ({ ...r })); }
   issuedChallenges(): IssuedChallenge[] { return this.#issued.map((c) => ({ ...c })); }
@@ -817,12 +822,14 @@ export class FakeLadderDriver extends FakeLeagueDriver {
   withdrawnAfterStep(): number | null { return this.#withdrawals[0]?.afterStep ?? null; }
   /** The same, as a bound: Infinity when nobody withdrew. */
   firstWithdrawalStep(): number { return this.#withdrawals[0]?.afterStep ?? Number.POSITIVE_INFINITY; }
-  /** The raw order the moment the FIRST withdrawal answered ([] if none). */
-  rawOrderAtWithdrawal(): string[] { return [...(this.#withdrawals[0]?.rawOrder ?? [])]; }
-  #range(): number {
-    if (this.opts.challengeRange !== undefined) return this.opts.challengeRange;
-    const r = this.stage?.config.challengeRange;
-    return typeof r === "number" ? r : LADDER.defaultRange;
+  /** A limit in force: the test's own, else the stage config's, else the product's default. */
+  #limit(key: "challengeRange" | "maxOpenSent" | "maxOpenReceived" | "rematchCooldownDays"): number {
+    const own = key === "challengeRange" || key === "rematchCooldownDays" ? this.opts[key] : undefined;
+    if (own !== undefined) return own;
+    const stored = this.stage?.config[key];
+    const limit = typeof stored === "number" ? stored : LADDER.defaults[key];
+    if (limit === undefined) throw new Error(`fake: lib/ladder/settings.ts declares no ${key}`);
+    return limit;
   }
   override challenge(stageId: string, challengerId: string, opponentId: string): Promise<ChallengeOut> {
     return settle(() => {
@@ -834,19 +841,32 @@ export class FakeLadderDriver extends FakeLeagueDriver {
       };
       if (this.stage === null || this.stage.id !== stageId) return refuse(404, wireCodeFor(404), "stage not found");
       if (this.opts.refuseAll !== undefined) return refuse(422, this.opts.refuseAll, "fake: every challenge refused");
+      if (this.completed) return refuse(422, LADDER_CODE.finished, "this ladder is finished - it takes no new challenges");
       // Written on first use INSIDE the product's transaction: a refusal rolls it back, so only an issued challenge keeps it.
       const raw = this.#raw !== null && this.#raw.length > 0 ? this.#raw : this.entrantsBySeed().filter((id) => FIELD.has(this.entrants.find((e) => e.id === id)!.status));
       const departed = this.withdrawnIds();
       const ci = raw.indexOf(challengerId);
       const oi = raw.indexOf(opponentId);
-      if (ci < 0 || oi < 0) return refuse(422, LADDER_CODE.foreign, "both players must be on the ladder");
       const seatedDeparted = departed.has(challengerId) || departed.has(opponentId);
       if (seatedDeparted) return refuse(422, LADDER_CODE.withdrawn, "a player who has withdrawn from this division can neither issue nor receive a challenge");
+      if (ci < 0 || oi < 0) return refuse(422, LADDER_CODE.foreign, "both players must be on the ladder");
       if (oi >= ci) return refuse(422, LADDER_CODE.notUpward, "you can only challenge upward");
-      const live = raw.filter((id) => !departed.has(id));
-      const range = this.#range();
-      const distance = live.indexOf(challengerId) - live.indexOf(opponentId);
+      const range = this.#limit("challengeRange");
+      const distance = ci - oi;
       if (distance > range) return refuse(422, LADDER_CODE.outOfRange, `challenges reach at most ${range} places up the ladder, counting only players still in the field`, { range });
+      // The limits, in the product's order. A cancelled challenge counts in none.
+      const decided = new Set(this.decidedChallenges().map((c) => c.fixtureId));
+      const cancelled = new Set(this.fixtures.filter((f) => f.status === "cancelled").map((f) => f.id));
+      const open = this.#issued.filter((c) => !decided.has(c.fixtureId) && !cancelled.has(c.fixtureId));
+      const isPair = (c: IssuedChallenge): boolean => (c.challenger === challengerId && c.opponent === opponentId) || (c.challenger === opponentId && c.opponent === challengerId);
+      const [maxSent, maxReceived, days] = [this.#limit("maxOpenSent"), this.#limit("maxOpenReceived"), this.#limit("rematchCooldownDays")];
+      if (open.some(isPair)) return refuse(422, LADDER_CODE.alreadyOpen, "these two players already have an open challenge");
+      if (open.filter((c) => c.challenger === challengerId).length >= maxSent) return refuse(422, LADDER_CODE.sent, `the challenger already has the most open challenges a player may send (${maxSent})`, { max: maxSent });
+      if (open.filter((c) => c.opponent === opponentId).length >= maxReceived) return refuse(422, LADDER_CODE.received, `the player challenged already has the most open challenges a player may receive (${maxReceived})`, { max: maxReceived });
+      if (days > 0 && this.#issued.some((c) => decided.has(c.fixtureId) && isPair(c))) {
+        const until = new Date(FAKE_NOW + days * 86_400_000).toISOString();
+        return refuse(422, LADDER_CODE.cooldown, `these two players have just met: they can play each other again from ${until}`, { until, days });
+      }
       this.#raw = raw;
       const n = this.fixtures.length;
       const f = this.seat(n + 1, challengerId, opponentId, { ext_key: `ch-${n + 1}` });
@@ -856,7 +876,7 @@ export class FakeLadderDriver extends FakeLeagueDriver {
   }
   /** withdrawWhilePending: seed 3's FIRST challenge, still open. */
   #withholds(f: FakeFixture): boolean {
-    if (this.opts.withdrawWhilePending !== true || this.#released || PLAYED.has(f.status) || f.status === "abandoned") return false;
+    if (this.opts.withdrawWhilePending !== true || PLAYED.has(f.status) || f.status === "abandoned" || f.status === "cancelled") return false;
     if (this.#held !== null) return this.#held === f.id;
     const seed3 = this.entrants.find((e) => e.seed === 3)?.id;
     if (seed3 === undefined || (f.home_entrant_id !== seed3 && f.away_entrant_id !== seed3)) return false;
@@ -874,49 +894,36 @@ export class FakeLadderDriver extends FakeLeagueDriver {
       return events.map((_, k) => ({ seq: base + k + 1, status: "in_play", outcome: null, event_id: `${id}-${base + k + 1}` }));
     }
     const out = await super.postStream(id, events, prefix);
-    this.#swapOnWin(id);
+    this.#climbOnWin(id);
     return out;
   }
-  /** scoring.ts:774-786: once per decided challenge, a WIN whose winner sits
-   *  below its loser on the raw order swaps them. */
-  #swapOnWin(id: string): void {
-    const f = this.fixtures.find((x) => x.id === id);
-    const o = f?.outcome as { kind?: string; winner?: string; loser?: string } | null | undefined;
-    if (f === undefined || this.#raw === null || this.#swapped.has(id) || o?.kind !== "win" || o.winner === undefined || o.loser === undefined) return;
-    this.#swapped.add(id);
-    const wi = this.#raw.indexOf(o.winner);
-    const li = this.#raw.indexOf(o.loser);
-    if (wi >= 0 && li >= 0 && wi > li) [this.#raw[wi], this.#raw[li]] = [this.#raw[li], this.#raw[wi]];
+  /** lib/ladder/replay.ts applyResult: once per decided challenge, a
+   *  challenger who won (a win or an award) from below takes the opponent's
+   *  rung. */
+  #climbOnWin(id: string): void {
+    const c = this.decidedChallenges().find((x) => x.fixtureId === id);
+    if (c === undefined || this.#raw === null || this.#replayed.has(id)) return;
+    this.#replayed.add(id);
+    const from = this.#raw.indexOf(c.challenger);
+    const to = this.#raw.indexOf(c.opponent);
+    if (c.winner !== c.challenger || to < 0 || from <= to) return;
+    this.#raw.splice(to, 0, ...this.#raw.splice(from, 1));
   }
-  override async withdraw(entrantId: string): Promise<WithdrawOut> {
-    this.log("withdraw", entrantId);
-    const path = `/api/v1/entrants/${entrantId}/withdraw`;
-    const e = this.entrants.find((x) => x.id === entrantId);
-    if (e === undefined) throw new RefusedCall("POST", path, 404, wireCodeFor(404), "entrant not found");
-    if (e.status === "withdrawn") throw new RefusedCall("POST", path, 409, wireCodeFor(409), "entrant is already withdrawn");
-    // W2b X-WD-2 (ruling 90): a ladder withdrawal walks a pending challenge over to the opponent, as knockout does —
-    // never voids it. A challenge always seats both sides.
-    this.#released = true;
-    let walkovers = 0;
-    let held = 0;
-    const inStage = this.fixtures.filter((x) => x.home_entrant_id === entrantId || x.away_entrant_id === entrantId);
-    // loop F (C-2): a ladder takes the bracket path, so a held challenge — needs_decision, an active abandon — walks over.
-    const acts = inStage.filter((x) => bracketWithdrawalActs(x.status, this.abandonActive(x)));
-    for (const f of acts) {
-      if (f.id !== this.#held && this.heldForWithdrawal(f)) held++;
-      if (f.id === this.#held) {
-        // The withheld challenge's result never reached the product (its events are the fake's bookkeeping only): the
-        // walkover is written as the product leaves it, an award to the opponent, without folding the withheld result.
-        const opponent = f.home_entrant_id === entrantId ? f.away_entrant_id : f.home_entrant_id;
-        Object.assign(f, { status: "forfeited", outcome: { kind: "award", winner: opponent, loser: entrantId, reason: "withdrew" } });
-      } else if (this.abandonActive(f)) await this.walkOverForWithdrawal(f, entrantId);
-      else await this.walkoverFixture(f, entrantId);
-      walkovers++;
-    }
-    e.status = "withdrawn";
-    this.#withdrawals.push({ entrantId, afterStep: this.#issued.length, rawOrder: [...(this.#raw ?? [])] });
-    // Ruling 53: the bracket branch's policy, as the product's text reads it (a ladder takes that branch).
-    return { entrant_id: entrantId, status: "withdrawn", policy: bracketWithdrawalPolicy("none", inStage.length, acts.length), walkovers, voided: 0, skipped_cancelled: 0, walked_over_held: held };
+  override withdraw(entrantId: string): Promise<WithdrawOut> {
+    return settle(() => {
+      this.log("withdraw", entrantId);
+      const path = `/api/v1/entrants/${entrantId}/withdraw`;
+      const e = this.entrants.find((x) => x.id === entrantId);
+      if (e === undefined) throw new RefusedCall("POST", path, 404, wireCodeFor(404), "entrant not found");
+      if (e.status === "withdrawn") throw new RefusedCall("POST", path, 409, wireCodeFor(409), "entrant is already withdrawn");
+      for (const f of this.fixtures) {
+        if ((f.home_entrant_id === entrantId || f.away_entrant_id === entrantId) && f.outcome === null) f.status = "cancelled";
+      }
+      e.status = "withdrawn";
+      if (this.#raw !== null) this.#raw = this.#raw.filter((id) => id !== entrantId);
+      this.#withdrawals.push({ entrantId, afterStep: this.#issued.length });
+      return { entrant_id: entrantId, status: "withdrawn", policy: "none", walkovers: 0, voided: 0, skipped_cancelled: 0, walked_over_held: 0 };
+    });
   }
   override completeStage(): Promise<CompleteOut> {
     return settle(() => {
@@ -924,7 +931,7 @@ export class FakeLadderDriver extends FakeLeagueDriver {
       if (this.completed) return { completed: false, already_complete: true, events: [] }; // W5 T17 (X-BD-4)
       if (this.fixtures.length === 0 || this.fixtures.some((f) => PENDING.has(f.status))) return { completed: false, events: [] };
       this.completed = true;
-      return { completed: true, events: [{ type: "stage_completed", finalRanks: [...(this.#raw ?? [])] }] };
+      return { completed: true, events: [{ type: "stage_completed", finalRanks: this.ladderOrder() }] };
     });
   }
 }

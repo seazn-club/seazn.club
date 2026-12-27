@@ -38,6 +38,7 @@ const KNOWN = [
   "w6DoubleElimB",
   "w7AmericanoA",
   "w7AmericanoB",
+  "w7bLadder",
   "finalPlaces",
   "tvSlideshow",
   "staleLive",
@@ -133,7 +134,7 @@ describe("SMOKE_ONLY — selectSmokeSuites (review R1)", () => {
     // session at all, nothing from SubsetCtx); w2eRefusals after that (format matrix W2e T33: its own Pro org and sign-in, nothing
     // from SubsetCtx); w3SwissA after that (format matrix W3 Swiss app-A: its own org and sign-in, nothing from SubsetCtx); w3SwissB after it (format
     // matrix W3 Swiss app-B: its own org and sign-in, nothing from SubsetCtx); w4KnockoutA after it (format matrix W4
-    // knockout app-A: its own org and sign-in, nothing from SubsetCtx); w4KnockoutB after it (app-B, same); w5RoundRobinA after it (W5 round-robin app PR A: its own org and sign-in, nothing from SubsetCtx); w5RoundRobinB after it (app PR B, same); w6DoubleElimA after it (W6 double elimination app PR A: its own org and sign-in, nothing from SubsetCtx); w6DoubleElimB after it (app PR B, same); w7AmericanoA after it (W7a americano/mexicano app PR A: its own org and sign-in, nothing from SubsetCtx); w7AmericanoB after it (app PR B, same); publicQualificationStandings after it (W5 app PR B Task 6: the frozen cut on the public division page, its own free org and sign-in, nothing from SubsetCtx);
+    // knockout app-A: its own org and sign-in, nothing from SubsetCtx); w4KnockoutB after it (app-B, same); w5RoundRobinA after it (W5 round-robin app PR A: its own org and sign-in, nothing from SubsetCtx); w5RoundRobinB after it (app PR B, same); w6DoubleElimA after it (W6 double elimination app PR A: its own org and sign-in, nothing from SubsetCtx); w6DoubleElimB after it (app PR B, same); w7AmericanoA after it (W7a americano/mexicano app PR A: its own org and sign-in, nothing from SubsetCtx); w7AmericanoB after it (app PR B, same); w7bLadder after it (W7b PR 1, the ladder: its own org and sign-in, nothing from SubsetCtx); publicQualificationStandings after it (W5 app PR B Task 6: the frozen cut on the public division page, its own free org and sign-in, nothing from SubsetCtx);
     // staleLive sits after finalPlaces (#240: its own free org and sign-in, nothing from SubsetCtx); hubTeamSearch after it
     // (#239: its own free org and sign-in, nothing from SubsetCtx);
     // youtubeConnect after that (YouTube Connect T21: its own two orgs and sign-ins, nothing from SubsetCtx);

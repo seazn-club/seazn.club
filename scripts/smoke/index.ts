@@ -30,6 +30,7 @@ import { w6DoubleElimASuite } from "./suites/w6DoubleElimA.ts";
 import { w6DoubleElimBSuite } from "./suites/w6DoubleElimB.ts";
 import { w7AmericanoASuite } from "./suites/w7AmericanoA.ts";
 import { w7AmericanoBSuite } from "./suites/w7AmericanoB.ts";
+import { w7bLadderSuite } from "./suites/w7bLadder.ts";
 import { finalPlacesSuite } from "./suites/finalPlaces.ts";
 import { tvSlideshowSuite } from "./suites/tvSlideshow.ts";
 import { orgNameNoteSuite } from "./suites/orgNameNote.ts";
@@ -105,6 +106,7 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
   w6DoubleElimB: () => w6DoubleElimBSuite(),
   w7AmericanoA: () => w7AmericanoASuite(),
   w7AmericanoB: () => w7AmericanoBSuite(),
+  w7bLadder: () => w7bLadderSuite(),
   // Final places (Option A, 2026-12-02): the card above a bracket, over real HTTP; its own org and sign-in, nothing from SubsetCtx.
   finalPlaces: () => finalPlacesSuite(),
   // Hall TV slideshow (Task 7): the link, its ticks, the poll's language, Regenerate and Revoke; its own owner, nothing from SubsetCtx.

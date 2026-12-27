@@ -42,6 +42,7 @@ export function RuleFieldControl({
   disabled = false,
   inherited,
   sequenceInherits,
+  sequenceLevelStands = false,
   optionStates,
   describedBy,
   problem,
@@ -56,6 +57,9 @@ export function RuleFieldControl({
   /** The config an ordered list's BLANK value inherits - the stage editor's division. Left out by the division editor, where a
    *  blank list is the engine's default order (G1, round 2). */
   sequenceInherits?: Record<string, unknown>;
+  /** The ordered list belongs to a stage where a level match stands (a ladder): its words say a draw, not a match held for the
+   *  organiser. */
+  sequenceLevelStands?: boolean;
   /** Per option value: unavailable, with why (the abandon select's `share`). */
   optionStates?: ReadonlyMap<string, OptionState>;
   /** The id of the element that says why an option is unavailable, so the select is described by it. */
@@ -74,7 +78,8 @@ export function RuleFieldControl({
   const described = [describedBy, problem === undefined ? undefined : problemId].filter((id) => id !== undefined).join(" ") || undefined;
   const invalidMark = problem === undefined ? undefined : true;
   const label = msg(field.labelKey);
-  const help = field.helpKey === undefined ? field.help : msg(field.helpKey);
+  const help =
+    field.kind === "sequence" && sequenceLevelStands ? msg("stageRules.sequence.helpLevelStands") : field.helpKey === undefined ? field.help : msg(field.helpKey);
   const offered = field.kind === "bool" ? ["on", "off"] : (field.options ?? []).map((o) => o.value);
   const unofferable = field.kind !== "sequence" && value !== "" && !offered.includes(value);
 
@@ -88,6 +93,7 @@ export function RuleFieldControl({
           onChange={onEdit}
           disabled={disabled}
           inheritedValue={sequenceInherits === undefined ? undefined : field.read?.(sequenceInherits)}
+          levelStands={sequenceLevelStands}
         />
         {help && <span className="mt-0.5 block text-[11px] text-slate-600">{help}</span>}
       </div>

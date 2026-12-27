@@ -274,7 +274,10 @@ describe("the row is offered for EVERY sport (W2c Task 17: the STAGE_RULES_SPORT
       for (const variant of [null, ...Object.keys(chess.variants)]) {
         const all = blocks(kind, variant, overTheBoard);
         const online = blocks(kind, variant, lichess);
-        const expected = all.filter((k) => !DIVISION_ONLY.has(k)).map((k) => (k === "tiebreakRungs" ? "extraGames" : k));
+        // A ladder needs no game after a draw (RB7-D31), so it has no setting for them.
+        const expected = all
+          .filter((k) => !DIVISION_ONLY.has(k) && !(kind === "ladder" && k === "tiebreakRungs"))
+          .map((k) => (k === "tiebreakRungs" ? "extraGames" : k));
         expect(online, `${kind}/${variant}: Lichess draws every field but the division's`).toEqual(expected);
         settings += expected.filter((k) => k === "extraGames").length;
         clockBlocks += all.filter((k) => DIVISION_ONLY.has(k)).length;
@@ -284,7 +287,7 @@ describe("the row is offered for EVERY sport (W2c Task 17: the STAGE_RULES_SPORT
     expect(kindsSeen.size, "anti-vacuity: every stage kind").toBe(KINDS.length);
     expect(cells, "anti-vacuity: every kind and variant").toBe(KINDS.length * (1 + Object.keys(chess.variants).length));
     expect(clockBlocks, "the positive pair: over the board the clock fields ARE drawn").toBeGreaterThan(0);
-    expect(settings, "anti-vacuity: every bracket kind has the setting, under every variant").toBe(BRACKET_KINDS.size * (1 + Object.keys(chess.variants).length));
+    expect(settings, "anti-vacuity: every bracket kind but the ladder has the setting, under every variant").toBe((BRACKET_KINDS.size - 1) * (1 + Object.keys(chess.variants).length));
     expect(blocks("knockout", "classical", lichess)).toEqual(["extraGames"]);
     expect(blocks("knockout", "classical", overTheBoard)).toContain("tiebreakRungs");
   });

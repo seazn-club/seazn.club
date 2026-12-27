@@ -14,6 +14,8 @@ import { fireDivisionRevalidate } from "@/server/public-site/revalidate";
 // names the registrant (review finding F3).
 import { divisionHasStarted, markFieldChangeSeedProposalsStale, refoldStageTable } from "../stages";
 import { audit } from "../audit";
+import { leaveLadders, refoldLeftLadders } from "../ladder-leave";
+import { afterScheduleWrite } from "../schedule/after-write";
 import type { Tx, RegistrationWithGroupRow } from "./types";
 import { regGroupCols, loadSettings, divisionCtx, fallbackOrigin } from "./lookups";
 import { clearExpiresIfNoLongerNeeded } from "./materialise";
@@ -312,6 +314,7 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // her lines seated against a departed entrant.
     const cascadeOwed = locked.entrant_id !== null && (await divisionHasStarted(tx, reg.division_id));
     let americanoLeaves: { stageId: string }[] = [];
+    let cancelledChallenges: string[] = [];
     let settleLeave: ((promotedEntrantId: string | null) => Promise<void>) | null = null;
     if (locked.entrant_id && !cascadeOwed) {
       // W5 T6 review m2: a player waiting for a table place (`table_waiting_stage_id`) stops waiting as they leave — this write
@@ -324,8 +327,12 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
         const { holdAmericanoLeave } = await import("../americano-roster");
         ({ leaves: americanoLeaves, settle: settleLeave } = await holdAmericanoLeave(tx, actorId, reg.division_id, locked.entrant_id));
       }
+      // W7b (RB7-D24, D26): a ladder takes challenges before Start too, so they leave it here, in the transaction that writes the flip.
+      const left = await leaveLadders(tx, reg.division_id, locked.entrant_id, actorId);
       await tx`update entrants set status = 'withdrawn', table_waiting_stage_id = null
                 where id = ${locked.entrant_id} and status not in ${tx([...DEPARTED_STATUSES])}`;
+      await refoldLeftLadders(tx, left);
+      cancelledChallenges = left.cancelled;
     }
     // RS009: if this entry is a solo sign-up placed on someone else's team,
     // withdrawing must take them OFF that roster. Marking their own entrant
@@ -367,9 +374,9 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // Polish wave P2 (W11): the ORGANISER's withdrawal is news to the registrant; their own is not (the status page and the reference page,
     // which refund and receipt on their own). Queued with the fact, so the two commit together.
     const mailIds = by === "organiser" ? await queueRegistrationWithdrawnMails(tx, { reg: locked }) : [];
-    return { locked, promoted, mailIds, cascadeOwed, pairLosses, americanoLeaves, arrivals };
+    return { locked, promoted, mailIds, cascadeOwed, pairLosses, americanoLeaves, arrivals, cancelledChallenges };
   })) as unknown as
-    | { locked: RegistrationWithGroupRow; promoted: RegistrationWithGroupRow | null; mailIds: string[]; cascadeOwed: boolean; pairLosses: string[]; americanoLeaves: { stageId: string }[]; arrivals: ReleasedSession[] }
+    | { locked: RegistrationWithGroupRow; promoted: RegistrationWithGroupRow | null; mailIds: string[]; cascadeOwed: boolean; pairLosses: string[]; americanoLeaves: { stageId: string }[]; arrivals: ReleasedSession[]; cancelledChallenges: string[] }
     | null;
   // Idempotent: only the call whose transaction moved the row to `withdrawn` (under its `for update`) gets here, so a double
   // POST or a retry runs no second cascade.
@@ -411,6 +418,7 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
   }
 
   fireDivisionRevalidate(reg.division_id, ctx.competition_id);
+  if (outcome.cancelledChallenges.length > 0) afterScheduleWrite(reg.division_id, ctx.competition_id, "schedule", outcome.cancelledChallenges);
   const withdrawnMailIds = outcome.mailIds;
   if (withdrawnMailIds.length > 0) deferred(() => dispatchNow(withdrawnMailIds));
   if (outcome.promoted) {

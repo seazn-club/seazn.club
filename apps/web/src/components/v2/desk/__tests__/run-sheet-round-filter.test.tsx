@@ -76,9 +76,25 @@ describe("the Round filter picks one stage's round", () => {
     expect(draw([STAGES[0]!], [fx("only", "g", 1)])).not.toContain('data-testid="run-sheet-round-filter"');
   });
 
-  it("offers every round of a stage of ANY kind, named as that kind's bars name it, and picking one keeps that round only", () => {
+  it("a ladder has no rounds to pick (each challenge is one match): no filter for a ladder alone, and only the knockout's rounds beside one", () => {
+    const ladder = { id: "l", kind: "ladder", name: "Ladder" };
+    const challenges = [fx("c1", "l", 1), fx("c2", "l", 2), fx("c3", "l", 3)];
+    expect(roundFilterGroups(msg, [ladder], challenges, [])).toEqual([]);
+    expect(roundFilterGroups(msg, [ladder, STAGES[1]!], [...challenges, SEMI_A, SEMI_B, FINAL], []).map((g) => g.stageName)).toEqual(["Playoffs"]);
+    expect(
+      renderToStaticMarkup(
+        <RunSheetFilterBar
+          blocks={[]} tz="UTC" nowMs={CTX.nowMs} matchMinutes={60} filter="all" onFilter={() => {}}
+          rounds={roundFilterGroups(msg, [ladder], challenges, [])} round={null} onRound={() => {}}
+        />,
+      ),
+    ).not.toContain('data-testid="run-sheet-round-filter"');
+  });
+
+  it("offers every round of a stage of ANY kind but a ladder, named as that kind's bars name it, and picking one keeps that round only", () => {
     let checked = 0;
-    for (const kind of StageKind.options) {
+    const kinds = StageKind.options.filter((k) => k !== "ladder");
+    for (const kind of kinds) {
       const stage = { id: "s", kind, name: "Stage" };
       const rows = [fx("r1", "s", 1), fx("r2", "s", 2), fx("r3", "s", 3, { is_final: true })];
       const groups = roundFilterGroups(msg, [stage], rows, []);
@@ -91,7 +107,7 @@ describe("the Round filter picks one stage's round", () => {
       expect(kept, `${kind}: round 2 only`).toEqual(["r2"]);
       checked += 1;
     }
-    expect(checked, "anti-vacuity: every stage kind the engine declares").toBe(StageKind.options.length);
+    expect(checked, "anti-vacuity: every stage kind the engine declares, but the ladder").toBe(StageKind.options.length - 1);
     expect(checked).toBeGreaterThan(3);
   });
 });

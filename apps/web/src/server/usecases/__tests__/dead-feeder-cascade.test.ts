@@ -1499,19 +1499,17 @@ describe.skipIf(!HAS_DB)("ruling D-G3, answered by W2b (spec §5.4), and the tab
     expect([done.completed, done.ranks]).toEqual([true, [e2, e1, e3, e4]]);
   });
 
-  it("W2b X-WD-2 (was the D-G3 characterisation): a ladder holder's withdrawal walks her pending challenge over to the challenger, and the ladder completes with no settle", async () => {
-    // single-sport: chess, the ladder rig's sport. W2a's open-format branch abandoned the challenge and held completion
-    // for a settle; W2b walks it over (spec §5.4 corner 4).
+  it("RB7-D24, D26: a ladder holder's withdrawal cancels her pending challenge with no walkover, and the ladder completes with no settle, without her", async () => {
+    // single-sport: chess, the ladder rig's sport. W7b replaced W2b's walkover (X-WD-2) here: a leaver's challenge has no result.
     const l = await ladderAbandonedChallenge({ abandon: false });
     const [holder, challenger, l3, l4] = l.bySeed;
     const w = await withdrawEntrantCascade(l.auth, holder!);
-    expect([w.walkovers, w.voided]).toEqual([1, 0]);
+    expect([w.walkovers, w.voided, w.challenges_cancelled]).toEqual([0, 0, 1]);
     const ch = await fixtureRow(l.challengeId);
-    expect([ch.status, ch.outcome]).toEqual(["forfeited", { kind: "award", winner: challenger, loser: holder, reason: "withdrew" }]);
-    // Jul3/08 §6: the challenger taking the game takes the position — the departed holder drops one place. Twice.
-    // The second call is the idempotent one. Since W5 X-BD-4 (RB5-S4) a repeat Complete is a NAMED no-op: it completes nothing
-    // (`completed: false`), says `already_complete: true`, and writes no second stage_completed event.
-    expect(await completionOrRefusal(l.auth, l.stageId), "first").toEqual({ completed: true, ranks: [challenger, holder, l3, l4] });
+    expect([ch.status, ch.outcome]).toEqual(["cancelled", null]);
+    // Twice. The second call is the idempotent one. Since W5 X-BD-4 (RB5-S4) a repeat Complete is a NAMED no-op: it completes
+    // nothing (`completed: false`), says `already_complete: true`, and writes no second stage_completed event.
+    expect(await completionOrRefusal(l.auth, l.stageId), "first").toEqual({ completed: true, ranks: [challenger, l3, l4] });
     const second = await completeStage(l.auth, l.stageId);
     expect([second.completed, second.already_complete, second.events], "second").toEqual([false, true, []]);
   });

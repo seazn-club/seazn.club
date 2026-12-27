@@ -15,6 +15,7 @@ import { RefreezeFoldError, refreezeFixture } from "@/server/engine-db/refreeze"
 import { log } from "@/server/logger";
 import { schedulePlayerStatsRefresh } from "./player-stats-refresh";
 import { invalidatePublicCache } from "./scoring";
+import { recordLadderMatch } from "./ladder";
 
 /**
  * THE ESCAPE HATCH FROM THE V347 CONFIG SNAPSHOT.
@@ -350,6 +351,10 @@ export async function resnapshotFixtureConfig(
     // is not over after two sets) as decide one, and a stale non-null outcome
     // beside a null fold is what feeds the standings table. All of it is
     // `refreezeFixture` (engine-db/refreeze.ts), above.
+    //
+    // W7b (RB7-D4): a ladder's order is replayed from its log, so a match re-decided here is corrected on it too, or its result taken
+    // back. The table is refolded after the commit, below. Any other kind of stage: one read.
+    await recordLadderMatch(tx, fixtureId, actorId);
     // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx. logStaffAction takes a tx as its last
     // argument (`db`), so passing the tx as `db` logs inside it; this hand-written insert predates that.
     await tx`

@@ -1,25 +1,26 @@
 // Which (row, sport) cells a W2a bracket-finish scenario is planned on (Task 14 Step 4). Everything here is derived,
-// never listed: the rows are the catalogue's whose ROOT stage is a bracket kind (forbidsLevelResult), and a sport is
+// never listed: the rows are the catalogue's whose ROOT stage is a bracket kind that needs a winner (needsWinner: not a ladder, RB7-D31), and a sport is
 // applicable when its stream generator can BUILD the path the scenario forces — the generator's own declaration
 // (OutcomeUnreachable / GeneratorUnsupported), asked under the stage-overlaid cfg a bracket fixture folds under. Two
 // scenarios are about one sport's rule and say so (carrom's extra board, CA-KO-1; generic's refused draw, GN-KO-1).
 //
 // The scenarios are OPT-IN: --set w1-driving plans them only when --scenario names one (w1-driving-set.ts), so no
 // committed plan holds a cell of theirs.
-import { SETTLE_METHODS, forbidsLevelResult, type StageKind } from "@seazn/engine/core";
+import { SETTLE_METHODS } from "@seazn/engine/core";
 import { TIEBREAK_RUNGS } from "@seazn/engine/sports/boardgame";
 import { ROW_KEYS, SPORT_KEYS, stagesForRow, type RowKey } from "./catalogue.ts";
+import { needsWinner } from "./needs-winner.ts";
 import { decidersOffRulesFor, drawsAllowed, resolveSportCfg, stageCfg } from "./sport-cfg.ts";
 import { generateStream } from "./streams/index.ts";
 import { GeneratorUnsupported, OutcomeUnreachable, type RequestedOutcome } from "./streams/types.ts";
 import { HOLD_PATH_SCENARIOS, type W2aScenarioKey } from "./scenarios/types.ts";
 import { offlineBuilderDefault } from "./variants.ts";
 
-/** The rows whose first (root) stage is a bracket kind: the scenarios' probe runs through the round hooks playDivision
+/** The rows whose first (root) stage is a bracket kind that needs a winner: the scenarios' probe runs through the round hooks playDivision
  *  gives stage 1 only (D12), and a bracket behind a table is LIFECYCLE's. The scenarios' pick decides the bracket
- *  matches of every stage of such a row (ko_plate's plate, qualifying_main's main) and of a ladder. */
+ *  matches of every stage of such a row (ko_plate's plate, qualifying_main's main). */
 export function bracketRootRows(): RowKey[] {
-  return ROW_KEYS.filter((row) => forbidsLevelResult(stagesForRow(row)[0].kind as StageKind));
+  return ROW_KEYS.filter((row) => needsWinner(stagesForRow(row)[0].kind));
 }
 
 /** The cfg a bracket fixture of `sport` folds under in `key`'s cases, on the variant the planner uses (the offline

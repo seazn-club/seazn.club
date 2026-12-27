@@ -157,6 +157,11 @@ export type { ByeCredit, RefRow } from "./families/americano-order.ts";
 export { MexicanoRefused, referenceMexicanoSeating } from "./families/mexicano-seating.ts";
 export type { MexicanoRefusal, MexicanoSeating, MexicanoSeatingInput } from "./families/mexicano-seating.ts";
 
+// W7b PR 1 (Task 10) adds model 5 of design §6.6, the ladder order (the same rulebook, §10 RB7-D1–D5, D22–D26, D30, D31): the
+// replay of a ladder's confirmed events, and the permutation it must stay. Exported here, not held in FAMILIES, as models 1–4.
+export { LadderRefused, ladderInvariant, ladderOrder } from "./families/ladder-order.ts";
+export type { LadderEvent, LadderOutcome, LadderRefusal, LadderVerdict } from "./families/ladder-order.ts";
+
 export type StageKindName = StageKind;
 
 /** What every family declares: where it answers from, and which stage kind × sport pairs it answers. */

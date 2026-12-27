@@ -10,10 +10,11 @@
 // ONE predicate for every reader of "owed the organiser's settle": the server's settle guard (engine-db/append-event.ts, which refuses an
 // americano settle by name, `SETTLE_REFUSAL_REASON.pairRoundAbandon`), the stored-row reading the desk, the division page, the open count
 // (`unsettledCount`, so Finish and auto-advance) and the completion read share (`rowAwaitsSettle`, engine-db/recorded-abandon.ts), and the
-// console's held block (`needsDecision`, components/v2/needs-decision.tsx). Every other stage kind answers exactly the engine's offer.
+// console's held block (`needsDecision`, components/v2/needs-decision.tsx). Every other stage kind but a ladder (below) answers exactly the engine's offer.
 // Pure and client-safe: the console reads it.
 import { settleOffered } from "@seazn/engine/core";
 import { PAIR_MINTING_STAGE_KINDS } from "./chess-individual-only-rule";
+import { levelResultKind } from "./level-result-rule";
 
 /** An americano or mexicano stage (mexicano is the same kind, `config.mode: "mexicano"`): the kinds that mint pair entrants per round. */
 export function isPairRoundStageKind(stageKind: string | null | undefined): boolean {
@@ -23,8 +24,12 @@ export function isPairRoundStageKind(stageKind: string | null | undefined): bool
 type SettleFacts = Parameters<typeof settleOffered>[2];
 type SettleModule = Parameters<typeof settleOffered>[0];
 
-/** The engine's settle offer, except that a pair-round stage offers none (RB7-O3: its abandon is a credit, not a held match). */
+/** The engine's settle offer, except that a pair-round stage offers none (RB7-O3: its abandon is a credit, not a held match), and a
+ *  ladder is asked as a table (RB7-D31: a level match is a draw and owes nothing; an abandoned one is still the organiser's to decide).
+ *  One thing a ladder keeps of a bracket: a drawn chess game whose tie-break is still to play, on a ladder whose organiser asked for
+ *  tie-break games. Undecided and not abandoned, that is the only case the engine's bracket reading still offers. */
 export function stageSettleOffered(module: SettleModule, stageKind: string | null | undefined, f: SettleFacts): boolean {
   if (isPairRoundStageKind(stageKind)) return false;
-  return settleOffered(module, stageKind, f);
+  const deciderPending = stageKind === "ladder" && f.outcome === null && !f.abandoned && settleOffered(module, stageKind, f);
+  return deciderPending || settleOffered(module, levelResultKind(stageKind), f);
 }

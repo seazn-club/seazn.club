@@ -7934,15 +7934,46 @@
                               ]
                             },
                             "challengeRange": {
+                              "description": "Ladder: how many places up a challenge reaches, counting only players still in the field. Must be a whole number from 1 to 100; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
                               "type": "integer",
                               "minimum": 1,
-                              "maximum": 9007199254740991
+                              "maximum": 100
+                            },
+                            "maxOpenSent": {
+                              "description": "Ladder: how many open challenges a player may have sent. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "maxOpenReceived": {
+                              "description": "Ladder: how many open challenges a player may have received. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "replyDays": {
+                              "description": "Ladder: how many days the player challenged has to reply. Must be a whole number from 1 to 30; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 30
+                            },
+                            "playDays": {
+                              "description": "Ladder: how many days the two players have to play once the challenge is accepted. Must be a whole number from 1 to 90; not set, it is 14. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 90
+                            },
+                            "rematchCooldownDays": {
+                              "description": "Ladder: how many days the same two players wait after a result before they can meet again (0 is no wait). Must be a whole number from 0 to 90; not set, it is 7. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 90
                             },
                             "ladder_order": {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              }
+                              "not": {}
+                            },
+                            "ladder_away": {
+                              "not": {}
                             },
                             "qualified": {
                               "type": "array",
@@ -16172,7 +16203,7 @@
         ]
       },
       "patch": {
-        "summary": "Set status, seed, name or members. A status change is a plain write (no fixture surgery — see /withdraw), with one exception: status disqualified on an entrant still in the field runs the withdrawal's fixture surgery (W3 T15, RB3-17: a disqualification is a withdrawal from that moment) — played results stand, her open matches are walked over (or a table's expunged) as /withdraw does them, and the reply carries that report as `cascade` (`left_to_organiser` names an abandoned board still the organiser's to settle). The rest of such a patch is written first, so a field it refuses (422 ENTRANT_ROSTER_TOO_BIG) changes nothing. On a division with a drawn americano or mexicano, status withdrawn on a player still in the field also records her leave by round first, as /withdraw does: an americano's unplayed rounds and a mexicano's open round are drawn again without her. A reinstatement after Start of an entrant such a session cannot seat (it is not exactly one person) is written, and the reply says `americano_unseated: \"AMERICANO_LATE_ENTRY_NEEDS_PERSON\"`: the entrant is back on the list and plays no round. A members-only patch also renames an ad-hoc entrant whose name was derived from its people (e.g. 'A & B' − B + C → 'A & C'); a custom name, a team-linked entrant or an explicit display_name in the same patch is never renamed. Members that make a one-person entrant of a drawn americano or mexicano another player draw the unplayed rounds again before Start (the old player leaves, the new one is seated, and the reply says `late_entry`); after Start they are 422 AMERICANO_ROSTER_LOCKED (withdraw the player, then add the other). Members or a status on a pair an americano or mexicano draw made to seat two players is 422 AMERICANO_SESSION_PAIR while a court seats it (change or withdraw the player's own entrant). Members naming a person already on another entrant of the division is 409 PERSON_ON_OTHER_TEAM (error.conflicts), the roster unchanged. Reinstating a departed entrant (withdrawn or disqualified, back into the field) of a division that plays online is judged against min(plan, 256) places held: 422 ONLINE_DIVISION_FULL (details.limit) past the online cap, 422 ONLINE_SIZE_FULL (details.size, details.nextSize) past the size the organiser chose where that is the lowest line, or 402 PAYMENT_REQUIRED (the plan's) where a lower plan limit binds; the entrant stays departed. A reinstatement sent as status registered puts back the status the entrant left the field from: confirmed for an entrant that left confirmed (a paid or approved entry), unless the registrant withdrew the registration themselves; and status registered sent to an entrant already confirmed changes nothing (a repeated Reinstate never takes the confirmed mark off)",
+        "summary": "Set status, seed, name or members. A status change is a plain write (no fixture surgery — see /withdraw), with one exception: status disqualified on an entrant still in the field runs the withdrawal's fixture surgery (W3 T15, RB3-17: a disqualification is a withdrawal from that moment) — played results stand, her open matches are walked over (or a table's expunged) as /withdraw does them, and the reply carries that report as `cascade` (`left_to_organiser` names an abandoned board still the organiser's to settle). The rest of such a patch is written first, so a field it refuses (422 ENTRANT_ROSTER_TOO_BIG) changes nothing. On a division with a drawn americano or mexicano, status withdrawn on a player still in the field also records her leave by round first, as /withdraw does: an americano's unplayed rounds and a mexicano's open round are drawn again without her. On a division with a ladder, a status that takes the player out of the field (withdrawn, disqualified) also takes them off the ladder, before Start and after it: the players below move up, their open challenges are cancelled with no result, and their played results stand; put back in the field, they join on the bottom rung. A reinstatement after Start of an entrant such a session cannot seat (it is not exactly one person) is written, and the reply says `americano_unseated: \"AMERICANO_LATE_ENTRY_NEEDS_PERSON\"`: the entrant is back on the list and plays no round. A members-only patch also renames an ad-hoc entrant whose name was derived from its people (e.g. 'A & B' − B + C → 'A & C'); a custom name, a team-linked entrant or an explicit display_name in the same patch is never renamed. Members that make a one-person entrant of a drawn americano or mexicano another player draw the unplayed rounds again before Start (the old player leaves, the new one is seated, and the reply says `late_entry`); after Start they are 422 AMERICANO_ROSTER_LOCKED (withdraw the player, then add the other). Members or a status on a pair an americano or mexicano draw made to seat two players is 422 AMERICANO_SESSION_PAIR while a court seats it (change or withdraw the player's own entrant). Members naming a person already on another entrant of the division is 409 PERSON_ON_OTHER_TEAM (error.conflicts), the roster unchanged. Reinstating a departed entrant (withdrawn or disqualified, back into the field) of a division that plays online is judged against min(plan, 256) places held: 422 ONLINE_DIVISION_FULL (details.limit) past the online cap, 422 ONLINE_SIZE_FULL (details.size, details.nextSize) past the size the organiser chose where that is the lowest line, or 402 PAYMENT_REQUIRED (the plan's) where a lower plan limit binds; the entrant stays departed. A reinstatement sent as status registered puts back the status the entrant left the field from: confirmed for an entrant that left confirmed (a paid or approved entry), unless the registrant withdrew the registration themselves; and status registered sent to an entrant already confirmed changes nothing (a repeated Reinstate never takes the confirmed mark off)",
         "tags": [
           "entrants"
         ],
@@ -16474,6 +16505,11 @@
                                 "format": "uuid",
                                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               }
+                            },
+                            "challenges_cancelled": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             "lucky_loser": {
                               "anyOf": [
@@ -17467,7 +17503,7 @@
     },
     "/api/v1/entrants/{id}/withdraw": {
       "post": {
-        "summary": "Withdraw with fixture surgery (spec 05 §5): tables expunge (<50% played) or walk over remaining; brackets walk over; a ladder awards the player's open challenges (issued or received) to the other player as walkovers; an americano or mexicano records the leave by round and keeps the points they earned (W7a, RB7-O8): an americano's rounds with no started match are redrawn without them (below four players present they are cancelled, so the stage can be completed), and in the rounds they stayed for their court not yet started is a no-show (`walkovers`, `policy` 'walkover'), their court in play is abandoned (`voided`), and a settled court stands; a mexicano's drawn round with no started match is drawn again without them, and its next round too; a reinstatement re-joins them from the next round with no started match, keeping the byes they sat before leaving. An americano or mexicano redraw is an undo barrier: Undo past it is 409 AMERICANO_REDRAW_NOT_UNDOABLE. A pair the draw made to seat two players is 422 AMERICANO_SESSION_PAIR (withdraw the player's own entrant). A qualifier holding a round-1 seat of a knockout fed by a knockout source's rank cut, whose line has not started (a score, live play, a result or a Match Day call), is replaced by a LUCKY LOSER instead (W4, RB4-V2): the source's best loser below the cut — latest knock-out round first, then seed, then a lot drawn with the destination's own seed; a walkover, withdrawal or disqualification loser is never eligible — and the reply's `lucky_loser` names them and the line; with nobody eligible, or the line started, the opponent walks over and `lucky_loser` is null",
+        "summary": "Withdraw with fixture surgery (spec 05 §5): tables expunge (<50% played) or walk over remaining; brackets walk over; a ladder takes the player off it, before Start too: the players below move up, their open challenges (sent or received) are cancelled with no result and no walkover (`challenges_cancelled`), their played results stand, and a reinstatement joins them on the bottom rung; an americano or mexicano records the leave by round and keeps the points they earned (W7a, RB7-O8): an americano's rounds with no started match are redrawn without them (below four players present they are cancelled, so the stage can be completed), and in the rounds they stayed for their court not yet started is a no-show (`walkovers`, `policy` 'walkover'), their court in play is abandoned (`voided`), and a settled court stands; a mexicano's drawn round with no started match is drawn again without them, and its next round too; a reinstatement re-joins them from the next round with no started match, keeping the byes they sat before leaving. An americano or mexicano redraw is an undo barrier: Undo past it is 409 AMERICANO_REDRAW_NOT_UNDOABLE. A pair the draw made to seat two players is 422 AMERICANO_SESSION_PAIR (withdraw the player's own entrant). A qualifier holding a round-1 seat of a knockout fed by a knockout source's rank cut, whose line has not started (a score, live play, a result or a Match Day call), is replaced by a LUCKY LOSER instead (W4, RB4-V2): the source's best loser below the cut — latest knock-out round first, then seed, then a lot drawn with the destination's own seed; a walkover, withdrawal or disqualification loser is never eligible — and the reply's `lucky_loser` names them and the line; with nobody eligible, or the line started, the opponent walks over and `lucky_loser` is null",
         "tags": [
           "entrants"
         ],
@@ -17747,7 +17783,7 @@
     },
     "/api/v1/entrants/{id}/withdrawal-preview": {
       "get": {
-        "summary": "What withdrawing or disqualifying this entrant WOULD do, read-only (W5, owner ruling 289): `cascade` false when nothing beyond a status is settled (she has already left); `started` false before Start (a plain status flip, no match touched); else one row per stage she plays in — a league or group: `mode` `expunge` (under half of her scheduled matches played: every result removed, the rest void) or `award` (half or more: results stand, the rest walk over), with her `played` and `scheduled` counts; a Swiss: always `award`; a bracket: `bracket_walkover` — with `pending` (the matches still to play: id, opponent name or null for an open seat, round; for a bracket these are the lines the withdrawal's own planner walks over, a held level result, a tie-break owed and a scorer's abandon included) and `undo` (`restores`: Reinstate reverses it; `rejoins`: a Swiss Reinstate rejoins her; `waits`: a knockout Reinstate waits for the organiser to place her). The counts are the withdrawal's own decision, so the write then acts on them. A finished league or group is not listed. `partial: true` when the answer leaves something out: an americano or mexicano stage is not previewed, a lucky loser may take her seat in a knockout fed by another knockout's cut, or an earlier withdrawal's walkover in a final may become a double walkover (the Withdraw dialog then keeps its general words). 422 when `as` is neither withdrawn nor disqualified",
+        "summary": "What withdrawing or disqualifying this entrant WOULD do, read-only (W5, owner ruling 289): `cascade` false when nothing beyond a status is settled (she has already left); `started` false before Start (a plain status flip, no match touched, except on a ladder, whose row is listed then too); else one row per stage she plays in — a league or group: `mode` `expunge` (under half of her scheduled matches played: every result removed, the rest void) or `award` (half or more: results stand, the rest walk over), with her `played` and `scheduled` counts; a Swiss: always `award`; a bracket: `bracket_walkover` — with `pending` (the matches still to play: id, opponent name or null for an open seat, round; for a bracket these are the lines the withdrawal's own planner walks over, a held level result, a tie-break owed and a scorer's abandon included); a ladder: `challenges_cancelled` (her open challenges end with no result), `pending` naming them - and `undo` (`restores`: Reinstate reverses it; `rejoins`: a Swiss Reinstate rejoins her; `waits`: a knockout Reinstate waits for the organiser to place her; `bottom_rung`: a ladder Reinstate joins her at the bottom). The counts are the withdrawal's own decision, so the write then acts on them. A finished league or group is not listed. `partial: true` when the answer leaves something out: an americano or mexicano stage is not previewed, a lucky loser may take her seat in a knockout fed by another knockout's cut, or an earlier withdrawal's walkover in a final may become a double walkover (the Withdraw dialog then keeps its general words). 422 when `as` is neither withdrawn nor disqualified",
         "tags": [
           "entrants"
         ],
@@ -30362,15 +30398,46 @@
                             ]
                           },
                           "challengeRange": {
+                            "description": "Ladder: how many places up a challenge reaches, counting only players still in the field. Must be a whole number from 1 to 100; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 9007199254740991
+                            "maximum": 100
+                          },
+                          "maxOpenSent": {
+                            "description": "Ladder: how many open challenges a player may have sent. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10
+                          },
+                          "maxOpenReceived": {
+                            "description": "Ladder: how many open challenges a player may have received. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10
+                          },
+                          "replyDays": {
+                            "description": "Ladder: how many days the player challenged has to reply. Must be a whole number from 1 to 30; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 30
+                          },
+                          "playDays": {
+                            "description": "Ladder: how many days the two players have to play once the challenge is accepted. Must be a whole number from 1 to 90; not set, it is 14. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          },
+                          "rematchCooldownDays": {
+                            "description": "Ladder: how many days the same two players wait after a result before they can meet again (0 is no wait). Must be a whole number from 0 to 90; not set, it is 7. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 90
                           },
                           "ladder_order": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
+                            "not": {}
+                          },
+                          "ladder_away": {
+                            "not": {}
                           },
                           "qualified": {
                             "type": "array",
@@ -30888,15 +30955,46 @@
                               ]
                             },
                             "challengeRange": {
+                              "description": "Ladder: how many places up a challenge reaches, counting only players still in the field. Must be a whole number from 1 to 100; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
                               "type": "integer",
                               "minimum": 1,
-                              "maximum": 9007199254740991
+                              "maximum": 100
+                            },
+                            "maxOpenSent": {
+                              "description": "Ladder: how many open challenges a player may have sent. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "maxOpenReceived": {
+                              "description": "Ladder: how many open challenges a player may have received. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "replyDays": {
+                              "description": "Ladder: how many days the player challenged has to reply. Must be a whole number from 1 to 30; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 30
+                            },
+                            "playDays": {
+                              "description": "Ladder: how many days the two players have to play once the challenge is accepted. Must be a whole number from 1 to 90; not set, it is 14. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 90
+                            },
+                            "rematchCooldownDays": {
+                              "description": "Ladder: how many days the same two players wait after a result before they can meet again (0 is no wait). Must be a whole number from 0 to 90; not set, it is 7. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 90
                             },
                             "ladder_order": {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              }
+                              "not": {}
+                            },
+                            "ladder_away": {
+                              "not": {}
                             },
                             "qualified": {
                               "type": "array",
@@ -31735,7 +31833,7 @@
         ]
       },
       "put": {
-        "summary": "Replace the stage graph (FMT5: the Division rules card's Format). 409 FORMAT_LOCKED once a result that stands exists anywhere in the division (a status of play, an abandonment with an outcome, or anything recorded that no void took back; a generation-time bye is none, and a board whose events were all voided holds none). While the division has fixtures and none holds a result, the change CLEARS them - with their schedule, official appointments, team sheets, device links and Match Day calls (a live remote-scoring link is not refused; the dry run counts the live ones as `device_links`) - and replaces the stages in one transaction, but only with `clear` set to the `token` of a dry run: without it 409 FORMAT_CHANGE_CONFIRM, with an older board's token 409 FORMAT_CHANGE_STALE (also when nothing is left to clear), each carrying the fresh dry run as `preview`. Refused outright while a stream session is active on a board (409 FORMAT_STREAM_LIVE, `fixture_id`, `fixture_no`), a withdrawal is still being processed in the division (409 FORMAT_WITHDRAWAL_RUNNING), an online game stands behind one (409 ONLINE_GAME_EXISTS), a match carries its own format (409 FIXTURE_HAS_OWN_FORMAT) or the schedule is frozen (422 SCHEDULE_LOCKED). `dry_run=1` runs the whole change, every refusal included, writes nothing and answers `FormatChangePreview` (the stages it replaces, the fixtures, time slots and courts it clears, the setup that goes with them, the voided scores deleted with them, and the token; `token` null when there is no fixture to clear). Each stage is written as for POST, then the body's `config.rules` over it — except that a slot whose `seq` keeps the same `kind` keeps the rules it already stored IN PLACE OF its preset (a preset key the organiser removed stays removed, and a stage set to the division's rules stays so); a new slot, or one whose kind changed, starts from its own kind's preset. A matched slot also keeps its own `points` (the stage's PointsRule) unless the body sends its own, which replaces it whole, or sends `points: null`, which drops it and stores none; a new slot, or one whose kind changed, has none. Every refusal POST can raise from the body or the carry (400 UNKNOWN_RULE_KEY / RULE_NOT_SETTABLE, 400 SWISS_REQUESTED_BYES_DEFERRED for a `config.requestedByes` — a requested half-point or zero-point bye is deferred, RB3-7(c) — 402 PAYMENT_REQUIRED for a plan feature or the stage cap, 409 for a `seq` the body names twice, 422 CONFIG_INVALID / TIEBREAK_KEY_INVALID / POINTS_OUTCOME_UNCOVERED / POINTS_SPLIT_FLATTENED / STAGE_SWISS_ROUNDS_REQUIRED — a carried `points` is asked as a sent one — 422 CHESS_INDIVIDUAL_ONLY / PAIR_FORMAT_NEEDS_INDIVIDUALS / PAIR_FORMAT_NEEDS_SCORE / PAIR_FORMAT_NO_POINTS_UNIT for an americano or mexicano stage the division cannot play (asked before any plan gate and before the delete), and 422 SWISS_CHESS_ALWAYS_ON for a Swiss stage's `chess: false` in a chess division — a slot's stored off is not carried there: it takes the default, on) refuses the whole save: a refused save leaves the existing stages untouched. An Online Chess division takes the same two refusals as POST: 422 ONLINE_FORMAT_NOT_SUPPORTED (`kind`) for a stage kind online play does not run, and 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) / 422 ONLINE_ROUNDS_ABOVE_MAX for Swiss rounds over the package's size, until a round has opened",
+        "summary": "Replace the stage graph (FMT5: the Division rules card's Format). 409 FORMAT_LOCKED once a result that stands exists anywhere in the division (a status of play, an abandonment with an outcome, or anything recorded that no void took back; a generation-time bye is none, and a board whose events were all voided holds none). While the division has fixtures and none holds a result, the change CLEARS them - with their schedule, official appointments, team sheets, device links and Match Day calls (a live remote-scoring link is not refused; the dry run counts the live ones as `device_links`) - and replaces the stages in one transaction, but only with `clear` set to the `token` of a dry run: without it 409 FORMAT_CHANGE_CONFIRM, with an older board's token 409 FORMAT_CHANGE_STALE (also when nothing is left to clear), each carrying the fresh dry run as `preview`. Refused outright while a stream session is active on a board (409 FORMAT_STREAM_LIVE, `fixture_id`, `fixture_no`), a withdrawal is still being processed in the division (409 FORMAT_WITHDRAWAL_RUNNING), an online game stands behind one (409 ONLINE_GAME_EXISTS), a match carries its own format (409 FIXTURE_HAS_OWN_FORMAT) or the schedule is frozen (422 SCHEDULE_LOCKED). `dry_run=1` runs the whole change, every refusal included, writes nothing and answers `FormatChangePreview` (the stages it replaces, the fixtures, time slots and courts it clears, the setup that goes with them, the voided scores deleted with them, and the token; `token` null when there is no fixture to clear). Each stage is written as for POST, then the body's `config.rules` over it — except that a slot whose `seq` keeps the same `kind` keeps the rules it already stored IN PLACE OF its preset (a preset key the organiser removed stays removed, and a stage set to the division's rules stays so); a new slot, or one whose kind changed, starts from its own kind's preset. A matched slot also keeps its own `points` (the stage's PointsRule) unless the body sends its own, which replaces it whole, or sends `points: null`, which drops it and stores none; a new slot, or one whose kind changed, has none. A matched ladder slot also keeps the order it stands in (its placements included) and its Away players, and each limit the body does not send. Every refusal POST can raise from the body or the carry (400 UNKNOWN_RULE_KEY / RULE_NOT_SETTABLE, 400 SWISS_REQUESTED_BYES_DEFERRED for a `config.requestedByes` — a requested half-point or zero-point bye is deferred, RB3-7(c) — 402 PAYMENT_REQUIRED for a plan feature or the stage cap, 409 for a `seq` the body names twice, 422 CONFIG_INVALID / TIEBREAK_KEY_INVALID / POINTS_OUTCOME_UNCOVERED / POINTS_SPLIT_FLATTENED / STAGE_SWISS_ROUNDS_REQUIRED — a carried `points` is asked as a sent one — 422 CHESS_INDIVIDUAL_ONLY / PAIR_FORMAT_NEEDS_INDIVIDUALS / PAIR_FORMAT_NEEDS_SCORE / PAIR_FORMAT_NO_POINTS_UNIT for an americano or mexicano stage the division cannot play (asked before any plan gate and before the delete), and 422 SWISS_CHESS_ALWAYS_ON for a Swiss stage's `chess: false` in a chess division — a slot's stored off is not carried there: it takes the default, on) refuses the whole save: a refused save leaves the existing stages untouched. An Online Chess division takes the same two refusals as POST: 422 ONLINE_FORMAT_NOT_SUPPORTED (`kind`) for a stage kind online play does not run, and 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) / 422 ONLINE_ROUNDS_ABOVE_MAX for Swiss rounds over the package's size, until a round has opened",
         "tags": [
           "stages"
         ],
@@ -31950,15 +32048,46 @@
                             ]
                           },
                           "challengeRange": {
+                            "description": "Ladder: how many places up a challenge reaches, counting only players still in the field. Must be a whole number from 1 to 100; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 9007199254740991
+                            "maximum": 100
+                          },
+                          "maxOpenSent": {
+                            "description": "Ladder: how many open challenges a player may have sent. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10
+                          },
+                          "maxOpenReceived": {
+                            "description": "Ladder: how many open challenges a player may have received. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10
+                          },
+                          "replyDays": {
+                            "description": "Ladder: how many days the player challenged has to reply. Must be a whole number from 1 to 30; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 30
+                          },
+                          "playDays": {
+                            "description": "Ladder: how many days the two players have to play once the challenge is accepted. Must be a whole number from 1 to 90; not set, it is 14. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          },
+                          "rematchCooldownDays": {
+                            "description": "Ladder: how many days the same two players wait after a result before they can meet again (0 is no wait). Must be a whole number from 0 to 90; not set, it is 7. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 90
                           },
                           "ladder_order": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
+                            "not": {}
+                          },
+                          "ladder_away": {
+                            "not": {}
                           },
                           "qualified": {
                             "type": "array",
@@ -32476,15 +32605,46 @@
                               ]
                             },
                             "challengeRange": {
+                              "description": "Ladder: how many places up a challenge reaches, counting only players still in the field. Must be a whole number from 1 to 100; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
                               "type": "integer",
                               "minimum": 1,
-                              "maximum": 9007199254740991
+                              "maximum": 100
+                            },
+                            "maxOpenSent": {
+                              "description": "Ladder: how many open challenges a player may have sent. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "maxOpenReceived": {
+                              "description": "Ladder: how many open challenges a player may have received. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "replyDays": {
+                              "description": "Ladder: how many days the player challenged has to reply. Must be a whole number from 1 to 30; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 30
+                            },
+                            "playDays": {
+                              "description": "Ladder: how many days the two players have to play once the challenge is accepted. Must be a whole number from 1 to 90; not set, it is 14. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 90
+                            },
+                            "rematchCooldownDays": {
+                              "description": "Ladder: how many days the same two players wait after a result before they can meet again (0 is no wait). Must be a whole number from 0 to 90; not set, it is 7. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 90
                             },
                             "ladder_order": {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              }
+                              "not": {}
+                            },
+                            "ladder_away": {
+                              "not": {}
                             },
                             "qualified": {
                               "type": "array",
@@ -41570,7 +41730,7 @@
         ]
       },
       "patch": {
-        "summary": "W7a app PR A T6 (RB7-B4, RB7-T1; rulings 309, 312): `{ byeCredit?, matchLength?, roundMinutes? }` (any of them) sets an AMERICANO or MEXICANO stage's session settings — the bye credit (`average`: a player who sits a round out is credited their own average points per game; `none`), the round format (`game_out`: each match is played out; `timed`, app PR B Task 9: each match ends at its target or when the scorer calls Time, whichever comes first - the stage's fixtures play under `timed: true` and a scorer may record `core.time_called` once a match is in play) and a timed round's minutes (5-120, shown to the scorer; no clock ends a match). A timed stage needs its minutes: `timed` with none sent or stored, or minutes out of 5-120, is 422 AMERICANO_ROUND_MINUTES_REQUIRED `{min, max}`, at this door and at every create door (stages POST/PUT, from-template). App PR B Task 10 (RB7-A6, E8): beside any of those keys, `rounds` (1-60, else 422 AMERICANO_ROUNDS_INVALID `{min, max}`) sets an AMERICANO's number of rounds - what Generate draws - until its rounds are drawn: 409 AMERICANO_ROUNDS_DRAWN once any fixture of the stage exists, 422 MEXICANO_NO_ROUND_COUNT on a mexicano (it draws one round at a time). `courtCount` (1-8) sets the courts of an americano or a mexicano until anything is drawn: 409 AMERICANO_COURTS_DRAWN after that (the stored value again is no change), 422 AMERICANO_NEEDS_COURT under 1, 422 AMERICANO_COURTS_INVALID above 8. A body of `{ rounds }` alone is the Swiss arm's. A new americano or mexicano stage is stored `byeCredit: \"average\"`, `matchLength: \"game_out\"`; a stage stored before that reads the same defaults. Only the keys sent change; the same values again write nothing. The answer is the settings as they stand (`settings`, a key never set reading its default, minutes null). Refused, nothing written: 422 STAGE_NOT_AMERICANO (any other kind of stage); 409 AMERICANO_SETTINGS_LOCKED once a fixture of the stage has started (its first event of any kind - a note included -, a score, live play, a result, an online game or a Match Day call; a division Start alone is not one, nor a withdrawal that voided a match nobody played); an empty body is 400. W6 app PR B T9 (X-DE-9; rulings 293, 305(a), 306(a)): `{ bracketReset: boolean }` sets a DOUBLE ELIMINATION stage's grand-final reset — `true` \"Reset if needed\" (a second grand final is played when the losers' champion wins the first), `false` \"Single match\" (whoever wins the grand final is champion). A double elimination created with no value is stored `true`; a stage stored before that default has no value and stays a single match (the default is written on create, never applied on read). One transaction under the division lock: before Generate only the config changes (`reset_fixture_id: null`); on a drawn stage a flip ON inserts the unplayed `gf-reset` row (scheduled, unscheduled, unseated) and wires the grand final's two edges to it (`reset_fixture_id`), and a flip OFF deletes it, clears the edges and releases the time or court it held, reported once (`released_slot: {fixture_id}`) — turning it back on does not restore that slot. The same value again writes nothing (`changed: false`). It writes no ledger row and is no Undo step: flipping back is the undo; every Undo, Redo and save-point restore afterwards keeps the stored rows in agreement with the setting. Refused, nothing written: 422 STAGE_NOT_DOUBLE_ELIM (any other kind of stage); 422 RESET_SETTING_LOCKED once the FIRST grand final has a result (played, a walkover, joint winners, a vacant title; the stage complete), whatever value is sent; 422 SCHEDULE_LOCKED when the division's timetable is frozen and the flip would add or remove a line. A `{ thirdPlace }` body on a double elimination is 422 STAGE_NOT_KNOCKOUT; a body mixing keys, an unknown key or a non-boolean value is 400. The other edits of this route follow. W4 B4 T9 (X-TP-1/2/6/7): `{ thirdPlace: \"shared\" | \"playoff\" }` sets a KNOCKOUT stage's third place (Shared: the two semi-final losers share 3rd; Play-off match: they play a third-place match). Editable until the stage STARTS (a result, a decided line, a Match Day call; a division Start alone is not one); a stage already holding lines is drawn again (a root bracket) or has its third-place line added or removed in place (a fed stage whose lines are seated keeps its draw) (`regenerated`), the same field twice writes nothing. Refused: 422 STAGE_NOT_KNOCKOUT (a Swiss body on a knockout is 422 STAGE_NOT_SWISS); 409 THIRD_PLACE_LOCKED once play in the stage has started; 422 KO_THIRD_PLACE_TOO_FEW `{entrants, stageId?}` for a play-off on a field under 4 (use Shared); 422 KO_CUT_NOT_WHOLE_ROUND when a later stage's rank cut from this one would stop being a whole round; 409 KO_REDRAW_WOULD_CLEAR_SETUP when redrawing for a play-off would clear match setup (Shared never refuses over setup: before play starts it removes the third-place line in place, freeing its slot, and keeps every other line). The Swiss edit: W3 T12 (SW-M10, #838; X-SW-17, BG-SW-1) — a Swiss stage's round count (`rounds`) and chess colours (`chess`), editable until the stage's FIRST START (a result or any recorded data, an online game, a decided board other than the bye; a bye alone and a device link are not a start). At least one key; unknown keys 400, and `requestedByes` (a requested half-point or zero-point bye, deferred — RB3-7(c)) is 400 SWISS_REQUESTED_BYES_DEFERRED with the way out: record a walkover on the player's board. Before that start: rounds above the new count lose their shells (`shells.removed`, and `slots_freed` of them held a laid-out slot), rounds added are minted for each round's own field once the stage holds shells (`shells.added`), and a moved count appends `swiss_rounds_changed` (an undo barrier: Undo across it is 422 SWISS_ROUNDS_CHANGE_NOT_UNDOABLE); the same count again writes nothing. `swiss_rounds` judges the count against the field its next Pair seats (verdict ok or warn above the safe maximum ⌊n/2⌋; null when `rounds` is not sent or there is no pairable field). Refused, nothing written: 422 STAGE_NOT_SWISS; 422 SCHEDULE_LOCKED (frozen timetable); 422 SWISS_CHESS_ALWAYS_ON for `chess: false` on a chess (boardgame) division, before or after the first start (a chess Swiss always balances colours: a stage stored off earlier still pairs in colour until its round 1 is paired, keeps what round 1 was paired with after that, and `chess: true` still switches it on); 409 SWISS_ROUNDS_LOCKED `{canFinish, canAddRound}` after the first start when `rounds` is sent (Finish the Swiss, or `POST /stages/{id}/swiss/add-round`), and 422 SWISS_OVER `{canFinish: false, canAddRound: false}` instead once the stage is complete or a later stage is under way; 422 SWISS_CHESS_LOCKED after the first start for a body that sends `chess` alone (the colours never move once play starts); 422 SWISS_ROUNDS_ABOVE_MAX `{rounds, field, hardMax, canFinish: false}` above the field's hard maximum (n − 1 even, n odd); 409 SWISS_ROUNDS_BELOW_SEATED below a paired round (Unpair it first); 409 FIXTURE_HAS_OWN_FORMAT for a removed shell carrying its own format; in an Online Chess division, a rounds change that takes the division's declared Swiss rounds over the package's size is 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) or 422 ONLINE_ROUNDS_ABOVE_MAX until a round has opened (a re-send of the same count is never asked)",
+        "summary": "W7b (RB7-D14 to D18, D21): `{ challengeRange?, maxOpenSent?, maxOpenReceived?, replyDays?, playDays?, rematchCooldownDays? }` (any of them) sets a LADDER's challenge limits. Only the keys sent change, the same values again write nothing, and the answer is all six as they stand (`settings`, one never set reading its default). Refused, nothing written: 422 STAGE_NOT_LADDER (any other kind of stage); 409 LADDER_SETTINGS_LOCKED for a change once the ladder has its first challenge (`PUT /divisions/{id}/stages` refuses it the same way, and keeps the limits a body does not name). W7a app PR A T6 (RB7-B4, RB7-T1; rulings 309, 312): `{ byeCredit?, matchLength?, roundMinutes? }` (any of them) sets an AMERICANO or MEXICANO stage's session settings — the bye credit (`average`: a player who sits a round out is credited their own average points per game; `none`), the round format (`game_out`: each match is played out; `timed`, app PR B Task 9: each match ends at its target or when the scorer calls Time, whichever comes first - the stage's fixtures play under `timed: true` and a scorer may record `core.time_called` once a match is in play) and a timed round's minutes (5-120, shown to the scorer; no clock ends a match). A timed stage needs its minutes: `timed` with none sent or stored, or minutes out of 5-120, is 422 AMERICANO_ROUND_MINUTES_REQUIRED `{min, max}`, at this door and at every create door (stages POST/PUT, from-template). App PR B Task 10 (RB7-A6, E8): beside any of those keys, `rounds` (1-60, else 422 AMERICANO_ROUNDS_INVALID `{min, max}`) sets an AMERICANO's number of rounds - what Generate draws - until its rounds are drawn: 409 AMERICANO_ROUNDS_DRAWN once any fixture of the stage exists, 422 MEXICANO_NO_ROUND_COUNT on a mexicano (it draws one round at a time). `courtCount` (1-8) sets the courts of an americano or a mexicano until anything is drawn: 409 AMERICANO_COURTS_DRAWN after that (the stored value again is no change), 422 AMERICANO_NEEDS_COURT under 1, 422 AMERICANO_COURTS_INVALID above 8. A body of `{ rounds }` alone is the Swiss arm's. A new americano or mexicano stage is stored `byeCredit: \"average\"`, `matchLength: \"game_out\"`; a stage stored before that reads the same defaults. Only the keys sent change; the same values again write nothing. The answer is the settings as they stand (`settings`, a key never set reading its default, minutes null). Refused, nothing written: 422 STAGE_NOT_AMERICANO (any other kind of stage); 409 AMERICANO_SETTINGS_LOCKED once a fixture of the stage has started (its first event of any kind - a note included -, a score, live play, a result, an online game or a Match Day call; a division Start alone is not one, nor a withdrawal that voided a match nobody played); an empty body is 400. W6 app PR B T9 (X-DE-9; rulings 293, 305(a), 306(a)): `{ bracketReset: boolean }` sets a DOUBLE ELIMINATION stage's grand-final reset — `true` \"Reset if needed\" (a second grand final is played when the losers' champion wins the first), `false` \"Single match\" (whoever wins the grand final is champion). A double elimination created with no value is stored `true`; a stage stored before that default has no value and stays a single match (the default is written on create, never applied on read). One transaction under the division lock: before Generate only the config changes (`reset_fixture_id: null`); on a drawn stage a flip ON inserts the unplayed `gf-reset` row (scheduled, unscheduled, unseated) and wires the grand final's two edges to it (`reset_fixture_id`), and a flip OFF deletes it, clears the edges and releases the time or court it held, reported once (`released_slot: {fixture_id}`) — turning it back on does not restore that slot. The same value again writes nothing (`changed: false`). It writes no ledger row and is no Undo step: flipping back is the undo; every Undo, Redo and save-point restore afterwards keeps the stored rows in agreement with the setting. Refused, nothing written: 422 STAGE_NOT_DOUBLE_ELIM (any other kind of stage); 422 RESET_SETTING_LOCKED once the FIRST grand final has a result (played, a walkover, joint winners, a vacant title; the stage complete), whatever value is sent; 422 SCHEDULE_LOCKED when the division's timetable is frozen and the flip would add or remove a line. A `{ thirdPlace }` body on a double elimination is 422 STAGE_NOT_KNOCKOUT; a body mixing keys, an unknown key or a non-boolean value is 400. The other edits of this route follow. W4 B4 T9 (X-TP-1/2/6/7): `{ thirdPlace: \"shared\" | \"playoff\" }` sets a KNOCKOUT stage's third place (Shared: the two semi-final losers share 3rd; Play-off match: they play a third-place match). Editable until the stage STARTS (a result, a decided line, a Match Day call; a division Start alone is not one); a stage already holding lines is drawn again (a root bracket) or has its third-place line added or removed in place (a fed stage whose lines are seated keeps its draw) (`regenerated`), the same field twice writes nothing. Refused: 422 STAGE_NOT_KNOCKOUT (a Swiss body on a knockout is 422 STAGE_NOT_SWISS); 409 THIRD_PLACE_LOCKED once play in the stage has started; 422 KO_THIRD_PLACE_TOO_FEW `{entrants, stageId?}` for a play-off on a field under 4 (use Shared); 422 KO_CUT_NOT_WHOLE_ROUND when a later stage's rank cut from this one would stop being a whole round; 409 KO_REDRAW_WOULD_CLEAR_SETUP when redrawing for a play-off would clear match setup (Shared never refuses over setup: before play starts it removes the third-place line in place, freeing its slot, and keeps every other line). The Swiss edit: W3 T12 (SW-M10, #838; X-SW-17, BG-SW-1) — a Swiss stage's round count (`rounds`) and chess colours (`chess`), editable until the stage's FIRST START (a result or any recorded data, an online game, a decided board other than the bye; a bye alone and a device link are not a start). At least one key; unknown keys 400, and `requestedByes` (a requested half-point or zero-point bye, deferred — RB3-7(c)) is 400 SWISS_REQUESTED_BYES_DEFERRED with the way out: record a walkover on the player's board. Before that start: rounds above the new count lose their shells (`shells.removed`, and `slots_freed` of them held a laid-out slot), rounds added are minted for each round's own field once the stage holds shells (`shells.added`), and a moved count appends `swiss_rounds_changed` (an undo barrier: Undo across it is 422 SWISS_ROUNDS_CHANGE_NOT_UNDOABLE); the same count again writes nothing. `swiss_rounds` judges the count against the field its next Pair seats (verdict ok or warn above the safe maximum ⌊n/2⌋; null when `rounds` is not sent or there is no pairable field). Refused, nothing written: 422 STAGE_NOT_SWISS; 422 SCHEDULE_LOCKED (frozen timetable); 422 SWISS_CHESS_ALWAYS_ON for `chess: false` on a chess (boardgame) division, before or after the first start (a chess Swiss always balances colours: a stage stored off earlier still pairs in colour until its round 1 is paired, keeps what round 1 was paired with after that, and `chess: true` still switches it on); 409 SWISS_ROUNDS_LOCKED `{canFinish, canAddRound}` after the first start when `rounds` is sent (Finish the Swiss, or `POST /stages/{id}/swiss/add-round`), and 422 SWISS_OVER `{canFinish: false, canAddRound: false}` instead once the stage is complete or a later stage is under way; 422 SWISS_CHESS_LOCKED after the first start for a body that sends `chess` alone (the colours never move once play starts); 422 SWISS_ROUNDS_ABOVE_MAX `{rounds, field, hardMax, canFinish: false}` above the field's hard maximum (n − 1 even, n odd); 409 SWISS_ROUNDS_BELOW_SEATED below a paired round (Unpair it first); 409 FIXTURE_HAS_OWN_FORMAT for a removed shell carrying its own format; in an Online Chess division, a rounds change that takes the division's declared Swiss rounds over the package's size is 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) or 422 ONLINE_ROUNDS_ABOVE_MAX until a round has opened (a re-send of the same count is never asked)",
         "tags": [
           "stages"
         ],
@@ -41671,6 +41831,49 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 8
+                      }
+                    },
+                    "additionalProperties": false,
+                    "minProperties": 1
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "challengeRange": {
+                        "description": "Ladder: how many places up a challenge reaches, counting only players still in the field. Must be a whole number from 1 to 100; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                      },
+                      "maxOpenSent": {
+                        "description": "Ladder: how many open challenges a player may have sent. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10
+                      },
+                      "maxOpenReceived": {
+                        "description": "Ladder: how many open challenges a player may have received. Must be a whole number from 1 to 10; not set, it is 1. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10
+                      },
+                      "replyDays": {
+                        "description": "Ladder: how many days the player challenged has to reply. Must be a whole number from 1 to 30; not set, it is 3. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 30
+                      },
+                      "playDays": {
+                        "description": "Ladder: how many days the two players have to play once the challenge is accepted. Must be a whole number from 1 to 90; not set, it is 14. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 90
+                      },
+                      "rematchCooldownDays": {
+                        "description": "Ladder: how many days the same two players wait after a result before they can meet again (0 is no wait). Must be a whole number from 0 to 90; not set, it is 7. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 90
                       }
                     },
                     "additionalProperties": false,
@@ -41979,6 +42182,63 @@
                                 "byeCredit",
                                 "matchLength",
                                 "roundMinutes"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "stage_id",
+                            "settings"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "stage_id": {
+                              "type": "string"
+                            },
+                            "settings": {
+                              "type": "object",
+                              "properties": {
+                                "challengeRange": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "maxOpenSent": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "maxOpenReceived": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "replyDays": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "playDays": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "rematchCooldownDays": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "challengeRange",
+                                "maxOpenSent",
+                                "maxOpenReceived",
+                                "replyDays",
+                                "playDays",
+                                "rematchCooldownDays"
                               ],
                               "additionalProperties": false
                             }
@@ -168254,7 +168514,7 @@
     },
     "/api/v1/stages/{id}/challenges": {
       "post": {
-        "summary": "Ladder challenge: creates the fixture on demand; result reorders the ladder. The plan (`formats.advanced`) is asked when the ladder stage is CREATED, never at a challenge: a ladder that exists keeps taking challenges after an Event Pass has ended or Pro has been left. 422 LADDER_ENTRANT_WITHDRAWN when either side has withdrawn or been disqualified — `config.ladder_order` keeps her rung (a withdrawal is a status flip, and she can be un-withdrawn), so presence in that array is not eligibility",
+        "summary": "Ladder challenge: creates the fixture on demand; result reorders the ladder. The plan (`formats.advanced`) is asked when the ladder stage is CREATED, never at a challenge: a ladder that exists keeps taking challenges after an Event Pass has ended or Pro has been left. The refusals, all 422, in the order they are asked: SCHEDULE_LOCKED (the division's schedule is frozen), LADDER_FINISHED (the stage is complete), LADDER_ENTRANT_WITHDRAWN (either side has withdrawn or been disqualified), LADDER_ENTRANT_FOREIGN, LADDER_CHALLENGE_NOT_UPWARD, LADDER_CHALLENGE_OUT_OF_RANGE `{range}`, LADDER_CHALLENGER_AWAY, LADDER_OPPONENT_AWAY, LADDER_CHALLENGE_ALREADY_OPEN (these two players), LADDER_CHALLENGE_SENT_LIMIT `{max}`, LADDER_CHALLENGE_RECEIVED_LIMIT `{max}`, LADDER_REMATCH_COOLDOWN `{until, days}` (from the pair's last result, whoever sends). The limits are the ladder's settings (`PATCH /stages/{id}`)",
         "tags": [
           "stages"
         ],
@@ -168317,7 +168577,33 @@
                     "ok": {
                       "const": true
                     },
-                    "data": {},
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "fixture_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "ladder_order": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The ladder as it stood when the challenge was sent: entrant ids, top rung first."
+                        },
+                        "reply_due_at": {
+                          "type": "string",
+                          "description": "When the player challenged has to have replied (ISO 8601, UTC). Stored and shown; nothing acts on it yet."
+                        }
+                      },
+                      "required": [
+                        "fixture_id",
+                        "ladder_order",
+                        "reply_due_at"
+                      ],
+                      "additionalProperties": false
+                    },
                     "requestId": {
                       "type": "string",
                       "format": "uuid"
@@ -168326,7 +168612,13 @@
                 },
                 "example": {
                   "ok": true,
-                  "data": {},
+                  "data": {
+                    "fixture_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "ladder_order": [
+                      "example"
+                    ],
+                    "reply_due_at": "example"
+                  },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
               }
@@ -168422,6 +168714,1642 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Rejected by the engine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stages/{id}/ladder": {
+      "get": {
+        "summary": "W7b: the ladder as its organiser works on it. The rungs, top first, each with who they may challenge within reach and, for one they may not, the code `POST /stages/{id}/challenges` would refuse with; whether they may be put on another rung; who is Away; every challenge with no result yet; who has left and when; the settings in force and whether they are locked. A ladder nobody has challenged on shows the seeds. 422 STAGE_NOT_LADDER on any other stage",
+        "tags": [
+          "stages"
+        ],
+        "x-required-scope": "read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "stage_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "started": {
+                          "type": "boolean",
+                          "description": "It has had its first challenge, or somebody was placed by hand. Until then a player who comes back returns to the place their seed gives; from then on they join on the bottom rung."
+                        },
+                        "finished": {
+                          "type": "boolean"
+                        },
+                        "schedule_locked": {
+                          "type": "boolean",
+                          "description": "The division's schedule is locked: a challenge, a cancel, a placement and an Away change are refused until it is unlocked."
+                        },
+                        "settings": {
+                          "type": "object",
+                          "properties": {
+                            "challengeRange": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "maxOpenSent": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "maxOpenReceived": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "replyDays": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "playDays": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "rematchCooldownDays": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "challengeRange",
+                            "maxOpenSent",
+                            "maxOpenReceived",
+                            "replyDays",
+                            "playDays",
+                            "rematchCooldownDays"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "settings_locked": {
+                          "type": "boolean",
+                          "description": "The ladder has had its first challenge, so its settings no longer change."
+                        },
+                        "rungs": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "entrant_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "rung": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "away": {
+                                "type": "boolean"
+                              },
+                              "newcomer": {
+                                "type": "boolean",
+                                "description": "They joined after the ladder started, or came back to it, and have had no result since."
+                              },
+                              "place_blocked": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "code": {
+                                        "type": "string",
+                                        "description": "The code the write would refuse it with, e.g. LADDER_OPPONENT_AWAY."
+                                      },
+                                      "extra": {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {}
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ],
+                                        "description": "What goes with the code, as on the refusal: `max`, `range`, `until`, `days`."
+                                      },
+                                      "side": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "challenger",
+                                              "opponent"
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ],
+                                        "description": "The player the reason is about, when it is one of the two."
+                                      }
+                                    },
+                                    "required": [
+                                      "code",
+                                      "extra",
+                                      "side"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Null when the organiser may put them on another rung now."
+                              },
+                              "reach": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "entrant_id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "blocked": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "code": {
+                                              "type": "string",
+                                              "description": "The code the write would refuse it with, e.g. LADDER_OPPONENT_AWAY."
+                                            },
+                                            "extra": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "propertyNames": {
+                                                    "type": "string"
+                                                  },
+                                                  "additionalProperties": {}
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "description": "What goes with the code, as on the refusal: `max`, `range`, `until`, `days`."
+                                            },
+                                            "side": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "challenger",
+                                                    "opponent"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "description": "The player the reason is about, when it is one of the two."
+                                            }
+                                          },
+                                          "required": [
+                                            "code",
+                                            "extra",
+                                            "side"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "entrant_id",
+                                    "blocked"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "description": "Everybody within reach above them, nearest first; `blocked` is null for one they may challenge now."
+                              }
+                            },
+                            "required": [
+                              "entrant_id",
+                              "name",
+                              "rung",
+                              "away",
+                              "newcomer",
+                              "place_blocked",
+                              "reach"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "challenges": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "fixture_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "challenger": {
+                                "type": "object",
+                                "properties": {
+                                  "entrant_id": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "name": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "rung": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Where they stand now; null once they have left the ladder."
+                                  }
+                                },
+                                "required": [
+                                  "entrant_id",
+                                  "name",
+                                  "rung"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "opponent": {
+                                "type": "object",
+                                "properties": {
+                                  "entrant_id": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "name": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "rung": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Where they stand now; null once they have left the ladder."
+                                  }
+                                },
+                                "required": [
+                                  "entrant_id",
+                                  "name",
+                                  "rung"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "accepted"
+                                ]
+                              },
+                              "match_status": {
+                                "type": "string",
+                                "description": "The match's own status: `scheduled`, `in_play`, `needs_decision` or `abandoned`."
+                              },
+                              "live_stale": {
+                                "type": "boolean",
+                                "description": "In play, but nothing has been scored for 24 hours: it is not being played now."
+                              },
+                              "issued_at": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "reply_due_at": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "reply_overdue": {
+                                "type": "boolean",
+                                "description": "The reply date has passed and nobody has accepted, or begun to play."
+                              }
+                            },
+                            "required": [
+                              "fixture_id",
+                              "challenger",
+                              "opponent",
+                              "status",
+                              "match_status",
+                              "live_stale",
+                              "issued_at",
+                              "reply_due_at",
+                              "reply_overdue"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "Every challenge with no result yet: the late replies first, then by the date a reply is due."
+                        },
+                        "left": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "entrant_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "left_at": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "entrant_id",
+                              "name",
+                              "status",
+                              "left_at"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The players who have left, the latest first; `left_at` is null for one who left before the ladder started."
+                        }
+                      },
+                      "required": [
+                        "stage_id",
+                        "started",
+                        "finished",
+                        "schedule_locked",
+                        "settings",
+                        "settings_locked",
+                        "rungs",
+                        "challenges",
+                        "left"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "stage_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "started": true,
+                    "finished": true,
+                    "schedule_locked": true,
+                    "settings": {
+                      "challengeRange": -9007199254740991,
+                      "maxOpenSent": -9007199254740991,
+                      "maxOpenReceived": -9007199254740991,
+                      "replyDays": -9007199254740991,
+                      "playDays": -9007199254740991,
+                      "rematchCooldownDays": -9007199254740991
+                    },
+                    "settings_locked": true,
+                    "rungs": [
+                      {
+                        "entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "name": "example",
+                        "rung": -9007199254740991,
+                        "away": true,
+                        "newcomer": true,
+                        "place_blocked": {
+                          "code": "example",
+                          "extra": {},
+                          "side": "challenger"
+                        },
+                        "reach": [
+                          {
+                            "entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                            "blocked": {
+                              "code": null,
+                              "extra": null,
+                              "side": null
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "challenges": [
+                      {
+                        "fixture_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "challenger": {
+                          "entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                          "name": "example",
+                          "rung": -9007199254740991
+                        },
+                        "opponent": {
+                          "entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                          "name": "example",
+                          "rung": -9007199254740991
+                        },
+                        "status": "open",
+                        "match_status": "example",
+                        "live_stale": true,
+                        "issued_at": "example",
+                        "reply_due_at": "example",
+                        "reply_overdue": true
+                      }
+                    ],
+                    "left": [
+                      {
+                        "entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "name": "example",
+                        "status": "example",
+                        "left_at": "example"
+                      }
+                    ]
+                  },
+                  "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Rejected by the engine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stages/{id}/ladder/place": {
+      "post": {
+        "summary": "W7b (RB7-D23, D25): puts a player on a rung, 1 at the top; everybody from it down moves one rung. For a newcomer before their first result and a returner before their next one. The answer is the ladder after it; the rung they are on already writes nothing. Refused, nothing written, 422: STAGE_NOT_LADDER, SCHEDULE_LOCKED, LADDER_FINISHED, LADDER_PLAYER_NOT_ON_LADDER, LADDER_PLACE_PLAYED (they have a result since they joined), LADDER_PLACE_OPEN_CHALLENGE (play it or cancel it first), LADDER_RUNG_OUT_OF_RANGE `{max}`",
+        "tags": [
+          "stages"
+        ],
+        "x-required-scope": "manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "entrant_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "rung": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "The rung to put them on, 1 at the top. Everybody from it down moves one rung."
+                  }
+                },
+                "required": [
+                  "entrant_id",
+                  "rung"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                "rung": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "ladder_order": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "description": "The ladder after it: entrant ids, top rung first."
+                        }
+                      },
+                      "required": [
+                        "ladder_order"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "ladder_order": [
+                      "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
+                    ]
+                  },
+                  "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Rejected by the engine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stages/{id}/ladder/away": {
+      "post": {
+        "summary": "W7b (RB7-D19): marks a player Away (`away: true`), or back. Away cancels their open challenges with no result (`cancelled_fixture_ids`); they can neither challenge nor be challenged, keep their rung, and still count as a rung in reach. Leaving the ladder ends it. The same value again writes nothing. Refused, 422: STAGE_NOT_LADDER, SCHEDULE_LOCKED, LADDER_FINISHED, LADDER_PLAYER_NOT_ON_LADDER",
+        "tags": [
+          "stages"
+        ],
+        "x-required-scope": "manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "entrant_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "away": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "entrant_id",
+                  "away"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                "away": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "entrant_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "away": {
+                          "type": "boolean"
+                        },
+                        "cancelled_fixture_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "description": "The matches of the challenges this cancelled."
+                        }
+                      },
+                      "required": [
+                        "entrant_id",
+                        "away",
+                        "cancelled_fixture_ids"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "away": true,
+                    "cancelled_fixture_ids": [
+                      "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
+                    ]
+                  },
+                  "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Rejected by the engine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stages/{id}/ladder/challenges/{fixtureId}/cancel": {
+      "post": {
+        "summary": "W7b (RB7-D12): cancels a challenge that has no result yet, by its match. The match becomes `cancelled` with no result, even one in play; both players are free at once, and the two may meet again without a wait. The ladder's settings stay locked. No body; a second cancel answers the same. Refused: 404 for a match of another stage, 409 LADDER_CHALLENGE_DECIDED once it has a result, 422 STAGE_NOT_LADDER, SCHEDULE_LOCKED, LADDER_FINISHED",
+        "tags": [
+          "stages"
+        ],
+        "x-required-scope": "manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fixtureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "fixture_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "status": {
+                          "type": "string",
+                          "const": "cancelled"
+                        }
+                      },
+                      "required": [
+                        "fixture_id",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "fixture_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "status": "cancelled"
+                  },
+                  "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/json": {
                 "schema": {

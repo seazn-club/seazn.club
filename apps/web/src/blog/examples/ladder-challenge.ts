@@ -1,14 +1,15 @@
 // Post #24, "How does a ladder competition work?". A `server` example: the ladder's rules are the APP's (the engine has no
 // ladder), and they run inside database transactions with no pure function to call: the challenge's reach and direction
-// (usecases/stages/ad-hoc.ts `issueChallenge`) and the swap a challenger's win makes (usecases/scoring.ts, the ladder
-// branch of the decided hook). So the example is RUN by an env-gated DB test (`runner` below), which drives those real
+// (usecases/stages/ad-hoc.ts `issueChallenge`) and the climb a challenger's win makes (usecases/scoring.ts, the ladder
+// branch of the decided hook; lib/ladder/replay.ts). So the example is RUN by an env-gated DB test (`runner` below), which drives those real
 // usecases on a six-player ladder made from the ladder template and hands what it saw to `ladderResult`, the formatter
 // here. The unit harness checks this file's claims against the committed golden.
 //
 // WHAT CHECKS IT. The claims recompute every "ladder after" from the row before it and the step's own result, with their
-// own swap; the reach comes from the ladder template's declaration; none reads the formatter.
+// own climb; the reach comes from the ladder's own settings; none reads the formatter.
 import { builtinModules } from "@seazn/engine/sports";
 import { buildTemplateStages } from "@/lib/format-templates";
+import { ladderSettingsOf } from "@/lib/ladder/settings";
 import type { Claim, ExampleResult, ServerExample } from "./types";
 
 export const LADDER_CHALLENGE_ID = "ladder-challenge";
@@ -31,7 +32,7 @@ export interface LadderStep {
 }
 
 export interface LadderObserved {
-  /** The template's reach, as the stage the builder makes stores it. */
+  /** The reach the stage the builder makes plays by. */
   reach: number;
   /** The order the first challenge wrote, from seed order. */
   start: string[];
@@ -42,12 +43,11 @@ export interface LadderObserved {
 
 const KNOBS = { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1 } as const;
 
-/** The ladder stage the builder makes, and the reach it declares. */
+/** The reach of the ladder the builder makes: what its template sets, else the default every ladder starts with. */
 export function ladderTemplateReach(): number {
   const [stage] = buildTemplateStages("ladder", KNOBS);
-  const reach = (stage?.config as { challengeRange?: unknown } | undefined)?.challengeRange;
-  if (stage?.kind !== "ladder" || typeof reach !== "number") throw new Error("ladder-challenge: the ladder template no longer declares a reach");
-  return reach;
+  if (stage?.kind !== "ladder") throw new Error("ladder-challenge: the ladder template no longer makes a ladder");
+  return ladderSettingsOf(stage.config).challengeRange;
 }
 
 const placesUp = (order: readonly string[], challenger: string, target: string) => order.indexOf(challenger) - order.indexOf(target);
@@ -57,7 +57,7 @@ function resultWords(step: LadderStep, before: readonly string[]): string {
   if (step.refused === "LADDER_CHALLENGE_NOT_UPWARD") return `Refused: ${step.target} is below ${step.challenger}`;
   if (step.both) return "Neither side turned up; nobody moves";
   const how = step.walkover ? `${step.target} did not turn up` : step.won ? `${step.challenger} won` : `${step.target} won`;
-  return step.won ? `${how}; they swap places` : `${how}; nobody moves`;
+  return step.won ? `${how}; ${step.challenger} takes ${step.target}'s place` : `${how}; nobody moves`;
 }
 
 /** The formatter the runner calls with what it saw. Pure: no database, no usecase. */
@@ -103,17 +103,17 @@ export function ladderResult(seen: LadderObserved): ExampleResult {
     },
     diagram: {
       kind: "ladder",
-      title: `Left, the ladder before ${firstWin.challenger} challenges ${firstWin.target}; right, after ${firstWin.challenger} wins. The two swap places and nobody else moves.`,
+      title: `Left, the ladder before ${firstWin.challenger} challenges ${firstWin.target}; right, after ${firstWin.challenger} wins. ${firstWin.challenger} takes ${firstWin.target}'s place; ${firstWin.target} and everyone between them drop one.`,
       rungs: [...firstWinBefore],
       challenger: firstWin.challenger,
       target: firstWin.target,
-      swapped: true,
+      climbed: true,
     },
     text: [],
   };
 }
 
-// ---- claims: each "ladder after" recomputed from the row before it and the step's result, with the claims' own swap ----
+// ---- claims: each "ladder after" recomputed from the row before it and the step's result, with the claims' own climb ----
 
 interface Row {
   challenger: string;
@@ -130,44 +130,46 @@ function rowsOf(r: ExampleResult): Row[] | string {
   }
   return rows.length > 0 ? rows : "no challenges";
 }
-const swap = (order: readonly string[], a: string, b: string) => order.map((p) => (p === a ? b : p === b ? a : p));
+/** The winner `a` takes `b`'s place; `b` and everyone between them drop one. */
+const climb = (order: readonly string[], a: string, b: string) => order.flatMap((p) => (p === a ? [] : p === b ? [a, b] : [p]));
+const climbs = (row: Row) => row.result.endsWith(`; ${row.challenger} takes ${row.target}'s place`);
 const startOrder: string[] = [...LADDER_PLAYERS];
 
 const claims: Claim[] = [
   {
-    says: "the ladder is offered in every sport, starts in seed order, and its reach is the one the ladder template declares",
-    source: "the sport registry; issueChallenge initialises the order from seed order; lib/format-templates.ts ladder (config.challengeRange)",
+    says: "the ladder is offered in every sport, starts in seed order, and its reach is the one a new ladder has",
+    source: "the sport registry; issueChallenge initialises the order from seed order; lib/ladder/settings.ts (challengeRange)",
     check(r) {
       if (r.facts.offeredIn !== builtinModules.length) return `offered in ${String(r.facts.offeredIn)} of ${builtinModules.length} sports`;
-      if (r.facts.reach !== ladderTemplateReach()) return `reach ${String(r.facts.reach)}, the template declares ${ladderTemplateReach()}`;
+      if (r.facts.reach !== ladderTemplateReach()) return `reach ${String(r.facts.reach)}, a new ladder has ${ladderTemplateReach()}`;
       return (r.facts.top === startOrder[0] && r.facts.bottom === startOrder[startOrder.length - 1]) || "the ladder does not start in seed order";
     },
   },
   {
-    says: "a challenger who wins swaps places with the player challenged, a walkover included; a challenger who loses changes nothing; a refused challenge changes nothing",
-    source: "ladder rule (usecases/scoring.ts ladder swap: the winner below takes the loser's place, an award included)",
+    says: "a challenger who wins takes the place of the player challenged, who drops one with everyone between them, a walkover included; a challenger who loses changes nothing; a refused challenge changes nothing",
+    source: "rulebook W7 §10 RB7-D1, D2 (lib/ladder/replay.ts: the winner below takes the loser's place, an award included)",
     check(r) {
       const rows = rowsOf(r);
       if (typeof rows === "string") return rows;
       let before = startOrder;
-      let swaps = 0;
+      let climbed = 0;
       let still = 0;
       for (const [i, row] of rows.entries()) {
-        const swapped = row.result.endsWith("they swap places");
-        const expected = swapped ? swap(before, row.challenger, row.target) : before;
+        const moved = climbs(row);
+        const expected = moved ? climb(before, row.challenger, row.target) : before;
         if (JSON.stringify(row.order) !== JSON.stringify(expected)) return `step ${i + 1}: ladder ${row.order.join(", ")}, expected ${expected.join(", ")}`;
-        if (swapped !== (row.result.includes(`${row.challenger} won`) || row.result.includes(`${row.target} did not turn up`))) return `step ${i + 1}: '${row.result}' swaps without a challenger win`;
-        if (swapped) swaps++;
+        if (moved !== (row.result.includes(`${row.challenger} won`) || row.result.includes(`${row.target} did not turn up`))) return `step ${i + 1}: '${row.result}' moves without a challenger win`;
+        if (moved) climbed++;
         else still++;
         before = row.order;
       }
       if (r.facts.finalOrder !== before.join(", ")) return "finalOrder differs from the last row";
-      return (swaps >= 2 && still >= 2) || "anti-vacuity: the steps must include swaps and steps that change nothing";
+      return (climbed >= 2 && still >= 2) || "anti-vacuity: the steps must include climbs and steps that change nothing";
     },
   },
   {
     says: "a challenge reaches at most the declared number of places up: every allowed one is within it, and the refused one is one place further",
-    source: "issueChallenge reach (ad-hoc.ts; the ladder template's challengeRange) — class 19: reach + 1 is refused, so a reach of 4 would show differently",
+    source: "issueChallenge reach (ad-hoc.ts; challengeRange in lib/ladder/settings.ts) — class 19: reach + 1 is refused, so a reach of 4 would show differently",
     check(r) {
       const rows = rowsOf(r);
       if (typeof rows === "string") return rows;
@@ -207,7 +209,7 @@ const claims: Claim[] = [
   },
   {
     says: "every row reads exactly as the rules give it: the step number, the places up counted from the ladder before it, who the result names, and the ladder after",
-    source: "issueChallenge (reach, direction), the ladder swap in usecases/scoring.ts (a win or a walkover swaps, anything else leaves the order); a double walkover keeps both places (lib/double-walkover-next-match.ts: the ladder is exempt)",
+    source: "issueChallenge (reach, direction), the replay in lib/ladder/replay.ts (a win or a walkover climbs, anything else leaves the order); a double walkover keeps both places (lib/double-walkover-next-match.ts: the ladder is exempt)",
     check(r) {
       const rows = rowsOf(r);
       if (typeof rows === "string") return rows;
@@ -218,15 +220,15 @@ const claims: Claim[] = [
         const up = placesUp(before, c, t);
         if (String(r.table!.rows[i]![0]) !== String(i + 1)) return `row ${i + 1} is numbered '${String(r.table!.rows[i]![0])}'`;
         const allowed = up > 0 && up <= reach;
-        let swaps: boolean;
-        if (result === `${c} won; they swap places` || result === `${t} did not turn up; they swap places`) swaps = allowed;
-        else if (result === `${t} won; nobody moves` || result === "Neither side turned up; nobody moves") swaps = false;
-        else if (up > reach && result === `Refused: ${t} is ${up} places up`) swaps = false;
-        else if (up <= 0 && result === `Refused: ${t} is below ${c}`) swaps = false;
+        let moves: boolean;
+        if (result === `${c} won; ${c} takes ${t}'s place` || result === `${t} did not turn up; ${c} takes ${t}'s place`) moves = allowed;
+        else if (result === `${t} won; nobody moves` || result === "Neither side turned up; nobody moves") moves = false;
+        else if (up > reach && result === `Refused: ${t} is ${up} places up`) moves = false;
+        else if (up <= 0 && result === `Refused: ${t} is below ${c}`) moves = false;
         else return `step ${i + 1}: '${result}' for ${c} and ${t}, ${up} places up (reach ${reach})`;
-        if (!swaps && (result.startsWith("Refused") ? false : !allowed)) return `step ${i + 1}: a played challenge ${up} places up is outside the reach`;
-        if (swaps && !allowed) return `step ${i + 1}: swapped outside the reach`;
-        const expected = swaps ? swap(before, c, t) : before;
+        if (!moves && (result.startsWith("Refused") ? false : !allowed)) return `step ${i + 1}: a played challenge ${up} places up is outside the reach`;
+        if (moves && !allowed) return `step ${i + 1}: climbed outside the reach`;
+        const expected = moves ? climb(before, c, t) : before;
         if (JSON.stringify(row.order) !== JSON.stringify(expected)) return `step ${i + 1}: ladder ${row.order.join(", ")}, expected ${expected.join(", ")}`;
         before = row.order;
       }
@@ -243,7 +245,7 @@ const claims: Claim[] = [
       const seen: Record<string, { c: string; t: string; up: number }> = {};
       for (const row of rows) {
         const up = placesUp(before, row.challenger, row.target);
-        const kind = row.result.endsWith("they swap places")
+        const kind = climbs(row)
           ? row.result.includes("did not turn up")
             ? "walkover"
             : "win"
@@ -271,16 +273,16 @@ const claims: Claim[] = [
     },
   },
   {
-    says: "the diagram draws the first won challenge: the ladder before it, and the two players who swap",
+    says: "the diagram draws the first won challenge: the ladder before it, and the two players in it",
     source: "a recount of the table against the diagram model",
     check(r) {
       const d = r.diagram;
       if (d?.kind !== "ladder") return "no ladder diagram";
       const rows = rowsOf(r);
       if (typeof rows === "string") return rows;
-      const i = rows.findIndex((x) => x.result.endsWith("they swap places"));
+      const i = rows.findIndex(climbs);
       const before = i === 0 ? startOrder : rows[i - 1]!.order;
-      return (d.swapped && d.challenger === rows[i]!.challenger && d.target === rows[i]!.target && JSON.stringify(d.rungs) === JSON.stringify(before)) || "the diagram does not match the first swap";
+      return (d.climbed && d.challenger === rows[i]!.challenger && d.target === rows[i]!.target && JSON.stringify(d.rungs) === JSON.stringify(before)) || "the diagram does not match the first climb";
     },
   },
 ];

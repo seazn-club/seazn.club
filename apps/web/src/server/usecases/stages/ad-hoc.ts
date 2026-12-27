@@ -17,21 +17,13 @@ import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lo
 // addFixture's error is indistinguishable from every other "not a real
 // court/venue in this org" 404 in the product.
 import { VENUE_NOT_FOUND_CODE, COURT_NOT_FOUND_CODE } from "../venues";
-import { departedEntrantIds } from "./helpers";
-import { appendMissingToStage, missingFromLadder } from "../ladder-late-entry";
+import { lockLadder } from "./ladder-organiser";
+import { challengeRefusal, openLadderBook, recordChallenge, refused } from "../ladder";
 
 // ---------------------------------------------------------------------------
 // Ladder challenges (Jul3/08 §6): no pre-generated fixtures — players issue
 // challenges within range; the result reorders the ladder (scoring hook).
 // ---------------------------------------------------------------------------
-
-/** The reach a ladder stage gets when its `config` does not name one. The
- *  ONE place this default lives: a test that types `3` into its own table
- *  goes on asserting yesterday's rule after this moves, so tests derive
- *  their distances from here instead. (The `challengeRange: 3` literals in
- *  the format templates are those templates' own declared config, not this
- *  fallback.) */
-export const DEFAULT_LADDER_CHALLENGE_RANGE = 3;
 
 /**
  * A challenge on a ladder that exists. The plan (`formats.advanced`) is NOT asked here (Event Pass programme C4, owner 2026-12-08):
@@ -43,170 +35,29 @@ export async function issueChallenge(
   auth: AuthCtx,
   stageId: string,
   input: { challenger_id: string; opponent_id: string },
-): Promise<{ fixture_id: string; ladder_order: string[] }> {
+): Promise<{ fixture_id: string; ladder_order: string[]; reply_due_at: string }> {
   const write = await withTenant(auth.orgId, async (tx) => {
-    const [stage] = await tx<
-      { division_id: string; kind: string; config: Record<string, unknown>; competition_id: string }[]
-    >`
-      select s.division_id, s.kind, s.config, d.competition_id
-      from stages s join divisions d on d.id = s.division_id
-      where s.id = ${stageId}`;
-    if (!stage) throw new HttpError(404, "stage not found");
-    if (stage.kind !== "ladder") throw new HttpError(422, "challenges only exist on ladder stages");
-    await tx`select pg_advisory_xact_lock(hashtext(${"division:" + stage.division_id}))`;
-    // A frozen division refuses a challenge. A ladder has no pre-generated
-    // timetable — its fixtures are created on demand, one per challenge — but
-    // a challenge still INSERTS a fixture onto the division's board, and on
-    // first use also writes `stage.config.ladder_order`. Both happen below,
-    // under this lock; both are board writes, and the freeze binds board
-    // writes wherever they come from.
+    const { divisionId, competitionId } = await lockLadder(tx, stageId);
+    const { challenger_id: challenger, opponent_id: defender } = input;
+    // The ladder, its limits and its open challenges, read under the `division:` lock that a change of any of them takes too (the limits:
+    // ladder-settings.ts, RB7-D21), and the one judge of who may challenge whom (ladder/book.ts), which the screens read as well. The first
+    // challenge starts the ladder from its seeds (RB7-D6).
     //
-    // AFTER the 404 and the ladder-kind 422 (an unknown stage still 404s —
-    // `divisionLockState` reads a missing row as UNFROZEN), and after the
-    // advisory lock, matching every other refusing site.
-    const lockState = await divisionLockState(tx, stage.division_id);
-    if (lockState.frozen) {
-      throw new HttpError(422, SCHEDULE_LOCKED_MESSAGE, SCHEDULE_LOCKED_CODE);
-    }
-
-    // The order is read HERE, after the `division:` lock, never from the `stage.config` read above it: a door that
-    // appended while this transaction waited for the lock has already changed it, and everything below (the first-use
-    // initialisation, the unlisted check) must judge the order as it is now.
-    const readOrder = async (): Promise<string[]> => {
-      const [row] = await tx<{ o: unknown }[]>`select config->'ladder_order' as o from stages where id = ${stageId}`;
-      return Array.isArray(row?.o) ? (row.o as string[]) : [];
-    };
-    // ladder order initialises from seed order on first use
-    let order = await readOrder();
-    if (order.length === 0) {
-      const entrants = await tx<{ id: string }[]>`
-        select id from entrants
-        where division_id = ${stage.division_id} and status in ('registered','confirmed')
-        order by seed nulls last, created_at, id`;
-      order = entrants.map((e) => e.id);
-      // Server-side merge (design §T2): only the `ladder_order` key is set, so no other key of `stage.config` is
-      // spread back over.
-      await tx`update stages set config = config || ${tx.json({ ladder_order: order } as never)}
-               where id = ${stageId}`;
-    }
-    // Backstop (ladder-late-entry.ts): the doors that admit an entrant append them to this order themselves; a reader
-    // that waved through an unlisted entrant as "foreign" would strand a player any door ever forgot, so the order is
-    // completed here, under the same division lock, before the challenge is judged. The append is ONE statement against
-    // the row's current order (a result's swap does not take this lock and can commit under it), and the order is read
-    // back after it, so the challenge is judged against what is stored, swap included.
-    const unlisted = await missingFromLadder(tx, stage.division_id, order);
-    if (unlisted.length > 0) {
-      await appendMissingToStage(tx, stageId, unlisted);
-      order = await readOrder();
-    }
-    const ci = order.indexOf(input.challenger_id);
-    const oi = order.indexOf(input.opponent_id);
-    // Every refusal below carries a LADDER_* wire code. The console renders
-    // `err.message` — the server's own English — unless it recognises the
-    // code, and there is no server-side i18n in this repo, so a refusal
-    // without a code is an English sentence in all four locales. The codes
-    // and their copy live in lib/ladder-error.ts + dictionaries/*/errors.json.
-    if (ci < 0 || oi < 0) {
-      throw new HttpError(422, "both players must be on the ladder", "LADDER_ENTRANT_FOREIGN");
-    }
-    // Presence on the ladder is not eligibility. `ladder_order` is initialised
-    // from the live field by the first challenge, then only EXTENDED (a late or
-    // reinstated entrant who holds no rung is appended at the bottom,
-    // usecases/ladder-late-entry.ts) or SWAPPED (a result, scoring.ts); it is
-    // never pruned. A withdrawal is a status flip that leaves her row and her
-    // rung in place, so the check above waves a departed player through in
-    // EITHER role.
-    //
-    // Filtered here, at read time, rather than pruned from `config` when she
-    // withdraws: a pruned array cannot be un-pruned, and an entrant CAN be
-    // un-withdrawn (patchEntrant) — she would silently lose the rung she
-    // earned. Read-time filtering also cannot leave stale config behind. The
-    // un-withdraw path does call `appendToLadderOrder`, but it only appends an
-    // entrant the order does not hold, so a rung she held is found, not moved.
-    //
-    // BOTH sides, checked together: she can be the challenger or the
-    // opponent, and a guard that looks at one is half a fix.
-    const departed = await departedEntrantIds(tx, stage.division_id);
-    if (departed.has(input.challenger_id) || departed.has(input.opponent_id)) {
-      throw new HttpError(
-        422,
-        "a player who has withdrawn from this division can neither issue nor receive a challenge",
-        "LADDER_ENTRANT_WITHDRAWN",
-      );
-    }
-    // RAW indices, and provably the same answer as live ones would give: a
-    // filter preserves relative order, so for two players who are BOTH on
-    // the live ladder — which the guard immediately above has just
-    // guaranteed — `oi < ci` holds in the filtered array exactly when it
-    // holds in the stored one. Kept raw because it is the array already in
-    // hand, and noted here so the next reader does not "fix" it: computing
-    // it live would also be WRONG if the departed guard ever moved below,
-    // since a departed player is absent from the live array and would index
-    // -1 rather than compare.
-    if (oi >= ci) {
-      throw new HttpError(422, "you can only challenge upward", "LADDER_CHALLENGE_NOT_UPWARD");
-    }
-    const range =
-      typeof stage.config.challengeRange === "number"
-        ? stage.config.challengeRange
-        : DEFAULT_LADDER_CHALLENGE_RANGE;
-    // REACH IS MEASURED IN LIVE RUNGS (owner ruling, 2026-09-21, finding F7).
-    // `ladder_order` still CONTAINS the departed — read-time filtering, never
-    // a prune, for every reason the block above gives — so counting its
-    // positions made a withdrawn player between two actives eat one of the
-    // challenger's places. Reach is a COMPETITIVE-DISTANCE rule, and someone
-    // who has left is not competitive distance, she is a hole: counting her
-    // silently SHORTENED everyone's reach whenever somebody above them
-    // withdrew, a rule change nobody announced and nobody could see (the
-    // published ladder still lists her, with a "withdrawn" badge). The live
-    // reading keeps the ladder the same size for the people still climbing.
-    //
-    // The accepted cost runs the other way: a burst of withdrawals lets a
-    // challenger reach further than she could yesterday. That one is visible
-    // and explicable — "three people above you left" — which is why the
-    // owner took it over the invisible failure.
-    //
-    // Only the RANGE check reads the live array. The foreign check above
-    // stays raw (presence on the ladder AT ALL is its question, and a
-    // departed player must fail the guard that owns her reason, with its own
-    // code and its own four-locale sentence, rather than be misreported as
-    // somebody else's player), and the upward check stays raw because
-    // filtering cannot reorder what it keeps.
-    //
-    // Safe to index without a not-found branch: the departed guard above has
-    // already thrown for either player being gone, so both are present here.
-    // If that guard ever moves below this point, these lookups return -1 and
-    // the refusal a customer gets changes — the precedence case in
-    // ladder-reach-counts-live-rungs.test.ts is what stops that silently.
-    const liveOrder = order.filter((id) => !departed.has(id));
-    const liveCi = liveOrder.indexOf(input.challenger_id);
-    const liveOi = liveOrder.indexOf(input.opponent_id);
-    if (liveCi - liveOi > range) {
-      // `range` rides in `extra`, not only in the English prose: the copy in
-      // every locale names the number, and a client cannot parse it back out
-      // of a sentence it does not speak. What the ruling moved is what
-      // counts as a place, not how many — so `extra` is unchanged.
-      throw new HttpError(
-        422,
-        `challenges reach at most ${range} places up the ladder, counting only players still in the field`,
-        "LADDER_CHALLENGE_OUT_OF_RANGE",
-        { range },
-      );
-    }
+    // Backstop (ladder-late-entry.ts): the doors that admit an entrant join them to the ladder themselves; a door that ever forgot would strand
+    // a player as "foreign", so everyone in the field who holds no rung joins here, before the challenge is judged.
+    const book = await openLadderBook(tx, stageId);
+    const refusal = challengeRefusal(book, challenger, defender);
+    if (refusal) throw refused(refusal);
     const [{ n }] = await tx<{ n: number }[]>`
       select count(*)::int as n from fixtures where stage_id = ${stageId}`;
     const [fixture] = await tx<{ id: string }[]>`
       insert into fixtures (stage_id, division_id, round_no, seq_in_round,
                             home_entrant_id, away_entrant_id, ext_key, status)
-      values (${stageId}, ${stage.division_id}, ${n + 1}, 1,
-              ${input.challenger_id}, ${input.opponent_id}, ${"ch-" + String(n + 1)}, 'scheduled')
+      values (${stageId}, ${divisionId}, ${n + 1}, 1,
+              ${challenger}, ${defender}, ${"ch-" + String(n + 1)}, 'scheduled')
       returning id`;
-    if (stage.config.ladder_order === undefined) stage.config.ladder_order = order;
-    return {
-      out: { fixture_id: fixture!.id, ladder_order: order },
-      divisionId: stage.division_id,
-      competitionId: stage.competition_id,
-    };
+    const { replyDueAt } = await recordChallenge(tx, stageId, book, { fixtureId: fixture!.id, challenger, defender });
+    return { out: { fixture_id: fixture!.id, ladder_order: book.rungs, reply_due_at: replyDueAt }, divisionId, competitionId };
   });
   // R10e (found): a challenge puts a fixture on the division's board, so the
   // hub drops in one DEL after the commit and the division push follows it.

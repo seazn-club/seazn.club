@@ -48,6 +48,9 @@ const STAGE_DECIDER_OFF = "apps/web/src/lib/stage-decider-off.ts";
 // import, with stage-decider-off.ts), and apps/web's schema and create door read it too, so it must stay loadable by plain
 // node: bare engine barrels only. The matrix itself does not load it.
 const TOP_LEVEL_STAGE_DECIDERS = "apps/web/src/lib/top-level-stage-deciders.ts";
+// 2026-12-24 (W7b, RB7-D31): level-result-rule.ts says which stage kinds need a winner - a bracket kind that is not a ladder. The stage-cfg
+// composition above asks it, by a relative `.ts` path; its one import is the engine's core barrel, so plain node loads it (pinned below).
+const LEVEL_RESULT_RULE = "apps/web/src/lib/level-result-rule.ts";
 // Follow-up to #1027 (chess is individual-only, owner ruling 2026-10-26): chess-individual-only-rule.ts is the PRODUCT's
 // stage-kind rule (sportRefusesStageKind) the builder's offer and the stage create read; catalogue.ts's refusedCell reads
 // it rather than keep a list of refused cells. format-templates.ts value-imports it too (templatesForSport), so it must
@@ -326,12 +329,14 @@ describe("tools/matrix import boundary", () => {
     expect(naming).toEqual(["lib/driver/browser-driver.ts"]);
   });
 
-  it("the product's stage-cfg composition is a file plain node can load: it exists, loads only the engine's core and sport barrels (a package the matrix depends on), only sport-cfg.ts names it, and stageCfg delegates whole to it", () => {
+  it("the product's stage-cfg composition is a file plain node can load: it exists, loads only the engine's sport barrel (a package the matrix depends on) and the level-result rule beside it, only sport-cfg.ts names it, and stageCfg delegates whole to it", () => {
     const file = join(REPO, STAGE_DECIDER_OFF);
     expect(existsSync(file), STAGE_DECIDER_OFF).toBe(true);
     const imports = importsOf(file);
-    expect(imports.filter((i) => !i.typeOnly).map((i) => i.spec).sort(), `${STAGE_DECIDER_OFF} must load nothing but the engine's core and sport barrels`).toEqual(["@seazn/engine/core", "@seazn/engine/sport"]);
-    expect(imports.filter((i) => !i.spec.startsWith("@seazn/engine/")).map((i) => i.spec), `${STAGE_DECIDER_OFF} names nothing outside the engine, not even as a type`).toEqual([]);
+    expect(imports.filter((i) => !i.typeOnly).map((i) => i.spec).sort(), `${STAGE_DECIDER_OFF} must load nothing but the engine's sport barrel and the level-result rule`).toEqual(["./level-result-rule.ts", "@seazn/engine/sport"]);
+    expect(imports.filter((i) => !i.spec.startsWith("@seazn/engine/")).map((i) => i.spec), `${STAGE_DECIDER_OFF} names nothing else outside the engine, not even as a type`).toEqual(["./level-result-rule.ts"]);
+    expect(relative(REPO, resolve(dirname(file), "./level-result-rule.ts"))).toBe(LEVEL_RESULT_RULE);
+    expect(importsOf(join(REPO, LEVEL_RESULT_RULE)).map((i) => i.spec), `${LEVEL_RESULT_RULE} must import nothing but the engine's core barrel`).toEqual(["@seazn/engine/core"]);
     const deps = (JSON.parse(readFileSync(join(MATRIX, "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies ?? {};
     expect(Object.keys(deps), "@seazn/matrix depends on the engine the file imports").toContain("@seazn/engine");
     const naming = MODULES.filter((m) => importsOf(m).some((i) => i.spec.startsWith(".") && relative(REPO, resolve(dirname(m), i.spec)) === STAGE_DECIDER_OFF)).map((m) => relative(MATRIX, m));

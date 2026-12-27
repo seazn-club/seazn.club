@@ -15,9 +15,9 @@
     "lossTarget": "Dev",
     "walkoverChallenger": "Dev",
     "walkoverTarget": "Cy",
-    "bothChallenger": "Ben",
-    "bothTarget": "Cy",
-    "finalOrder": "Ana, Eli, Dev, Cy, Ben, Fay"
+    "bothChallenger": "Cy",
+    "bothTarget": "Ben",
+    "finalOrder": "Ana, Eli, Ben, Dev, Cy, Fay"
   },
   "table": {
     "caption": "A ladder of 6 players, seeded Ana, Ben, Cy, Dev, Eli, Fay, where a player may challenge up to 3 places above. Each row is one challenge, and the ladder after it, top first.",
@@ -31,44 +31,44 @@
       [
         "1",
         "Eli challenges Ben",
-        "Eli won; they swap places",
-        "Ana, Eli, Cy, Dev, Ben, Fay"
+        "Eli won; Eli takes Ben's place",
+        "Ana, Eli, Ben, Cy, Dev, Fay"
       ],
       [
         "2",
         "Fay challenges Eli",
         "Refused: Eli is 4 places up",
-        "Ana, Eli, Cy, Dev, Ben, Fay"
+        "Ana, Eli, Ben, Cy, Dev, Fay"
       ],
       [
         "3",
         "Fay challenges Dev",
         "Dev won; nobody moves",
-        "Ana, Eli, Cy, Dev, Ben, Fay"
+        "Ana, Eli, Ben, Cy, Dev, Fay"
       ],
       [
         "4",
         "Dev challenges Cy",
-        "Cy did not turn up; they swap places",
-        "Ana, Eli, Dev, Cy, Ben, Fay"
+        "Cy did not turn up; Dev takes Cy's place",
+        "Ana, Eli, Ben, Dev, Cy, Fay"
       ],
       [
         "5",
         "Ben challenges Fay",
         "Refused: Fay is below Ben",
-        "Ana, Eli, Dev, Cy, Ben, Fay"
+        "Ana, Eli, Ben, Dev, Cy, Fay"
       ],
       [
         "6",
-        "Ben challenges Cy",
+        "Cy challenges Ben",
         "Neither side turned up; nobody moves",
-        "Ana, Eli, Dev, Cy, Ben, Fay"
+        "Ana, Eli, Ben, Dev, Cy, Fay"
       ]
     ]
   },
   "diagram": {
     "kind": "ladder",
-    "title": "Left, the ladder before Eli challenges Ben; right, after Eli wins. The two swap places and nobody else moves.",
+    "title": "Left, the ladder before Eli challenges Ben; right, after Eli wins. Eli takes Ben's place; Ben and everyone between them drop one.",
     "rungs": [
       "Ana",
       "Ben",
@@ -79,7 +79,7 @@
     ],
     "challenger": "Eli",
     "target": "Ben",
-    "swapped": true
+    "climbed": true
   },
   "text": []
 }

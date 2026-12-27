@@ -14,7 +14,7 @@ import { defaultLineupPair, forEachSport } from "@seazn/engine/testkit";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { foldStream } from "../lib/fold.ts";
 import { CfgInvalid, decidersOffRulesFor, resolveSportCfg, stageCfg, variantKeys } from "../lib/sport-cfg.ts";
-import { generateStream, levelReachable, matchesRequest, settleableOutcome } from "../lib/streams/index.ts";
+import { abandonSettles, generateStream, levelReachable, matchesRequest, settleableOutcome } from "../lib/streams/index.ts";
 import { boardgameGenerator } from "../lib/streams/boardgame.ts";
 import { carromGenerator } from "../lib/streams/carrom.ts";
 import { genericGenerator } from "../lib/streams/generic.ts";
@@ -515,6 +515,27 @@ describe("W2a request vocabulary — labels, matching and the settle preconditio
     expect(settling).toBeGreaterThan(0);
     expect(engineRefused, "some sport offers no award and refuses it, or the withheld override is never witnessed").toBeGreaterThan(0);
     expect(awarding + settling).toBe(cases().length);
+  });
+
+  it("RB7-D31, CK-AB-2: on a ladder a settle after an abandon is built exactly where the ENGINE offers one to a match whose level result stands; a cricket no-result is a result, so it is refused by name, over every sport × variant", () => {
+    const refused = new Map<string, number>(); // sport → its variants whose abandon left a result
+    let settling = 0;
+    for (const c of cases()) {
+      const cfg = stageCfg(c.key, resolveSportCfg(c.key, c.variant), "ladder", c.variant);
+      const folded = fold(c, cfg, generateStream(request(c, cfg, "ladder", { kind: "abandon", atScore: true })));
+      // The engine counts a ladder as a bracket, so it is asked as for a league: the kind whose level result stands (RB7-D31).
+      const offered = settleOffered(c.module, "league", { outcome: outcomeOf(c.module, folded), abandoned: true, state: folded.state });
+      const ask = (): unknown => generateStream(request(c, cfg, "ladder", { kind: "settle", then: "home", method: SETTLE_METHODS[0]!, after: "abandon" }));
+      if (offered) { expect(ask, `${c.key}/${c.variant}`).not.toThrow(); settling++; }
+      else { expect(unreachable(ask), `${c.key}/${c.variant}: the abandon left a result`).toBe(true); refused.set(c.key, (refused.get(c.key) ?? 0) + 1); }
+      expect(abandonSettles(c.key, cfg, "ladder"), `${c.key}/${c.variant}: the ladder loop's question`).toBe(offered);
+    }
+    expect(refused.get("cricket"), "CK-AB-2: every cricket variant's abandon is a no-result").toBe(variantKeys("cricket").length);
+    expect(settling, "the other sports' abandons decide nobody").toBeGreaterThan(0);
+    expect(settling + [...refused.values()].reduce((a, b) => a + b, 0)).toBe(cases().length);
+    // The pair: a knockout holds the same no-result for its organiser, so the settle is built there.
+    const t20 = cases().find((c) => c.key === "cricket")!;
+    expect(abandonSettles("cricket", bracketCfg(t20), "knockout")).toBe(true);
   });
 
   it("matchesRequest: level, settle and tiebreak are judged on their own facts; abandon at score stays unasserted", () => {

@@ -12,7 +12,7 @@ import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COUR
 import { unionArm } from "../../../lib/union-arm.ts";
 import { Uuid } from "./common.ts";
 import { Fixture } from "./scoring.ts";
-import { Stage } from "./stages.ts";
+import { LADDER_SETTING_FIELDS, Stage } from "./stages.ts";
 import { OnlinePackagePayInput } from "./online-package.ts";
 
 // ---------------------------------------------------------------------------
@@ -181,11 +181,30 @@ export const PatchAmericanoStage = z
   .meta({ minProperties: 1 });
 export type PatchAmericanoStage = z.infer<typeof PatchAmericanoStage>;
 
+/** PATCH /stages/{id} (W7b; RB7-D14 to D18, D21) - a ladder's challenge limits, any of the six; an unknown key is refused (strict). Editable
+ *  until the ladder has its first challenge. An empty body is refused by the route, as for an americano. */
+export const PatchLadderStage = z.object(LADDER_SETTING_FIELDS).strict().meta({ minProperties: 1 });
+export type PatchLadderStage = z.infer<typeof PatchLadderStage>;
+
+/** A ladder's six limits in force, each one never set reading its default. */
+export const LadderSettingsInForce = z.object({
+  challengeRange: z.number().int(),
+  maxOpenSent: z.number().int(),
+  maxOpenReceived: z.number().int(),
+  replyDays: z.number().int(),
+  playDays: z.number().int(),
+  rematchCooldownDays: z.number().int(),
+});
+
+/** The answer of `PATCH /stages/{id}` on a ladder. */
+export const PatchLadderStageResult = z.object({ stage_id: z.string(), settings: LadderSettingsInForce });
+export type PatchLadderStageResult = z.infer<typeof PatchLadderStageResult>;
+
 /** The one body of `PATCH /stages/{id}`: a Swiss stage's `{ rounds?, chess? }`, a knockout stage's `{ thirdPlace }`, a double elimination's
- *  `{ bracketReset }` or an americano's `{ byeCredit?, matchLength?, roundMinutes? }` (last: every key of it is optional, so it must not
- *  take a body an earlier arm owns). The usecase of whichever arm matches refuses a stage of another kind by name (STAGE_NOT_SWISS /
- *  STAGE_NOT_KNOCKOUT / STAGE_NOT_DOUBLE_ELIM / STAGE_NOT_AMERICANO). */
-export const PatchStage = z.union([unionArm(PatchSwissStage), unionArm(PatchKnockoutStage), unionArm(PatchDoubleElimStage), unionArm(PatchAmericanoStage)]);
+ *  `{ bracketReset }`, an americano's `{ byeCredit?, matchLength?, roundMinutes? }` or a ladder's challenge limits (these two last: every key
+ *  of theirs is optional, so they must not take a body an earlier arm owns). The usecase of whichever arm matches refuses a stage of another
+ *  kind by name (STAGE_NOT_SWISS / STAGE_NOT_KNOCKOUT / STAGE_NOT_DOUBLE_ELIM / STAGE_NOT_AMERICANO / STAGE_NOT_LADDER). */
+export const PatchStage = z.union([unionArm(PatchSwissStage), unionArm(PatchKnockoutStage), unionArm(PatchDoubleElimStage), unionArm(PatchAmericanoStage), unionArm(PatchLadderStage)]);
 export type PatchStage = z.infer<typeof PatchStage>;
 
 /** The answer of `PATCH /stages/{id}` `{ byeCredit?, matchLength?, roundMinutes? }`: the session settings as stored now (a key never set

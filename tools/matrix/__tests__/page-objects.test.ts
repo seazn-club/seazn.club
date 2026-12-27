@@ -369,14 +369,15 @@ describe("the organiser standings tab: what proves it rendered", () => {
   const shown = (what: string[]): Shown => ({ what, or: (other) => shown([...what, ...other.what]) });
   const page = { locator: (s: string) => shown([`css ${s}`]), getByText: (t: string, o: { exact: boolean }) => shown([`text${o.exact ? "=" : "~"}${t}`]) };
 
-  it("every arm the tab draws: a table, the no-table note, or a bracket stage's Final places section", () => {
-    expect(standingsTabShown(page).what).toEqual([`css ${TABLE_SELECTOR}`, `text=${NAME.standingsEmpty.text}`, `css ${DATA.standingsPlaces.selector}`]);
+  it("every arm the tab draws: a table, the no-table note, a bracket stage's Final places section, or a ladder's rungs", () => {
+    expect(standingsTabShown(page).what).toEqual([`css ${TABLE_SELECTOR}`, `text=${NAME.standingsEmpty.text}`, `css ${DATA.standingsPlaces.selector}`, `css ${DATA.standingsLadders.selector}`]);
     const tab = src(ORG_DIV_PAGE);
-    // premises, from the page: the note is drawn only when there is neither a table nor a place stage, and each place stage
+    // premises, from the page: the note is drawn only when there is neither a table nor a place stage nor a ladder, and each place stage
     // draws one section (the card, or the line saying the places are not final yet)
-    expect(tab).toContain("{standings.length === 0 && placeStageIds.size === 0 && (");
+    expect(tab).toContain("{standings.length === 0 && placeStageIds.size === 0 && ladders.size === 0 && (");
     expect(tab).toContain('const placeStageIds = tab === "standings" ? finalPlaceStageIds(stages) : new Set<string>();');
     expect(tab).toContain("data-testid={`standings-places-${st.id}`}");
+    expect(tab).toContain("data-testid={`standings-ladder-${st.id}`}");
   });
 });
 

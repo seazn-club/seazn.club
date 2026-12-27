@@ -27,6 +27,9 @@
 // the forfeit (RB6-F1..F11), whether the reset is owed (RB6-G11), and the full order of places by exit round (RB6-R1..R10) —
 // in the last section of this file. Written from rulebook-W6-double-elim.md and the installed rows X-DE-10..15, X-FR-6..9,
 // X-CH-9, X-CH-10 by an agent that read neither the engine's generator nor the app's double-elimination code (R8, R9).
+//
+// W7b (Task 10b) adds RB7-D31 (rulebook-W7-americano-mexicano-ladder.md, owner ruling 320): a level match on a ladder is recorded as a draw. It is
+// later than X-BR-1, X-BR-2 and the KO rows and speaks of the ladder alone, so there it answers in their place. Everything else they say of a ladder stands.
 import type { StageKind } from "@seazn/engine/core";
 
 export type Side = "home" | "away";
@@ -88,7 +91,9 @@ export interface BracketExpect {
 }
 
 /** X-BR-1's scope, "a bracket kind": spec §5.4.1's BRACKET_KINDS — equally, every stage kind where X-DR-1 allows no
- *  draw (league, group, swiss and americano do). Typed here from the rows, never imported from the engine. */
+ *  draw (league, group, swiss and americano do). Typed here from the rows, never imported from the engine. It is the list
+ *  of kinds this family ANSWERS (forfeits, withdrawals, abandons, loser edges), not of kinds that hold a level match: a
+ *  ladder is on it, and its level match is a draw (RB7-D31, `LADDER_LEVEL_SPORTS` below). */
 export const BRACKET_STAGE_KINDS = ["knockout", "double_elim", "stepladder", "page_playoff", "ladder"] as const satisfies readonly StageKind[];
 
 /** The sports with a KO row of their own, keyed by their rules file (= the registry key). Every other sport answers
@@ -105,11 +110,15 @@ const CHESS: RuledSport = "boardgame"; // BG-KO-1, BG-KO-2
 const CARROM: RuledSport = "carrom"; // CA-KO-1
 const GENERIC: RuledSport = "generic"; // GN-KO-1
 
+/** RB7-D31 (owner ruling 320): "a level result, in a sport that allows one (chess, football, hockey, icehockey, cricket, generic), is recorded as a
+ *  draw. The defender holds and nobody moves." The row's own list, by registry key (chess is boardgame). */
+const LADDER_LEVEL_SPORTS: readonly string[] = [CHESS, "football", "hockey", "icehockey", "cricket", GENERIC];
+
 /** Named, counted by the sweeps, never judged by this family (controller rulings P2-1, P2-2, P2-3, P2-8 and T15-R4,
  *  2026-10-08 — controller rulings, not owner rulings). A consumer treats it like `RuledOut`: no exact check. */
 export const OUT_OF_SCOPE = {
   "after-finalize": "an action after finalize: pre-W2a kernel behaviour (controller ruling P2-1)",
-  "abandon-decided": "an abandon of a fixture that already has a winner (or, W2b, a double walkover): pre-W2a kernel behaviour (controller ruling P2-2)",
+  "abandon-decided": "an abandon of a fixture that already has a winner (or, W2b, a double walkover; or, W7b, a ladder's recorded draw): pre-W2a kernel behaviour (controller ruling P2-2)",
   "abandon-twice": "a second abandon while one is active: pre-W2a kernel behaviour (controller ruling P2-3)",
   "finalize-unplayed": "finalize of a bracket fixture with no outcome, no abandon and nothing pending: nothing to settle (controller ruling T15-R4)",
   "void-nothing": "a void with no standing action to undo: pre-W2a kernel behaviour (controller ruling P2-8)",
@@ -134,6 +143,7 @@ export const RULED_OUT = {
   "double-walkover-play-not-chess": "BG-DW-1: only chess records a double forfeit as a result; every other sport's double walkover is a two-sided forfeit",
   "dead-seat-played": "X-WD-3 / X-DW-2: a fixture with a dead seat is walked over to its opponent, never played",
   "ladder-dead-seat": "X-DW-2 + plan D19: a ladder wires no feed edge, so no ladder seat is fed and none is dead",
+  "ladder-level-sport": "RB7-D31: a level ladder result exists only in a sport that allows one: chess, football, hockey, icehockey, cricket and generic",
 } as const;
 export type RuledOutReason = keyof typeof RULED_OUT;
 
@@ -175,6 +185,9 @@ const other = (s: Side): Side => (s === "home" ? "away" : "home");
 export function expectBracketFinish(c: BracketCase): BracketExpect {
   // ── Inputs the rows exclude ──
   if (!(BRACKET_STAGE_KINDS as readonly string[]).includes(c.stageKind)) throw new RuledOut("not-bracket", `${c.stageKind} is not a bracket kind`);
+  /** RB7-D31: this is a level match on a ladder, so it is over as a draw — no winner, nobody moves, nothing left to decide. */
+  const ladderDraw = c.stageKind === "ladder" && c.play.kind === "level";
+  if (ladderDraw && !LADDER_LEVEL_SPORTS.includes(c.sport)) throw new RuledOut("ladder-level-sport", `a level ${c.sport} match on a ladder`);
   if (c.play.kind === "level" && c.play.as !== "no_result" && c.sport === CARROM) throw new RuledOut("carrom-level", `a carrom ${c.play.as} in ${c.stageKind}`); // CA-KO-1: a no_result is no board score, so X-BR-2 holds it
   const chess = c.sport === CHESS;
   const strayTiebreak = chess ? -1 : c.actions.findIndex((a) => a.kind === "tiebreak");
@@ -201,12 +214,15 @@ export function expectBracketFinish(c: BracketCase): BracketExpect {
   };
   /** X-BR-1 as amended (W2b-R2): "decided only by a win OR A DOUBLE WALKOVER" — both lose, nobody advances (X-DW-1). */
   const doubleWalkover = (s: State): boolean => s.play.kind === "double_walkover" || s.forfeit?.offender === "both";
+  /** The match has its result: a win, a double walkover, or a ladder's draw (RB7-D31). */
+  const hasResult = (s: State): boolean => win(s) !== null || doubleWalkover(s) || ladderDraw;
   /** BG-KO-1 + ruling C12: a DRAWN chess bracket game — awaiting its tie-break while nothing has decided it (every
-   *  reader asks `win(s)` first). A chess double forfeit is a double walkover, not a drawn game (BG-DW-1). */
-  const drawnChess = (s: State): boolean => chess && s.play.kind === "level" && s.play.as === "draw";
+   *  reader asks `win(s)` first). A chess double forfeit is a double walkover, not a drawn game (BG-DW-1), and a drawn
+   *  ladder game awaits nothing (RB7-D31). */
+  const drawnChess = (s: State): boolean => chess && !ladderDraw && s.play.kind === "level" && s.play.as === "draw";
   /** X-BR-2: every other play-produced level result, held while nothing has decided it (every reader asks `win(s)`
-   *  first) — and while no forfeit has walked it over (X-WD-1). */
-  const levelPlay = (s: State): boolean => s.play.kind === "level" && !drawnChess(s) && s.forfeit === null;
+   *  first) — and while no forfeit has walked it over (X-WD-1). A ladder holds none (RB7-D31). */
+  const levelPlay = (s: State): boolean => s.play.kind === "level" && !ladderDraw && !drawnChess(s) && s.forfeit === null;
   /** X-ST-1: settle applies only to a level outcome, an abandon with no outcome, or a chess game awaiting its tie-break. */
   const settleApplies = (s: State): boolean => {
     if (win(s) !== null) return false; // X-ST-1 already decided, a second settle included ("after the first one the outcome is win", spec §5.1)
@@ -223,7 +239,7 @@ export function expectBracketFinish(c: BracketCase): BracketExpect {
     if (s.abandoned) return "abandoned"; // §5.4.2 (2) abandon outranks a level result
     if (levelPlay(s)) return "needs_decision"; // X-BR-2 hold
     if (s.forfeit !== null || doubleWalkover(s)) return "forfeited"; // W2b §5.4 (4)
-    if (win(s) !== null) return "decided";
+    if (hasResult(s)) return "decided";
     if (drawnChess(s)) return "in_play"; // C12 in_play
     if (s.play.kind === "in_progress" || s.play.kind === "started") return "in_play"; // W2b: under way, nothing decided; ruling 112: Start pressed
     return "scheduled";
@@ -231,7 +247,7 @@ export function expectBracketFinish(c: BracketCase): BracketExpect {
   /** Plan D3's phase, from the fixture as it stands: before play, during it, a chess game awaiting its tie-break, or
    *  over (R0: guarantee 4 answers). */
   const phaseOf = (s: State): "pre" | "play" | "tiebreak" | "over" => {
-    if (win(s) !== null || doubleWalkover(s) || levelPlay(s)) return "over";
+    if (hasResult(s) || levelPlay(s)) return "over";
     if (drawnChess(s)) return "tiebreak";
     return s.play.kind === "in_progress" || s.play.kind === "started" ? "play" : "pre";
   };
@@ -272,7 +288,7 @@ export function expectBracketFinish(c: BracketCase): BracketExpect {
 
   const refused: { index: number; code: RefusalCode }[] = [];
   let s: State = { play: c.play, tiebreak: null, abandoned: false, settle: null, finalized: false, forfeit: rootForfeit };
-  if (c.play.kind === "level" && c.play.as === "draw" && c.sport === GENERIC) {
+  if (c.play.kind === "level" && c.play.as === "draw" && c.sport === GENERIC && !ladderDraw) {
     refused.push({ index: -1, code: "LEVEL_RESULT_IN_BRACKET" }); // GN-KO-1 refuses a draw (only a draw: ruling 79)
     s = { ...s, play: { kind: "none" } };
   }
@@ -292,7 +308,7 @@ export function expectBracketFinish(c: BracketCase): BracketExpect {
     switch (a.kind) {
       case "abandon":
         if (s.abandoned) throw new OutOfScope("abandon-twice", at); // P2-3
-        if (win(s) !== null || doubleWalkover(s)) throw new OutOfScope("abandon-decided", at); // P2-2
+        if (hasResult(s)) throw new OutOfScope("abandon-decided", at); // P2-2
         return accept({ ...s, abandoned: true });
       case "settle":
         if (a.by !== "organiser") return refuse("FORBIDDEN"); // X-ST-2 organiser only
@@ -311,7 +327,7 @@ export function expectBracketFinish(c: BracketCase): BracketExpect {
         return;
       }
       case "finalize":
-        if (win(s) !== null || doubleWalkover(s)) return accept({ ...s, finalized: true }); // X-BR-1 as amended
+        if (hasResult(s)) return accept({ ...s, finalized: true }); // X-BR-1 as amended; RB7-D31
         if (settleApplies(s)) return refuse("LEVEL_RESULT_IN_BRACKET"); // §5.4.3 as amended (P2-7): finalize while settle applies
         throw new OutOfScope("finalize-unplayed", at); // T15-R4
       case "forfeit": {
@@ -356,7 +372,7 @@ export interface BracketFinishFamily {
 /** The family record `FAMILIES` holds (preflight C29). */
 export const bracketFinish: BracketFinishFamily = Object.freeze({
   id: "bracket-finish",
-  rulebook: "packages/engine/rules (cross-sport, boardgame, carrom, cricket, generic, icehockey); spec 2026-10-08-format-matrix-w2a-design.md; spec 2026-10-08-format-matrix-w2b-design.md Appendix A; docs/superpowers/specs/2026-09-27-format-matrix-prompts/rulebook-W6-double-elim.md (the double elimination)",
+  rulebook: "packages/engine/rules (cross-sport, boardgame, carrom, cricket, generic, icehockey); spec 2026-10-08-format-matrix-w2a-design.md; spec 2026-10-08-format-matrix-w2b-design.md Appendix A; docs/superpowers/specs/2026-09-27-format-matrix-prompts/rulebook-W6-double-elim.md (the double elimination); rulebook-W7-americano-mexicano-ladder.md (RB7-D31, a level ladder match)",
   rows: Object.freeze([
     "X-BR-1", "X-BR-2", "X-ST-1", "X-ST-2", "X-DR-1", "BG-KO-1", "BG-KO-2", "CA-KO-1", "GN-KO-1", "CK-KO-1",
     "X-RS-1", "X-RS-3", "X-DW-1", "X-DW-2", "X-DW-3", "X-AB-4", "X-WD-1", "X-WD-2", "X-WD-3", "X-WD-4", "X-WD-5", "X-DE-1", "BG-DW-1", "BG-WO-2", "BG-WO-3",

@@ -25,6 +25,7 @@ import { markDependentSeedProposalsStale } from "./seed-stale";
 import { TABLE_CUT_DRIFT_KINDS } from "@/lib/table-cut-drift";
 import { isFirstLossProgression, maybeProposePlate } from "../plate-field";
 import { onlyPoolOf } from "../stage-table-snapshot";
+import { isLadderTable } from "../ladder";
 import { RANK_OVERRIDE_TABLE_KINDS, planRankOverride } from "@/lib/rank-override";
 import { readStagePins, readStageSeating } from "../rank-override";
 import { inTheField } from "@/lib/entrant-field";
@@ -448,7 +449,8 @@ export interface StandingsOut {
 export async function getStandings(auth: Pick<AuthCtx, "orgId">, stageId: string, requestedPoolId?: string): Promise<StandingsOut> {
   let poolId = requestedPoolId;
   const snapshot = await withTenant(auth.orgId, async (tx) => {
-    const [stage] = await tx`select 1 from stages where id = ${stageId}`;
+    const [stage] = await tx<{ running_ladder: boolean }[]>`
+      select kind = 'ladder' and status <> 'complete' as running_ladder from stages where id = ${stageId}`;
     if (!stage) throw new HttpError(404, "stage not found");
     // W5 T3 (X-BD-7): asked for no pool, a stage with ONE pool answers that pool's table (a group of one is a league to a caller
     // that never heard of pools); a stage with none, or several, has no pool to default to and answers as before.
@@ -457,6 +459,8 @@ export async function getStandings(auth: Pick<AuthCtx, "orgId">, stageId: string
       select stage_id, pool_id, rows, computed_through_seq, updated_at
       from standings_snapshots
       where stage_id = ${stageId} and pool_id is not distinct from ${poolId ?? null}`;
+    // W7b (RB7-D28): a running ladder's stored table is answered only when it is the ladder's; any other is computed again, below.
+    if (snap && stage.running_ladder && !(await isLadderTable(tx, stageId, snap.rows))) return null;
     return snap ?? null;
   });
   if (snapshot) return snapshot;

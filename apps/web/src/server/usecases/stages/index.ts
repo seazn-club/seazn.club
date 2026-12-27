@@ -26,6 +26,8 @@ import "server-only";
 //   seed-stale.ts      marking seed proposals stale on a source-stage or field change
 //   completion.ts      guarded completion and its progression, standings reads, rank overrides
 //   ad-hoc.ts          ladder challenges and ad-hoc single fixtures (writes outside bulk generation)
+//   ladder-organiser.ts the organiser's writes on a running ladder (rung, Away, cancel a challenge) and the opening every ladder write shares
+//   ladder-settings.ts a ladder's challenge limits: PATCH usecase, locked at its first challenge, and the same lock on a Format change
 //   reset-setting.ts   the double elimination's grand-final reset setting: PATCH usecase, and the rows-agree-with-setting call every history step makes
 //   americano-settings.ts  an americano or mexicano session's settings (bye credit, round format): PATCH usecase, locked once a fixture starts
 //   americano-redraw.ts    an americano's late join / early leave: the unstarted rounds redrawn in place for the present field, below four cancelled
@@ -156,4 +158,7 @@ export {
 } from "./seed-stale";
 export { undecidedBracketFixtures, completeStage, getStandings, overrideStandings } from "./completion";
 export type { CompleteStageResult, StandingsOut } from "./completion";
-export { DEFAULT_LADDER_CHALLENGE_RANGE, issueChallenge, addFixture } from "./ad-hoc";
+export { issueChallenge, addFixture } from "./ad-hoc";
+export { cancelLadderChallenge, placeOnLadder, setLadderAway } from "./ladder-organiser";
+export { patchLadderStage } from "./ladder-settings";
+export type { PatchLadderStageResult } from "./ladder-settings";

@@ -2869,18 +2869,21 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     "generate them when entrants are registered" was wrong
                     advice there — it names the stage it is waiting on instead
                     (owner-approved "Option 1, wording only"). Every other
-                    empty stage keeps today's copy. */}
+                    empty stage keeps today's copy, save a ladder: nobody
+                    generates its matches, each challenge makes one. */}
                 {stageRowCount === 0 && (() => {
                   const waitingOn = progressionWaitSource(stage, stages, stageRowCount);
                   return (
                     <p className="px-4 py-4 text-sm text-slate-500" data-testid="stage-no-fixtures">
-                      {waitingOn
-                        ? msg(canEdit ? "schedule.noFixtures.awaitingCan" : "schedule.noFixtures.awaitingView", {
-                            stage: waitingOn.name,
-                          })
-                        : canEdit
-                          ? msg("schedule.noFixtures.can")
-                          : msg("schedule.noFixtures.view")}
+                      {stage.kind === "ladder"
+                        ? msg("schedule.noFixtures.ladder")
+                        : waitingOn
+                          ? msg(canEdit ? "schedule.noFixtures.awaitingCan" : "schedule.noFixtures.awaitingView", {
+                              stage: waitingOn.name,
+                            })
+                          : canEdit
+                            ? msg("schedule.noFixtures.can")
+                            : msg("schedule.noFixtures.view")}
                     </p>
                   );
                 })()}

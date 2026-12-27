@@ -86,7 +86,7 @@ describe("judgeDrive — the product agrees with the oracle on every way a brack
     ["an abandon at score, settled by the organiser", drive({ asked: { kind: "settle", then: "home", method: "organiser", after: "abandon" }, status: "decided", outcome: win("a", "settled_organiser") })],
     ["an abandon alone stays abandoned (X-BR-2)", drive({ asked: { kind: "abandon" }, status: "abandoned", outcome: null })],
     ["a drawn chess game decided by its tie-break (BG-KO-1)", drive({ asked: { kind: "tiebreak", rung: "armageddon", winner: "away" }, sport: "boardgame", status: "decided", outcome: win("b", "tiebreak_armageddon") })],
-    ["the same level result in a ladder", drive({ asked: { kind: "level" }, stageKind: "ladder", status: "needs_decision", outcome: { kind: "tie" } })],
+    ["the same level result on a ladder stands as a draw (RB7-D31)", drive({ asked: { kind: "level" }, stageKind: "ladder", status: "decided", outcome: { kind: "draw" } })],
   ];
   it("positive: every rulebook-correct product answer agrees, counted", () => {
     let judged = 0;
@@ -137,11 +137,11 @@ describe("judgeDrive — the product agrees with the oracle on every way a brack
     expect(() => judgeDrive(drive({ asked: { kind: "win", winner: "home" }, stageKind: "league" }))).toThrow(NoReferenceFamily);
   });
 
-  it("every bracket kind has the family and answers the same way (swept over StageKind.options)", () => {
+  it("every bracket kind has the family: a level result is held, and on a ladder it is a draw (RB7-D31) (swept over StageKind.options)", () => {
     let judged = 0;
     let noFamily = 0;
     for (const kind of StageKind.options) {
-      const d = drive({ asked: { kind: "level" }, stageKind: kind, status: "needs_decision", outcome: { kind: "draw" } });
+      const d = drive({ asked: { kind: "level" }, stageKind: kind, status: kind === "ladder" ? "decided" : "needs_decision", outcome: { kind: "draw" } });
       try {
         expect(judgeDrive(d), kind).toMatchObject({ judged: true, ok: true });
         judged++;
