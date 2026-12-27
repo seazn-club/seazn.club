@@ -107,7 +107,7 @@ The pad's last line and the match's list of entries say each entry in the same w
 - Substitution recorded — #15 Kaya for #9 Silva 61′
 - Goal recorded — Hawks · #6 Costa 45+3′ · own goal
 
-The minute is the one being played, so 23:10 on the clock is the 24th minute, and added time reads 45+3′. An own goal names the team that got the goal, then the player of the other team who put it in. An entry made before the clock was started has no minute, and neither has a shoot-out kick. A player without a shirt number in the lineup is named without one.
+The minute is the one being played, so 23:10 on the clock is the 24th minute, and added time reads 45+3′. The live stream and the match's public page say the same minute. An own goal names the team that got the goal, then the player of the other team who put it in. An entry made before the clock was started has no minute, and neither has a shoot-out kick. A player without a shirt number in the lineup is named without one.
 
 ## Periods, extra time and shoot-outs
 

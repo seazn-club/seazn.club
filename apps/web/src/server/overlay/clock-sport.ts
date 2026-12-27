@@ -22,7 +22,7 @@ import type {
   OverlayShootoutKick,
 } from "@/components/public-site/live-score-data";
 import type { RecentPerson } from "@/lib/overlay-recent-types";
-import { clockPeriodsOf, matchClock } from "@/components/v2/scorepad/v3/skins/football-match-time";
+import { clockPeriodsOf, matchMinuteFigures, minutePlayed } from "@/components/v2/scorepad/v3/skins/football-match-time";
 import { matchTimeOf, nominalSecondsOf } from "./project";
 
 /** Group 1: the clock-and-goal sports. Every field below is absent for any other registry sport. */
@@ -71,13 +71,13 @@ export function periodPlanOf(module: AnySportModule, cfg: unknown): string[] | u
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * The minute label of an event stamped `at`, WITHOUT the `'` the design adds (R33, R39):
- *  - football — the minute part of the on-screen clock (`matchClock` over the cfg's match time): `38:05` → `"38"`,
- *    `45+2:10` → `"45+2"`, each quarter by the same table;
- *  - field hockey — the cumulative match minute: `floor((Σ nominal seconds of every plan period before `at.period` +
- *    min(elapsed, nominal of that period)) / 60)`, the lengths from `nominalSecondsOf` (the clock cell's own source, so
- *    the minute and the clock agree; P17), so OT2 includes OT1 and a capped `15+` clock never reads into the next
- *    period's minutes;
+ * The minute label of an event stamped `at`, WITHOUT the `'` the design adds (R33, R39). It is the minute BEING PLAYED
+ * (`minutePlayed`), the pad's own (owner, 2026-12-27: a goal's minute reads the same everywhere): 23:10 on the clock is
+ * the 24th minute. The stream overlay, the public live score and the public timeline read it here.
+ *  - football — `38:05` → `"39"`, `45+2:10` → `"45+3"`, each quarter by the same table;
+ *  - field hockey — over the whole match: the seconds before `at.period` are the nominal lengths of the plan's periods
+ *    before it, from `nominalSecondsOf` (the clock cell's own source; P17), so OT2 includes OT1. Hockey plays no added
+ *    time, so a capped `15+` clock stays in the period's last minute and never reads into the next period's;
  *  - ice hockey — none (`periodTimeOf` is its time).
  * `null` when the period is unknown to the plan, or a length is unknown.
  */
@@ -86,21 +86,20 @@ export function minuteOf(sportKey: string, state: unknown, at: GameAt, periodPla
     const cfg = isRecord(state) ? state.cfg : undefined;
     const matchTime = matchTimeOf(cfg);
     if (!clockPeriodsOf(matchTime).includes(at.period)) return null;
-    const face = matchClock(at, matchTime);
-    return face.slice(0, face.indexOf(":"));
+    return matchMinuteFigures(at, matchTime);
   }
   if (sportKey === "hockey") {
     const at1 = periodPlan?.indexOf(at.period) ?? -1;
     if (periodPlan === undefined || at1 < 0) return null;
-    let seconds = 0;
+    let start = 0;
     for (const period of periodPlan.slice(0, at1)) {
       const nominal = nominalSecondsOf(state, period);
       if (nominal === undefined) return null;
-      seconds += nominal;
+      start += nominal;
     }
-    const own = nominalSecondsOf(state, at.period);
-    if (own === undefined) return null;
-    return String(Math.floor((seconds + Math.min(Math.max(0, at.elapsed), own)) / 60));
+    const length = nominalSecondsOf(state, at.period);
+    if (length === undefined) return null;
+    return String(minutePlayed({ start, length }, at.elapsed).minute);
   }
   return null;
 }

@@ -254,8 +254,8 @@ test.describe("group 1 seam: football (clock-and-goal design)", () => {
         expect(await expectBugEqualsFold(page, rig.fixtureId, "after goal 1", PUSH_CEILING_MS + WRITE_MS), "premise: the engine counts the goal").toEqual(["1", "0"]);
         const goal1Life = slabLife(await pullG12(page), seq1);
         expect(goal1Life.kinds, "the slab is the goal's kind").toContain("goal");
-        // R33: the on-screen clock's minute (38:05 -> 38').
-        expect(goal1Life.times, "the slab carries the goal's minute, per R33").toContain(`${Math.floor(at1.elapsed / 60)}'`);
+        // The minute being played, as the pad says it (owner, 2026-12-27; it was the clock's own minute, R33): 38:05 -> 39'.
+        expect(goal1Life.times, "the slab carries the goal's minute").toContain(`${Math.floor(at1.elapsed / 60) + 1}'`);
         await expect
           .poll(async () => (await assignmentsFor(rig.fixtureId, `${seq1}:sponsor.after_goal`)).length, { message: "ONE assignment for the goal's break", timeout: PUSH_CEILING_MS + MINOR_CARD_LIFE_MS, intervals: [250] })
           .toBe(1);

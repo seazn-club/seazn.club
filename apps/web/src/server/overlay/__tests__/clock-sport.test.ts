@@ -115,16 +115,16 @@ describe("minuteOf / periodTimeOf — the event's own time (R33, R39)", () => {
     return { state: rig.fold().state, plan: ["H1", "H2"] as const };
   };
 
-  it("football: the minute of the on-screen clock — 38:05 is 38, stoppage is 45+2, the second half starts at 45", () => {
+  it("football: the minute being played, as the pad says it — 23:10 is 24, 47:05 is 45+3, the second half starts in 46", () => {
     const { state, plan } = football();
     const at = (period: string, elapsed: number) => minuteOf("football", state, { period, elapsed }, plan);
-    expect(at("H1", 0)).toBe("0");
-    expect(at("H1", 38 * 60 + 5)).toBe("38");
-    expect(at("H1", 45 * 60)).toBe("45");
-    expect(at("H1", 47 * 60)).toBe("45+2");
-    expect(at("H2", 0)).toBe("45");
-    expect(at("H2", 10 * 60)).toBe("55");
-    expect(at("H2", 45 * 60 + 90)).toBe("90+1");
+    expect(at("H1", 0)).toBe("1");
+    expect(at("H1", 23 * 60 + 10)).toBe("24");
+    expect(at("H1", 45 * 60)).toBe("45+1");
+    expect(at("H1", 47 * 60 + 5)).toBe("45+3");
+    expect(at("H2", 0)).toBe("46");
+    expect(at("H2", 10 * 60)).toBe("56");
+    expect(at("H2", 45 * 60 + 90)).toBe("90+2");
   });
 
   it("football: a period the match time does not know has no minute (never a guessed one)", () => {
@@ -141,17 +141,17 @@ describe("minuteOf / periodTimeOf — the event's own time (R33, R39)", () => {
     expect(plan.length).toBe(4);
     // 4 × 10 minutes: each period opens where the previous one ended.
     const minutes = plan.map((period) => minuteOf("football", state, { period, elapsed: 0 }, plan));
-    expect(minutes).toEqual(["0", "10", "20", "30"]);
+    expect(minutes).toEqual(["1", "11", "21", "31"]);
   });
 
-  it("hockey: the CUMULATIVE minute over the plan's periods (FIH 4 × 15), the overrun capped at the period", () => {
+  it("hockey: the CUMULATIVE minute being played over the plan's periods (FIH 4 × 15), the overrun capped at the period", () => {
     const rig = started("hockey", { variant: "fih-shootout" });
     const state = rig.fold().state;
     const plan = periodPlanOf(rig.module, stateOf(rig).cfg)!;
     const at = (period: string, elapsed: number) => minuteOf("hockey", state, { period, elapsed }, plan);
-    expect(at("Q1", 300)).toBe("5");
-    expect(at("Q2", 120)).toBe("17");
-    expect(at("Q4", 0)).toBe("45");
+    expect(at("Q1", 300)).toBe("6");
+    expect(at("Q2", 490)).toBe("24");
+    expect(at("Q4", 0)).toBe("46");
     // 17:00 into a 15-minute quarter: the minute is the quarter's last, not the next quarter's first.
     expect(at("Q1", 17 * 60)).toBe("15");
     expect(at("Q3", 17 * 60)).toBe("45");
@@ -168,7 +168,7 @@ describe("minuteOf / periodTimeOf — the event's own time (R33, R39)", () => {
     expect(plan.slice(0, 4)).toEqual(["Q1", "Q2", "Q3", "Q4"]);
     expect(plan.length, "premise: the cfg's overtime reached the plan").toBeGreaterThan(4);
     const first = plan[4]!;
-    expect(minuteOf("hockey", ot.fold().state, { period: first, elapsed: 120 }, plan)).toBe(String(60 + 2));
+    expect(minuteOf("hockey", ot.fold().state, { period: first, elapsed: 120 }, plan)).toBe(String(60 + 3));
   });
 
   it("ice hockey: no minute — the event's own `at` is its time (`periodTimeOf`), period and seconds as recorded", () => {
@@ -454,12 +454,12 @@ describe("scorerOfGoal — the credited side (C18) and the goal's own time", () 
     // The engine's own verdict, not a rule typed here: `by: A, ownGoal` raised HOME's score.
     expect(lines(rig)).toEqual(["2", "0"]);
     const state = rig.fold().state;
-    expect(scorerOfGoal({ sportKey: "football", state, payload: plain.payload, periodPlan: plan })).toEqual({ side: "home", personId: "H-p4", minute: "38" });
+    expect(scorerOfGoal({ sportKey: "football", state, payload: plain.payload, periodPlan: plan })).toEqual({ side: "home", personId: "H-p4", minute: "39" });
     expect(scorerOfGoal({ sportKey: "football", state, payload: og.payload, periodPlan: plan })).toEqual({
       side: "home",
       personId: "A-p4",
       ownGoal: true,
-      minute: "45+2",
+      minute: "45+3",
     });
   });
 
@@ -472,8 +472,8 @@ describe("scorerOfGoal — the credited side (C18) and the goal's own time", () 
     expect(log.map((g) => [g.person, g.credited])).toEqual([["A-p4", "home"], ["A-p5", "away"]]);
     const state = rig.fold().state;
     expect(isOwnGoal(own.payload as Record<string, unknown>)).toBe(true);
-    expect(scorerOfGoal({ sportKey: "hockey", state, payload: own.payload, periodPlan: plan })).toEqual({ side: "home", personId: "A-p4", ownGoal: true, minute: "1" });
-    expect(scorerOfGoal({ sportKey: "hockey", state, payload: field.payload, periodPlan: plan })).toEqual({ side: "away", personId: "A-p5", minute: "16" });
+    expect(scorerOfGoal({ sportKey: "hockey", state, payload: own.payload, periodPlan: plan })).toEqual({ side: "home", personId: "A-p4", ownGoal: true, minute: "2" });
+    expect(scorerOfGoal({ sportKey: "hockey", state, payload: field.payload, periodPlan: plan })).toEqual({ side: "away", personId: "A-p5", minute: "17" });
   });
 
   it("ice hockey: the time is the period time, never a minute", () => {

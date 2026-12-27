@@ -140,8 +140,8 @@ export interface RecentDerived {
   pointState?: { kind: "break" | "set" | "match"; side: 0 | 1; fresh: boolean };
   /**
    * Groups 1-2 G2 (R33, R39) — the event's own time, football and field hockey: the minute the design draws with a `'`
-   * (`"38"`, `"45+2"`, hockey's cumulative `"28"`). Football's is the on-screen clock's minute (`matchClock`); hockey's the
-   * match minute over the plan's periods. Absent for any other sport, and for an event that carries no `at`.
+   * (`"38"`, `"45+2"`, hockey's cumulative `"28"`). It is the minute being played, as the pad says it (`minuteOf`); hockey's
+   * counts over the plan's periods. Absent for any other sport, and for an event that carries no `at`.
    */
   minute?: string;
   /** Groups 1-2 G2 (R39) — ice hockey: the event's own `at` (period + seconds into it), drawn `P2 07:23`. Absent for any

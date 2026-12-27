@@ -89,6 +89,7 @@ import {
   TIMELINE_SET_WON_KEY,
 } from "@/lib/timeline-keys";
 import { forfeitCopyKind, isExpungeAbandon } from "@/lib/forfeit-copy-kind";
+import { minuteOf, periodPlanOf, type GameAt } from "@/server/overlay/clock-sport";
 import type { MsgT, PersonT, SetsViewT, SideT, TimelineLineT } from "./match-centre-schema";
 
 export interface TimelineArgs {
@@ -172,7 +173,10 @@ function sideIndexOf(payload: Payload, sides: readonly [SideT, SideT]): 0 | 1 | 
 }
 
 /** Sport notation, never prose: "23'" from a deprecated `minute`, else the
- *  `GameTime` stamp as "H1 4:00".
+ *  minute being played from the `GameTime` stamp ("24'" for 23:10), the one the
+ *  pad and the live score say (`minuteOf`: football and field hockey). A stamp
+ *  that has no such minute (ice hockey, or a period this match does not play)
+ *  reads as recorded, "P2 7:23".
  *
  *  NOT the phase a `football.period` / `*.period.advance` event names, though
  *  it used to be: those two put the phase in their SENTENCE, so a marker would
@@ -180,7 +184,7 @@ function sideIndexOf(payload: Payload, sides: readonly [SideT, SideT]): 0 | 1 | 
  *  marker — HT". The marker column is for WHEN a line happened, and a phase
  *  boundary's answer to that is the phase itself, which the sentence already
  *  gives. */
-function markerOf(payload: Payload): string | null {
+function markerOf(payload: Payload, minuteAt: MinuteAt): string | null {
   const minute = payload.minute;
   if (typeof minute === "number" && Number.isFinite(minute)) return `${minute}'`;
 
@@ -188,12 +192,27 @@ function markerOf(payload: Payload): string | null {
   const period = at.period;
   const elapsed = at.elapsed;
   if (typeof period === "string" && period !== "" && typeof elapsed === "number") {
+    const played = minuteAt({ period, elapsed });
+    if (played !== null) return `${played}'`;
     const mins = Math.floor(elapsed / 60);
     const secs = Math.floor(elapsed % 60);
     return `${period} ${mins}:${String(secs).padStart(2, "0")}`;
   }
 
   return null;
+}
+
+/** The minute being played at a stamp, without its mark, or null when the sport or the period has none. */
+type MinuteAt = (at: GameAt) => string | null;
+
+function minuteReader(sportKey: string, module: AnySportModule, cfg: unknown): MinuteAt {
+  let plan: string[] | undefined;
+  try {
+    plan = periodPlanOf(module, cfg);
+  } catch {
+    // The caller hands over the stored config when the sport refuses it. No periods to count over: the stamp is shown as recorded.
+  }
+  return (at) => minuteOf(sportKey, { cfg }, at, plan);
 }
 
 const SCORE_EMPHASIS = new Set([
@@ -554,6 +573,7 @@ function recordedLine(
   personOf: (personId: string) => PersonT,
   statuses: SideStatuses = NO_SIDE_STATUSES,
   online: OnlineFacts = {},
+  minuteAt: MinuteAt = () => null,
 ): TimelineLineT {
   const payload = asPayload(event.payload);
   const sideIndex = sideIndexOf(payload, sides);
@@ -567,7 +587,7 @@ function recordedLine(
   return {
     seq: event.seq,
     at: event.recordedAt,
-    marker: markerOf(payload),
+    marker: markerOf(payload, minuteAt),
     sideIndex,
     text,
     emphasis: emphasisOf(event.type),
@@ -767,10 +787,11 @@ export function buildTimeline(args: TimelineArgs): TimelineResult {
   // between, so suppressing their rallies would leave the tab with set lines
   // and nothing else. They have the same volume problem and no natural rung to
   // aggregate to — a design question, recorded rather than guessed at.
+  const minuteAt = minuteReader(sportKey, module, cfg);
   const recorded = active.map((event) =>
     sportKey === "tennis" && event.type === "tennis.point"
       ? null
-      : recordedLine(event, sides, personOf, sideStatuses, args),
+      : recordedLine(event, sides, personOf, sideStatuses, args, minuteAt),
   );
   const derivedAfter = new Map<number, TimelineLineT[]>();
 

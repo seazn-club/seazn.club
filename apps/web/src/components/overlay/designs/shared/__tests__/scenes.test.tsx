@@ -263,8 +263,8 @@ describe("Group 1 Result — sides, period cells, scorer row (R59 a)", () => {
     const og = msgOf("en")("overlay.result.ownGoal");
     expect(rows.map((r) => r[0]), "one row per side that scored, home first").toEqual(["0", "1"]);
     // The wording, by the made-up names: H-p4 = Ollie Pellow, A-p4 = Joel Fenn, A-p5 = Arlo Tusk (`_group1-frames.ts`).
-    expect(rows[0]![1], "home: H-p4's two goals grouped, then the own goal's marker on its time").toBe(`O. Pellow 8' · 28' · J. Fenn 40' ${og}`);
-    expect(rows[1]![1], "away: one goal in the second half (45' + 10)").toBe("A. Tusk 55'");
+    expect(rows[0]![1], "home: H-p4's two goals grouped, then the own goal's marker on its time").toBe(`O. Pellow 9' · 29' · J. Fenn 41' ${og}`);
+    expect(rows[1]![1], "away: one goal in the second half (45' + 10:00, so the 56th)").toBe("A. Tusk 56'");
   });
 
   it("no scorer named -> NO row at all (an empty set draws nothing, not a blank line)", () => {

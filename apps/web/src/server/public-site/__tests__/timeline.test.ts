@@ -314,6 +314,23 @@ describe("buildTimeline", () => {
     expect(card.text.params?.colour).toBe("yellow");
   });
 
+  // The minute being played, as the pad and the live score say it: 23:10 on the clock is the 24th minute (owner, 2026-12-27).
+  it.each([
+    ["football", { period: "H1", elapsed: 1390 }, "24'"],
+    ["football", { period: "H1", elapsed: 2825 }, "45+3'"],
+    ["football", { period: "H2", elapsed: 0 }, "46'"],
+    // A time in a period this match does not play is shown as it was recorded.
+    ["football", { period: "ET_H1", elapsed: 65 }, "ET_H1 1:05"],
+    // Four quarters of 15 minutes: 8:10 in the second is 23:10 of play.
+    ["hockey", { period: "Q2", elapsed: 490 }, "24'"],
+    // Ice hockey counts a period down and says the period with the time in it.
+    ["icehockey", { period: "P2", elapsed: 443 }, "P2 7:23"],
+  ])("%s: a goal at %j is marked %s", (sportKey, at, marker) => {
+    const goal = env(1, `${sportKey}.goal`, sportKey === "football" ? { by: "H", scorer: "H-p9", at } : { by: "H", person: "H-p9", kind: "fg", at });
+    const lines = linesOf(args({ sportKey, events: [env(0, "core.start", {}), goal] }));
+    expect(lines.find((l) => l.seq === 1)!.marker).toBe(marker);
+  });
+
   it("every recorded event produces AT LEAST one line — a type with no template is never dropped", () => {
     const ledger = [...footballLedger, env(5, "some.future.type", {})];
     const lines = linesOf(args({ sportKey: "football", events: ledger }));
