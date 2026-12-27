@@ -49,15 +49,18 @@ import { assertV3PadHoldsAtThisWidth, projectTag } from "./_shared";
 // phone-pad-badminton.spec.ts the two halves. What the board and the ledger must say is worked out here from the Laws of the Game.
 // Football only: it is the one sport with a clock's board today.
 //
-// What each width runs. The stages of a match, with every key measured, run on all five. A whole match by hand runs on the narrowest and
-// the commonest. What does not depend on the width at all runs once, on a width whose CI job has the time for it.
+// What each width runs. The stages of a match, with every key measured, run on all five. The rest runs in the projects of 390 and 430, whose
+// CI jobs have the time for it: a test about the narrowest phone opens a page of that size itself (`NARROW`), and says so in its title.
 
 type Side = "home" | "away";
 const SIDES: readonly Side[] = ["home", "away"];
-const NARROWEST = 320;
 const COMMONEST = 390;
 const WIDEST = 430;
-const only = (width: number) => test.skip(viewport().width !== width, `one width is enough: ${width}`);
+const only = (width: number) => test.skip(viewport().width !== width, `one project is enough: ${width}`);
+/** The sizes of the projects `mobile-320` and `mobile-14`. The pad goes by the window it is in, and by nothing else of a project. */
+const NARROW = { width: 320, height: 568 };
+const COMMON = { width: COMMONEST, height: 844 };
+const named = ({ width, height }: { width: number; height: number }) => `${width}x${height}`;
 
 /** An entry with a question still open waits on the phone for as long as this at most. */
 const LANDS = HOLD_MS + LANDS_MS;
@@ -126,6 +129,7 @@ function standing(entries: readonly Entry[]): Entry[] {
   return entries.filter(({ id, type }) => type !== "core.void" && !gone.has(id));
 }
 const ofType = (entries: readonly Entry[], type: string) => entries.filter((entry) => entry.type === type).map(({ payload }) => payload);
+const withoutTime = (payload: Entry["payload"]) => Object.fromEntries(Object.entries(payload).filter(([field]) => field !== "at"));
 const types = (entries: readonly Entry[]): string[] => entries.map(({ type }) => type.replace("football.", ""));
 
 const BAR = ["phone-back", "phone-details", "phone-activity"];
@@ -197,14 +201,18 @@ const middle = async (what: Locator): Promise<[number, number]> => {
   const { x, y, width, height } = (await what.boundingBox())!;
   return [x + width / 2, y + height / 2];
 };
-/** The bounce of a finger: two taps on one spot with nothing between them. */
-async function doubleTap(page: Page, what: Locator): Promise<void> {
+/** The bounce of a finger: two taps on one spot with nothing between them. Gives the spot. */
+async function doubleTap(page: Page, what: Locator): Promise<[number, number]> {
   await expect(what).toBeEnabled();
   await phoneGuardGone(page);
   const spot = await middle(what);
   await page.touchscreen.tap(...spot);
   await page.touchscreen.tap(...spot);
+  return spot;
 }
+/** What a tap on this spot would meet now: the value `attribute` has there, or null. */
+const lies = (page: Page, [x, y]: [number, number], attribute: string): Promise<string | null> =>
+  page.evaluate(([px, py, name]) => document.elementFromPoint(px, py)?.closest(`[${name}]`)?.getAttribute(name) ?? null, [x, y, attribute] as const);
 
 /** The pad of a match that has started, on a phone of its own. A finished match opens on its start screen. */
 async function openPad(browser: Browser, request: APIRequestContext, match: Match, size = viewport()): Promise<Page> {
@@ -226,222 +234,227 @@ test.describe("on a phone", () => {
     test.skip(!PHONE(), "from 768 up the pad has no phone layout");
   });
 
-  test("a whole match on a scoring link: goals, cards, a substitution, added time, extra time, the kicks, and the last one taken back", async ({ browser, request }) => {
-    test.skip(![NARROWEST, COMMONEST].includes(viewport().width), "the narrowest phone and the commonest one");
-    test.setTimeout(budget(50));
-    const match = await seedMatch(request, `Phone football ${TAG}-${projectTag()}`, { rules: TO_KICKS });
-    const [keeper, hughes, reid, kaya, , mensah] = SQUADS.home.map((name) => match.id[name]!);
-    const [costa, novak] = SQUADS.away.map((name) => match.id[name]!);
-    const { home, away } = match.entrant;
-    const page = await courtside(browser, request, match.fixtureId);
-    const now = async () => standing(await ledger(request, match.fixtureId));
-    /** The newest entry that counts, once it is there. `at` is the clock's own second, so of that only the period is held to. */
-    const lands = (type: string, payload: object, period?: string) =>
-      expect
-        .poll(async () => {
-          const last = (await now()).at(-1)!;
-          const { at: when, ...rest } = last.payload as { at?: { period: string } };
-          return { type: last.type, payload: rest, period: when?.period };
-        }, { timeout: LANDS_MS })
-        .toEqual({ type, payload, period });
-    let reached = 0;
-    let stages = 0;
-    const look = async (when: string, ids: readonly string[]) => {
-      reached += await expectInReach(page, when, ids);
-      await expectFits(page, when);
-      stages++;
-    };
+  for (const [size, project] of [[COMMON, COMMONEST], [NARROW, WIDEST]] as const) {
+    const where = named(size);
+    test(`a whole match on a scoring link at ${where}: goals, cards, a substitution, added time, extra time, the kicks, and the last one taken back`, async ({ browser, request }) => {
+      only(project);
+      test.setTimeout(budget(50));
+      const match = await seedMatch(request, `Phone football ${TAG}-${projectTag()}`, { rules: TO_KICKS });
+      const [keeper, hughes, reid, kaya, , mensah] = SQUADS.home.map((name) => match.id[name]!);
+      const [costa, novak] = SQUADS.away.map((name) => match.id[name]!);
+      const { home, away } = match.entrant;
+      const page = await courtside(browser, request, match.fixtureId, size);
+      const now = async () => standing(await ledger(request, match.fixtureId));
+      /** The newest entry that counts, once it is there. `at` is the clock's own second, so of that only the period is held to. */
+      const lands = (type: string, payload: object, period?: string) =>
+        expect
+          .poll(async () => {
+            const last = (await now()).at(-1)!;
+            const { at: when, ...rest } = last.payload as { at?: { period: string } };
+            return { type: last.type, payload: rest, period: when?.period };
+          }, { timeout: LANDS_MS })
+          .toEqual({ type, payload, period });
+      let reached = 0;
+      let stages = 0;
+      const look = async (when: string, ids: readonly string[]) => {
+        reached += await expectInReach(page, when, ids);
+        await expectFits(page, when);
+        stages++;
+      };
 
-    await expect(phoneStart(page)).toBeVisible({ timeout: 30_000 });
-    await expectNoScroll(page, "the start screen");
-    await expect(phoneBack(page), "a scoring link has nothing behind it").toHaveCount(0);
-    await phoneStart(page).tap();
-    await expect(phoneStartAnswers(page), "football asks nothing before it starts").toHaveCount(0);
-    await expect(board(page)).toBeVisible({ timeout: 30_000 });
-    expect(types(await now())).toEqual(["core.start"]);
-    await expect(clockWords(page)).toHaveText("First half");
-    await expect(digits(page)).toHaveText("0:00");
-    await expect(undo(page), "a start is not this scorer's to take back").toBeDisabled();
-    const play = keysThatStay(page, boxes);
-    await look("before the clock runs", PLAY);
-    await play.look("before the clock runs");
+      await expect(phoneStart(page)).toBeVisible({ timeout: 30_000 });
+      await expectNoScroll(page, "the start screen");
+      await expect(phoneBack(page), "a scoring link has nothing behind it").toHaveCount(0);
+      await phoneStart(page).tap();
+      await expect(phoneStartAnswers(page), "football asks nothing before it starts").toHaveCount(0);
+      await expect(board(page)).toBeVisible({ timeout: 30_000 });
+      expect(types(await now())).toEqual(["core.start"]);
+      await expect(clockWords(page)).toHaveText("First half");
+      await expect(digits(page)).toHaveText("0:00");
+      await expect(undo(page), "a start is not this scorer's to take back").toBeDisabled();
+      const play = keysThatStay(page, boxes);
+      await look("before the clock runs", PLAY);
+      await play.look("before the clock runs");
 
-    await key(page, "clock").tap();
-    await expect(key(page, "clock")).toContainText("Pause");
-    await lands("football.clock", { running: true }, "H1");
-    await look("the clock runs", PLAY);
-    await play.look("the clock runs");
-
-    // A goal, who scored it and who gave him the ball.
-    await key(page, "goal-home").tap();
-    await expect(score(page, "home")).toHaveText("1");
-    await expect(asked(page)).toContainText("Who scored?");
-    await expectNoScroll(page, "who scored");
-    await play.look("under the question");
-    expect((await answers(page)).toSorted(), "everybody on the pitch, and an own goal").toEqual([...SQUADS.home.slice(0, -BENCH).map((name) => match.id[name]!), "own-goal"].toSorted());
-    await answer(page, hughes!).tap();
-    await expect(asked(page)).toContainText("Who assisted?");
-    await expect(answer(page, hughes!), "nobody assists himself").toHaveCount(0);
-    await answer(page, reid!).tap();
-    await expect(phoneSheet(page)).toHaveCount(0);
-    await lands("football.goal", { by: home, scorer: hughes, assist: reid }, "H1");
-
-    // An own goal: it is the home defender's, and it counts for the other team.
-    await key(page, "goal-away").tap();
-    await expect(asked(page)).toContainText("Who scored?");
-    await answer(page, "own-goal").tap();
-    await expect(asked(page)).toContainText("Who put it in?");
-    await answer(page, kaya!).tap();
-    await expect(phoneSheet(page)).toHaveCount(0);
-    await expect(score(page, "home")).toHaveText("1");
-    await expect(score(page, "away")).toHaveText("1");
-    await lands("football.goal", { by: home, ownGoal: true, scorer: kaya }, "H1");
-    await look("one goal each", PLAY);
-    await play.look("one goal each");
-
-    // Two cautions to one player: the second sends him off (Law 12).
-    const caution = async (reason: string, tag: string | null) => {
-      await key(page, "yellow-home").tap();
-      const him = phonePerson(page, reid!);
-      if (tag === null) await expect(him).not.toContainText("sent off");
-      else await expect(him).toContainText(tag);
-      await expectNoScroll(page, "who the card is for");
-      await him.tap();
-      await expect(asked(page)).toContainText("What was the offence?");
-      await expectNoScroll(page, "what it was for");
-      await answer(page, reason).tap();
-      await expect(phoneSheet(page)).toHaveCount(0);
-    };
-    const marks = column(page, "home").locator('[data-role="phone-marks"]');
-    await caution("dissent", null);
-    await lands("football.card", { by: home, color: "yellow", person: reid, reason: "dissent" }, "H1");
-    await expect(marks).toContainText("Yellow card, 1");
-    await caution("unsporting_behaviour", "Second yellow, sent off");
-    await lands("football.card", { by: home, color: "second_yellow", person: reid, reason: "unsporting_behaviour" }, "H1");
-    await expect(marks).toContainText("Red card, 1");
-    await expect(marks, "the first one stands").toContainText("Yellow card, 1");
-
-    // A substitution. He who was sent off is neither to be taken off nor to come on.
-    await key(page, "sub-home").tap();
-    await expect(phonePerson(page, kaya!)).toBeVisible();
-    await expect(phonePerson(page, reid!)).toHaveCount(0);
-    await phonePerson(page, kaya!).tap();
-    await expect(phonePerson(page, mensah!)).toBeEnabled();
-    await expect(phoneSheet(page).locator("[data-candidate-id]:enabled"), "the bench, and nobody else").toHaveCount(BENCH);
-    await phonePerson(page, mensah!).tap();
-    await expect(phoneSheet(page)).toHaveCount(0);
-    await lands("football.sub", { by: home, off: kaya, on: mensah }, "H1");
-    await look("after the substitution", PLAY);
-    await play.look("after the substitution");
-
-    /** The key that ends the period: what it is called, what it says will be recorded, and that it is. */
-    const whistle = async (phase: string, called: string, period: string, added: number) => {
-      await expect(key(page, "period-end")).toContainText(called);
-      await key(page, "period-end").tap();
-      const summary = phoneSheet(page).getByTestId("pad-sheet-summary");
-      await expect(summary).toBeVisible();
-      if (added === 0) await expect(summary).not.toContainText("added");
-      else await expect(summary).toContainText(`${added} added minutes`);
-      await expectNoScroll(page, `${called}: the sheet`);
-      await phoneSheet(page).getByTestId("pad-sheet-confirm").tap();
-      await expect(phoneSheet(page)).toHaveCount(0);
-      await lands("football.period", { phase, ...(added === 0 ? {} : { addedMinutes: added }) }, period);
-    };
-    const playOn = async (words: string, period: string) => {
       await key(page, "clock").tap();
-      await expect(clockWords(page)).toHaveText(words);
-      await lands("football.clock", { running: true }, period);
-    };
+      await expect(key(page, "clock")).toContainText("Pause");
+      await lands("football.clock", { running: true }, "H1");
+      await look("the clock runs", PLAY);
+      await play.look("the clock runs");
 
-    // Two minutes and ten seconds into the added time.
-    await clockTo(request, match, "H1", 45 * 60 + 130);
-    await page.reload({ waitUntil: "load" });
-    await onThePad(page);
-    await expect(digits(page)).toHaveText("45+2:10");
-    await play.look("in added time");
-    await whistle("HT", "Half-time", "H1", 2);
-    await expect(clockWords(page)).toHaveText("Half-time");
-    await expect(digits(page)).toHaveText("45:00");
-    await look("half-time", PLAY);
-    await play.look("half-time");
-    await playOn("Second half", "H2");
-    await whistle("FT", "Full-time", "H2", 0);
-    await look("level after ninety minutes", PLAY);
-    await play.look("level after ninety minutes");
-    await expect(digits(page)).toHaveText("90:00");
-    await playOn("Extra time — first half", "ET_H1");
-    await whistle("ET_HT", "Extra time — half-time", "ET_H1", 0);
-    await playOn("Extra time — second half", "ET_H2");
-    await look("extra time", PLAY);
-    await play.look("extra time");
-    await whistle("ET_FT", "End of extra time", "ET_H2", 0);
-    play.verdict("the match");
-
-    // The kicks (Law 10). Three each, and it ends as soon as one team cannot be caught: 2-0 after four.
-    await expect(phonePad(page)).toContainText("Who kicks first?");
-    await look("who kicks first", WHO_FIRST);
-    await key(page, "first-home").tap();
-    await expect(key(page, "scored")).toBeEnabled();
-    await look("the first kick", FIRST_KICK);
-    // The bottom row gives *Other team first* away after the first kick, so from there on the rest is compared.
-    const count = phonePad(page).locator('[data-role="phone-kicks-count"]');
-    await expect(count).toHaveText("Kick 1 of 3");
-    const kicks = keysThatStay(page, boxes);
-    const kick = async (person: string, how: "scored" | "missed") => {
-      await key(page, "taker").tap();
-      await phonePerson(page, person).tap();
+      // A goal, who scored it and who gave him the ball.
+      await key(page, "goal-home").tap();
+      await expect(score(page, "home")).toHaveText("1");
+      await expect(asked(page)).toContainText("Who scored?");
+      await expectNoScroll(page, "who scored");
+      await play.look("under the question");
+      expect((await answers(page)).toSorted(), "everybody on the pitch, and an own goal").toEqual([...SQUADS.home.slice(0, -BENCH).map((name) => match.id[name]!), "own-goal"].toSorted());
+      await answer(page, hughes!).tap();
+      await expect(asked(page)).toContainText("Who assisted?");
+      await expect(answer(page, hughes!), "nobody assists himself").toHaveCount(0);
+      await answer(page, reid!).tap();
       await expect(phoneSheet(page)).toHaveCount(0);
-      await expect(key(page, "taker")).toContainText("Change");
-      await key(page, how).tap();
-    };
-    await kick(hughes!, "scored");
-    await lands("football.shootout.kick", { by: home, person: hughes, scored: true });
-    await expect(key(page, "missed"), "the keys rest, and are the other team's after that").toBeEnabled();
-    await look("the second kick", KICK);
-    await kicks.look("the second kick");
-    await kick(costa!, "missed");
-    await lands("football.shootout.kick", { by: away, person: costa, scored: false });
-    await expect(count).toHaveText("Kick 2 of 3");
-    await kicks.look("the third kick");
-    await kick(keeper!, "scored");
-    await lands("football.shootout.kick", { by: home, person: keeper, scored: true });
-    expect(await marksOf(page, "home")).toEqual(["scored", "scored", "open"]);
-    expect(await marksOf(page, "away")).toEqual(["missed", "next", "open"]);
-    await expect(key(page, "missed")).toBeEnabled();
-    await kicks.look("the fourth kick");
-    await kick(novak!, "missed");
+      await lands("football.goal", { by: home, scorer: hughes, assist: reid }, "H1");
 
-    const isOver = async (when: string) => {
-      await expect(result(page), when).toHaveText(`${TEAMS.home} won 2–0 on penalties`);
-      await lands("football.shootout.kick", { by: away, person: novak, scored: false });
-      await expect(undo(page)).toBeEnabled();
-      await look(when, OVER);
-    };
-    await isOver("the match is over");
-    const deciding = (await now()).at(-1)!;
-    await undo(page).tap();
-    await expect(result(page)).toHaveCount(0);
-    await expect.poll(async () => (await ledger(request, match.fixtureId)).at(-1), { timeout: LANDS_MS }).toMatchObject({ type: "core.void", payload: { event_id: deciding.id } });
-    await expect(key(page, "taker"), "the kick has its taker back").toContainText("Alex Novak");
-    await expect(key(page, "missed")).toBeEnabled();
-    await look("the deciding kick was taken back", KICK);
-    await kicks.look("the deciding kick was taken back");
-    await key(page, "missed").tap();
-    await isOver("the match is over again");
-    kicks.verdict("the kicks");
+      // An own goal: it is the home defender's, and it counts for the other team.
+      await key(page, "goal-away").tap();
+      await expect(asked(page)).toContainText("Who scored?");
+      await answer(page, "own-goal").tap();
+      await expect(asked(page)).toContainText("Who put it in?");
+      await answer(page, kaya!).tap();
+      await expect(phoneSheet(page)).toHaveCount(0);
+      await expect(score(page, "home")).toHaveText("1");
+      await expect(score(page, "away")).toHaveText("1");
+      await lands("football.goal", { by: home, ownGoal: true, scorer: kaya }, "H1");
+      await look("one goal each", PLAY);
+      await play.look("one goal each");
 
-    // All that counts, in order.
-    expect(types(await now())).toEqual([
-      "core.start", "clock", "goal", "goal", "card", "card", "sub", "clock",
-      "period", "clock", "period", "clock", "period", "clock", "period",
-      "shootout.kick", "shootout.kick", "shootout.kick", "shootout.kick",
-    ]);
-    console.log(`[phone-pad ${projectTag()}] a whole match: ${stages} stages looked at, ${reached} controls in reach, 0 too small or covered`);
-    expect(stages).toBe(13);
-  });
+      // Two cautions to one player: the second sends him off (Law 12).
+      const caution = async (reason: string, tag: string | null) => {
+        await key(page, "yellow-home").tap();
+        const him = phonePerson(page, reid!);
+        if (tag === null) await expect(him).not.toContainText("sent off");
+        else await expect(him).toContainText(tag);
+        await expectNoScroll(page, "who the card is for");
+        await him.tap();
+        await expect(asked(page)).toContainText("What was the offence?");
+        await expectNoScroll(page, "what it was for");
+        await answer(page, reason).tap();
+        await expect(phoneSheet(page)).toHaveCount(0);
+      };
+      const marks = column(page, "home").locator('[data-role="phone-marks"]');
+      await caution("dissent", null);
+      await lands("football.card", { by: home, color: "yellow", person: reid, reason: "dissent" }, "H1");
+      await expect(marks).toContainText("Yellow card, 1");
+      await caution("unsporting_behaviour", "Second yellow, sent off");
+      await lands("football.card", { by: home, color: "second_yellow", person: reid, reason: "unsporting_behaviour" }, "H1");
+      await expect(marks).toContainText("Red card, 1");
+      await expect(marks, "the first one stands").toContainText("Yellow card, 1");
+
+      // A substitution. He who was sent off is neither to be taken off nor to come on.
+      await key(page, "sub-home").tap();
+      await expect(phonePerson(page, kaya!)).toBeVisible();
+      await expect(phonePerson(page, reid!)).toHaveCount(0);
+      await phonePerson(page, kaya!).tap();
+      await expect(phonePerson(page, mensah!)).toBeEnabled();
+      await expect(phoneSheet(page).locator("[data-candidate-id]:enabled"), "the bench, and nobody else").toHaveCount(BENCH);
+      await phonePerson(page, mensah!).tap();
+      await expect(phoneSheet(page)).toHaveCount(0);
+      await lands("football.sub", { by: home, off: kaya, on: mensah }, "H1");
+      await look("after the substitution", PLAY);
+      await play.look("after the substitution");
+
+      /** The key that ends the period: what it is called, what it says will be recorded, and that it is. */
+      const whistle = async (phase: string, called: string, period: string, added: number) => {
+        await expect(key(page, "period-end")).toContainText(called);
+        await key(page, "period-end").tap();
+        const summary = phoneSheet(page).getByTestId("pad-sheet-summary");
+        await expect(summary).toBeVisible();
+        if (added === 0) await expect(summary).not.toContainText("added");
+        else await expect(summary).toContainText(`${added} added minutes`);
+        await expectNoScroll(page, `${called}: the sheet`);
+        await phoneSheet(page).getByTestId("pad-sheet-confirm").tap();
+        await expect(phoneSheet(page)).toHaveCount(0);
+        await lands("football.period", { phase, ...(added === 0 ? {} : { addedMinutes: added }) }, period);
+      };
+      const playOn = async (words: string, period: string) => {
+        await key(page, "clock").tap();
+        await expect(clockWords(page)).toHaveText(words);
+        await lands("football.clock", { running: true }, period);
+      };
+
+      // Two minutes and ten seconds into the added time.
+      await clockTo(request, match, "H1", 45 * 60 + 130);
+      await page.reload({ waitUntil: "load" });
+      await onThePad(page);
+      await expect(digits(page)).toHaveText("45+2:10");
+      await play.look("in added time");
+      await whistle("HT", "Half-time", "H1", 2);
+      await expect(clockWords(page)).toHaveText("Half-time");
+      await expect(digits(page)).toHaveText("45:00");
+      await look("half-time", PLAY);
+      await play.look("half-time");
+      await playOn("Second half", "H2");
+      await whistle("FT", "Full-time", "H2", 0);
+      await look("level after ninety minutes", PLAY);
+      await play.look("level after ninety minutes");
+      await expect(digits(page)).toHaveText("90:00");
+      await playOn("Extra time — first half", "ET_H1");
+      await whistle("ET_HT", "Extra time — half-time", "ET_H1", 0);
+      await playOn("Extra time — second half", "ET_H2");
+      await look("extra time", PLAY);
+      await play.look("extra time");
+      await whistle("ET_FT", "End of extra time", "ET_H2", 0);
+      play.verdict(`${where} the match`);
+
+      // The kicks (Law 10). Three each, and it ends as soon as one team cannot be caught: 2-0 after four.
+      await expect(phonePad(page)).toContainText("Who kicks first?");
+      await look("who kicks first", WHO_FIRST);
+      await key(page, "first-home").tap();
+      await expect(key(page, "scored")).toBeEnabled();
+      await look("the first kick", FIRST_KICK);
+      // The bottom row gives *Other team first* away after the first kick, so from there on the rest is compared.
+      const count = phonePad(page).locator('[data-role="phone-kicks-count"]');
+      await expect(count).toHaveText("Kick 1 of 3");
+      const kicks = keysThatStay(page, boxes);
+      const kick = async (person: string, how: "scored" | "missed") => {
+        await key(page, "taker").tap();
+        await phonePerson(page, person).tap();
+        await expect(phoneSheet(page)).toHaveCount(0);
+        await expect(key(page, "taker")).toContainText("Change");
+        await key(page, how).tap();
+      };
+      await kick(hughes!, "scored");
+      await lands("football.shootout.kick", { by: home, person: hughes, scored: true });
+      await expect(key(page, "missed"), "the keys rest, and are the other team's after that").toBeEnabled();
+      await look("the second kick", KICK);
+      await kicks.look("the second kick");
+      await kick(costa!, "missed");
+      await lands("football.shootout.kick", { by: away, person: costa, scored: false });
+      await expect(count).toHaveText("Kick 2 of 3");
+      await kicks.look("the third kick");
+      await kick(keeper!, "scored");
+      await lands("football.shootout.kick", { by: home, person: keeper, scored: true });
+      expect(await marksOf(page, "home")).toEqual(["scored", "scored", "open"]);
+      expect(await marksOf(page, "away")).toEqual(["missed", "next", "open"]);
+      await expect(key(page, "missed")).toBeEnabled();
+      await kicks.look("the fourth kick");
+      await kick(novak!, "missed");
+
+      const isOver = async (when: string) => {
+        await expect(result(page), when).toHaveText(`${TEAMS.home} won 2–0 on penalties`);
+        await lands("football.shootout.kick", { by: away, person: novak, scored: false });
+        await expect(undo(page)).toBeEnabled();
+        await look(when, OVER);
+      };
+      await isOver("the match is over");
+      const deciding = (await now()).at(-1)!;
+      await undo(page).tap();
+      await expect(result(page)).toHaveCount(0);
+      await expect.poll(async () => (await ledger(request, match.fixtureId)).at(-1), { timeout: LANDS_MS }).toMatchObject({ type: "core.void", payload: { event_id: deciding.id } });
+      await expect(key(page, "taker"), "the kick has its taker back").toContainText("Alex Novak");
+      await expect(key(page, "missed")).toBeEnabled();
+      await look("the deciding kick was taken back", KICK);
+      await kicks.look("the deciding kick was taken back");
+      await key(page, "missed").tap();
+      await isOver("the match is over again");
+      kicks.verdict(`${where} the kicks`);
+
+      // All that counts, in order.
+      expect(types(await now())).toEqual([
+        "core.start", "clock", "goal", "goal", "card", "card", "sub", "clock",
+        "period", "clock", "period", "clock", "period", "clock", "period",
+        "shootout.kick", "shootout.kick", "shootout.kick", "shootout.kick",
+      ]);
+      console.log(`[phone-pad ${projectTag()} ${where}] a whole match: ${stages} stages looked at, ${reached} controls in reach, 0 too small or covered`);
+      expect(stages).toBe(13);
+    });
+  }
 
   test("every stage of a match: each key in reach, none of them moves, nothing scrolls, and the longest time fits its place", async ({ browser, request }) => {
-    const sizes = [viewport(), ...[SHORT, MEDIUM_SHORT].filter(({ width }) => width === viewport().width)];
+    // The two short screens in the projects that have the time.
+    const short = { [COMMONEST]: MEDIUM_SHORT, [WIDEST]: SHORT }[viewport().width];
+    const sizes = [viewport(), ...(short === undefined ? [] : [short])];
     test.setTimeout(budget(10 * sizes.length + 14));
     const match = await seedMatch(request, `Phone stages ${TAG}-${projectTag()}`, { rules: { ...TO_KICKS, sinBinMinutes: 10 } });
     const person = (name: string) => match.id[name]!;
@@ -489,7 +502,7 @@ test.describe("on a phone", () => {
     await clockTo(request, match, "H1", 45 * 60 + 130);
     for (const size of sizes) {
       const page = await courtside(browser, request, match.fixtureId, size);
-      pages.push({ where: `${size.width}x${size.height}`, page, play: keysThatStay(page, boxes), kicks: keysThatStay(page, boxes) });
+      pages.push({ where: named(size), page, play: keysThatStay(page, boxes), kicks: keysThatStay(page, boxes) });
     }
     await each("added time", PLAY, time("45+2:10", "First half"), "play");
     await send("football.period", { phase: "HT", addedMinutes: 2, at: at("H1", 45 * 60 + 130) });
@@ -535,8 +548,9 @@ test.describe("on a phone", () => {
     await expect(asked(page)).toContainText("Who assisted?");
     await asked(page).getByRole("button", { name: "No assist", exact: true }).click();
     await expect(phoneSheet(page)).toHaveCount(0);
-    await expect.poll(async () => ofType(await rows(), "football.goal"), { timeout: LANDS_MS }).toMatchObject([{ by: match.entrant.home, scorer: match.id["Tom Hughes"] }]);
-    const goal = (await rows()).at(-1)!;
+    // `standing`: an answer that comes after the hold is saved as a goal in the place of the first one.
+    await expect.poll(async () => ofType(standing(await rows()), "football.goal"), { timeout: LANDS_MS }).toMatchObject([{ by: match.entrant.home, scorer: match.id["Tom Hughes"] }]);
+    const goal = standing(await rows()).at(-1)!;
     expect(goal.payload, "nobody assisted").not.toHaveProperty("assist");
 
     // Back is the first thing on the bar.
@@ -564,7 +578,7 @@ test.describe("on a phone", () => {
       await expect(phoneSheet(page)).toHaveCount(0);
     }
     await expect(result(page)).toHaveText(`${TEAMS.home} won`);
-    await expect.poll(async () => types(await rows()), { timeout: LANDS_MS }).toEqual(["core.start", "goal", "period", "period"]);
+    await expect.poll(async () => types(standing(await rows())), { timeout: LANDS_MS }).toEqual(["core.start", "goal", "period", "period"]);
     await expectInReach(page, "the match is over", OVER);
     await expectFits(page, "the match is over");
     await undo(page).click();
@@ -599,7 +613,10 @@ test.describe("on a phone", () => {
     await key(page, "goal-away").tap();
     await answer(page, match.id["Alex Novak"]!).tap();
     await answer(page, match.id["Finn Walsh"]!).tap();
-    await expect.poll(async () => types(await ledger(request, match.fixtureId)), { timeout: LANDS_MS }).toEqual(["core.start", "goal"]);
+    // The whole of it, so nothing is still on its way when the ledger is kept to compare with.
+    await expect
+      .poll(async () => ofType(standing(await ledger(request, match.fixtureId)), "football.goal"), { timeout: LANDS_MS })
+      .toMatchObject([{ by: match.entrant.away, scorer: match.id["Alex Novak"], assist: match.id["Finn Walsh"] }]);
     const before = await ledger(request, match.fixtureId);
 
     await phoneGuardGone(page);
@@ -627,7 +644,7 @@ test.describe("on a phone", () => {
     await dismissPhoneSheet(page);
 
     // The history. This phone's own Undo has the goal, so the sheet offers no second way to it.
-    const goal = before.at(-1)!;
+    const goal = standing(before).at(-1)!;
     await openPhoneActivity(page);
     await expect(phoneSheet(page).locator(`[data-role="v3-activity-row"][data-event-id="${goal.id}"]`)).toContainText("Alex Novak");
     await expect(phoneSheet(page).getByTestId("device-void-mine")).toHaveCount(0);
@@ -657,19 +674,18 @@ test.describe("on a phone", () => {
     // Started here, so the goal waits on this phone for its scorer.
     await phoneStart(page).tap();
     await expect(board(page)).toBeVisible({ timeout: 30_000 });
-    await doubleTap(page, key(page, "goal-home"));
+    const spot = await doubleTap(page, key(page, "goal-home"));
     await expect(asked(page), "the second tap named nobody").toContainText("Who scored?");
     await expect(score(page, "home")).toHaveText("1");
     await phoneGuardGone(page);
     await expect(asked(page)).toContainText("Who scored?");
+    expect(Object.values(match.id), "premise: the second tap fell where somebody's name came up").toContain(await lies(page, spot, "data-answer"));
     expect(types(await ledger(request, match.fixtureId)), "premise: the goal is still on the phone").toEqual(["core.start"]);
     await page.reload({ waitUntil: "load" });
     await onThePad(page);
     await expect(score(page, "home")).toHaveText("1");
     await expect.poll(async () => types(await ledger(request, match.fixtureId)), { timeout: LANDS }).toEqual(["core.start", "goal"]);
-    const [goal] = ofType(await ledger(request, match.fixtureId), "football.goal");
-    expect(goal).toMatchObject({ by: match.entrant.home });
-    expect(goal).not.toHaveProperty("scorer");
+    expect(ofType(await ledger(request, match.fixtureId), "football.goal").map(withoutTime), "the team's, and nothing else of it is known").toEqual([{ by: match.entrant.home }]);
     await expect(asked(page), "it is not asked again").toHaveCount(0);
     await expect(phoneSheet(page)).toHaveCount(0);
     // The pad sends in order: whatever else a tap left behind would be there before this one.
@@ -680,9 +696,10 @@ test.describe("on a phone", () => {
     await toKicks(request, kicks);
     const shootout = await openPad(browser, request, kicks);
     await key(shootout, "first-home").tap();
-    await doubleTap(shootout, key(shootout, "scored"));
+    const kicked = await doubleTap(shootout, key(shootout, "scored"));
     await expect(kickRow(shootout, "home").locator('[data-role="phone-kick-score"]')).toHaveText("1");
     await expect(key(shootout, "missed"), "the keys come back, for the other team").toBeEnabled();
+    expect(await lies(shootout, kicked, "data-key"), "premise: a second tap there is a kick of the other team").toBe("scored");
     expect(await marksOf(shootout, "home")).toEqual(["scored", "open", "open"]);
     expect(await marksOf(shootout, "away"), "nobody has kicked for them").toEqual(["next", "open", "open"]);
     await key(shootout, "missed").tap();
@@ -730,7 +747,7 @@ test.describe("on a phone", () => {
     await expect(phoneSheet(page)).toHaveCount(0);
     await expect(column(page, "away").locator('[data-role="phone-marks"]')).toContainText("Yellow card, 1");
     await expect(column(page, "home").locator('[data-role="phone-marks"]')).toContainText("Red card, 1");
-    const sent = async () => (await ledger(request, match.fixtureId)).map(({ type, payload }) => ({ type, payload: Object.fromEntries(Object.entries(payload).filter(([field]) => field !== "at")) }));
+    const sent = async () => (await ledger(request, match.fixtureId)).map(({ type, payload }) => ({ type, payload: withoutTime(payload) }));
     await expect.poll(sent, { timeout: LANDS }).toEqual([
       { type: "core.start", payload: {} },
       { type: "football.goal", payload: { by: home } },
@@ -748,21 +765,20 @@ test.describe("on a phone", () => {
     const page = await openPad(browser, request, match);
     await expect.poll(() => saved(page)).toEqual({ tick: 1, dot: 0, words: "All saved" });
     await page.context().setOffline(true);
-    await key(page, "goal-home").tap();
-    await answer(page, match.id["Tom Hughes"]!).tap();
-    await answer(page, match.id["Ollie Reid"]!).tap();
-    await expect(score(page, "home"), "the goal counts on the phone").toHaveText("1");
+    // The clock asks nothing, so however slow this goes it is one entry that waits.
+    await key(page, "clock").tap();
+    await expect(key(page, "clock"), "it runs on the phone").toContainText("Pause");
     await expect.poll(() => saved(page), { timeout: LANDS_MS }).toEqual({ tick: 0, dot: 1, words: "Offline, 1 waiting" });
     await expectInReach(page, "no signal", PLAY);
     await expectFits(page, "no signal");
     expect(types(await ledger(request, match.fixtureId)), "premise: nothing got through").toEqual(["core.start"]);
     await page.context().setOffline(false);
-    await expect.poll(async () => types(await ledger(request, match.fixtureId)), { timeout: LANDS }).toEqual(["core.start", "goal"]);
+    await expect.poll(async () => types(await ledger(request, match.fixtureId)), { timeout: LANDS }).toEqual(["core.start", "clock"]);
     await expect.poll(() => saved(page), { timeout: LANDS_MS }).toEqual({ tick: 1, dot: 0, words: "All saved" });
   });
 
-  test("names of 43 characters: read in full where one is picked, and nothing runs off the screen anywhere", async ({ browser, request }) => {
-    only(NARROWEST);
+  test(`names of 43 characters at ${named(NARROW)}: read in full where one is picked, and nothing runs off the screen anywhere`, async ({ browser, request }) => {
+    only(WIDEST);
     test.setTimeout(budget(24));
     const LONG = 43;
     const long = (start: string) => `${start} `.padEnd(LONG, "Featherstonehaugh Konstantinopoulos Marr");
@@ -770,8 +786,9 @@ test.describe("on a phone", () => {
     const squads = { home: ["Alexandria", "Bernadette", "Clementine", "Dorotheaea", "Eleonoraaa"].map(long), away: ["Evangeline", "Franceschi", "Georgianna", "Henriettaa", "Isabellaaa"].map(long) };
     for (const name of [...Object.values(teams), ...squads.home, ...squads.away]) expect(name, "premise: a long name").toHaveLength(LONG);
     const match = await seedMatch(request, `Phone long names ${TAG}`, { rules: NO_EXTRA_TIME, teams, squads });
-    const [keeper, second, third, reserve] = squads.home.map((name) => match.id[name]!);
-    const page = await courtside(browser, request, match.fixtureId);
+    const [keeper, second, third, reserve] = squads.home;
+    const id = (name: string | undefined) => match.id[name!]!;
+    const page = await courtside(browser, request, match.fixtureId, NARROW);
 
     let places = 0;
     const expectInside = async (where: string) => {
@@ -781,16 +798,25 @@ test.describe("on a phone", () => {
       const { clipped } = await overflowingIn(page, '[data-role="phone-pad"]', "*", `${where}: no pad`);
       expect(clipped, where).toEqual([]);
     };
-    /** Every letter of a name is on the screen: no ellipsis and no cut line. */
-    const expectWhole = async (name: Locator, where: string) => {
-      await name.scrollIntoViewIfNeeded();
-      await expect(name, where).toBeVisible();
-      expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1), where).toBe(true);
+    /** Every letter of the name is on the screen: no ellipsis and no cut line, on the control or on anything in it. The name is in a box of its
+     *  own there, and when that one cuts it the control's own sizes do not change. */
+    let names = 0;
+    const expectWhole = async (at: Locator, name: string, where: string) => {
+      names++;
+      await at.scrollIntoViewIfNeeded();
+      await expect(at, where).toBeVisible();
+      await expect(at, where).toContainText(name);
+      const cut = await at.evaluate((el) =>
+        [el, ...el.querySelectorAll("*")]
+          .filter((part) => part.closest(".sr-only") === null && (part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1) && part.clientWidth > 0)
+          .map((part) => `${part.scrollWidth}x${part.scrollHeight} in ${part.clientWidth}x${part.clientHeight}: ${part.textContent}`),
+      );
+      expect(cut, where).toEqual([]);
     };
 
     await expect(phoneStart(page)).toBeVisible({ timeout: 30_000 });
     await expect(phonePad(page).getByRole("heading", { level: 1 })).toHaveText(`${teams.home} vs ${teams.away}`, { useInnerText: true });
-    await expectWhole(phonePad(page).getByRole("heading", { level: 1 }), "both teams on the start screen");
+    for (const side of SIDES) await expectWhole(phonePad(page).getByRole("heading", { level: 1 }), teams[side], "both teams on the start screen");
     await expectInside("the start screen");
     await phoneStart(page).tap();
     await expect(board(page)).toBeVisible({ timeout: 30_000 });
@@ -800,28 +826,28 @@ test.describe("on a phone", () => {
     for (const side of SIDES) await expect(column(page, side), "all of it is read out").toHaveAttribute("aria-label", teams[side]);
 
     await key(page, "goal-home").tap();
-    for (const person of [keeper!, second!, third!]) await expectWhole(answer(page, person), "who scored");
+    for (const name of [keeper!, second!, third!]) await expectWhole(answer(page, id(name)), name, "who scored");
     await expectInside("who scored");
-    await answer(page, second!).tap();
+    await answer(page, id(second)).tap();
     await expect(asked(page)).toContainText("Who assisted?");
     await expectInside("who assisted");
-    await answer(page, third!).tap();
+    await answer(page, id(third)).tap();
     await expect(phoneSheet(page)).toHaveCount(0);
     await key(page, "yellow-home").tap();
-    for (const person of [keeper!, second!, third!, reserve!]) await expectWhole(phonePerson(page, person), "who the card is for");
+    for (const name of [keeper!, second!, third!, reserve!]) await expectWhole(phonePerson(page, id(name)), name, "who the card is for");
     await expectInside("who the card is for");
-    await phonePerson(page, second!).tap();
+    await phonePerson(page, id(second)).tap();
     await expect(asked(page)).toContainText("What was the offence?");
     await expectInside("what it was for");
     await answer(page, "dissent").tap();
     await expect(phoneSheet(page)).toHaveCount(0);
     await key(page, "sub-home").tap();
-    await expectWhole(phonePerson(page, second!), "who goes off");
+    await expectWhole(phonePerson(page, id(second)), second!, "who goes off");
     await expectInside("who goes off");
-    await phonePerson(page, third!).tap();
-    await expectWhole(phonePerson(page, reserve!), "who comes on");
+    await phonePerson(page, id(third)).tap();
+    await expectWhole(phonePerson(page, id(reserve)), reserve!, "who comes on");
     await expectInside("who comes on");
-    await phonePerson(page, reserve!).tap();
+    await phonePerson(page, id(reserve)).tap();
     await expect(phoneSheet(page)).toHaveCount(0);
     await openPhoneMore(page);
     await expectInside("More");
@@ -837,13 +863,13 @@ test.describe("on a phone", () => {
     for (const phase of ["HT", "FT"]) await post(request, match.fixtureId, "football.period", { phase });
     await page.reload({ waitUntil: "load" });
     await onThePad(page);
-    for (const side of SIDES) await expectWhole(key(page, `first-${side}`), "who kicks first");
+    for (const side of SIDES) await expectWhole(key(page, `first-${side}`), teams[side], "who kicks first");
     await expectInside("who kicks first");
     await key(page, "first-home").tap();
     await key(page, "taker").tap();
-    await expectWhole(phonePerson(page, second!), "who takes it");
+    await expectWhole(phonePerson(page, id(second)), second!, "who takes it");
     await expectInside("who takes it");
-    await phonePerson(page, second!).tap();
+    await phonePerson(page, id(second)).tap();
     await expect(phoneSheet(page)).toHaveCount(0);
     await expectInside("the first kick");
     await expectInReach(page, "the first kick with long names", FIRST_KICK);
@@ -854,15 +880,17 @@ test.describe("on a phone", () => {
     await page.reload({ waitUntil: "load" });
     await onThePad(page);
     await expect(result(page)).toHaveText(`${teams.home} won 2–0 on penalties`);
-    await expectWhole(result(page), "who won");
+    await expectWhole(result(page), teams.home, "who won");
     await expectInside("the match is over");
     await expectFits(page, "the match is over");
-    expect(places, "every screen was looked at").toBe(15);
+    console.log(`[phone-pad ${projectTag()} ${named(NARROW)}] long names: ${names} read in full, ${places} screens, 0 cut`);
+    expect([names, places], "every name and every screen was looked at").toEqual([15, 15]);
   });
 
-  test("every control the pad has at 1280 is a key, a More row or behind a button of the bar here", async ({ browser, page, request }) => {
-    only(NARROWEST);
+  test(`every control the pad has at 1280 is a key, a More row or behind a button of the bar at ${named(NARROW)}`, async ({ browser, page, request }) => {
+    only(WIDEST);
     test.setTimeout(budget(30));
+    await page.setViewportSize(NARROW);
     const { cookies, origins } = await page.context().storageState();
     const desk = await browser.newContext({ viewport: { width: 1280, height: 900 }, storageState: { cookies, origins } });
     closeAfterTest(() => desk.close());
@@ -886,8 +914,9 @@ test.describe("on a phone", () => {
 
     let compared = 0;
     const report: string[] = [];
-    /** `hidden`: what the phone leaves out in this match, and why that lasts to its end. */
-    const compare = async (state: string, match: Match, hidden: Record<string, string>) => {
+    /** `expected`: how many the wide pad has, so none of them can drop out of the comparison unseen. `hidden`: what the phone leaves out in this
+     *  match, and why that lasts to its end. */
+    const compare = async (state: string, match: Match, expected: number, hidden: Record<string, string>) => {
       const path = await fixturePath(request, match.fixtureId);
       await wide.goto(path, { waitUntil: "load" });
       await expect(pad.locator('[data-role="v3-scorebug"]')).toBeVisible({ timeout: 30_000 });
@@ -928,10 +957,10 @@ test.describe("on a phone", () => {
 
       const controls = [...tiles, ...actions, ...others.flat()];
       const missing = controls.filter((id) => !(places[id] ?? [id]).every((place) => here.includes(place)));
-      expect(tiles.length, `${state}: the wide pad has tiles`).toBeGreaterThan(0);
       expect(missing.toSorted(), `${state}: not on the phone`).toEqual(Object.keys(hidden).toSorted());
       expect([recordingHere, historyHere], `${state}: the recording level and the history`).toEqual([recording, history]);
       const count = controls.length + recording + history;
+      expect(count, `${state}: controls of the wide pad`).toBe(expected);
       compared += count;
       const why = Object.entries(hidden).map(([what, reason]) => `${what} (${reason})`);
       report.push(`${state}: ${count} (${tiles.length} tiles, ${actions.length} More actions), hidden ${why.length === 0 ? "none" : why.join(", ")}`);
@@ -943,18 +972,22 @@ test.describe("on a phone", () => {
     await post(request, full.fixtureId, "core.start", {});
     await clockTo(request, full, "H1", 60, true);
     await post(request, full.fixtureId, "football.sinbin.start", { by: full.entrant.home, person: binned, at: at("H1", 61) });
-    await compare("a match with everything", full, {});
+    // Two goals, cards, substitutions and injuries, the end of the period and the missed penalty; three actions in More; the clock's button, the
+    // time, Take back, the recording level and the history.
+    await compare("a match with everything", full, 10 + 3 + 5, {});
     for (const phase of ["HT", "FT"]) await post(request, full.fixtureId, "football.period", { phase });
-    await compare("its shoot-out", full, {});
+    // A kick and a card for each team. The clock is gone.
+    await compare("its shoot-out", full, 4 + 0 + 3, {});
 
     const bare = await seedMatch(request, `Phone controls bare ${TAG}`, { lineups: false });
     await post(request, bare.fixtureId, "core.start", {});
     await clockTo(request, bare, "H1", 60, true);
     const noBin = "the match's rules have no sin bin";
     const noLineup = "the team gave no line-up";
-    await compare("no line-up and no sin bin", bare, { "Sin bin": noBin, "Sin bin return": noBin, "sub-home": noLineup, "sub-away": noLineup });
+    // Nobody to call injured.
+    await compare("no line-up and no sin bin", bare, 8 + 3 + 5, { "Sin bin": noBin, "Sin bin return": noBin, "sub-home": noLineup, "sub-away": noLineup });
 
-    console.log(`[phone-pad controls, football] ${compared} controls compared, 0 missing without a reason. ${report.join("; ")}`);
+    console.log(`[phone-pad controls, football ${named(NARROW)}] ${compared} controls compared, 0 missing without a reason. ${report.join("; ")}`);
     expect(report).toHaveLength(3);
   });
 });
