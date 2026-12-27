@@ -9,6 +9,8 @@ A **ladder** is a ranked list with no fixture list. Rung 1 is the top. Players c
 
 You run it from the division's **Fixtures** tab. The ladder is on the left. **Open challenges** and **New challenge** are beside it. On a phone they are two tabs, **Challenges** and **Ladder**.
 
+![The Fixtures tab of a doubles ladder. The rungs are on the left. On the right are the open challenges, each with Enter score and Cancel challenge, and the New challenge form under them.](/help/divisions/ladder-fixtures-tab.webp "The rungs on the left, the open challenges and the New challenge form on the right.")
+
 ## How a win moves people
 
 - **The challenger wins.** They take the rung of the player they beat. That player, and everyone between the two, drops one rung.
