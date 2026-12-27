@@ -170,7 +170,7 @@ const HEADER_WIDE = 768;
 const MEDIA_WIDE = 896;
 const BREAKOUT_MIN = 960;
 const HEADER_KINDS = new Set(["header", "lede", "byline"]);
-const MEDIA_KINDS = new Set(["example", "diagram", "picture", "art"]);
+const MEDIA_KINDS = new Set(["prose", "example", "diagram", "picture", "art"]);
 const COLUMN_PARTS: Record<string, string> = {
   header: '[data-testid="blog-post"] > header',
   lede: '[data-testid="blog-post"] > header > p:first-of-type',
@@ -216,7 +216,9 @@ test.describe("the reading column", () => {
           for (let i = 0; i < n; i++) {
             const track = targetWidth(kind);
             const want = kind === "picture" ? Math.min(track, await naturalWidth(found.nth(i))) : track;
-            const wantX = (inner - want) / 2;
+            // Below 960px, a narrower screenshot stays left-aligned on the reading column's edge;
+            // from 960px up, the breakout figure centres it over the prose column.
+            const wantX = wide ? (inner - want) / 2 : (inner - column) / 2;
             const box = (await found.nth(i).boundingBox())!;
             if (Math.abs(box.width - want) > 1 || Math.abs(box.x - wantX) > 1) {
               wrong.push(`${kind}[${i}] x=${Math.round(box.x)} w=${Math.round(box.width)} (want x=${Math.round(wantX)}, w=${want})`);

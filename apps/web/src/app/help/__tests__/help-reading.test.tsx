@@ -145,10 +145,10 @@ describe("the article frame: one column, no side menus", () => {
     expect(checked).toBeGreaterThan(4);
   });
 
-  it("a post's column is the same one", async () => {
+  it("a post builds on the same column and widens only for desktop media breakout", async () => {
     const post = renderToStaticMarkup(await BlogPostPage({ params: Promise.resolve({ slug: "how-standings-points-work" }) }));
     const classes = /<article class="([^"]*)" data-testid="blog-post"/.exec(post)?.[1];
-    expect(classes).toBe(COLUMN);
+    expect(classes).toBe(`${COLUMN} min-[960px]:max-w-[56rem]`);
   });
 });
 
