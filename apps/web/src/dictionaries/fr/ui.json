@@ -5476,7 +5476,7 @@
   "pad.phone.shootout.whoTakes": "Qui tire ?",
   "pad.phone.shootout.optional": "Facultatif",
   "pad.phone.shootout.change": "Changer",
-  "pad.phone.shootout.otherFirst": "L'autre équipe d'abord",
+  "pad.phone.shootout.otherFirst": "Autre équipe d'abord",
   "pad.phone.shootout.suddenDeath": "Mort subite",
   "pad.phone.shootout.score": "Score {home}–{away}",
   "pad.phone.shootout.scoredOf": "{scored} marqués sur {taken}",
