@@ -6,7 +6,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
-import { propsOf } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import enUi from "@/dictionaries/en/ui.json";
 import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
@@ -22,7 +22,7 @@ import { PhonePad } from "../phone-pad";
 import type { PhoneBoardKey, PhoneKickMark, PhoneKickRow, PhoneKicksBoard } from "../types";
 import type { Payload, Spec } from "./_ledger";
 import { lineOf, seenOf } from "./_last-line";
-import { all, classes, keyIn, mount as mountPad, one, pass, plain, takeDown, type Match } from "./_pad-rig";
+import { all, classes, keyIn, mount as mountPad, one, pass, plain, takeDown, undo, type Match } from "./_pad-rig";
 
 const screen = vi.hoisted(() => ({ height: 664 }));
 vi.mock("../use-phone-pad", () => ({ usePhonePad: () => "phone" }));
@@ -635,6 +635,23 @@ describe("a key of the bottom row in the rest", () => {
     await pad.key("rests");
     await pass(0);
     expect(cards(pad)).toEqual(["H"]);
+  });
+
+  // The rig's pad gives the board a new listener with every draw. The page gives it the same one, so the board has to speak up by itself.
+  it("a listener that stays the same is told when the rest begins, and when it is over", async () => {
+    await mount();
+    const told: boolean[] = [];
+    const frame = fitClockBoard(664);
+    const island = renderIsland(KicksBoard, { board: boardOf(), fit: fitKicksBoard(664), frame, result: null, notice: null, covered: false, off: () => false, onPress: () => {}, onRest: ({ on }) => void told.push(on) });
+    undo.push(() => island.unmount());
+    const pressed = island.tree().find((e) => propsOf(e)["data-key"] === boardOf().keys![0].id)!;
+    expect(told).toEqual([false]);
+    (propsOf(pressed).onClick as () => void)();
+    expect(told, "at the press").toEqual([false, true]);
+    await pass(KICK_REST_MS - 1);
+    expect(told).toEqual([false, true]);
+    await pass(1);
+    expect(told, "after it").toEqual([false, true, false]);
   });
 
   it("a press on it starts no rest", async () => {
