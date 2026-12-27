@@ -47,7 +47,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
       throw new HttpError(403, "A staff view cannot delete this person's quick match.", QUICK_MATCH_ERRORS.DELETE_IMPERSONATED);
     }
     const { id } = await params;
-    await deleteSavedQuickMatch(session.user.id, id, defaultDeps(baseUrl(req)));
+    await deleteSavedQuickMatch(session.user.id, id, () => defaultDeps(baseUrl(req)));
     return new NextResponse(null, { status: 204 });
   });
 }

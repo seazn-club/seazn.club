@@ -50,6 +50,8 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 let r: GuestRelay;
+/** What a route hands the usecase: a function, so a relay that cannot be built is the usecase's to answer. */
+const deps = (): SessionDeps => r.deps;
 beforeEach(() => {
   r = guestRelay();
   setRelayDriversForTest(r.deps.drivers);   // the video read signs through the process's relay
@@ -71,13 +73,13 @@ async function quickMatch(): Promise<{ qm: QuickMatchRow; m: string[] }> {
 async function goLive(qm: QuickMatchRow, fixtureId: string): Promise<string> {
   const { text } = await showGuestStreamCode(qm, fixtureId);
   await phoneScans(text, { at: r.deps.now() });
-  return (await startGuestStream(qm, fixtureId, r.deps)).sessionId;
+  return (await startGuestStream(qm, fixtureId, deps)).sessionId;
 }
 /** Go live, then the picture: the page's own read is the tick that finds it. */
 async function live(qm: QuickMatchRow, fixtureId: string): Promise<string> {
   const sessionId = await goLive(qm, fixtureId);
   r.tick(4 * SEC);
-  expect((await readGuestStream(qm, fixtureId, r.deps)).active, "PREMISE: live").toMatchObject({ sessionId, state: "live" });
+  expect((await readGuestStream(qm, fixtureId, deps)).active, "PREMISE: live").toMatchObject({ sessionId, state: "live" });
   return sessionId;
 }
 const refusalOf = (p: Promise<unknown>): Promise<unknown> => p.then(() => null, (e: unknown) => e);
@@ -88,7 +90,7 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     const { qm, m } = await quickMatch();
     const [m1, m2] = m as [string, string];
     await sql`update quick_matches set expires_at = ${new Date(r.deps.now().getTime() + HOUR)} where id = ${qm.id}`;
-    expect(await readGuestStream(qm, m1, r.deps), "the empty case").toEqual({
+    expect(await readGuestStream(qm, m1, deps), "the empty case").toEqual({
       available: true, left: 3, active: null, phone: NO_PHONE, videoFixtureId: null,
     });
 
@@ -96,21 +98,21 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     expect(shown, "the match's own code, and nothing beside it").toEqual({ text: captureQrV2Text((await ensureStreamCode(systemAuth(), m1)).qr) });
     expect(await showGuestStreamCode(qm, m1), "a second tap shows the same code").toEqual(shown);
     await phoneScans(shown.text, { at: r.deps.now(), battery: 64 });
-    expect((await readGuestStream(qm, m1, r.deps)).phone).toEqual({ standing: "ready", model: "Pixel 8", battery: 64 });
-    expect((await readGuestStream(qm, m2, r.deps)).phone, "another match has no phone").toEqual(NO_PHONE);
+    expect((await readGuestStream(qm, m1, deps)).phone).toEqual({ standing: "ready", model: "Pixel 8", battery: 64 });
+    expect((await readGuestStream(qm, m2, deps)).phone, "another match has no phone").toEqual(NO_PHONE);
 
-    const started = await startGuestStream(qm, m1, r.deps);
+    const started = await startGuestStream(qm, m1, deps);
     expect(started, "a session id and nothing else").toEqual({ sessionId: expect.any(String) });
     const [stored] = await sql<{ expires_at: Date }[]>`select expires_at from quick_matches where id = ${qm.id}`;
     expect(stored!.expires_at.getTime() - r.deps.now().getTime(), "going live keeps the quick match for seven more days").toBe(7 * DAY);
     const settings = await sql<{ auto_stream: boolean }[]>`select auto_stream from fixture_stream_settings where fixture_id = ${m1}`;
     expect(settings, "the automatic start stays off").toEqual([{ auto_stream: false }]);
-    expect((await readGuestStream(qm, m1, r.deps)).active, "waiting for the picture: no end yet").toEqual({
+    expect((await readGuestStream(qm, m1, deps)).active, "waiting for the picture: no end yet").toEqual({
       fixtureId: m1, sessionId: started.sessionId, state: "warming", endsAt: null,
     });
 
     r.tick(4 * SEC);
-    const onAir = await readGuestStream(qm, m2, r.deps);   // the page may have moved on to the next match
+    const onAir = await readGuestStream(qm, m2, deps);   // the page may have moved on to the next match
     const { started_at } = await streamRow(started.sessionId);
     expect(onAir).toEqual({
       available: true, left: 2,
@@ -121,25 +123,25 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     expect(playing.live?.src).toMatch(/^https:\/\/.+\.m3u8$/);
     expect(playing.replay).toEqual([]);
 
-    await stopGuestStream(qm, m1, started.sessionId, r.deps);
-    expect(await readGuestStream(qm, m1, r.deps), "ended, its recording not ready yet").toMatchObject({ left: 2, active: null, videoFixtureId: null });
+    await stopGuestStream(qm, m1, started.sessionId, deps);
+    expect(await readGuestStream(qm, m1, deps), "ended, its recording not ready yet").toMatchObject({ left: 2, active: null, videoFixtureId: null });
     await seedReplay(started.sessionId);
-    expect(await readGuestStream(qm, m1, r.deps)).toMatchObject({ left: 2, active: null, videoFixtureId: m1 });
+    expect(await readGuestStream(qm, m1, deps)).toMatchObject({ left: 2, active: null, videoFixtureId: m1 });
     const replay = await guestFixtureVideo(qm, m1, r.deps.now());
     expect(replay.live).toBeNull();
     expect(replay.replay).toMatchObject([{ partNo: 1, player: "hls", src: expect.stringMatching(/\.m3u8$/) }]);
 
     // A second stream, on another match: the newest one with something to play is the one the home shows.
     const second = await goLive(qm, m2);
-    expect(await readGuestStream(qm, m1, r.deps), "starting: nothing of it to play yet").toMatchObject({ left: 1, videoFixtureId: m1 });
+    expect(await readGuestStream(qm, m1, deps), "starting: nothing of it to play yet").toMatchObject({ left: 1, videoFixtureId: m1 });
     r.tick(4 * SEC);
-    expect(await readGuestStream(qm, m1, r.deps)).toMatchObject({ left: 1, active: { fixtureId: m2, sessionId: second }, videoFixtureId: m2 });
+    expect(await readGuestStream(qm, m1, deps)).toMatchObject({ left: 1, active: { fixtureId: m2, sessionId: second }, videoFixtureId: m2 });
   });
 
   it("answers exactly the named fields, with nothing of the organisation's balance, destination or code", async () => {
     const { qm, m } = await quickMatch();
     const sessionId = await live(qm, m[0]!);
-    const state = await readGuestStream(qm, m[0]!, r.deps);
+    const state = await readGuestStream(qm, m[0]!, deps);
     const keys = (o: object) => Object.keys(o).sort();
     expect(keys(state)).toEqual(["active", "available", "left", "phone", "videoFixtureId"]);
     expect(keys(state.active!)).toEqual(["endsAt", "fixtureId", "sessionId", "state"]);
@@ -152,14 +154,14 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     const { text } = await showGuestStreamCode(qm, m[0]!);
     await phoneScans(text, { at: r.deps.now(), battery: 64 });
     r.tick(10 * MIN);
-    expect((await readGuestStream(qm, m[0]!, r.deps)).phone).toEqual({ standing: "silent", model: "Pixel 8", battery: null });
+    expect((await readGuestStream(qm, m[0]!, deps)).phone).toEqual({ standing: "silent", model: "Pixel 8", battery: null });
   });
 
   it("with no match named, the phone is the streaming match's", async () => {
     const { qm, m } = await quickMatch();
-    expect((await readGuestStream(qm, null, r.deps)).phone, "nothing streaming").toEqual(NO_PHONE);
+    expect((await readGuestStream(qm, null, deps)).phone, "nothing streaming").toEqual(NO_PHONE);
     await live(qm, m[0]!);
-    expect((await readGuestStream(qm, null, r.deps)).phone).toEqual({ standing: "ready", model: "Pixel 8", battery: null });
+    expect((await readGuestStream(qm, null, deps)).phone).toEqual({ standing: "ready", model: "Pixel 8", battery: null });
   });
 
   it("a stream that ends on its own is gone from the very read that ends it, and a deleted match's stream still counts", async () => {
@@ -167,25 +169,25 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     const [m1, m2] = m as [string, string];
     await live(qm, m1);
     r.tick(61 * MIN);
-    expect(await readGuestStream(qm, m1, r.deps), "the hour is up").toMatchObject({ left: 2, active: null });
+    expect(await readGuestStream(qm, m1, deps), "the hour is up").toMatchObject({ left: 2, active: null });
     const second = await live(qm, m2);
     await sql`delete from fixtures where id = ${m2}`;
     expect((await streamRow(second)).fixture_id, "PREMISE: the stream lost its match").toBeNull();
-    expect(await readGuestStream(qm, m1, r.deps)).toMatchObject({ left: 1, active: null, videoFixtureId: null });
+    expect(await readGuestStream(qm, m1, deps)).toMatchObject({ left: 1, active: null, videoFixtureId: null });
   });
 
   it("a stream that never got a picture gives its place back", async () => {
     r = guestRelay({ connectAfterMs: DAY });
     const { qm, m } = await quickMatch();
     await goLive(qm, m[0]!);
-    expect(await readGuestStream(qm, m[0]!, r.deps)).toMatchObject({ left: 2, active: { state: "warming" } });
+    expect(await readGuestStream(qm, m[0]!, deps)).toMatchObject({ left: 2, active: { state: "warming" } });
     r.tick(11 * MIN);
-    expect(await readGuestStream(qm, m[0]!, r.deps)).toMatchObject({ left: 3, active: null });
+    expect(await readGuestStream(qm, m[0]!, deps)).toMatchObject({ left: 3, active: null });
   });
 
   it("is not available when the deployment, or the quick matches' own organisation, has Seazn hosting off", async () => {
     const { qm, m } = await quickMatch();
-    const available = async () => (await readGuestStream(qm, m[0]!, r.deps)).available;
+    const available = async () => (await readGuestStream(qm, m[0]!, deps)).available;
     process.env.SEAZN_HOSTED_LIVE = "false";
     try {
       expect(await available()).toBe(false);
@@ -215,10 +217,10 @@ describe.skipIf(!HAS_DB)("a guest reaches their own quick match's matches only",
     __setRateLimitCounterForTests(async (key) => { spent.push(key); return { count: 1, ttlMs: 60_000 }; });
     const asked = r.recorder.calls.length;
     const doors: Record<string, (fixtureId: string) => Promise<unknown>> = {
-      readGuestStream: (f) => readGuestStream(mine.qm, f, r.deps),
+      readGuestStream: (f) => readGuestStream(mine.qm, f, deps),
       showGuestStreamCode: (f) => showGuestStreamCode(mine.qm, f),
-      startGuestStream: (f) => startGuestStream(mine.qm, f, r.deps),
-      stopGuestStream: (f) => stopGuestStream(mine.qm, f, victim, r.deps),
+      startGuestStream: (f) => startGuestStream(mine.qm, f, deps),
+      stopGuestStream: (f) => stopGuestStream(mine.qm, f, victim, deps),
       guestFixtureVideo: (f) => guestFixtureVideo(mine.qm, f, r.deps.now()),
     };
     let checked = 0;
@@ -245,7 +247,7 @@ describe.skipIf(!HAS_DB)("a guest reaches their own quick match's matches only",
     const victim = await live(theirs.qm, theirs.m[0]!);
     let checked = 0;
     for (const [fixtureId, sessionId] of [[mine.m[0]!, victim], [mine.m[1]!, own], [mine.m[0]!, randomUUID()], [mine.m[0]!, "nonsense"]] as const) {
-      expect(await refusalOf(stopGuestStream(mine.qm, fixtureId, sessionId, r.deps)), sessionId).toMatchObject({ status: 404 });
+      expect(await refusalOf(stopGuestStream(mine.qm, fixtureId, sessionId, deps)), sessionId).toMatchObject({ status: 404 });
       checked += 1;
     }
     expect(checked).toBe(4);
@@ -254,7 +256,7 @@ describe.skipIf(!HAS_DB)("a guest reaches their own quick match's matches only",
 });
 
 describe.skipIf(!HAS_DB)("what a guest is told when it is refused", () => {
-  const start = (qm: QuickMatchRow, f: string, deps: SessionDeps = r.deps) => startGuestStream(qm, f, deps);
+  const start = (qm: QuickMatchRow, f: string, d: SessionDeps = r.deps) => startGuestStream(qm, f, () => d);
   /** The whole of a refusal, so a field nobody expected is a red. */
   const told = (e: unknown) => {
     const { status, code, extra } = e as { status: number; code?: string; extra?: unknown };
@@ -280,10 +282,10 @@ describe.skipIf(!HAS_DB)("what a guest is told when it is refused", () => {
     seen.active_session = await refusalOf(start(qm, m1));
     seen.trial_busy = await refusalOf(goLive(qm, m2));
     for (const next of [m1, m1]) {
-      await stopGuestStream(qm, m1, sid, r.deps);
+      await stopGuestStream(qm, m1, sid, deps);
       sid = await live(qm, next);
     }
-    await stopGuestStream(qm, m1, sid, r.deps);
+    await stopGuestStream(qm, m1, sid, deps);
     seen.trial_used = await refusalOf(goLive(qm, m2));
 
     const others = [];
@@ -311,8 +313,8 @@ describe.skipIf(!HAS_DB)("what a guest is told when it is refused", () => {
     const off = await refusalOf(start(qm, m[0]!)).finally(() => { process.env.SEAZN_HOSTED_LIVE = "true"; });
     delete process.env.RELAY_KEK;
     const noKey = await refusalOf(showGuestStreamCode(qm, m[1]!)).finally(() => { process.env.RELAY_KEK = kek; });
-    const faults = { off, noKey, start: await refusalOf(start(qm, m[0]!, broken)), read: await refusalOf(readGuestStream(qm, m[0]!, broken)),
-      stop: await refusalOf(stopGuestStream(qm, m[0]!, await live(qm, m[0]!), broken)) };
+    const faults = { off, noKey, start: await refusalOf(start(qm, m[0]!, broken)), read: await refusalOf(readGuestStream(qm, m[0]!, () => broken)),
+      stop: await refusalOf(stopGuestStream(qm, m[0]!, await live(qm, m[0]!), () => broken)) };
 
     expect(told(faults.off), "a refusal").toEqual({ status: 409, code: "stream_unavailable", extra: undefined });
     for (const k of ["noKey", "start", "read", "stop"] as const) {
@@ -340,22 +342,111 @@ describe.skipIf(!HAS_DB)("what a guest is told when it is refused", () => {
     expect(counts.get(`qm-stream:${qm.id}`), "two taps, one bucket").toBe(2);
     for (let i = 3; i <= 10; i++) await showGuestStreamCode(qm, m[0]!);
     let refused = 0;
-    for (const call of [() => showGuestStreamCode(qm, m[0]!), () => startGuestStream(qm, m[0]!, r.deps)]) {
+    for (const call of [() => showGuestStreamCode(qm, m[0]!), () => startGuestStream(qm, m[0]!, deps)]) {
       expect(await refusalOf(call())).toMatchObject({ status: 429, headers: { "Retry-After": "42" } });
       refused += 1;
     }
     expect(refused).toBe(2);
-    await readGuestStream(qm, m[0]!, r.deps);
+    await readGuestStream(qm, m[0]!, deps);
     expect(counts.get(`qm-stream:${qm.id}`), "a read is not a tap").toBe(12);
 
     expect(await streamRow(sid), "PREMISE: still filming").toMatchObject({ state: "live" });
-    await stopGuestStream(qm, m[0]!, sid, r.deps);
+    await stopGuestStream(qm, m[0]!, sid, deps);
     expect(await streamRow(sid), "the other bucket is used up, and Stop still stops").toMatchObject({ state: "completed" });
     expect(counts.get(`qm-stream:${qm.id}`), "Stop spent nothing of it").toBe(12);
-    for (let i = 2; i <= 10; i++) await stopGuestStream(qm, m[0]!, sid, r.deps);
-    expect(await refusalOf(stopGuestStream(qm, m[0]!, sid, r.deps)), "Stop's own ten").toMatchObject({ status: 429, headers: { "Retry-After": "42" } });
     await showGuestStreamCode(other.qm, other.m[0]!);
     expect(counts.get(`qm-stream:${other.qm.id}`), "another quick match has its own").toBe(1);
+  });
+});
+
+describe.skipIf(!HAS_DB)("Stop is always there for the stream that is running", () => {
+  it("only a Stop of the match's running stream spends the limit: ten junk ones cannot block the real one, and an ended one is free", async () => {
+    const { qm, m } = await quickMatch();
+    const other = await quickMatch();
+    const sid = await live(qm, m[0]!);
+    const theirs = await live(other.qm, other.m[0]!);
+    const spent: string[] = [];
+    const limit = (count: () => number) => __setRateLimitCounterForTests(async (key) => {
+      spent.push(key.replace(/^rl:/, ""));
+      return { count: count(), ttlMs: 42_000 };
+    });
+    limit(() => spent.length);
+    let junk = 0;
+    for (const id of [...Array.from({ length: 10 }, () => randomUUID()), theirs, "nonsense"]) {
+      expect(await refusalOf(stopGuestStream(qm, m[0]!, id, deps)), id).toMatchObject({ status: 404 });
+      junk += 1;
+    }
+    expect(junk).toBe(12);
+    expect(spent, "a Stop of nothing costs nothing").toEqual([]);
+
+    limit(() => 11);
+    expect(await refusalOf(stopGuestStream(qm, m[0]!, sid, deps)), "the limit itself stands").toMatchObject({ status: 429, headers: { "Retry-After": "42" } });
+    expect(await streamRow(sid), "refused, so still on air").toMatchObject({ state: "live" });
+
+    spent.length = 0;
+    limit(() => spent.length);
+    await stopGuestStream(qm, m[0]!, sid, deps);
+    expect(await streamRow(sid)).toMatchObject({ state: "completed" });
+    for (let i = 0; i < 12; i++) await stopGuestStream(qm, m[0]!, sid, deps);
+    expect(spent, "one stream stopped, one spent; the twelve after it are free").toEqual([`qm-stream-stop:${qm.id}`]);
+    expect(await streamRow(theirs), "another quick match's stream runs on").toMatchObject({ state: "live" });
+  });
+
+  it("a late Stop of a stream that has ended is done already, and the match's next stream runs on", async () => {
+    const { qm, m } = await quickMatch();
+    const first = await live(qm, m[0]!);
+    await stopGuestStream(qm, m[0]!, first, deps);
+    const second = await live(qm, m[0]!);
+    const before = { first: await streamRow(first), second: await streamRow(second) };
+    const asked = r.recorder.calls.length;
+    await stopGuestStream(qm, m[0]!, first, deps);
+    expect({ first: await streamRow(first), second: await streamRow(second) }, "nothing moved").toEqual(before);
+    expect(before.second, "PREMISE: the next stream is on air").toMatchObject({ state: "live", ended_at: null });
+    expect(r.recorder.calls.length, "the relay was asked for nothing").toBe(asked);
+  });
+});
+
+describe.skipIf(!HAS_DB)("many people reading one stream ask the provider once", () => {
+  const CROWD = 20;
+  const crowd = (qm: QuickMatchRow, f: string) => Promise.all(Array.from({ length: CROWD }, () => readGuestStream(qm, f, deps)));
+  /** A stream whose picture nobody has seen, just past its ten minutes, its phone still calling: every read finds the end due. */
+  async function overdue(connectAfterMs: number) {
+    r = guestRelay({ connectAfterMs });
+    const { qm, m } = await quickMatch();
+    const sessionId = await goLive(qm, m[0]!);
+    r.tick(10 * MIN + SEC);
+    await phoneScans((await showGuestStreamCode(qm, m[0]!)).text, { at: r.deps.now() });
+    return { qm, f: m[0]!, sessionId };
+  }
+
+  it("at the end of the wait: twenty at once cost one read, and that read ends the stream", async () => {
+    const { qm, f, sessionId } = await overdue(DAY);
+    const real = r.ingest.inputStatus.bind(r.ingest);
+    const asked = vi.spyOn(r.ingest, "inputStatus").mockImplementation(async (...a) => {
+      await new Promise((done) => setTimeout(done, 200));   // a provider that takes its time: all twenty are here before it answers
+      return real(...a);
+    });
+    const answers = await crowd(qm, f);
+    expect(answers).toHaveLength(CROWD);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(await streamRow(sessionId)).toMatchObject({ state: "failed" });
+    expect(await readGuestStream(qm, f, deps), "its place is given back").toMatchObject({ left: 3, active: null });
+  });
+
+  it("while the read fails: still one a window, however many ask; and the first read that answers finds the picture", async () => {
+    const { qm, f, sessionId } = await overdue(MIN);   // the picture came after a minute, and nobody has looked since
+    const asked = vi.spyOn(r.ingest, "inputStatus").mockRejectedValue(new Error("cloudflare input status: HTTP 429"));
+    let windows = 0;
+    for (; windows < 3; windows++) {
+      await crowd(qm, f);
+      await crowd(qm, f);   // the window has not moved on: these ask nothing
+      expect(asked, `window ${windows + 1}`).toHaveBeenCalledTimes(windows + 1);
+      expect(await streamRow(sessionId), "an unknown ends nothing").toMatchObject({ state: "warming" });
+      r.tick(5 * SEC);
+    }
+    expect(windows).toBe(3);
+    asked.mockRestore();
+    expect((await readGuestStream(qm, f, deps)).active).toMatchObject({ sessionId, state: "live" });
   });
 });
 
@@ -373,32 +464,41 @@ describe.skipIf(!HAS_DB)("a quick match that is deleted while it streams", () =>
     const sid = await live(qm, m[0]!);
     const theirs = await live(bystander.qm, bystander.m[0]!);
     const owner = await save(qm);
-    expect(await refusalOf(deleteSavedQuickMatch(await rigUser(), qm.id, r.deps))).toMatchObject({ status: 404, code: QUICK_MATCH_ERRORS.NOT_IN_ACCOUNT });
+    expect(await refusalOf(deleteSavedQuickMatch(await rigUser(), qm.id, deps))).toMatchObject({ status: 404, code: QUICK_MATCH_ERRORS.NOT_IN_ACCOUNT });
     expect(await streamRow(sid), "a stranger cannot stop it either").toMatchObject({ state: "live" });
-    await deleteSavedQuickMatch(owner, qm.id, r.deps);
+    await deleteSavedQuickMatch(owner, qm.id, deps);
     expect(await exists(qm)).toBe(false);
     expect(await streamRow(sid), "stopped, not left running without its match").toMatchObject({ state: "completed", ended_at: expect.any(Date) });
     expect(await streamRow(theirs), "another quick match's stream runs on").toMatchObject({ state: "live" });
   });
 
-  it("a stop that fails is logged and does not hold the delete back", async () => {
-    const { qm, m } = await quickMatch();
-    const sid = await live(qm, m[0]!);
-    const owner = await save(qm);
-    sink.logged.length = 0;   // the start named the stream too: only what the delete logs counts
-    await deleteSavedQuickMatch(owner, qm.id, { ...r.deps, now: () => { throw new Error("the provider is down"); } });
-    expect(await exists(qm)).toBe(false);
-    expect(JSON.stringify(sink.logged), "the stream left behind is named").toContain(sid);
+  it("a stop that fails, or a relay that cannot be built, is logged and does not hold the delete back", async () => {
+    const failing: Record<string, () => SessionDeps> = {
+      "the provider is down": () => ({ ...r.deps, now: () => { throw new Error("the provider is down"); } }),
+      "a setting is missing": () => { throw new Error("CLOUDFLARE_ACCOUNT_ID is not set"); },
+    };
+    let checked = 0;
+    for (const [why, broken] of Object.entries(failing)) {
+      const { qm, m } = await quickMatch();
+      const sid = await live(qm, m[0]!);
+      const owner = await save(qm);
+      sink.logged.length = 0;   // the start named the stream too: only what the delete logs counts
+      await deleteSavedQuickMatch(owner, qm.id, broken);
+      expect(await exists(qm), why).toBe(false);
+      expect(JSON.stringify(sink.logged), `${why}: the stream left behind is named`).toContain(sid);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
   });
 
   it("stopping a quick match's streams twice, or with none, is nothing to stop", async () => {
     const { qm, m } = await quickMatch();
-    await stopQuickMatchStreams(qm.competitionId, r.deps);
+    await stopQuickMatchStreams(qm.competitionId, deps);
     const sid = await live(qm, m[0]!);
-    await stopQuickMatchStreams(qm.competitionId, r.deps);
+    await stopQuickMatchStreams(qm.competitionId, deps);
     const ended = await streamRow(sid);
     expect(ended).toMatchObject({ state: "completed" });
-    await stopQuickMatchStreams(qm.competitionId, r.deps);
+    await stopQuickMatchStreams(qm.competitionId, deps);
     expect(await streamRow(sid)).toEqual(ended);
   });
 });

@@ -1,5 +1,6 @@
 // POST /q/<token>/stream/<fixtureId>/stop `{ sessionId }`: end the match's stream (quick match streaming, Task 2). It names the stream the
 // page was showing, so a Stop that arrives late never ends the next one. 204, and 204 again for one already ended.
+// The limit is Stop's own and is spent inside the usecase, on a running stream of this match only.
 import { z } from "zod";
 import { HttpError } from "@/lib/errors";
 import { baseUrl } from "@/lib/oauth";
@@ -14,7 +15,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     const { sessionId } = Body.parse(await req.json().catch(() => {
       throw new HttpError(400, "the body must be JSON");
     }));
-    await stopGuestStream(qm, p.fixtureId, sessionId, defaultDeps(baseUrl(req)));
+    await stopGuestStream(qm, p.fixtureId, sessionId, () => defaultDeps(baseUrl(req)));
     return { status: 204 };
   });
 }

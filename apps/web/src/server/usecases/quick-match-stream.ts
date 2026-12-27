@@ -17,9 +17,12 @@ import "server-only";
 // `stream_unavailable`; the answers are fields named one by one. The inside goes on the log (ids and codes) and on the error's `cause`,
 // which `handler` reports for a fault. No token, stream code or signed address is ever logged or put in a message.
 //
-// RATE LIMIT. Per quick match: Code and Go live share one bucket, and Stop has its own, so a person can always stop filming however often
-// the other two were tapped. Spent after the match is known to be the guest's own, so a guess at someone else's match costs nobody
-// anything. A 429 passes through as it is, with its `Retry-After`.
+// RATE LIMIT. Per quick match: Code and Go live share one bucket, spent after the match is known to be the guest's own, so a guess at
+// someone else's match costs nobody anything. Stop has its own, spent only on a running stream of the match: everyone watching holds the
+// link, and none of them may use up the Stop of the person filming. A 429 passes through as it is, with its `Retry-After`. The two reads
+// spend the viewers' per-address limit in their routes.
+//
+// `deps` IS A FUNCTION, called inside `guestSafe`: building the relay throws on a deployment missing a setting, and that error names it.
 import { sql } from "@/lib/db";
 import { captureQrV2Text } from "@/lib/capture-qr";
 import { HttpError } from "@/lib/errors";
@@ -35,7 +38,7 @@ import { seaznFixtureVideoForOrg, seaznReplayPartNosForOrg } from "@/server/vide
 import type { QuickMatchRow } from "./quick-match-row";
 import { ensureStreamCode, startModeFor } from "./stream-codes";
 import { streamPhone } from "./stream-phone";
-import { ACTIVE_STATES, type SessionDeps, createSession, currentSession, stopSession } from "./stream-sessions";
+import { ACTIVE_STATES, type SessionDeps, createSession, stopSession, tickSession } from "./stream-sessions";
 import { TRIAL_BUSY, TRIAL_USED, trialUse } from "./stream-sessions/trial";
 import { seaznOfferOf } from "./stream-targets";
 
@@ -62,10 +65,10 @@ async function ownFixture(qm: QuickMatchRow, fixtureId: string): Promise<void> {
   if (!own) throw new HttpError(404, "fixture not found");
 }
 
-/** One tap: the match is the guest's own, then the quick match's bucket for that kind of tap. */
-async function ownTap(qm: QuickMatchRow, fixtureId: string, bucket: "qm-stream" | "qm-stream-stop"): Promise<void> {
+/** One tap on Code or Go live: the match is the guest's own, then the quick match's bucket. */
+async function ownTap(qm: QuickMatchRow, fixtureId: string): Promise<void> {
   await ownFixture(qm, fixtureId);
-  await rateLimit(`${bucket}:${qm.id}`, DEVICE_LINK_MINT_LIMIT);
+  await rateLimit(`qm-stream:${qm.id}`, DEVICE_LINK_MINT_LIMIT);
 }
 
 /** The refusals the page tells apart, each worded for a guest. Any other is `stream_unavailable`. */
@@ -97,27 +100,33 @@ async function guestSafe<T>(qm: QuickMatchRow, fixtureId: string | null, work: (
 
 /** The text a phone scans to become this match's camera: its stream code, made now if it has none. Idempotent. */
 export async function showGuestStreamCode(qm: QuickMatchRow, fixtureId: string): Promise<{ text: string }> {
-  await ownTap(qm, fixtureId, "qm-stream");
+  await ownTap(qm, fixtureId);
   return guestSafe(qm, fixtureId, async () => ({ text: captureQrV2Text((await ensureStreamCode(systemAuth(), fixtureId)).qr) }));
 }
 
 /** Go live on the match's phone, to Seazn. */
-export async function startGuestStream(qm: QuickMatchRow, fixtureId: string, deps: SessionDeps): Promise<{ sessionId: string }> {
-  await ownTap(qm, fixtureId, "qm-stream");
+export async function startGuestStream(qm: QuickMatchRow, fixtureId: string, deps: () => SessionDeps): Promise<{ sessionId: string }> {
+  await ownTap(qm, fixtureId);
   return guestSafe(qm, fixtureId, async () => {
     const [target] = await sql<{ id: string }[]>`
       select id from org_stream_targets where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and kind = 'seazn' and archived_at is null`;
     if (!target) throw new Error("the quick matches' organisation has no Seazn destination");
-    const { sessionId } = await createSession(systemAuth(), fixtureId, { mode: startModeFor(), targetId: target.id }, deps);
+    const { sessionId } = await createSession(systemAuth(), fixtureId, { mode: startModeFor(), targetId: target.id }, deps());
     return { sessionId };
   });
 }
 
-/** End the match's stream. Idempotent; a stream of any other match is a 404. */
-export async function stopGuestStream(qm: QuickMatchRow, fixtureId: string, sessionId: string, deps: SessionDeps): Promise<void> {
-  await ownTap(qm, fixtureId, "qm-stream-stop");
+/** End the match's stream. A stream of any other match is a 404, and one that has ended is done already, even when the match is streaming
+ *  again. Neither spends the limit. */
+export async function stopGuestStream(qm: QuickMatchRow, fixtureId: string, sessionId: string, deps: () => SessionDeps): Promise<void> {
+  await ownFixture(qm, fixtureId);
   assertUuid(sessionId, "stream");
-  await guestSafe(qm, fixtureId, () => stopSession(systemAuth(), fixtureId, sessionId, deps));
+  const [named] = await sql<{ state: StreamSessionState }[]>`
+    select state from fixture_stream_sessions where id = ${sessionId} and fixture_id = ${fixtureId}`;
+  if (!named) throw new HttpError(404, "stream not found");
+  if (isTerminal(named.state)) return;
+  await rateLimit(`qm-stream-stop:${qm.id}`, DEVICE_LINK_MINT_LIMIT);
+  await guestSafe(qm, fixtureId, () => stopSession(systemAuth(), fixtureId, sessionId, deps()));
 }
 
 /** The match's live or replay, as the player reads it (signed addresses included: they go nowhere else). */
@@ -127,9 +136,10 @@ export async function guestFixtureVideo(qm: QuickMatchRow, fixtureId: string, no
 }
 
 /** The streaming card's state. The page's poll is also what moves the stream along: reading an active one is its tick. */
-export async function readGuestStream(qm: QuickMatchRow, fixtureId: string | null, deps: SessionDeps): Promise<GuestStream> {
+export async function readGuestStream(qm: QuickMatchRow, fixtureId: string | null, makeDeps: () => SessionDeps): Promise<GuestStream> {
   if (fixtureId !== null) await ownFixture(qm, fixtureId);
   return guestSafe(qm, fixtureId, async () => {
+    const deps = makeDeps();
     const available = seaznOfferable() && (await seaznOfferOf(QUICK_MATCH_SYSTEM_ORG_ID)).offered;
     const active = await activeOf(qm, deps);
     const { used } = await trialUse(sql, qm.competitionId);   // after the tick, which may have just ended one
@@ -143,12 +153,13 @@ export async function readGuestStream(qm: QuickMatchRow, fixtureId: string | nul
   });
 }
 
-/** The quick match's running stream, ticked. Null once the tick ended it, and for one whose match was deleted: with no match to name,
- *  the page can neither show nor stop it (it still counts, and ends by its own clock). */
+/** The quick match's running stream, ticked: many people reading it at once ask the provider at most once a window (`claimIngestPoll`). The
+ *  tick alone, never `currentSession`: that reads the organiser's whole view, which no guest is shown. Null once the tick ended it, and for
+ *  one whose match was deleted: with no match to name, the page can neither show nor stop it (it still counts, and ends by its own clock). */
 async function activeOf(qm: QuickMatchRow, deps: SessionDeps): Promise<GuestStream["active"]> {
   const running = (await trialUse(sql, qm.competitionId)).active;
   if (running === null || running.fixtureId === null) return null;
-  await currentSession(systemAuth(), running.fixtureId, deps);
+  await tickSession(running.sessionId, deps, "poll");
   const [s] = await sql<{ state: StreamSessionState; started_at: Date | null; max_duration_minutes: number }[]>`
     select state, started_at, max_duration_minutes from fixture_stream_sessions where id = ${running.sessionId}`;
   if (!s || isTerminal(s.state)) return null;
@@ -179,14 +190,18 @@ async function playableFixture(qm: QuickMatchRow, now: Date): Promise<string | n
 }
 
 /** End every stream of the quick match, before it is deleted: a stream loses its match with the delete, and `stopSession` can no longer
- *  find it. A stop that fails is logged and holds nothing back: the stream ends by its own clock. */
-export async function stopQuickMatchStreams(competitionId: string, deps: SessionDeps): Promise<void> {
+ *  find it. A stop that fails is logged and holds nothing back: the stream ends by its own clock. `deps` is built only when there is a
+ *  stream to stop, and a relay that cannot be built is a stop that failed. */
+export async function stopQuickMatchStreams(competitionId: string, deps: () => SessionDeps): Promise<void> {
   const running = await sql<{ id: string; fixture_id: string }[]>`
     select id, fixture_id from fixture_stream_sessions
      where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${competitionId}
        and fixture_id is not null and state in ${sql([...ACTIVE_STATES])}`;
   for (const s of running) {
-    await stopSession(systemAuth(), s.fixture_id, s.id, deps).catch((err: unknown) =>
-      log.error({ err, competitionId, sessionId: s.id }, "quick match stream: a stream was not stopped before its quick match was deleted"));
+    try {
+      await stopSession(systemAuth(), s.fixture_id, s.id, deps());
+    } catch (err) {
+      log.error({ err, competitionId, sessionId: s.id }, "quick match stream: a stream was not stopped before its quick match was deleted");
+    }
   }
 }

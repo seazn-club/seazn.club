@@ -108,13 +108,13 @@ describe.skipIf(!HAS_DB)("quick_match_deleted: the saver's Delete", () => {
     capture.mockClear();
 
     // Someone else's Delete: refused, nothing deleted, nothing sent.
-    await expect(deleteSavedQuickMatch(stranger, m.id, defaultDeps("https://qm-deleted.test"))).rejects.toMatchObject({ status: 404, code: QUICK_MATCH_ERRORS.NOT_IN_ACCOUNT });
+    await expect(deleteSavedQuickMatch(stranger, m.id, () => defaultDeps("https://qm-deleted.test"))).rejects.toMatchObject({ status: 404, code: QUICK_MATCH_ERRORS.NOT_IN_ACCOUNT });
     expect(deletedEvents()).toEqual([]);
 
     // The id as a client may spell it (the route takes any case): the event carries the row's OWN uuid, the one
     // quick_match_created and quick_match_saved carry, so PostHog joins the three.
     expect(m.id.toUpperCase(), "premise: the upper-case spelling differs").not.toBe(m.id);
-    await deleteSavedQuickMatch(owner, m.id.toUpperCase(), defaultDeps("https://qm-deleted.test"));
+    await deleteSavedQuickMatch(owner, m.id.toUpperCase(), () => defaultDeps("https://qm-deleted.test"));
     expect(deletedEvents()).toEqual([
       {
         event: EVENT, distinctId: owner, orgId: QUICK_MATCH_SYSTEM_ORG_ID,
@@ -123,7 +123,7 @@ describe.skipIf(!HAS_DB)("quick_match_deleted: the saver's Delete", () => {
     ]);
 
     // The second Delete: refused, and still the one event.
-    await expect(deleteSavedQuickMatch(owner, m.id, defaultDeps("https://qm-deleted.test"))).rejects.toMatchObject({ status: 404, code: QUICK_MATCH_ERRORS.NOT_IN_ACCOUNT });
+    await expect(deleteSavedQuickMatch(owner, m.id, () => defaultDeps("https://qm-deleted.test"))).rejects.toMatchObject({ status: 404, code: QUICK_MATCH_ERRORS.NOT_IN_ACCOUNT });
     expect(deletedEvents().length).toBe(1);
   });
 });

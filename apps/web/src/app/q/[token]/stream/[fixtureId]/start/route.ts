@@ -6,5 +6,5 @@ import { defaultDeps } from "@/server/usecases/stream-sessions";
 import { tvDoor } from "../../../tv-door";
 
 export async function POST(req: Request, { params }: { params: Promise<{ token: string; fixtureId: string }> }) {
-  return tvDoor(req, params, async (qm, p) => ({ status: 201, body: await startGuestStream(qm, p.fixtureId, defaultDeps(baseUrl(req))) }));
+  return tvDoor(req, params, async (qm, p) => ({ status: 201, body: await startGuestStream(qm, p.fixtureId, () => defaultDeps(baseUrl(req))) }));
 }

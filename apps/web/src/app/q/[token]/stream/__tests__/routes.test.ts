@@ -40,10 +40,12 @@ vi.mock("@/server/usecases/quick-match-stream", async (orig) => {
 });
 
 import { sql } from "@/lib/db";
+import { SEAZN_VIDEO_POLL_FLOOR_MS } from "@/components/public-site/match-centre/seazn-video-schedule";
 import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
 import { routes } from "@/lib/routes";
+import { STREAM_POLL_MS } from "@/lib/stream-pair";
 import { PublicFixtureVideo } from "@/server/api-v1/schemas";
-import { setRelayDriversForTest } from "@/server/relay/drivers";
+import { relayDrivers, setRelayDriversForTest } from "@/server/relay/drivers";
 import { HAS_DB, makeQuickMatchWithToken, registerCourtViewRig } from "@/server/tv/__tests__/_court-view-rig";
 import {
   guestRelay, guestStreamEnv, matchesOf, phoneScans, streamRow, streamRowsOf, takeGuestStreamTurn,
@@ -217,13 +219,66 @@ describe.skipIf(!HAS_DB)("the guest streaming doors", () => {
     expect(reached.calls).toBe(0);
   });
 
-  it("the video read spends the viewers' poll limit; the taps spend the quick match's own", async () => {
+  it("the state and the video spend the viewers' poll limit; the taps spend the quick match's own", async () => {
     const { token, id, m } = await quickMatch();
-    await call("video", token, m[0]!);
-    expect(spent.map((k) => k.split(":")[0])).toEqual(["pubv1poll"]);
+    for (const door of ["state", "video"] as const) {
+      spent = [];
+      await call(door, token, m[0]!);
+      expect(spent.map((k) => k.split(":")[0]), door).toEqual(["pubv1poll"]);
+    }
     spent = [];
-    for (const door of ["code", "start", "stop"] as const) await call(door, token, m[0]!);
+    const { text } = await dataOf<{ text: string }>(await call("code", token, m[0]!));
+    await phoneScans(text, { at: new Date() });
+    const { sessionId } = await dataOf<{ sessionId: string }>(await call("start", token, m[0]!));
+    await call("stop", token, m[0]!, { body: { sessionId } });
     expect(spent, "Stop has a bucket of its own").toEqual([`qm-stream:${id}`, `qm-stream:${id}`, `qm-stream-stop:${id}`]);
+  });
+
+  it("twenty people behind one address can watch; past the limit both reads are a 429 that says when to come back, before anything is read", async () => {
+    const { token, m } = await quickMatch();
+    // What one open page asks for in a minute: the state at the panel's pace, the player's video at its fastest.
+    const aMinute = 60_000 / STREAM_POLL_MS + 60_000 / SEAZN_VIDEO_POLL_FLOOR_MS;
+    expect(aMinute, "PREMISE: 12 and 2").toBe(14);
+    const at = (count: number) => __setRateLimitCounterForTests(async () => ({ count, ttlMs: 42_000 }));
+    let checked = 0;
+    for (const door of ["state", "video"] as const) {
+      at(20 * aMinute);
+      expect((await call(door, token, m[0]!)).status, `${door}: twenty people's last request of the minute`).toBe(200);
+      at(301);
+      reached.calls = 0;
+      const res = await call(door, token, m[0]!);
+      expect(res.status, door).toBe(429);
+      expect(res.headers.get("retry-after")).toBe("42");
+      expect(res.headers.get("cache-control")).toBe(NO_STORE);
+      expect(reached.calls, "refused before the usecase").toBe(0);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("a deployment missing a relay setting: the state, Go live and Stop give the one plain refusal, and never the setting's name", async () => {
+    const { token, m } = await quickMatch();
+    const { text } = await dataOf<{ text: string }>(await call("code", token, m[0]!));
+    await phoneScans(text, { at: new Date() });
+    const { sessionId } = await dataOf<{ sessionId: string }>(await call("start", token, m[0]!));
+    setRelayDriversForTest(null);
+    vi.stubEnv("RELAY_DRIVERS", "live");
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", undefined);
+    vi.stubEnv("CLOUDFLARE_STREAM_TOKEN", undefined);
+    try {
+      expect(() => relayDrivers(), "PREMISE: the relay cannot be built, and says why").toThrow(/CLOUDFLARE_ACCOUNT_ID/);
+      let checked = 0;
+      for (const door of ["state", "start", "stop"] as const) {
+        const res = await call(door, token, m[0]!, { body: { sessionId } });
+        expect(res.status, door).toBe(503);
+        expect(await res.json(), door).toEqual({ ok: false, error: "streaming is not available right now", code: "stream_unavailable" });
+        checked += 1;
+      }
+      expect(checked).toBe(3);
+    } finally {
+      vi.unstubAllEnvs();
+      setRelayDriversForTest(null);
+    }
   });
 
   it("no home token, stream code or signed address reaches a log line or an event, refusals included", async () => {

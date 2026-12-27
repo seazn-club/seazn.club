@@ -287,6 +287,36 @@ describe.skipIf(!HAS_DB)("the free trial — a quick match never expires while i
   });
 });
 
+describe.skipIf(!HAS_DB)("the free trial — the read before a waiting stream is ended", () => {
+  it("shares the poll's one read a window for a quick match, whose end waits for the next; a club's stream is read and ended at once, as before", async () => {
+    const r = relay({ connectAfterMs: 24 * 60 * MIN });   // no picture, ever
+    const c = await club();
+    const qm = await quickMatch();
+    const guest = { sid: await goLive(r, qm.matches[0]!), fixtureId: qm.matches[0]! };
+    const clubs = { sid: await goLive(r, c.fixtureId, c), fixtureId: c.fixtureId };
+    const asked = vi.spyOn(r.ingest, "inputStatus");
+    const readsBy = async (s: typeof guest) => {
+      const before = asked.mock.calls.length;
+      await tickSession(s.sid, r.deps, "poll");
+      return asked.mock.calls.length - before;
+    };
+    r.tick(10 * MIN - SEC);
+    for (const s of [guest, clubs]) {
+      await pairPresentPhone(s.fixtureId, { at: r.deps.now() });
+      expect(await readsBy(s), "a second before the ten minutes: the poll's own read").toBe(1);
+      expect((await row(s.sid)).state).toBe("warming");
+    }
+    r.tick(2 * SEC);   // the end is due, and the poll's window is still open
+    expect(await readsBy(clubs), "a club's end reads for itself").toBe(1);
+    expect((await row(clubs.sid)).state).toBe("failed");
+    expect(await readsBy(guest), "a quick match's does not").toBe(0);
+    expect((await row(guest.sid)).state, "not judged on a read nobody made").toBe("warming");
+    r.tick(3 * SEC);
+    expect(await readsBy(guest), "the next window").toBe(1);
+    expect((await row(guest.sid)).state).toBe("failed");
+  });
+});
+
 describe.skipIf(!HAS_DB)("the free trial — three streams, one at a time", () => {
   it("the fourth stream is refused trial_used; stopping and starting the same match again counts again", async () => {
     const r = relay();

@@ -69,7 +69,7 @@ export async function renameSavedQuickMatch(userId: string, quickMatchId: string
 /** Delete, for everyone, the quick match `quickMatchId` that `userId` saved: its running stream is stopped (quick match streaming, Task
  *  2: a stream loses its match with the delete, and nobody could stop it after), then the hard delete, its saver read again under the
  *  row's lock. 404 NOT_IN_ACCOUNT when this person does not hold it (a second delete included). */
-export async function deleteSavedQuickMatch(userId: string, quickMatchId: string, deps: SessionDeps): Promise<void> {
+export async function deleteSavedQuickMatch(userId: string, quickMatchId: string, deps: () => SessionDeps): Promise<void> {
   if (!UUID.test(quickMatchId)) throw notInAccount();
   // Which competition the id names. The saver is asked here, before the stream is stopped (nobody else may stop it), and again by the
   // delete's own guard, under the lock.

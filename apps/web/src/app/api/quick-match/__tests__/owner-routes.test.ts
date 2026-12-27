@@ -71,6 +71,7 @@ import { createSession } from "@/lib/auth";
 import { createImpersonationToken } from "@/lib/admin";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import { requireFixtureActor } from "@/server/api-v1/auth";
+import { relayDrivers, setRelayDriversForTest } from "@/server/relay/drivers";
 import { createQuickMatch, type CreatedQuickMatch } from "@/server/usecases/quick-match-create";
 import { ensureGuestDeviceLink } from "@/server/usecases/device-links";
 import { hardDeleteQuickMatchCompetition } from "@/server/usecases/quick-match-delete";
@@ -90,6 +91,11 @@ import * as ownerRoute from "../[id]/route";
 
 const { PATCH, DELETE } = ownerRoute;
 const HAS_DB = !!process.env.DATABASE_URL;
+/** The relay's settings as this run found them. */
+const relayEnv = {
+  RELAY_DRIVERS: process.env.RELAY_DRIVERS, CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID,
+  CLOUDFLARE_STREAM_TOKEN: process.env.CLOUDFLARE_STREAM_TOKEN,
+};
 const ORIGIN = "https://qm-owner-routes.test";
 const DAY_MS = 24 * 3600 * 1000;
 /** C1: an unsaved quick match is kept this many days after its last activity. The spec's number, typed. */
@@ -463,6 +469,25 @@ describe.skipIf(!HAS_DB)("DELETE /api/quick-match/<id>: the saver deletes", () =
       await refusedWith(await patch(qm.id, { name: "After the delete" }), 404, CODE.notInAccount);
     },
   );
+
+  it("a deployment whose streaming relay cannot be built still deletes: a match that never streamed needs none", async () => {
+    const me = await account("delete-no-relay");
+    const qm = await savedBy(me);
+    await signIn(me);
+    setRelayDriversForTest(null);
+    vi.stubEnv("RELAY_DRIVERS", "live");
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", undefined);
+    vi.stubEnv("CLOUDFLARE_STREAM_TOKEN", undefined);
+    try {
+      expect(() => relayDrivers(), "PREMISE: the relay cannot be built").toThrow(/CLOUDFLARE_ACCOUNT_ID/);
+      const res = await del(qm.id);
+      expect(res.status, await res.clone().text()).toBe(204);
+    } finally {
+      for (const [k, v] of Object.entries(relayEnv)) vi.stubEnv(k, v);   // not unstubAllEnvs: this file's own stubs stand
+      setRelayDriversForTest(null);
+    }
+    expect(await resolveQuickMatchToken(qm.token), "gone").toBeNull();
+  });
 
   it("someone else's match, a match nobody saved and an id that is none: 404, and every one of them is whole", async () => {
     const owner = await account("delete-owner");
