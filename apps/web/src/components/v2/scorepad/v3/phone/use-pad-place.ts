@@ -26,6 +26,9 @@ export function padAddress(href: string, place: PadPlace): string {
   return url.toString();
 }
 
+/** The same page with the pad at `place`, as a link on that page. What else its address says is for the window it is in, and stays out. */
+export const padSearch = (place: Exclude<PadPlace, "page">): string => `?${PARAM}=${VALUE[place]}`;
+
 /** Null when the address does not say, and where there is no address: the page's refreshes ask this too, and they can run without a browser. */
 function placeInAddress(): Exclude<PadPlace, "page"> | null {
   if (typeof window === "undefined") return null;

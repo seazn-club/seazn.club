@@ -7952,6 +7952,7 @@
   "console.phone.showDetails": "Afficher les détails du match",
   "console.phone.hideDetails": "Masquer les détails du match",
   "console.phone.viewScore": "Voir le score",
+  "console.phone.openView": "Ouvrir la vue téléphone",
   "console.phone.lineup": "Composition",
   "lineup.phone.show": "Afficher la composition",
   "lineup.phone.hide": "Masquer la composition",

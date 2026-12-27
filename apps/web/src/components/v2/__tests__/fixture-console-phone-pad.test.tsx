@@ -15,6 +15,7 @@ import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { ClosedPadGuard } from "@/components/v2/scorepad/v3/phone/tap-guard";
 import { PhonePadDoor, type PhonePadDoorProps } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
+import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link";
 import type { PadPlace } from "@/components/v2/scorepad/v3/phone/use-pad-place";
 import { refreshIsDone, refreshIsOwed } from "@/components/v2/scorepad/v3/phone/held-refresh";
 import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/phone/phone-start";
@@ -702,6 +703,27 @@ describe("the way back", () => {
     await settle();
     expect(page.phone()).toMatchObject({ open: true });
     expect(win.urls()).toEqual([BEFORE, PAGE, START, `${PAGE}?pad=open`]);
+  });
+});
+
+describe("Open phone view, beside the Scoring heading of a wide page", () => {
+  const link = (page: ReturnType<typeof open>) => page.island.tree().find((el) => el.type === PhoneViewLink)?.props;
+
+  it("leads where the phone's own button does: the start screen before the match starts, the pad after", () => {
+    view.mode = "wide";
+    expect(link(open())).toEqual({ fixtureId: "f1", place: "start", label: "Open phone view" });
+    accept("core.start");
+    expect(link(open())).toEqual({ fixtureId: "f1", place: "pad", label: "Open phone view" });
+  });
+
+  it("is only there where a phone would get the pad: not on the phone itself, not for a sport without one, not for a viewer", () => {
+    view.mode = "wide";
+    accept("core.start");
+    expect(link(open({}, badminton)), "premise: a sport with a phone pad has it").toBeDefined();
+    expect(link(open({}, tabletennis)), "no phone pad").toBeUndefined();
+    expect(link(open({ canEdit: false, canOrganise: false })), "may not score").toBeUndefined();
+    view.mode = "phone";
+    expect(link(open()), "on a phone").toBeUndefined();
   });
 });
 

@@ -28,6 +28,8 @@ Scoring opens when you **start** the division. See [why starting locks setup](/h
 4. Enter points as they happen, or only the final score at the end. You can [credit a player](/help/scoring/attribution) as you go, or skip it.
 5. Finalize the match when it is over.
 
+On a computer, cricket, badminton and football have an **Open phone view** link beside the **Scoring** heading. It opens the same match in a small window, laid out as it is on a phone, and what you record there counts like any other entry.
+
 ## If you make a mistake
 
 Each match keeps a match record that entries are only ever added to. You do not erase an entry, you void it. See [fixing a mistake](/help/scoring/corrections).

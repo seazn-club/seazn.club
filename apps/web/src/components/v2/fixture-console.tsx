@@ -95,6 +95,7 @@ import { shirtNumbersOf } from "@/components/v2/scorepad/v3/shirt-numbers";
 import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { ClosedPadGuard } from "@/components/v2/scorepad/v3/phone/tap-guard";
 import { PhonePadDoor } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
+import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { matchFacts, matchPlace, useRulesLine } from "@/components/v2/scorepad/v3/phone/match-facts";
 import { oweRefresh, refreshIsDone, refreshIsOwed } from "@/components/v2/scorepad/v3/phone/held-refresh";
@@ -2395,6 +2396,7 @@ export function FixtureConsole({
           {!onPhone && <div className={`mb-3 flex flex-wrap items-center justify-between gap-2${started || sizing ? " max-md:hidden" : ""}`}>
             <h2 className="text-sm font-semibold text-slate-700 max-md:hidden">{msg("score.scoring")}</h2>
             <div className="flex flex-wrap items-center gap-2">
+              {framed && <PhoneViewLink fixtureId={fixture.id} place={started ? "pad" : "start"} label={msg("console.phone.openView")} />}
               {!started && !start.asking && (
                 <button
                   type="button"
