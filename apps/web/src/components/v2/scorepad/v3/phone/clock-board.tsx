@@ -32,15 +32,38 @@ export function Said({ text, says, className }: { text: ReactNode; says: string;
   );
 }
 
+type Strengths = NonNullable<PhoneClockFace["beside"]>;
+/** The words as they are, with each team's number in its own colour. Words that do not have the two in this order keep one colour. */
+function numbersOf({ home, away, coloured, says }: Strengths): ReactNode {
+  const [first, last] = [says.indexOf(home), says.lastIndexOf(away)];
+  if (!coloured || first < 0 || last < first + home.length) return says;
+  return (
+    <>
+      {says.slice(0, first)}
+      <span className="text-phone-home">{home}</span>
+      {says.slice(first + home.length, last)}
+      <span className="text-phone-away">{away}</span>
+      {says.slice(last + away.length)}
+    </>
+  );
+}
+
 function Clock({ face, fit, clock, covered, t }: { face: PhoneClockFace; fit: ClockBoardFit; clock: PhoneClockControls | null; covered: boolean; t: TFn }): ReactNode {
   const running = clock?.running === true;
   const text = face.shown ?? face.face(clock?.read().elapsed ?? 0);
   const paused = clock !== null && !running && face.started && face.button !== null && face.shown === null;
   const Icon = running ? Pause : Play;
   const beside = fit.buttonBeside;
+  // Beside its key the clock is 180 px wide on the narrowest phone, too little for the words, the tag and this. Under the key there is room.
+  const underKey = beside && face.button !== null;
+  const strengths = face.beside !== undefined && (
+    <span data-role="phone-clock-beside" className={`whitespace-nowrap font-phone text-base font-bold tabular-nums text-phone-ink ${underKey ? "absolute bottom-0 left-full w-[118px] text-center leading-[19px]" : "shrink-0"}`} style={underKey ? { marginLeft: fit.gap } : undefined}>
+      {numbersOf(face.beside)}
+    </span>
+  );
   return (
     <div data-role="phone-clock" role="group" aria-label={t("scorepad.clock.label")} className={`flex flex-[1_0_auto] ${beside ? "items-center" : "flex-col justify-center text-center"}`} style={{ gap: fit.gap, paddingTop: CLOCK_TOP }}>
-      <div className={`min-w-0 ${beside ? "flex-1" : ""}`}>
+      <div className={`relative min-w-0 ${beside ? "flex-1" : ""}`}>
         <div className="[container-type:inline-size]">
           <p data-role="phone-clock-digits" className={`whitespace-nowrap font-phone font-bold ${paused ? "text-phone-ink-2" : "text-phone-led"}`} style={{ ...FIGURES, fontSize: faceFontSize(text, fit.digits), lineHeight: `${fit.digits}px` }}>
             {text}
@@ -51,6 +74,7 @@ function Clock({ face, fit, clock, covered, t }: { face: PhoneClockFace; fit: Cl
             {face.words}
           </span>
           {paused && <span className="shrink-0 rounded-md border-[1.5px] border-phone-led px-[7px] font-phone text-[15px] font-semibold leading-[19px] text-phone-led">{t("pad.phone.clock.paused")}</span>}
+          {strengths}
         </div>
       </div>
       {face.button !== null && (
@@ -73,15 +97,47 @@ function Clock({ face, fit, clock, covered, t }: { face: PhoneClockFace; fit: Cl
 
 /** A mark as short as a shirt number never gives way to the ones beside it: "#…" says nothing. */
 const SHORT_MARK = 3;
-const mark = ({ look, text, says }: PhoneMark, index: number): ReactNode =>
-  look === "plain" ? (
-    <Said key={index} text={text} says={says} className={`${text.length <= SHORT_MARK ? "shrink-0" : "min-w-0 truncate"} text-phone-led`} />
+const shortOr = (text: string) => (text.length <= SHORT_MARK ? "shrink-0" : "min-w-0 truncate");
+const mark = (one: PhoneMark, index: number): ReactNode => {
+  const { look, text, says } = one;
+  if (one.time !== undefined || one.shape !== undefined || look === "advisory") return <TimedMark key={index} {...one} />;
+  return look === "plain" ? (
+    <Said key={index} text={text} says={says} className={`${shortOr(text)} text-phone-led`} />
   ) : (
     <span key={index} className="flex shrink-0 items-center gap-1">
       <PhoneCard look={look} className="h-[15px] w-[11px]" />
       <Said text={text} says={says} />
     </span>
   );
+};
+
+/** A mark with its time, or on a line of its own: what is too long gives way, and the time never does. */
+function TimedMark({ look, shape, text, time, says }: PhoneMark): ReactNode {
+  return (
+    <span className={`flex min-w-0 items-center gap-1.5 ${look === "plain" ? "text-phone-led" : ""}`.trimEnd()}>
+      {look !== "plain" && <PhoneCard look={look} shape={shape} className={shape === undefined ? "h-3.5 w-2.5" : "size-3.5"} />}
+      {text !== "" && <span aria-hidden className={shortOr(text)}>{text}</span>}
+      {time !== undefined && <span aria-hidden className="shrink-0 tabular-nums">{time}</span>}
+      <span className="sr-only">{says}</span>
+    </span>
+  );
+}
+
+/** Who is off now. Its lines are there with nobody on them. */
+function Running({ running: { lines, rest }, height }: { running: NonNullable<PhoneColumn["running"]>; height: number }): ReactNode {
+  const line = height / 2;
+  return (
+    <div data-role="phone-running" className="relative shrink-0 overflow-hidden font-phone font-semibold leading-none" style={{ height }}>
+      {lines.map((one, index) => (
+        <p key={index} className="flex min-w-0 items-center gap-1.5" style={{ height: line, fontSize: Math.min(16, line) }}>
+          {one !== null && <TimedMark {...one} />}
+          {index === 1 && rest !== null && <span className="shrink-0 text-phone-ink-2">{rest}</span>}
+        </p>
+      ))}
+    </div>
+  );
+}
+const NOBODY_OFF = { lines: [null, null], rest: null } as const;
 
 interface Press {
   /** A sheet is open, so nothing here may act. */
@@ -117,8 +173,8 @@ function SmallKey({ place, height, letters, covered, off, onPress }: Press & { p
   );
 }
 
-function Column({ column, parts, nameLines, has, covered, off, onPress }: Press & { column: PhoneColumn; parts: ColumnParts; nameLines: ClockBoardFit["nameLines"]; has: { small: boolean; note: boolean } }): ReactNode {
-  const { side, name, score, marks, main, small, note } = column;
+function Column({ column, parts, nameLines, has, covered, off, onPress }: Press & { column: PhoneColumn; parts: ColumnParts; nameLines: ClockBoardFit["nameLines"]; has: { small: boolean; note: boolean; running: boolean } }): ReactNode {
+  const { side, name, score, marks, main, small, note, running = NOBODY_OFF } = column;
   const tall: CSSProperties = { flex: "0 1 min(41vw, 176px)", minHeight: GOAL_MIN };
   const figure = (
     <span data-role="phone-score" className="text-[length:min(66cqh,70cqw)] leading-[0.95]" style={FIGURES}>
@@ -140,9 +196,13 @@ function Column({ column, parts, nameLines, has, covered, off, onPress }: Press 
       <p data-role="phone-column-name" className={`${TAIL} shrink-0 break-words font-phone font-semibold ${nameLines === 1 ? "line-clamp-1" : "line-clamp-2"}`} style={{ height: parts.name, fontSize: letters.size, lineHeight: `${letters.line}px` }}>
         {name}
       </p>
-      <p data-role="phone-marks" className="relative flex min-w-0 shrink-0 items-center gap-2 overflow-hidden font-phone text-base font-semibold leading-none" style={{ height: parts.marks }}>
-        {marks.map(mark)}
-      </p>
+      {has.running ? (
+        <Running running={running} height={parts.marks} />
+      ) : (
+        <p data-role="phone-marks" className="relative flex min-w-0 shrink-0 items-center gap-2 overflow-hidden font-phone text-base font-semibold leading-none" style={{ height: parts.marks }}>
+          {marks.map(mark)}
+        </p>
+      )}
       {main === null ? (
         <div className="flex rounded-xl border-[1.5px] border-phone-rule font-phone font-bold text-phone-led" style={tall}>
           <span className={inside}>{figure}</span>
@@ -191,8 +251,8 @@ export function ClockBoard({
   notice?: ReactNode;
   t: TFn;
 }): ReactNode {
-  const parts = columnParts(fit);
-  const has = { small: columns.some(({ small }) => small.length > 0), note: columns.some(({ note }) => note !== null) };
+  const has = { small: columns.some(({ small }) => small.length > 0), note: columns.some(({ note }) => note !== null), running: columns.some(({ running }) => running !== undefined) };
+  const parts = columnParts(fit, has.running);
   return (
     <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${CLOCK_BOARD_EDGE}`} style={{ gap: fit.gap }}>
       {result}

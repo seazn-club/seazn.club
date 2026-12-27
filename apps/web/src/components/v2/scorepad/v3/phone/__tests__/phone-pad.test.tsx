@@ -276,6 +276,30 @@ describe("the phone pad draws the skin's tiles as keys", () => {
   });
 });
 
+describe("what only some boards say", () => {
+  const end = (over: object = {}) => ({ id: "end", label: "End the act", says: "End the act", press: { event: { type: "generic.score", payload: { by: HOME, points: 1 } } }, ...over });
+  const phoneMarkup = (skin: Partial<SkinDefV3>) => mountHost({ skin: fakeSkin(skin) }).html();
+  const keyTag = (html: string, id: string) => html.match(new RegExp(`<button[^>]*data-key="${id}"[^>]*>`))![0];
+  const withEnd = (over: object = {}): PhoneBoardSpec => ({ ...BOARD, rows: [{ height: "action", keys: [{ board: end(over) }, { control: "more" }] }] });
+
+  it("a key that is lit, once what it ends is played out: another look, in the same place and as large", () => {
+    const [calm, lit] = [withEnd(), withEnd({ lit: true })].map((spec) => keyTag(phoneMarkup({ phoneBoard: () => spec }), "end"));
+    expect(calm).not.toBe(lit);
+    const size = (tag: string) => tag.match(/class="([^"]*)"/)![1]!.split(" ").filter((name) => /^(h-|w-|min-|max-|p[xytb]?-|\[@media)/.test(name) || name.includes("]:h-"));
+    expect(size(lit!)).toEqual(size(calm!));
+    expect(size(lit!).length).toBeGreaterThan(2);
+    // More than a colour: a heavier outline and bolder words.
+    expect([/border-\[2\.5px\] border-phone-led/.test(lit!), /font-bold/.test(lit!), /text-phone-led/.test(lit!)]).toEqual([true, true, true]);
+  });
+
+  it("a second line under the result, inside it; none without a result, and without one the result is as it was", () => {
+    const line = (over: Partial<PhoneBoardSpec>) => phoneMarkup({ phoneBoard: () => ({ ...BOARD, rows: [], ...over }) }).match(/<p data-role="phone-result"[^>]*>.*?<\/p>/)?.[0] ?? null;
+    expect(line({ result: "Riverside won 3–2" })).toMatch(/>Riverside won 3–2<\/p>$/);
+    expect(line({ result: "Riverside won 3–2", resultNote: "Shoot-out 2–1" })).toMatch(/>Riverside won 3–2<span data-role="phone-result-note" class="block [^"]*">Shoot-out 2–1<\/span><\/p>$/);
+    expect(line({ resultNote: "Shoot-out 2–1" })).toBeNull();
+  });
+});
+
 describe("the last-tap line", () => {
   it("a refusal shows there with Dismiss, and Dismiss clears it", async () => {
     const { pad, html } = mountHost({}, true);

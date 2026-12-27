@@ -36,6 +36,23 @@ describe("roomForGoal", () => {
   it("nor with one on the narrowest", () => expect(roomForGoal(550)).toBeGreaterThanOrEqual(0.41 * 320));
 });
 
+describe("with a second line for who is off", () => {
+  it.each([459, 460, 549, 550, 568, 600, 601, 664, 739, 740, 844])("the tall key has its 56 px at %i px too", (height) => expect(roomForGoal(height, true)).toBeGreaterThanOrEqual(56));
+
+  it("on the shortest screens two smaller lines and lower small keys pay for it, which are still 44 px high; anywhere else the tall key gives up one line", () => {
+    const of = (height: number, running?: boolean) => columnParts(fitClockBoard(height), running);
+    let checked = 0;
+    for (let height = 440; height <= 932; height++) {
+      const { marks, small } = of(height, true);
+      expect([marks / 2, small], `${height}`).toEqual(height < 550 ? [14, 44] : [18, 48]);
+      expect(roomForGoal(height, true), `${height}`).toBe(roomForGoal(height) - (height < 550 ? 6 : 18));
+      expect(of(height, false)).toEqual(of(height));
+      checked++;
+    }
+    expect(checked).toBe(493);
+  });
+});
+
 describe("the board of a shoot-out", () => {
   // The mockup's sizes: 740 and more, 601 to 739, 521 to 600, and less (pad.html, `--big`, `--sc`, `--mkb`).
   it.each([

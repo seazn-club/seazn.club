@@ -16,11 +16,23 @@ const STEPS = [
 ] as const;
 const DIGITS = 58;
 
+/** The seconds played after the FACE has gone so far. Counting down it goes the other way, stands still at 0:00 however long is played on, and is never
+ *  over a whole period. A step that cannot move the face gives `elapsed` back. */
+export function stepPlayed(elapsed: number, faceDelta: number, countsDownFrom: number | undefined): number {
+  if (countsDownFrom === undefined) return elapsed + faceDelta;
+  const face = Math.max(0, countsDownFrom - elapsed);
+  const next = Math.min(countsDownFrom, Math.max(0, face + faceDelta));
+  return next === face ? elapsed : countsDownFrom - next;
+}
+
 export function ClockSheet({ face, clock, onClose, t }: { face: PhoneClockFace; clock: PhoneClockControls; onClose: () => void; t: TFn }): ReactNode {
   const [sum, setSum] = useState(0);
   const { elapsed, floor } = clock.read();
-  const text = face.face(Math.max(floor, elapsed + sum));
-  const tooFar = (step: number) => step < 0 && elapsed + sum + step < floor;
+  const played = elapsed + sum;
+  const text = face.face(Math.max(floor, played));
+  const after = (step: number) => stepPlayed(played, step, face.countsDownFrom);
+  const tooFar = (step: number) => after(step) < played && after(step) < floor;
+  const isOff = (step: number) => tooFar(step) || after(step) === played;
   return (
     <div data-role="phone-clock-sheet">
       <div className="flex flex-col gap-2 px-3.5 pb-2.5">
@@ -31,7 +43,7 @@ export function ClockSheet({ face, clock, onClose, t }: { face: PhoneClockFace; 
         </div>
         <div className="grid grid-cols-2 gap-2">
           {STEPS.map(({ seconds, label }) => (
-            <button key={seconds} type="button" data-step={seconds} data-blocked={tooFar(seconds) || undefined} disabled={tooFar(seconds)} title={t(`${label}.hint`)} onClick={() => setSum(sum + seconds)} className="phone-option tabular-nums transition-colors">
+            <button key={seconds} type="button" data-step={seconds} data-blocked={isOff(seconds) || undefined} disabled={isOff(seconds)} title={t(`${label}.hint`)} onClick={() => setSum(after(seconds) - elapsed)} className="phone-option tabular-nums transition-colors">
               {t(label)}
             </button>
           ))}

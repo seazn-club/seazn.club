@@ -31,6 +31,8 @@ export interface PhoneBoardKey {
   mark?: "caution" | "dismissal";
   /** Two arrows over the label: one goes off, one comes on. */
   glyph?: "swap";
+  /** What it ends has been played out, so it is due. In the bottom row only: another look and the same size. */
+  lit?: true;
 }
 
 /** `tile` is a TileSpec id. A tile the skin withholds is no key, and the others in its row take its room. `board` is a key of the
@@ -115,10 +117,18 @@ export interface PhoneHalvesBoard {
   halves: readonly [PhoneHalf, PhoneHalf];
 }
 
-/** One mark on a column's line: a little card, or plain words. `text` is drawn, `says` is read out. */
-export interface PhoneMark {
-  look: "caution" | "dismissal" | "plain";
+/** The colour of a card, and the shape the official shows it in. Without a shape it is the little card. */
+export interface PhoneCardFace {
+  look: "advisory" | "caution" | "dismissal";
+  shape?: "triangle" | "square" | "circle";
+}
+
+/** One mark on a column's line: a card, or plain words. `text` is drawn, `says` is read out. */
+export interface PhoneMark extends Pick<PhoneCardFace, "shape"> {
+  look: PhoneCardFace["look"] | "plain";
   text: string;
+  /** How long it lasts, after `text`. It is never cut short: a long name gives way to it. So it does not belong in `text`. */
+  time?: string;
   says: string;
 }
 
@@ -128,6 +138,9 @@ export interface PhoneColumn {
   name: string;
   score: string;
   marks: readonly PhoneMark[];
+  /** Who is off now: two lines in place of the line of `marks`, which is `[]` then. They are there with nobody off too, on both sides when either has
+   *  them, so no key moves when somebody goes. `rest`: how many more, at the end of the second line. */
+  running?: { lines: readonly [PhoneMark | null, PhoneMark | null]; rest: string | null };
   /** The tall key that holds the score. Null: the score alone, once the match is over. */
   main: PhoneBoardKey | null;
   /** Three at most, or they are under 44 px wide on the narrowest phone. Null: a place kept empty, because its key can be back during play. `[]` on
@@ -147,6 +160,11 @@ export interface PhoneClockFace {
   /** Under the digits: the period, or the break. A new one also closes an open correction, which was for the last period, so never a
    *  running time. */
   words: string;
+  /** After the words: how many each team has on the field. `says` is drawn as it is, with `home` first in it, and `coloured` gives each number its
+   *  team's colour. */
+  beside?: { home: string; away: string; coloured: boolean; says: string };
+  /** The period's length in seconds, where the face goes down from it to 0:00. The steps of the correction are steps of the face, so they turn round. */
+  countsDownFrom?: number;
   /** False: stopped, but not yet Paused. This period's clock has not been started. */
   started: boolean;
   /** The wide key's label in either state. Null: no key, and no correction. */
@@ -271,6 +289,8 @@ export interface PhoneBoardSpec {
   /** Ids of tiles that wait for the question's answer although the desktop pad lets them through. */
   waiting?: readonly string[];
   result: string | null;
+  /** A second line under the result. */
+  resultNote?: string;
   /** The last entry in the line beside Undo, where the history's own sentence is too long for it. What must not be cut off comes first. */
   last?: string;
   /** Rows More shows beside tiles and engine actions: a pick that is not a tile, or a question of the pad's own to answer again. That

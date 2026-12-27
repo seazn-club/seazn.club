@@ -28,11 +28,11 @@ import { legalPeriodMarkers } from "../../skins/football";
 import { TileGrid } from "../../tile-grid";
 import { MORE_SHEET_KEY, type GuidedSheetSpec, type PadHostView, type SkinDefV3, type TileSpec } from "../../types";
 import { ClockBoard } from "../clock-board";
-import { ClockSheet } from "../clock-sheet";
+import { ClockSheet, stepPlayed } from "../clock-sheet";
 import { fitClockBoard, roomForGoal } from "../fit-clock-board";
 import { HalvesBoard } from "../halves-board";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
-import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn } from "../types";
+import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneMark } from "../types";
 import { numbered } from "../../skins/__tests__/_football-phone";
 import type { Payload, Spec } from "./_ledger";
 import { BARLOW, lineOf, linesOf, px } from "./_last-line";
@@ -257,6 +257,16 @@ describe("the columns", () => {
     expect(all(draw(boardOf({}, {}, { note: "Nothing left" })), "data-role", "phone-note").map(({ text }) => text)).toEqual(["", "Nothing left"]);
   });
 
+  it("a mark's time comes after its words and is never cut short; without one the mark is drawn as it was", () => {
+    const [line] = all(draw(boardOf({}, { marks: [{ look: "caution", text: "Maximiliano van der Berg", time: "4:05", says: "A" }, { look: "plain", text: "Off for good", time: "9:59", says: "B" }] })), "data-role", "phone-marks");
+    expect(line!.text).toBe("Maximiliano van der Berg 4:05 A Off for good 9:59 B");
+    const spans = [...line!.inside.matchAll(/<span aria-hidden="true" class="([^"]*)">([^<]*)</g)].map((m) => [m[2], m[1]!.split(" ").filter((name) => ["shrink-0", "truncate"].includes(name))]);
+    expect(spans).toEqual([["Maximiliano van der Berg", ["truncate"]], ["4:05", ["shrink-0"]], ["Off for good", ["truncate"]], ["9:59", ["shrink-0"]]]);
+    expect(all(draw(boardOf({}, { marks: [{ look: "caution", text: "#9", says: "A" }] })), "data-role", "phone-marks")[0]!.inside).toBe(
+      '<span class="flex shrink-0 items-center gap-1"><span data-role="phone-card" class="pad-tone-caution h-[15px] w-[11px] shrink-0 rounded-sm border border-phone-line bg-[var(--pad-tone)]"></span><span aria-hidden="true">#9</span><span class="sr-only">A</span></span>',
+    );
+  });
+
   it("once it is over: the score alone, with nothing to press, and the result over the clock", () => {
     const html = draw(boardOf({ shown: "9:99", button: null }, { main: null, small: [] }, { main: null, small: [] }), { clock: null, result: <p data-role="phone-result">N-home won</p> });
     expect(html).not.toContain("<button");
@@ -265,14 +275,117 @@ describe("the columns", () => {
   });
 });
 
+// ------------------------------------------------------------------------------------------------------------------------------- who is off, alone
+
+describe("who is off", () => {
+  const off = (text: string, over: Partial<PhoneMark> = {}): PhoneMark => ({ look: "caution", text, time: "1:40", says: `${text} is off`, ...over });
+  const NOBODY = { lines: [null, null], rest: null } as const;
+  const ONE = { lines: [off("#9"), null], rest: null } as const;
+  const TWO = { lines: [off("#9"), off("#12")], rest: null } as const;
+  const FOUR = { lines: [off("#9"), off("#12")], rest: "+2" } as const;
+  const block = (html: string, index = 0) => {
+    const found = [...html.matchAll(/<div data-role="phone-running"[^>]*style="height:(\d+)px"[^>]*>(.*?)<\/div>/g)][index]!;
+    return { height: Number(found[1]), lines: [...found[2]!.matchAll(/<p [^>]*style="height:(\d+)px[^"]*"[^>]*>(.*?)<\/p>/g)].map((m) => ({ height: Number(m[1]), text: plain(m[2]!), inside: m[2]! })) };
+  };
+
+  it("two lines between the name and the tall key, in place of the marks; a mark each, and the rest at the end of the second", () => {
+    const html = draw(boardOf({}, { running: FOUR }, { running: ONE }));
+    expect(block(html).lines.map(({ text }) => text)).toEqual(["#9 1:40 #9 is off", "#12 1:40 #12 is off +2"]);
+    expect(block(html, 1).lines.map(({ text }) => text)).toEqual(["#9 1:40 #9 is off", ""]);
+    expect(html).not.toContain('data-role="phone-marks"');
+    const home = html.slice(html.indexOf('data-side="home"'), html.indexOf('data-side="away"'));
+    const places = ["phone-column-name", "phone-running", 'data-key="main-home"'].map((part) => home.indexOf(part));
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+  });
+
+  it("have the same room with nobody, one, two and more off, so nothing under them moves, on every screen; and the other team has it too", () => {
+    let checked = 0;
+    for (const height of [460, 549, 550, 568, 600, 664, 844]) {
+      const drawn = [NOBODY, ONE, TWO, FOUR].map((running) => draw(boardOf({}, { running }, { running: NOBODY }), { fit: fitClockBoard(height) }));
+      const emptied = drawn.map((html) => html.replace(/(<div data-role="phone-running"[^>]*>).*?<\/div>/g, "$1</div>"));
+      expect(new Set(emptied).size, `${height}`).toBe(1);
+      for (const html of drawn) {
+        const { height: whole, lines } = block(html);
+        expect([lines.length, lines[0]!.height + lines[1]!.height, block(html, 1).height], `${height}`).toEqual([2, whole, whole]);
+        checked++;
+      }
+      // One side alone has somebody who can be off: the keys of the two are still side by side.
+      expect(block(draw(boardOf({}, { running: TWO }), { fit: fitClockBoard(height) }), 1).lines.map(({ text }) => text)).toEqual(["", ""]);
+    }
+    expect(checked).toBe(28);
+  });
+
+  it("each mark in its look and its shape; one without a shape is the little card, and words have none", () => {
+    let checked = 0;
+    for (const look of ["advisory", "caution", "dismissal"] as const) {
+      for (const [shape, drawn] of [["triangle", "path"], ["square", "rect"], ["circle", "circle"], [undefined, null]] as const) {
+        const [line] = block(draw(boardOf({}, { running: { lines: [off("#9", { look, shape }), null], rest: null } }))).lines;
+        const card = line!.inside.match(/<span data-role="phone-card"[^>]*>(.*?)<\/span>/)!;
+        expect(classes(card[0]), `${look} ${shape}`).toContain(`pad-tone-${look}`);
+        expect(card[1]!.match(/<svg[^>]*><(\w+)/)?.[1] ?? null, `${look} ${shape}`).toBe(drawn);
+        checked++;
+      }
+    }
+    expect(checked).toBe(12);
+    expect(block(draw(boardOf({}, { running: { lines: [off("5 min", { look: "plain" }), null], rest: null } }))).lines[0]!.inside).not.toContain("phone-card");
+  });
+
+  it("a player without a number: the name gives way, and never the time or the rest, which have their room on the narrowest phone; a card alone has no words", () => {
+    const [, second] = block(draw(boardOf({}, { running: { lines: [null, off("Maximiliano van der Berg", { time: "10:00" })], rest: "+2" } }))).lines;
+    const spans = [...second!.inside.matchAll(/<span(?: aria-hidden="true")? class="([^"]*)">([^<]+)</g)].filter((m) => !m[1]!.includes("sr-only")).map((m) => [m[2], m[1]!.split(" ").filter((name) => ["shrink-0", "truncate"].includes(name))]);
+    expect(spans).toEqual([["Maximiliano van der Berg", ["truncate"]], ["10:00", ["shrink-0"]], ["+2", ["shrink-0"]]]);
+    // A column is 139 px inside at 320 px, a shape is 14 and every gap 6. More than a third of the line is left for the name.
+    const fixed = 14 + 3 * 6 + textWidth(BARLOW, "10:00", 16) + textWidth(BARLOW, "+2", 16);
+    expect(139 - fixed).toBeGreaterThan(139 / 3);
+    const [alone] = block(draw(boardOf({}, { running: { lines: [off("", { says: "A yellow card" }), null], rest: null } }))).lines;
+    expect([alone!.text, alone!.inside.includes('aria-hidden="true" class="min-w-0 truncate"')]).toEqual(["1:40 A yellow card", false]);
+  });
+});
+
+describe("the two strengths", () => {
+  const BESIDE = { home: "11", away: "10", coloured: false, says: "11 v 10" };
+  const strength = (html: string) => html.match(/<span data-role="phone-clock-beside"[^>]*>((?:[^<]|<span class="text-phone-(?:home|away)">[^<]*<\/span>)*)<\/span>/)![1]!;
+  const paused = { clock: controls(false) };
+
+  it("are said once, under the digits, after the words and the tag, home first, in the skin's own words; without them the board is as it was", () => {
+    const html = draw(boardOf({ beside: BESIDE }), paused);
+    expect(html.match(/11 v 10/g)).toHaveLength(1);
+    const places = ["phone-clock-digits", "phone-clock-words", ">Paused<", "phone-clock-beside", 'data-key="clock"'].map((part) => html.indexOf(part));
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(places[0]).toBeGreaterThan(0);
+    expect(html.replace(/<span data-role="phone-clock-beside"[^>]*>11 v 10<\/span>/, "")).toBe(draw(boardOf(), paused));
+  });
+
+  it("each number in its own team's colour, and only where the sport says so; the same number twice, and one inside the other", () => {
+    expect(strength(draw(boardOf({ beside: BESIDE })))).toBe("11 v 10");
+    const coloured = (home: string, away: string) => strength(draw(boardOf({ beside: { home, away, coloured: true, says: `${home} v ${away}` } })));
+    for (const [home, away] of [["5", "4"], ["4", "4"], ["11", "1"], ["1", "11"]] as const)
+      expect(coloured(home, away), `${home} v ${away}`).toBe(`<span class="text-phone-home">${home}</span> v <span class="text-phone-away">${away}</span>`);
+    expect(strength(draw(boardOf({ beside: { home: "5", away: "4", coloured: true, says: "five on four" } }))), "words without the numbers").toBe("five on four");
+  });
+
+  it("beside the clock's key the digits have 180 px at 320: there it stands under the key, on the words' own height, and neither the words nor the key make room", () => {
+    const short = { ...paused, fit: fitClockBoard(568) };
+    const html = draw(boardOf({ beside: BESIDE }), short);
+    const tag = html.match(/<span data-role="phone-clock-beside"[^>]*>/)![0];
+    expect(classes(tag)).toEqual(expect.arrayContaining(["absolute", "left-full", "bottom-0", "w-[118px]", "text-center"]));
+    expect(classes(html.match(/<button[^>]*data-key="clock"[^>]*>/)![0]), "as wide as the key").toContain("w-[118px]");
+    // The digits' lines are 58 and 28 px high, and the key in the middle of them is 48.
+    expect(classes(tag)).toContain(`leading-[${(58 + 28 - 48) / 2}px]`);
+    expect(html.replace(/<span data-role="phone-clock-beside"[^>]*>11 v 10<\/span>/, "")).toBe(draw(boardOf(), short));
+    expect(classes(draw(boardOf({ beside: BESIDE }), paused).match(/<span data-role="phone-clock-beside"[^>]*>/)![0]), "over the key there is room").not.toContain("absolute");
+    expect(classes(draw(boardOf({ beside: BESIDE, button: null }), short).match(/<span data-role="phone-clock-beside"[^>]*>/)![0]), "and where there is no key").not.toContain("absolute");
+  });
+});
+
 // ------------------------------------------------------------------------------------------------------------------------------- the correction, alone
 
 describe("correct the clock", () => {
-  function mount({ elapsed = 100, floor = 0 }: { elapsed?: number; floor?: number } = {}) {
+  function mount({ elapsed = 100, floor = 0, face = FACE }: { elapsed?: number; floor?: number; face?: PhoneClockFace } = {}) {
     const clock = { elapsed, floor };
     const sent: number[] = [];
     let closed = 0;
-    const props = () => ({ face: FACE, clock: { running: true, onToggle: () => {}, read: () => ({ ...clock }), onCorrect: (delta: number) => void sent.push(delta) }, onClose: () => void closed++, t: en });
+    const props = () => ({ face, clock: { running: true, onToggle: () => {}, read: () => ({ ...clock }), onCorrect: (delta: number) => void sent.push(delta) }, onClose: () => void closed++, t: en });
     const island = renderIsland(ClockSheet, props());
     undo.push(() => island.unmount());
     const button = (step: string) => island.tree().find((e) => String(propsOf(e)["data-step"]) === step || propsOf(e)["data-role"] === step)!;
@@ -324,6 +437,64 @@ describe("correct the clock", () => {
     expect(sheet.text()).toContain("<100>");
     sheet.at({ floor: 130 });
     expect([sheet.off("10"), sheet.off("60"), sheet.off("-10")], "later than this clock: only forwards").toEqual([false, false, true]);
+  });
+
+  it("a step is one of the face: it adds to the seconds played where the clock counts up, and takes from them where it counts down", () => {
+    const steps = [60, 10, -10, -60];
+    const after = (played: number, from: number | undefined) => steps.map((step) => stepPlayed(played, step, from));
+    expect(after(100, undefined)).toEqual([160, 110, 90, 40]);
+    expect(after(100, 1200)).toEqual([40, 90, 110, 160]);
+    // Played on past the end the face stands at 0:00: a minute more is a minute before the end, and there is nothing under it.
+    expect(after(1230, 1200)).toEqual([1140, 1190, 1230, 1230]);
+    expect(after(0, 1200), "nor over a whole period").toEqual([0, 0, 10, 60]);
+    expect(after(1170, 1200), "half a minute left").toEqual([1110, 1160, 1180, 1200]);
+  });
+
+  describe("on a clock that counts down", () => {
+    const DOWN: PhoneClockFace = { ...FACE, face: (played) => `<${Math.max(0, 1200 - played)}>`, countsDownFrom: 1200 };
+
+    it("a step that would go back past the last entry is one that adds time: it is off, the sheet says why, and a smaller one works", () => {
+      const sheet = mount({ elapsed: 330, floor: 300, face: DOWN });
+      expect(sheet.text()).toContain("<870>");
+      expect(["60", "10", "-10", "-60"].map(sheet.off)).toEqual([true, false, false, false]);
+      expect(sheet.text()).toContain("not before 300");
+      sheet.tap("10");
+      sheet.tap("10");
+      expect(sheet.text()).toContain("<890>");
+      expect(sheet.off("10"), "310 played, and 300 is as far as it goes").toBe(false);
+      sheet.tap("10");
+      expect([sheet.off("10"), sheet.text().includes("<900>")]).toEqual([true, true]);
+      expect(sheet.sent, "not before Done").toEqual([]);
+      sheet.tap("phone-clock-done");
+      expect([sheet.sent, sheet.closed()], "one, in seconds played").toEqual([[-30], 1]);
+    });
+
+    it("Cancel sends nothing; there and back sends nothing either", () => {
+      const left = mount({ elapsed: 330, face: DOWN });
+      left.tap("60");
+      left.tap("phone-clock-cancel");
+      const same = mount({ elapsed: 330, face: DOWN });
+      same.tap("60");
+      same.tap("-60");
+      same.tap("phone-clock-done");
+      expect([left.sent, left.closed(), same.sent, same.closed()]).toEqual([[], 1, [], 1]);
+    });
+
+    it("past 0:00 one minute more is a minute before the end; the steps under 0:00 are off with no word about an entry", () => {
+      const sheet = mount({ elapsed: 1230, floor: 0, face: DOWN });
+      expect([sheet.text().includes("<0>"), ...["60", "10", "-10", "-60"].map(sheet.off), sheet.text().includes("not before")]).toEqual([true, false, false, true, true, false]);
+      sheet.tap("60");
+      expect(sheet.text()).toContain("<60>");
+      sheet.tap("phone-clock-done");
+      expect(sheet.sent).toEqual([1140 - 1230]);
+    });
+
+    it("runs on while it is open, as the board does", () => {
+      const sheet = mount({ elapsed: 330, face: DOWN });
+      sheet.tap("60");
+      sheet.at({ elapsed: 334 });
+      expect(sheet.text()).toContain("<926>");
+    });
   });
 });
 
@@ -621,7 +792,7 @@ describe("the heights", () => {
   const inColumn = (html: string): number => {
     const tagOf = (role: string) => html.match(new RegExp(`<[^>]*data-role="${role}"[^>]*>`))![0];
     const column = tagOf("phone-column");
-    const parts = ["phone-column-name", "phone-marks", "phone-small", "phone-note"].map((role) => px(tagOf(role), "height"));
+    const parts = ["phone-column-name", html.includes('data-role="phone-running"') ? "phone-running" : "phone-marks", "phone-small", "phone-note"].map((role) => px(tagOf(role), "height"));
     return px(column, "border-top-width") + px(column, "padding-top") + px(column, "padding-bottom") + parts.reduce((a, b) => a + b, 0) + parts.length * px(column, "gap");
   };
   const drawn = (html: string): number => {
@@ -637,15 +808,16 @@ describe("the heights", () => {
       px(tagOf("phone-last"), "margin-top") + 48 + px(keys, "padding-top") + px(keys, "--phone-key-action") + 8
     );
   };
-  it.each([440, 549, 550, 568, 600, 601, 664, 740, 844])("at %i px what is counted is what is drawn, and the tall key has the rest", async (height) => {
+  it.each([440, 549, 550, 568, 600, 601, 664, 740, 844].flatMap((height) => [[height, false], [height, true]] as const))("at %i px what is counted is what is drawn, and the tall key has the rest (with who is off: %s)", async (height, running) => {
     screen.height = height;
     const skin = football({ phoneBoard: (view: PadHostView) => {
       const spec = boardFor(view);
       const { clock, columns: [home, away] } = spec.board as PhoneClockBoard;
-      return { ...spec, board: { kind: "clock", clock, columns: [{ ...home, note: "Nothing left" }, away] } };
+      return { ...spec, board: { kind: "clock", clock, columns: [{ ...home, note: "Nothing left", ...(running ? { running: { lines: [null, null], rest: null } } : {}) }, away] } };
     } });
     const html = (await mount({ skin })).html();
-    expect(height - drawn(html)).toBe(roomForGoal(height));
+    expect(html.includes('data-role="phone-running"'), "rig").toBe(running);
+    expect(height - drawn(html)).toBe(roomForGoal(height, running));
     expect(Number(html.match(/min-height:(\d+)px"><div role="group"/)![1]), "a screen too short scrolls, and cuts nothing off").toBe(inColumn(html) + 56);
   });
 });
@@ -1219,6 +1391,28 @@ describe("correct the clock, on the pad", () => {
     await pad.tap("data-role", "phone-clock-cancel");
     await pass(400);
     expect([pad.sheet(), pad.sent().length]).toEqual([null, 2]);
+  });
+
+  it("where the clock counts down: one minute more on the face is one entry with a minute less played, and the server takes it", async () => {
+    const down = (view: PadHostView): PhoneBoardSpec => {
+      const spec = boardFor(view);
+      const board = spec.board as PhoneClockBoard;
+      return { ...spec, board: { ...board, clock: { ...board.clock, face: (played) => `${Math.max(0, 2700 - played)} left`, countsDownFrom: 2700 } } };
+    };
+    const pad = await mount({ skin: football({ phoneBoard: down }), opened: [["core.start"], ["football.clock", clockEntry("H1", 2600, true).payload]] });
+    await pass(130_000);
+    expect(pad.face(), "rig: past the end").toBe("0 left");
+    await open(pad);
+    expect(["-60", "-10", "10", "60"].map((step) => pad.off("data-step", step))).toEqual([true, true, false, false]);
+    expect(pad.saysWhy(), "nothing was recorded that holds it").toBe("");
+    await pad.tap("data-step", "60");
+    expect(pad.corrected()).toBe("60 left");
+    expect(pad.off("data-step", "60"), "another would go back past the entry at 2600").toBe(true);
+    expect(pad.saysWhy()).toBe("Something was recorded at 43:20");
+    expect(pad.sent(), "not before Done").toEqual([]);
+    await pad.tap("data-role", "phone-clock-done");
+    await pass(0);
+    expect([pad.sheet(), pad.face(), pad.sent(), pad.fromHost().refusal]).toEqual([null, "60 left", [clockEntry("H1", 2640, true)], null]);
   });
 
   it.each(THEIRS)("never past another scorer's %s: a step back that would be refused is not offered, the sheet says why, and what it does offer is taken", async (type, payload) => {

@@ -109,13 +109,14 @@ const ROW_HEIGHT_CLASS: Record<PhoneRow["height"], string> = {
 };
 
 /** Outlines on the board's ground: the led for the keys that matter, caution for extras and a loss, a plain line for the rest. */
-const LOOK_CLASS: Record<PhoneKeyLook | "control", string> = {
+const LOOK_CLASS: Record<PhoneKeyLook | "control" | "lit", string> = {
   run: "border-[1.5px] border-phone-line font-bold leading-none",
   boundary: "border-[1.5px] border-phone-led font-bold leading-none text-phone-led",
   extra: "border-[1.5px] border-phone-line bg-phone-surface text-lg font-semibold leading-[1.05] text-phone-caution",
   out: "border-[2.5px] border-phone-caution text-lg font-semibold leading-[1.05] text-phone-caution",
   plain: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   control: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
+  lit: "border-[2.5px] border-phone-led text-lg font-bold leading-[1.05] text-phone-led",
 };
 /** Where a long notice lies on a board whose keys it may not move. With a clock: under it, over the names. In a shoot-out: over its two rows. With two halves:
  *  over the last-tap line and the row of keys under it, as high as the two at least; once the match is over, over the halves, which take no tap then,
@@ -557,6 +558,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     hasResult && (
       <p ref={result} data-role="phone-result" className={`shrink-0 whitespace-pre-line break-words ${className}`}>
         {spec.result}
+        {spec.resultNote !== undefined && <span data-role="phone-result-note" className="block text-[15px] font-semibold leading-snug">{spec.resultNote}</span>}
       </p>
     );
   const undoKey = (className: string) => (
@@ -574,9 +576,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       );
     }
     if (key.kind === "board") {
-      const { id, label, says } = key.key;
+      const { id, label, says, lit } = key.key;
       return (
-        <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key)} onClick={() => pressKey(key.key)} className={`relative ${KEY_CLASS} ${LOOK_CLASS.plain} ${height}`}>
+        <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key)} onClick={() => pressKey(key.key)} className={`relative ${KEY_CLASS} ${LOOK_CLASS[lit === true ? "lit" : "plain"]} ${height}`}>
           <span aria-hidden className="-my-1 line-clamp-2 max-w-full break-words py-1">{label}</span>
           <span className="sr-only">{says}</span>
         </button>
