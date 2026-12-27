@@ -294,7 +294,7 @@ function sideOfEntrant(state: PeriodStateShape, entrantId: unknown): Side | null
  *  piece's `goalkeeper` are both the DEFENDING side's player (kernel.ts's own
  *  comment on each: "the keeper facing the attempt, i.e. the other side's
  *  player" / "the keeper defending it"), never the attacking side `by` names. */
-function otherSide(side: Side): Side {
+export function otherSide(side: Side): Side {
   return side === "home" ? "away" : "home";
 }
 
@@ -308,7 +308,7 @@ export function onFieldOf(view: PadHostView, side: Side): readonly string[] {
 }
 
 /** Who may come ON: a player off the field (the same filter, for a coach or staff member on the bench). */
-function benchOf(view: PadHostView, side: Side): readonly string[] {
+export function benchOf(view: PadHostView, side: Side): readonly string[] {
   return playingSquad(view.squads[side]).filter((m) => !m.onField).map((m) => m.personId);
 }
 
@@ -347,7 +347,7 @@ const OWN_PHASE_TOKENS: ReadonlySet<string> = new Set(["pre", SHOOTOUT_PHASE, ..
  *  phase it leads to, "Full time", in both hockeys: the shared `matchPhase.FT` ("Full-time") is football's word too. */
 const FULL_TIME = "FT";
 
-function vocabKey(field: string, value: string): MessageKey | null {
+export function vocabKey(field: string, value: string): MessageKey | null {
   for (const map of ENUM_VOCAB[field] ?? []) {
     const key = map[value];
     if (key) return key;
@@ -779,7 +779,7 @@ export function classLabel(spec: PeriodSkinSpec, classKey: string, t: TFn): stri
   return classKey in spec.classes ? t(`pad.${spec.key}.class.${classKey}`) : classKey;
 }
 
-function personName(view: PadHostView, personId: string, t: TFn): string {
+export function personName(view: PadHostView, personId: string, t: TFn): string {
   return view.personNames[personId] ?? t("eventCopy.unknownPerson");
 }
 
@@ -1542,11 +1542,30 @@ function periodCandidateMeta(
   return meta;
 }
 
+/** The entry of a substitution, without its time. The VACATED position leads, exactly as volleyball's libero exchange learned to send it: the
+ *  incoming player takes the slot the outgoing one was holding, which is what a rolling change actually is. */
+export function swapPayload(view: PadHostView, side: Side, off: string, on: string): Record<string, unknown> {
+  const { members } = view.squads[side];
+  const offMember = members.find((m) => m.personId === off);
+  const onMember = members.find((m) => m.personId === on);
+  const positionKey = offMember?.positionKey ?? onMember?.lastPositionKey;
+  return {
+    side: entrantOf(asState(view.state), side),
+    off,
+    on: {
+      personId: on,
+      slot: "starting" as const,
+      orderNo: onMember?.orderNo ?? 1,
+      ...(positionKey === undefined ? {} : { positionKey }),
+      ...(onMember?.roles === undefined ? {} : { roles: onMember.roles }),
+    },
+  };
+}
+
 export function buildSwap(spec: PeriodSkinSpec, view: PadHostView, t: TFn): SwapSlot[] {
   const state = asState(view.state);
   if (!isPlayPhaseToken(readPhase(state)) || view.band < spec.rules.swapBand) return [];
   return SIDES.map((side) => {
-    const members = view.squads[side].members;
     const onField = onFieldOf(view, side);
     const blocked: Record<string, string> = {};
     return {
@@ -1560,28 +1579,7 @@ export function buildSwap(spec: PeriodSkinSpec, view: PadHostView, t: TFn): Swap
       offCandidates: onField,
       candidates: benchOf(view, side),
       blocked: blocked as Blocked,
-      buildEvent: (off: string, on: string) => {
-        const offMember = members.find((m) => m.personId === off);
-        const onMember = members.find((m) => m.personId === on);
-        // The VACATED position leads, exactly as volleyball's libero exchange
-        // learned to send it: the incoming player takes the slot the outgoing
-        // one was holding, which is what a rolling change actually is.
-        const positionKey = offMember?.positionKey ?? onMember?.lastPositionKey;
-        return {
-          type: SWAP_TYPE,
-          payload: {
-            side: entrantOf(state, side),
-            off,
-            on: {
-              personId: on,
-              slot: "starting" as const,
-              orderNo: onMember?.orderNo ?? 1,
-              ...(positionKey === undefined ? {} : { positionKey }),
-              ...(onMember?.roles === undefined ? {} : { roles: onMember.roles }),
-            },
-          },
-        };
-      },
+      buildEvent: (off: string, on: string) => ({ type: SWAP_TYPE, payload: swapPayload(view, side, off, on) }),
     };
   });
 }

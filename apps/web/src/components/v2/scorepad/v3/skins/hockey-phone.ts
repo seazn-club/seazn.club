@@ -17,6 +17,9 @@ export const HOCKEY_PHONE_TEXT: Readonly<Record<string, string>> = {
   "pad.hockey.phone.end.quarter": "End the quarter?",
   "pad.hockey.phone.greenBefore": "Has a green card",
   "pad.hockey.phone.offForRest": "Off for the rest of the match.",
+  "pad.hockey.phone.stroke.title": "How did the stroke end?",
+  "pad.hockey.phone.noGoalAdded": "This adds no goal. If it went in, tap Goal too.",
+  "pad.hockey.phone.endEarly": "End a card early",
 };
 const hockeyText = textsOf(HOCKEY_PHONE_TEXT);
 
@@ -41,6 +44,7 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
   module: hockey,
   direction: clockDirectionOf(hockey.key),
   small: ["card", { id: "corner", kind: "pc", label: (t) => hockeyText(t, "pad.hockey.phone.corner") }],
+  more: [{ id: "stroke", kind: "stroke", title: (t) => hockeyText(t, "pad.hockey.phone.stroke.title") }, "shot", "swap"],
   mark: (classKey) => ({ ...(CARDS[classKey] ?? { look: "plain" }), word: null }),
   // The engine asks for the kind of every goal: level teams are ranked by their field goals.
   goal: { kindFirst: true, switches: ["emptyNet"] },
@@ -64,6 +68,8 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
     endAsk: (phase, t) => (isQuarter(phase) ? hockeyText(t, "pad.hockey.phone.end.quarter") : phoneText(t, "pad.phone.end.period", { period: periodName(phase, t) })),
     hasCard: (t) => hockeyText(t, "pad.hockey.phone.greenBefore"),
     offForRest: (t) => hockeyText(t, "pad.hockey.phone.offForRest"),
+    noGoalAdded: (t) => hockeyText(t, "pad.hockey.phone.noGoalAdded"),
+    endEarly: (t) => hockeyText(t, "pad.hockey.phone.endEarly"),
     atFloor: (time, t) => t("pad.phone.clock.atFloor", { minute: time }),
     // Won by goals, or by attempts: then the score stays level. Anything else (a forfeit, an abandoned match, a draw) is no "won 3–2".
     result(view, t) {

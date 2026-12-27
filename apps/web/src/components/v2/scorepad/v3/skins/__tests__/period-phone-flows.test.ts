@@ -1,4 +1,4 @@
-// What field hockey's keys ask on the phone pad, and the entry that comes out: a goal, a card, a corner, the end of a quarter.
+// What field hockey's keys ask on the phone pad, and the entry that comes out: a goal, a card, a corner, the end of a quarter, and what is in More.
 //
 // Each test taps like a scorer: a key of the board, then the words on the sheet, then the words of the question after it. The sheet moves by the
 // pad's own step machine (`guided-sheet.tsx`), the time comes from the pad's own clock, and every entry is folded by the engine with the rules the
@@ -19,15 +19,17 @@ import type { Dict } from "@/lib/i18n-constants";
 import { interpolate, lookup } from "@/lib/i18n-runtime";
 import type { GameTimeShape } from "@/lib/period-clock";
 import { latestClockAnchor, reconcileClock, stampOf, stampPayload, stampStillGood, type PadClock } from "../../clock";
+import { coveredBy, placeKeys } from "../../phone/place-keys";
 import { answerStep, backStep, currentStep, initialSheetState, stepTitle, type GuidedSheetState } from "../../guided-sheet";
+import { claimPadClockDedicated, dedicatedEventTypes, moreActions } from "../../pad-host";
 import { withSideWords } from "../../side-words";
 import type { GuidedSheetSpec, GuidedSheetStep, PadHostView } from "../../types";
 import { hockey, icehockey, lineupsFor, periodCfg, shippedVariantCfgs, shootoutCfgOf, summaryOf, type PeriodStateLike } from "../../__tests__/_period-fold";
 import { hockeySpec } from "../hockey";
 import { hockeyPhoneFacts } from "../hockey-phone";
 import { icehockeySpec } from "../icehockey";
-import { makePeriodPhone, phoneText, type PeriodBoardSpec, type PeriodFollowUp, type PeriodPhoneFacts } from "../period-phone";
-import { buildClock, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
+import { makePeriodPhone, moreOf, phoneText, type PeriodBoardSpec, type PeriodFollowUp, type PeriodPhoneFacts } from "../period-phone";
+import { buildClock, buildSwap, makePeriodSkin, swapPayload, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
 
 // ---------------------------------------------------------------------------
 // A match, and a phone beside it
@@ -161,6 +163,10 @@ class Phone {
     return this;
   }
 
+  /** Another phone at the same match, where it is now. */
+  copy(): Phone {
+    return Object.assign(Object.create(Phone.prototype) as Phone, this, { ledger: [...this.ledger], own: new Set(this.own) });
+  }
   /** Somebody takes the newest entry of this kind back. */
   takeBack(type: string): this {
     const { id: taken } = this.ledger.findLast((entry) => entry.type === type)!;
@@ -172,8 +178,8 @@ class Phone {
   // ---- A key, and its sheet
 
   key(name: string) {
-    const { board, rows } = this.board;
-    const keys = [...board.columns.flatMap(({ main, small }) => [main, ...small]), ...rows.flatMap(({ keys }) => keys.flatMap((key) => ("board" in key ? [key.board] : [])))];
+    const { board, rows, more = [] } = this.board;
+    const keys = [...board.columns.flatMap(({ main, small }) => [main, ...small]), ...rows.flatMap(({ keys }) => keys.flatMap((key) => ("board" in key ? [key.board] : []))), ...more];
     return keys.find((key) => key?.id === name) ?? null;
   }
   press(name: string): this {
@@ -238,6 +244,36 @@ class Phone {
   back(): this {
     this.open = { ...this.open!, state: backStep(this.sheet!, this.open!.state) };
     return this;
+  }
+
+  // ---- More
+
+  /** Its rows as the pad draws them: the board's own, *Correct the clock*, and what no key stands for, tiles and entries of the engine's. */
+  get more(): readonly string[] {
+    const { board, view } = this;
+    const { started, button } = board.board.clock;
+    const covered = coveredBy(board);
+    const skin = makePeriodSkin(this.sport.spec)(t);
+    const tiles = skin.tiles(view);
+    const pad = this.sport.module.padSpec!(this.cfg);
+    const reached = claimPadClockDedicated(dedicatedEventTypes(tiles, skin.sheets!(view), skin.swap!(view), skin.scorebug(view)), skin, pad.fidelity);
+    const actions = moreActions(pad, { state: view.state, summary: view.summary, phase: view.phase, band: this.band }, reached, new Set(skin.refusedEventTypes!(view)));
+    return [
+      ...(board.more ?? []).map(({ label, note }) => `${label} | ${note}`),
+      ...(started && button !== null ? ["Correct the clock"] : []),
+      ...placeKeys(board.rows, tiles, covered).more.map((tile) => `(${tile.id})`),
+      ...actions.filter(({ type }) => !covered.has(type)).map(({ type }) => `(${type})`),
+    ];
+  }
+  /** The rows that end a card, by what stands beside them. */
+  get endings(): readonly string[] {
+    return (this.board.more ?? []).flatMap(({ label, note = "" }) => (label === "End a card early" ? [note] : []));
+  }
+  /** A tap on one of them. */
+  end(note: string): this {
+    const rows = (this.board.more ?? []).filter((row) => row.note === note);
+    expect(rows, `"${note}" in ${JSON.stringify(this.endings)}`).toHaveLength(1);
+    return this.press(rows[0]!.id);
   }
 
   // ---- The entry, and the question about it
@@ -306,6 +342,16 @@ class Phone {
   }
   get strength(): string | undefined {
     return this.board.board.clock.beside?.says;
+  }
+  /** The marks in a team's column. */
+  marks(side: Side): readonly string[] {
+    const { lines, rest } = this.board.board.columns[side === "home" ? 0 : 1].running!;
+    return [...lines.flatMap((mark) => (mark === null ? [] : [mark.text])), ...(rest === null ? [] : [rest])];
+  }
+  /** The cards the engine still holds, those too whose time is up: class, player and team. */
+  get held(): readonly string[] {
+    const { suspensions = [] } = this.fold(this.ledger) as { suspensions?: { side: Side; classKey: string; person?: string }[] };
+    return suspensions.map(({ side, classKey, person }) => `${side} ${classKey} ${person === undefined ? "nobody" : this.view.personNames[person]}`);
   }
   /** When each card ends, as the engine has it. */
   get ends(): readonly (GameTimeShape | undefined)[] {
@@ -672,6 +718,287 @@ describe("a card in a break", () => {
 });
 
 // ---------------------------------------------------------------------------
+// More
+// ---------------------------------------------------------------------------
+
+describe("More", () => {
+  const green = (side: Side, shirt: number | null, time?: GameTimeShape) => cardOf("green", side, shirt, time);
+  const yellow = (side: Side, shirt: number | null, time?: GameTimeShape) => cardOf("yellow", side, shirt, time);
+  function cardOf(classKey: string, side: Side, shirt: number | null, time?: GameTimeShape): Entry {
+    const person = shirt === null ? {} : { person: TEAMS[side].slots[shirt - 1]!.personId };
+    return ["hockey.suspension.start", { by: side === "home" ? "H" : "A", class: classKey, ...person, ...(time === undefined ? {} : { at: time }) }];
+  }
+  const ASKING = ["Penalty stroke", "Shot", "Substitution"].flatMap((what) => ["Westbrook", "Eastfield"].map((team) => `${what} | ${team}`));
+
+  describe("its rows", () => {
+    it("in the design's order, each with its team, and nothing of the pad's own left over", () => {
+      const phone = fiveMinutesIn().press("card-away").pick("Yellow card · 5 min", "Reid").done().press("card-home").pick("Green card · 2 min", "Don't know").done();
+      expect(phone.more).toEqual([...ASKING, "End a card early | Green card, Westbrook", "End a card early | Yellow card, #7 Reid, Eastfield", "Correct the clock"]);
+      const said = phone.board.more!.map(({ says }) => says);
+      expect(said).toEqual([
+        ...["Penalty stroke", "Shot", "Substitution"].flatMap((what) => [`${what}, Westbrook`, `${what}, Eastfield`]),
+        "End a card early, Green card, Westbrook",
+        "End a card early, Yellow card, #7 Reid, Eastfield",
+      ]);
+    });
+
+    it("Correct the clock comes with the first Start of each period", () => {
+      const phone = new Phone([START]);
+      expect(phone.more).toEqual(ASKING);
+      phone.theirs(...clock(true, at("Q1", 0)));
+      expect(phone.more).toEqual([...ASKING, "Correct the clock"]);
+      phone.theirs("hockey.period.advance", { to: "Q2", at: at("Q1", 0) });
+      expect(phone.more, "a break").toEqual(ASKING);
+      phone.theirs(...clock(true, at("Q2", 0)));
+      expect(phone.more).toEqual([...ASKING, "Correct the clock"]);
+    });
+
+    it("by the recording level: a card from 1, the stroke and the substitution from 2, the shot from 3", () => {
+      const rows = ([0, 1, 2, 3] as const).map((band) => new Phone([...RUNNING, green("away", 7, at("Q1", 0))], { band }).more);
+      const [stroke, shot, swap] = [ASKING.slice(0, 2), ASKING.slice(2, 4), ASKING.slice(4)];
+      const card = "End a card early | Green card, #7 Reid, Eastfield";
+      expect(rows).toEqual([["Correct the clock"], [card, "Correct the clock"], [...stroke, ...swap, card, "Correct the clock"], [...stroke, ...shot, ...swap, card, "Correct the clock"]]);
+    });
+
+    it("no Substitution where nobody can go off or nobody can go on, and no grey row in its place", () => {
+      const noBench: LineupPair = { ...TEAMS, away: { ...TEAMS.away, slots: TEAMS.away.slots.filter(({ slot }) => slot !== "bench") } };
+      const without2 = ASKING.filter((row) => row !== "Substitution | Eastfield");
+      for (const lineups of [without("away"), noBench]) expect(new Phone([START], { lineups }).more).toEqual(without2);
+      // Both on the bench get a red card.
+      const reds = [12, 13].map((shirt) => cardOf("red", "away", shirt));
+      expect(new Phone([START, ...reds]).more).toEqual(without2);
+      // The one who played has a red card, and there is somebody on the bench.
+      const two: LineupPair = { ...TEAMS, away: { ...TEAMS.away, slots: TEAMS.away.slots.filter(({ squadNumber }) => squadNumber === 7 || squadNumber === 12) } };
+      expect(new Phone([START], { lineups: two }).more).toEqual(ASKING);
+      expect(new Phone([START, cardOf("red", "away", 7)], { lineups: two }).more).toEqual(without2);
+      const nobody: LineupPair = { home: without("home").home, away: without("away").away };
+      expect(new Phone([START], { lineups: nobody }).more).toEqual(ASKING.slice(0, 4));
+    });
+
+    it("without set pieces, with one kind alone, and with one this pad does not know", () => {
+      const rows = (setPieceKinds: readonly string[]) => new Phone([START], { cfg: periodCfg(FIELD.module, { setPieceKinds }) }).more;
+      const others = ASKING.slice(2);
+      expect(rows([])).toEqual(others);
+      expect(rows(["pc"]), "Corner records it").toEqual(others);
+      expect(rows(["stroke"])).toEqual(ASKING);
+      expect(rows(["pc", "stroke", "long corner"]), "the pad's own panel has all three").toEqual([...ASKING, "(set-piece)"]);
+    });
+
+    it("over: none, and no sheet", () => {
+      const phone = new Phone([START, green("home", 9), ["hockey.goal", { by: "H", kind: "fg" }], ...["Q2", "Q3", "Q4", "FT"].map((to): Entry => ["hockey.period.advance", { to }])]);
+      expect([phone.more, phone.board.sheets!(undefined)]).toEqual([[], {}]);
+    });
+
+    it("no two have one name, none has the pad's own or a player's id, and every one can be tapped", () => {
+      const phone = new Phone([...RUNNING, ...[7, 9, null].flatMap((shirt) => (["home", "away"] as const).flatMap((side) => [green(side, shirt, at("Q1", 0)), yellow(side, shirt, at("Q1", 0))]))]);
+      const rows = phone.board.more!;
+      const ids = rows.map(({ id: name }) => name);
+      // Six that ask, and four of each team that end a card: a card without a player waits for #7's.
+      expect([rows.length, new Set(ids).size]).toEqual([14, 14]);
+      expect(ids.filter((name) => ["clock", "undo", "more"].includes(name))).toEqual([]);
+      expect(rows.filter(({ press }) => press === null)).toEqual([]);
+      // What a tap sends has to name the player. What is drawn does not.
+      expect(JSON.stringify(rows.map((row) => ({ ...row, press: undefined })))).not.toContain("~");
+    });
+  });
+
+  describe("a stroke and a shot", () => {
+    it("Penalty stroke, Saved, Park: recorded at the outcome, and then who took it", () => {
+      const phone = fiveMinutesIn().press("stroke-home");
+      expect([phone.title, phone.says, phone.offers]).toEqual(["How did the stroke end?", ["This adds no goal. If it went in, tap Goal too."], ["Scored", "Saved", "Missed", "Hit the post"]]);
+      phone.pick("Saved");
+      expect(phone.entry).toEqual({ by: "H", kind: "stroke", outcome: "saved", at: AT_5 });
+      expect(phone.question).toMatchObject({ title: "Who took it?", note: "Penalty stroke, saved. It is recorded.", switches: [], skip: "Don't know" });
+      expect(phone.answers).toEqual(expect.arrayContaining(["10 Park", "[Bench]", "12 Kaya"]));
+      phone.answer("Park");
+      expect(phone.question).toBeNull();
+      expect(phone.done().entry).toEqual({ by: "H", kind: "stroke", outcome: "saved", at: AT_5, person: id("Park") });
+    });
+
+    it("Shot, Blocked, Don't know: as it was made", () => {
+      const phone = fiveMinutesIn().press("shot-home");
+      expect([phone.title, phone.says, phone.offers]).toEqual(["How did it end?", ["This adds no goal. If it went in, tap Goal too."], ["Scored", "Saved", "Missed", "Blocked"]]);
+      phone.pick("Blocked");
+      expect(phone.question).toMatchObject({ title: "Who took it?", note: "Shot, blocked. It is recorded." });
+      expect(phone.done().entry).toEqual({ by: "H", outcome: "blocked", at: AT_5 });
+    });
+
+    it("every outcome of both is one the engine takes, and a scored one adds no goal", () => {
+      const tally = { stroke: 0, shot: 0 };
+      for (const row of ["stroke", "shot"] as const) {
+        for (const side of ["home", "away"] as const) {
+          for (const outcome of fiveMinutesIn().press(`${row}-${side}`).offers) {
+            const phone = fiveMinutesIn().press(`${row}-${side}`).pick(outcome).done();
+            expect(phone.score, `${row}, ${outcome}`).toBe("0–0");
+            const { setPieces, shots = [] } = phone.view.state as { setPieces?: Record<Side, { stroke?: { awarded: number; resolved: number } }>; shots?: { side: Side }[] };
+            if (row === "stroke") expect(setPieces?.[side].stroke).toMatchObject({ awarded: 1, resolved: 1 });
+            else expect(shots.map((shot) => shot.side)).toEqual([side]);
+            tally[row]++;
+          }
+        }
+      }
+      expect(tally).toEqual({ stroke: 8, shot: 8 });
+    });
+
+    it("nobody to name, or a corner: nothing is asked after it", () => {
+      expect(fiveMinutesIn({ lineups: without("home") }).press("stroke-home").pick("Missed").question).toBeNull();
+      expect(fiveMinutesIn({ band: 2, lineups: without("away") }).press("stroke-home").pick("Missed").question?.title, "the other team's line-up has nothing to do with it").toBe("Who took it?");
+      expect(fiveMinutesIn().press("corner-home").question).toBeNull();
+    });
+  });
+
+  describe("a substitution", () => {
+    it("Silva off, Kaya on: those on the field, then the bench, and today's entry with the time of the first tap", () => {
+      const phone = fiveMinutesIn().press("swap-home");
+      expect([phone.title, phone.offers]).toEqual(["Coming off", TEAMS.home.slots.slice(0, 11).map(({ squadNumber }) => `${squadNumber} ${called("home", squadNumber!)}`)]);
+      phone.pick("Silva");
+      expect([phone.title, phone.offers]).toEqual(["Going on", ["12 Kaya", "13 Westbrook 13"]]);
+      phone.wait(20).pick("Kaya");
+      const [silva, kaya] = [TEAMS.home.slots[8]!, TEAMS.home.slots[11]!];
+      expect(phone.entry).toEqual({ side: "H", off: silva.personId, on: { personId: kaya.personId, slot: "starting", orderNo: kaya.orderNo, positionKey: silva.positionKey }, at: AT_5 });
+      expect(phone.question).toBeNull();
+      expect(phone.press("swap-home").offers).not.toContain("9 Silva");
+      expect(phone.pick("Kaya").offers, "he can come back").toContain("9 Silva");
+    });
+
+    it("a player with a red card is in neither list", () => {
+      const phone = fiveMinutesIn().theirs(...cardOf("red", "home", 9)).theirs(...cardOf("red", "home", 12)).press("swap-home");
+      expect(phone.offers).not.toContain("9 Silva");
+      expect(phone.pick("Park").offers).toEqual(["13 Westbrook 13"]);
+    });
+
+    it("everybody on the field for everybody on the bench: the entry the pad from 768 up sends, and one the engine takes", () => {
+      let checked = 0;
+      for (const side of ["home", "away"] as const) {
+        const by = side === "home" ? "H" : "A";
+        const [on, bench] = ["starting", "bench"].map((place) => TEAMS[side].slots.filter(({ slot }) => slot === place)) as [typeof TEAMS.home.slots, typeof TEAMS.home.slots];
+        for (const off of on) {
+          for (const next of bench) {
+            const phone = fiveMinutesIn();
+            const { payload } = buildSwap(FIELD.spec, phone.view, t).find((slot) => slot.side === side)!.buildEvent(off.personId, next.personId);
+            expect(payload).toEqual({ side: by, off: off.personId, on: { personId: next.personId, slot: "starting", orderNo: next.orderNo, positionKey: off.positionKey } });
+            phone.press(`swap-${side}`).pick(called(side, off.squadNumber!), called(side, next.squadNumber!));
+            expect(phone.entry).toEqual({ ...(payload as Payload), at: AT_5 });
+            checked++;
+          }
+        }
+      }
+      expect(checked).toBe(2 * 11 * 2);
+    });
+
+    it("in the shoot-out too, with no time, because there is no clock", () => {
+      const level = ["Q2", "Q3", "Q4", "FT"].map((to): Entry => ["hockey.period.advance", { to }]);
+      const phone = new Phone([...RUNNING, ...level, ["hockey.shootout.attempt", { by: "H", scored: true }]], { cfg: SHOOTOUT });
+      const { rows, sheets } = moreOf({ spec: FIELD.spec, facts: FIELD.facts, view: phone.view, t });
+      expect(rows.map(({ label, note }) => `${label} | ${note}`), "no stroke and no shot there").toEqual(["Substitution | Westbrook", "Substitution | Eastfield"]);
+      const payload = sheets(phone.view.clockAt)["swap:home"]!.buildPayload({ off: id("Silva"), on: id("Kaya") }) as Payload;
+      expect(payload).toEqual(swapPayload(phone.view, "home", id("Silva"), id("Kaya")));
+      expect(payload).not.toHaveProperty("at");
+      phone.theirs("core.lineup.substitution", payload);
+      const { members } = phone.view.squads.home;
+      expect(["Silva", "Kaya"].map((name) => members.find(({ personId }) => personId === id(name))?.onField)).toEqual([false, true]);
+    });
+  });
+
+  describe("R4: ending a card early", () => {
+    it("one tap: the player and the class, the pad's own time, no question, and the team is full again", () => {
+      const phone = fiveMinutesIn().press("card-away").pick("Yellow card · 5 min", "Reid").done().wait(60);
+      expect(phone.strength).toBe("11 v 10");
+      phone.end("Yellow card, #7 Reid, Eastfield");
+      expect(phone.entry).toEqual({ by: "A", person: id("Reid"), class: "yellow", at: at("Q1", 360) });
+      expect([phone.question, phone.held, phone.strength, phone.endings, phone.marks("away")]).toEqual([null, [], undefined, [], []]);
+    });
+
+    it("a card without a player: the class alone", () => {
+      const phone = new Phone([...RUNNING, green("home", null, at("Q1", 0))]).wait(60).end("Green card, Westbrook");
+      expect(phone.entry).toEqual({ by: "H", class: "green", at: at("Q1", 60) });
+      expect(phone.held).toEqual([]);
+    });
+
+    it("a red card has no row", () => {
+      const phone = new Phone([...RUNNING, cardOf("red", "home", 9, at("Q1", 0)), green("home", 10, at("Q1", 0))]);
+      expect(phone.endings).toEqual(["Green card, #10 Park, Westbrook"]);
+      expect(phone.end("Green card, #10 Park, Westbrook").held).toEqual(["home red Silva"]);
+    });
+
+    it("one whose time is up is still held by the engine and takes the first tap: the row says so, the mark stays after one tap and goes after two", () => {
+      // Two greens without a player, at 5:00 and 6:00. At 7:30 the first is over, and nothing with a time has come since.
+      const phone = new Phone([...RUNNING, green("home", null, at("Q1", 300))]).wait(360).theirs(...green("home", null, at("Q1", 360))).wait(90);
+      expect([phone.held.length, phone.marks("home"), phone.endings]).toEqual([2, ["0:30"], ["Green card, Westbrook. If it stays, end it again"]]);
+      phone.end("Green card, Westbrook. If it stays, end it again");
+      expect([phone.held.length, phone.marks("home"), phone.endings]).toEqual([1, ["0:30"], ["Green card, Westbrook"]]);
+      phone.end("Green card, Westbrook");
+      expect([phone.held, phone.marks("home"), phone.endings]).toEqual([[], [], []]);
+    });
+
+    it("O3: a card that has to wait has no row. The one before it names it, and after that one it has a row that ends it", () => {
+      const phone = new Phone([...RUNNING, yellow("away", 7, at("Q1", 0)), yellow("away", null, at("Q1", 0))]).wait(60);
+      expect(phone.endings).toEqual(["Yellow card, #7 Reid, Eastfield. Then: Yellow card"]);
+      expect(phone.end("Yellow card, #7 Reid, Eastfield. Then: Yellow card").held).toEqual(["away yellow nobody"]);
+      expect(phone.endings).toEqual(["Yellow card, Eastfield"]);
+      expect(phone.end("Yellow card, Eastfield").held).toEqual([]);
+    });
+
+    it("two that wait and are the same are named once", () => {
+      const phone = new Phone([...RUNNING, yellow("away", 7, at("Q1", 0)), yellow("away", null, at("Q1", 0)), yellow("away", null, at("Q1", 0))]);
+      expect(phone.endings).toEqual(["Yellow card, #7 Reid, Eastfield. Then: Yellow card"]);
+      phone.end("Yellow card, #7 Reid, Eastfield. Then: Yellow card").end("Yellow card, Eastfield");
+      expect([phone.held, phone.endings]).toEqual([["away yellow nobody"], ["Yellow card, Eastfield"]]);
+    });
+
+    it("a card that is over and still held by the engine alone leaves nothing in More", () => {
+      const phone = new Phone([...RUNNING, green("home", 9, at("Q1", 0))]).wait(121);
+      expect([phone.held, phone.more]).toEqual([["home green Silva"], [...ASKING, "Correct the clock"]]);
+    });
+
+    it("three cards of a team in every order: each that runs is a row or named under exactly one, every row can be tapped, and a tap ends no other card", () => {
+      interface Given {
+        readonly classKey: "green" | "yellow" | "red";
+        readonly shirt: number | null;
+        readonly over: boolean;
+      }
+      const words = ({ classKey, shirt }: Given) => `${classKey === "green" ? "Green" : "Yellow"} card${shirt === null ? "" : `, #${shirt} ${called("away", shirt)}`}`;
+      const asHeld = ({ classKey, shirt }: Given) => `away ${classKey} ${shirt === null ? "nobody" : called("away", shirt)}`;
+      const kinds = (["green", "yellow", "red"] as const).flatMap((classKey) => [7, 9, null].map((shirt) => ({ classKey, shirt })));
+      const seen = { matches: 0, taps: 0, waits: 0, again: 0 };
+      // At 1:00, 2:00 and 2:30, seen at 3:30. The two minutes of a green of 1:00 are over by then, and the engine still holds it.
+      const matches = [60, 120, 150].reduce<readonly { cards: readonly Given[]; phone: Phone }[]>(
+        (soFar, elapsed) =>
+          soFar.flatMap(({ cards, phone }) =>
+            kinds.map((kind) => ({
+              cards: [...cards, { ...kind, over: elapsed === 60 && kind.classKey === "green" }],
+              phone: phone.copy().theirs(...cardOf(kind.classKey, "away", kind.shirt, at("Q1", elapsed))),
+            })),
+          ),
+        [{ cards: [], phone: new Phone(RUNNING) }],
+      );
+      for (const { cards, phone } of matches) {
+        phone.wait(210);
+        const match = cards.map(asHeld).join(", ");
+        const [still, running] = [cards.filter(({ over }) => !over), cards.filter(({ over, classKey }) => !over && classKey !== "red")];
+        expect(phone.board.more!.filter(({ press }) => press === null), match).toEqual([]);
+        const rows = phone.endings.map((note) => ({ note, card: running.find((one) => note.startsWith(`${words(one)}, Eastfield`))!, waits: note.split(". Then: ").slice(1) }));
+        expect([...rows.map(({ card }) => words(card)), ...rows.flatMap(({ waits }) => waits)].sort(), match).toEqual([...new Set(running.map(words))].sort());
+        for (const { note, card, waits } of rows) {
+          // The entry has a time, so the engine lets go of what is over as well. Of the others only this card may go, or none where the row says so.
+          const again = note.includes(". If it stays, end it again");
+          const left = still.map(asHeld);
+          if (!again) left.splice(left.indexOf(asHeld(card)), 1);
+          expect(phone.copy().end(note).held, `${match}: ${note}`).toEqual(left);
+          seen.taps++;
+          if (again) seen.again++;
+          if (waits.length > 0) seen.waits++;
+        }
+        seen.matches++;
+      }
+      console.info(`ending a card early: ${JSON.stringify(seen)}`);
+      expect(seen.matches).toBe(9 ** 3);
+      expect(Object.entries(seen).filter(([, count]) => count < 50)).toEqual([]);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The time of the first tap
 // ---------------------------------------------------------------------------
 
@@ -686,6 +1013,9 @@ describe("R2: an entry has the time of its first tap", () => {
     { name: "a card for nobody", key: "card-home", picks: ["Green card · 2 min", "Don't know"] },
     { name: "a card without a line-up", key: "card-away", picks: ["Yellow card · 5 min"], match: { lineups: without("away") } },
     { name: "the end of a quarter", key: "period-end", picks: ["End Q1"] },
+    { name: "a penalty stroke", key: "stroke-home", picks: ["Saved"], then: (phone) => phone.answer("Park") },
+    { name: "a shot", key: "shot-away", picks: ["Blocked"], then: (phone) => phone.answer("Costa") },
+    { name: "a substitution", key: "swap-home", picks: ["Silva", "Kaya"] },
   ];
   const isCard = ({ key }: (typeof FLOWS)[number]) => key.startsWith("card");
   const isEnd = ({ key }: (typeof FLOWS)[number]) => key === "period-end";
@@ -731,7 +1061,7 @@ describe("R2: an entry has the time of its first tap", () => {
   });
   it("ran all of them", () => {
     console.info(`R2: ${FLOWS.length} flows, ${ran} runs`);
-    expect(FLOWS.length).toBeGreaterThanOrEqual(8);
+    expect(FLOWS.length).toBeGreaterThanOrEqual(11);
     expect(ran).toBe(FLOWS.length * 4);
   });
 });

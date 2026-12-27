@@ -3,27 +3,33 @@
 // ask "which sport is this?" for is a fact that is missing. No rule is typed here either: periods, lengths, classes and who is short come from the
 // engine, the skin's spec and the match's config. Pure data: nothing here sends an entry.
 //
-// A key with something to ask opens a sheet (`goal:<side>`, `card:<side>`, `period-end:<phase>`), and what can wait is asked once the entry is
-// recorded (`followUp`). STILL TO COME: More's own rows (Task 11) and the board of the shoot-out (12). Until both are here no skin may use this.
+// A key with something to ask opens a sheet (`goal:<side>`, `card:<side>`, `period-end:<phase>`; in More `stroke:<side>`, `shot:<side>` and
+// `swap:<side>`), and what can wait is asked once the entry is recorded (`followUp`). STILL TO COME: the board of the shoot-out (Task 12). Until it is
+// here no skin may use this.
 import { playingSquad } from "@seazn/engine/core";
+import { padEnumValues } from "@seazn/engine/pad";
+import type { AnySportModule } from "@seazn/engine/sport";
 import { interpolate } from "@/lib/i18n-runtime";
 import { enumLabel } from "@/lib/scoring-vocab";
 import { formatClock, type GameTimeStamp } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
 import type { PhoneAnswer, PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneKey, PhoneMark, PhonePress, PhoneRow } from "../phone/types";
 import { RETIREMENT_TYPE, retireSlotId } from "../retirement-slot";
-import { byShirt, shirtNumbersOf } from "../shirt-numbers";
+import { byShirt, numberedName, shirtNumbersOf } from "../shirt-numbers";
 import { SIDE_WORD_KEY } from "../side-words";
 import type { CandidateGroup, GuidedSheetSpec, GuidedSheetStep, PadHostView } from "../types";
 import { ownGoalPayload } from "./own-goal";
-import { awardedMinutes, breakAfter, nowOf, runningCards, strengthNow, type PeriodModule, type RunningCard } from "./period-live";
+import { awardedMinutes, breakAfter, endRows, nowOf, runningCards, strengthNow, type EndRow, type PeriodModule, type RunningCard } from "./period-live";
 import {
+  RELEASE_SHEET,
+  SET_PIECE_SHEET,
   SHOOTOUT_PHASE,
   SIDES,
   SWAP_TYPE,
   asCfg,
   asState,
   bandsOf,
+  benchOf,
   buildClock,
   classLabel,
   entrantOf,
@@ -34,15 +40,20 @@ import {
   officialScoreOf,
   onFieldOf,
   orderedClassKeys,
+  otherSide,
+  personName,
   phaseAllows,
   phaseLabel,
   pressStamp,
   readPhase,
+  releasableBox,
   resolvePhase,
   standingOf,
   suspensionSheetKey,
   suspensionStamp,
+  swapPayload,
   swapSlotId,
+  vocabKey,
   whistleAt,
   withStamp,
   type PeriodSkinSpec,
@@ -123,6 +134,9 @@ export const PERIOD_PHONE_TEXT: Readonly<Record<string, string>> = {
   "pad.phone.end.wins": "{team} wins.",
   "pad.phone.end.level": "The match ends level.",
   "pad.phone.end.shootoutNext": "The score is level, so the shoot-out comes next.",
+  "pad.phone.note.attemptRecorded": "{what}, {outcome}. It is recorded.",
+  "pad.phone.endAgain": "If it stays, end it again",
+  "pad.phone.endThen": "Then: {class}",
 };
 
 /** `t`, and `table`'s text for a key it has none for: `t` gives the key back then. */
@@ -153,13 +167,25 @@ export interface SetPieceKey {
   label: (t: TFn) => string;
 }
 
+/** A set piece that More asks about: how it ended, which saves it, then who took it. */
+export interface SetPieceRow {
+  /** Before the team in the id of its rows and the name of its sheets. */
+  id: string;
+  /** The engine's name for it, as in `SetPieceKey`. */
+  kind: string;
+  title: (t: TFn) => string;
+}
+
 export interface PeriodPhoneFacts {
-  /** The sport's engine module: `PadHostView` has none, and the strength at this second comes from its own `summary`. */
-  module: PeriodModule;
+  /** The sport's engine module: `PadHostView` has none. The strength at this second comes from its own `summary`, and how a shot or a set piece can
+   *  end from its `padSpec`. */
+  module: PeriodModule & Pick<AnySportModule, "padSpec">;
   /** `clockDirectionOf` of the sport. */
   direction: "up" | "down";
   /** Under Goal, in this order. */
   small: readonly ("card" | SetPieceKey)[];
+  /** The rows of More that ask something, in this order, each for both teams. The cards that can be ended come after them. */
+  more: readonly (SetPieceRow | "shot" | "swap")[];
   /** How a running card of a class is drawn. `word`: in front of the shirt number, for a sport whose classes are words. `minutes`: the class's own
    *  in this match, null for one that has none. */
   mark: (classKey: string, minutes: number | null, t: TFn) => Pick<PeriodMark, "look" | "shape"> & { word: string | null };
@@ -193,6 +219,10 @@ export interface PeriodPhoneFacts {
     hasCard: (t: TFn) => string;
     /** After a card for good. */
     offForRest: (t: TFn) => string;
+    /** On the sheet of a shot or a set piece: the engine counts no goal for it, a scored one neither. */
+    noGoalAdded: (t: TFn) => string;
+    /** A row of More that ends a card before its time. */
+    endEarly: (t: TFn) => string;
     /** Why the clock cannot be put back past the last entry. `time`: what the face read then. */
     atFloor: (time: string, t: TFn) => string;
     /** How the match was won. Null: the words every sport has for it. */
@@ -219,7 +249,7 @@ export function makePeriodPhone(spec: PeriodSkinSpec, facts: PeriodPhoneFacts): 
 // The board
 // ---------------------------------------------------------------------------
 
-interface Pad {
+export interface Pad {
   readonly spec: PeriodSkinSpec;
   readonly facts: PeriodPhoneFacts;
   readonly view: PadHostView;
@@ -240,6 +270,7 @@ function buildBoard(pad: Pad): PeriodBoardSpec | null {
   const over = isOver(pad);
   const won = over ? facts.words.result(view, t) : null;
   const end = endKey(pad);
+  const more = moreOf(pad);
   return {
     board: { kind: "clock", clock: clockFace(pad), columns: [column(pad, "home"), column(pad, "away")] },
     rows: over ? [] : [{ height: "action", keys: [...(end === null ? [] : [{ board: end }]), { control: "more" }] }],
@@ -249,8 +280,9 @@ function buildBoard(pad: Pad): PeriodBoardSpec | null {
     ...(won?.note === undefined ? {} : { resultNote: won.note }),
     extraActions: [],
     players: null,
+    more: more.rows,
     hidden: hiddenOf(pad),
-    sheets: (at) => sheetsOf(pad, at),
+    sheets: (at) => ({ ...sheetsOf(pad, at), ...more.sheets(at) }),
   };
 }
 
@@ -321,8 +353,7 @@ function endKey(pad: Pad): PeriodKey | null {
 }
 
 const teamOf = ({ t }: Pad, side: Side): string => t(SIDE_WORD_KEY[side]);
-const otherSide = (side: Side): Side => (side === "home" ? "away" : "home");
-const nameOf = ({ view, t }: Pad, person: string): string => view.personNames[person] ?? t("eventCopy.unknownPerson");
+const nameOf = ({ view, t }: Pad, person: string): string => personName(view, person, t);
 
 const hasLineup = ({ view }: Pad, side: Side): boolean => playingSquad(view.squads[side]).length > 0;
 
@@ -342,9 +373,9 @@ function column(pad: Pad, side: Side): PeriodColumn {
       if (!offers(pad, types.suspStart)) return [];
       return [{ ...key("card", t(`pad.${spec.key}.action.suspensionStart`), { sheet: `card:${side}` }), covers: [suspensionSheetKey(side)] }];
     }
-    if (!offers(pad, types.setPiece) || asCfg(view.cfg).setPieceKinds?.includes(one.kind) !== true) return [];
-    // The host adds the time of the press. The set piece tile stays in More: it holds the other kinds.
-    return [key(one.id, one.label(t), { event: { type: types.setPiece, payload: { by, kind: one.kind } } })];
+    if (!recordsSetPiece(pad, one.kind)) return [];
+    // The host adds the time of the press.
+    return [{ ...key(one.id, one.label(t), { event: { type: types.setPiece, payload: { by, kind: one.kind } } }), ...setPieceTile(pad) }];
   });
   return {
     side,
@@ -361,6 +392,15 @@ function column(pad: Pad, side: Side): PeriodColumn {
     small,
     note: isOver(pad) || hasLineup(pad, side) ? null : t("pad.phone.noLineup"),
   };
+}
+
+/** Whether a set piece of this kind can be recorded now. */
+const recordsSetPiece = (pad: Pad, kind: string): boolean => offers(pad, eventTypesOf(pad.spec).setPiece) && asCfg(pad.view.cfg).setPieceKinds?.includes(kind) === true;
+
+/** The pad's tile for every kind of set piece. A key or a row stands for it once each kind of this match has one of its own. */
+function setPieceTile({ facts, view }: Pad): Pick<PhoneBoardKey, "covers"> {
+  const own = [...facts.small, ...facts.more].flatMap((one) => (typeof one === "string" ? [] : [one.kind]));
+  return asCfg(view.cfg).setPieceKinds?.every((kind) => own.includes(kind)) === true ? { covers: [SET_PIECE_SHEET] } : {};
 }
 
 /** Nobody is off once the match is over, though the engine keeps a card for the rest of the match. */
@@ -394,13 +434,14 @@ function markOf(pad: Pad, { classKey, person, permanent, left }: RunningCard): P
 /** The tile of each side for these entries. */
 const LINEUP_TILES = { [SWAP_TYPE]: swapSlotId, [RETIREMENT_TYPE]: retireSlotId } as const;
 
-/** What cannot be used for a lasting reason: what the sport leaves out, and for a team without a line-up what needs one. The entry itself goes too
- *  when neither team can have it. */
+/** What cannot be used for a lasting reason: what the sport leaves out, and what a team has nobody for. The entry itself goes too when neither team
+ *  can have it. And the tile that ends a card, while the engine holds only cards whose time is up: there is no row for one (`endRows`). */
 function hiddenOf(pad: Pad): readonly string[] {
-  return ([SWAP_TYPE, RETIREMENT_TYPE] as const).flatMap((type) => {
-    const without = SIDES.filter((side) => pad.facts.leftOut.includes(type) || !hasLineup(pad, side));
+  const lineup = ([SWAP_TYPE, RETIREMENT_TYPE] as const).flatMap((type) => {
+    const without = SIDES.filter((side) => pad.facts.leftOut.includes(type) || !(type === SWAP_TYPE ? canSwap(pad, side) : hasLineup(pad, side)));
     return [...without.map(LINEUP_TILES[type]), ...(without.length === SIDES.length ? [type] : [])];
   });
+  return [...lineup, ...(releasableBox(pad.view).length > 0 && cardsToEnd(pad).length === 0 ? [RELEASE_SHEET] : [])];
 }
 
 // ---------------------------------------------------------------------------
@@ -548,6 +589,148 @@ function endSheet(pad: Pad, label: string, to: string, pressedAt: GameTimeStamp 
 }
 
 // ---------------------------------------------------------------------------
+// More: what does not happen often
+// ---------------------------------------------------------------------------
+
+/** A row that opens a sheet. `id` with the team is the row's id and the sheet's name. */
+interface Asked {
+  readonly id: string;
+  readonly side: Side;
+  readonly what: string;
+  readonly covers?: readonly string[];
+  readonly sheet: (pressedAt: GameTimeStamp | undefined) => GuidedSheetSpec;
+}
+
+/**
+ * More's rows, and the sheets they open. One that could not be used is not among them. The board of the shoot-out has the same (Task 12): there the
+ * engine takes a substitution and the end of a card.
+ */
+export function moreOf(pad: Pad): { rows: readonly PhoneBoardKey[]; sheets: (pressedAt: GameTimeStamp | undefined) => Readonly<Record<string, GuidedSheetSpec>> } {
+  const asked = pad.facts.more.flatMap((one) => (one === "swap" ? swapsAsked(pad) : attemptsAsked(pad, one)));
+  return {
+    rows: [
+      ...asked.map(({ id, side, what, covers }): PhoneBoardKey => {
+        const team = teamOf(pad, side);
+        return { id: `${id}-${side}`, label: what, note: team, says: pad.t("pad.phone.forTeam", { what, team }), press: { sheet: `${id}:${side}` }, ...(covers === undefined ? {} : { covers }) };
+      }),
+      ...endKeys(pad, cardsToEnd(pad)),
+    ],
+    sheets: (pressedAt) => Object.fromEntries(asked.map(({ id, side, sheet }) => [`${id}:${side}`, sheet(pressedAt)])),
+  };
+}
+
+function swapsAsked(pad: Pad): readonly Asked[] {
+  const { spec, view, t } = pad;
+  if (view.band < spec.rules.swapBand || resolvePhase(view) !== "live") return [];
+  return SIDES.filter((side) => canSwap(pad, side)).map((side) => ({
+    id: "swap",
+    side,
+    what: t(`pad.${spec.key}.action.sub`),
+    covers: [swapSlotId(side)],
+    sheet: (pressedAt) => swapSheet(pad, side, pressedAt),
+  }));
+}
+
+/** A shot, or a set piece of one kind. */
+function attemptsAsked(pad: Pad, one: SetPieceRow | "shot"): readonly Asked[] {
+  const { spec, view, t } = pad;
+  const types = eventTypesOf(spec);
+  if (one === "shot" ? !offers(pad, types.shot) : !recordsSetPiece(pad, one.kind)) return [];
+  const { id, type, title, kind, covers } =
+    one === "shot"
+      ? { id: one, type: types.shot, title: t(`pad.${spec.key}.sheet.setPiece.outcome.title`), kind: {}, covers: { covers: [types.shot] } }
+      : { id: one.id, type: types.setPiece, title: one.title(t), kind: { kind: one.kind }, covers: setPieceTile(pad) };
+  return SIDES.map((side) => ({
+    id,
+    side,
+    what: attemptName(pad, type, one === "shot" ? undefined : one.kind),
+    ...covers,
+    sheet: (pressedAt) => outcomeSheet(pad, type, title, { by: entrantOf(asState(view.state), side), ...kind }, pressedAt),
+  }));
+}
+
+/** "Shot", "Penalty stroke". */
+const attemptName = ({ spec, t }: Pad, type: string, kind: unknown): string => t(type === eventTypesOf(spec).shot ? `pad.${spec.key}.action.shot` : `pad.${spec.key}.setPiece.${kind}`);
+
+/** How it ended, which saves it. The engine keeps a scored one and the goal apart, and the sheet says so. */
+function outcomeSheet({ spec, facts, view, t }: Pad, type: string, title: string, entry: Record<string, unknown>, pressedAt: GameTimeStamp | undefined): GuidedSheetSpec {
+  return {
+    event: type,
+    steps: [
+      {
+        id: "outcome",
+        kind: "choice",
+        layout: "rows",
+        title: `pad.${spec.key}.sheet.setPiece.outcome.title`,
+        titleText: title,
+        options: padEnumValues(facts.module.padSpec!(view.cfg), type, "outcome").map((outcome) => ({ id: outcome, label: vocabKey("outcome", outcome) ?? outcome })),
+        context: () => [{ text: facts.words.noGoalAdded(t) }],
+      },
+    ],
+    buildPayload: ({ outcome }) => withStamp({ ...entry, outcome }, pressStamp(view, pressedAt)),
+  };
+}
+
+/** Somebody can go off and somebody can go on. */
+function canSwap(pad: Pad, side: Side): boolean {
+  const { playing, bench } = squadOf(pad, side);
+  return playing.length > 0 && bench.length > 0;
+}
+
+function swapSheet(pad: Pad, side: Side, pressedAt: GameTimeStamp | undefined): GuidedSheetSpec {
+  const { spec, view } = pad;
+  const { playing, bench } = squadOf(pad, side);
+  const shirts = shirtNumbersOf(view.squads);
+  const who = (id: "off" | "on", pool: "onfield" | "bench", ids: readonly string[]): GuidedSheetStep => ({
+    id,
+    kind: "person",
+    title: `pad.${spec.key}.swap.${id}`,
+    pool,
+    side,
+    groups: [{ ids }],
+    candidateMeta: Object.fromEntries(ids.flatMap((person) => (shirts[person] === undefined ? [] : [[person, { lead: shirts[person] }]]))),
+  });
+  return {
+    event: SWAP_TYPE,
+    steps: [who("off", "onfield", playing), who("on", "bench", bench)],
+    buildPayload: ({ off, on }) => withStamp(swapPayload(view, side, off!, on!), pressStamp(view, pressedAt)),
+  };
+}
+
+/** The running cards a scorer may end, of both teams. */
+function cardsToEnd(pad: Pad): readonly EndRow[] {
+  const { spec, facts, view } = pad;
+  if (!offers(pad, eventTypesOf(spec).suspEnd)) return [];
+  return SIDES.flatMap((side) => endRows(view, side, facts.module, nowOf(view)));
+}
+
+/** R4. A row for each of these cards that can be ended now, sent at its tap. One that has to wait for another has none (O3): the row of that other
+ *  one names it, by its class, which is all there is, because only a card without a player can wait. */
+export function endKeys(pad: Pad, cards: readonly EndRow[]): readonly PhoneBoardKey[] {
+  const { spec, facts, view, t } = pad;
+  const type = eventTypesOf(spec).suspEnd;
+  const shirts = shirtNumbersOf(view.squads);
+  return cards.flatMap(({ card: { id, side, classKey, person }, blockedBy, again }): PhoneBoardKey[] => {
+    if (blockedBy !== null) return [];
+    const who = person === null ? [] : [numberedName(nameOf(pad, person), person, shirts)];
+    const waiting = cards.filter((other) => other.blockedBy?.id === id).map(({ card }) => phoneText(t, "pad.phone.endThen", { class: classLabel(spec, card.classKey, t) }));
+    const label = facts.words.endEarly(t);
+    const note = [[classLabel(spec, classKey, t), ...who, teamOf(pad, side)].join(", "), ...(again ? [phoneText(t, "pad.phone.endAgain")] : []), ...waiting].join(". ");
+    return [
+      {
+        // Of the player his place in the squad, as in the rows of a question: a row's id gets into the page.
+        id: ["end", side, classKey, ...(person === null ? [] : [view.squads[side].members.findIndex(({ personId }) => personId === person)])].join("-"),
+        label,
+        note,
+        says: `${label}, ${note}`,
+        press: { event: { type, payload: { by: entrantOf(asState(view.state), side), class: classKey, ...(person === null ? {} : { person }) } } },
+        covers: [RELEASE_SHEET],
+      },
+    ];
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Who can be named
 // ---------------------------------------------------------------------------
 
@@ -562,16 +745,19 @@ function sentOff({ spec, facts, view }: Pad): ReadonlySet<string> {
   );
 }
 
-/** A team's players in shirt order: those who play, then the bench under its heading. None below the level that records players, and none for a
- *  team without a line-up. */
-function peopleOf(pad: Pad, side: Side): readonly CandidateGroup[] {
-  const { view, t } = pad;
-  if (view.band < 2) return [];
+/** A team's players in shirt order, those who play and the bench, without whoever was sent off. */
+function squadOf(pad: Pad, side: Side): { playing: readonly string[]; bench: readonly string[] } {
   const gone = sentOff(pad);
-  const shirts = shirtNumbersOf(view.squads);
+  const shirts = shirtNumbersOf(pad.view.squads);
   const listed = (ids: readonly string[]) => byShirt(ids.filter((id) => !gone.has(id)), shirts);
-  const bench = playingSquad(view.squads[side]).filter(({ onField }) => !onField);
-  const groups: readonly CandidateGroup[] = [{ ids: listed(onFieldOf(view, side)) }, { heading: t("pad.phone.bench"), ids: listed(bench.map(({ personId }) => personId)) }];
+  return { playing: listed(onFieldOf(pad.view, side)), bench: listed(benchOf(pad.view, side)) };
+}
+
+/** Those who play, then the bench under its heading. None below the level that records players, and none for a team without a line-up. */
+function peopleOf(pad: Pad, side: Side): readonly CandidateGroup[] {
+  if (pad.view.band < 2) return [];
+  const { playing, bench } = squadOf(pad, side);
+  const groups: readonly CandidateGroup[] = [{ ids: playing }, { heading: pad.t("pad.phone.bench"), ids: bench }];
   return groups.filter(({ ids }) => ids.length > 0);
 }
 
@@ -601,6 +787,7 @@ function followUpOf(pad: Pad, eventType: string, payload: Record<string, unknown
   if (side === undefined) return null;
   if (eventType === types.goal) return goalQuestion(pad, side, payload);
   if (eventType === types.suspStart) return cardQuestion(pad, side, payload);
+  if (eventType === types.setPiece || eventType === types.shot) return takerQuestion(pad, side, eventType, payload);
   return null;
 }
 
@@ -628,6 +815,16 @@ function goalQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): P
     groups,
     skip,
   };
+}
+
+/** Nothing about one that is recorded without how it ended, such as a corner. */
+function takerQuestion(pad: Pad, side: Side, type: string, { kind, outcome, person }: Record<string, unknown>): PeriodFollowUp | null {
+  const { t } = pad;
+  if (typeof outcome !== "string" || person !== undefined) return null;
+  const groups = peopleRows(pad, side, "person");
+  if (groups.length === 0) return null;
+  const note = phoneText(t, "pad.phone.note.attemptRecorded", { what: attemptName(pad, type, kind), outcome: enumLabel("outcome", outcome, t).toLowerCase() });
+  return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups, skip: t("pad.phone.ask.dontKnow") };
 }
 
 /** Who it was, where the sheet did not ask, then what for, with the minutes. The minutes alone below the level that records players. */

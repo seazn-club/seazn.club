@@ -479,7 +479,7 @@ describe("the keys", () => {
       expect(small).toEqual([
         { id: `card-${side}`, label: "Card", says: `Card, ${team}`, press: { sheet: `card:${side}` }, covers: [`suspension-${side}`] },
         // No `at`: the pad gives an entry sent at once the time of its press.
-        { id: `corner-${side}`, label: "Corner", says: `Corner, ${team}`, press: { event: { type: "hockey.set_piece", payload: { by, kind: "pc" } } } },
+        { id: `corner-${side}`, label: "Corner", says: `Corner, ${team}`, press: { event: { type: "hockey.set_piece", payload: { by, kind: "pc" } } }, covers: ["set-piece"] },
       ]);
     }
     expect(spec.rows).toEqual([{ height: "action", keys: [{ board: expect.objectContaining({ id: "period-end" }) }, { control: "more" }] }]);
@@ -537,12 +537,13 @@ describe("the keys", () => {
     }
   });
 
-  it("the frame can place it: what no key stands for is in More, and nothing twice", () => {
+  it("the frame can place it: a key or a row stands for every tile, so none is left over for More", () => {
     const view = viewOf([...RUNNING, card("home", "green", 7, at("Q1", 5))]);
     const spec = drawn(view)!;
     const placed = placeKeys(spec.rows, buildTiles(hockeySpec, view, t), coveredBy(spec));
-    // Until Task 11 gives them rows of the board's own. The set piece tile also holds the stroke, so Corner does not stand for it.
-    expect(placed.more.map(({ id }) => id)).toEqual(["release", "sub-home", "sub-away", "set-piece"]);
+    const tiles = buildTiles(hockeySpec, view, t).map(({ id }) => id);
+    expect(tiles).toEqual(expect.arrayContaining(["release", "sub-home", "sub-away", "set-piece"]));
+    expect(placed.more).toEqual([]);
     expect(placed.rows).toHaveLength(1);
   });
 
@@ -557,7 +558,7 @@ describe("the keys", () => {
     const still = (elapsed: number) => {
       const spec = boardOf(off, { clockAt: at("Q1", elapsed) });
       const { words, shown, button, beside } = spec.board.clock;
-      return { keys: keysOf(spec), words, shown, button, beside };
+      return { keys: keysOf(spec), more: spec.more, words, shown, button, beside };
     };
     expect(still(101)).toEqual(still(100));
     expect(marksOf(boardOf(off, { clockAt: at("Q1", 101) }), "home")).not.toEqual(marksOf(boardOf(off, { clockAt: at("Q1", 100) }), "home"));
@@ -640,7 +641,9 @@ it("no board has a field without a value, or a player's id anywhere in it", () =
         const view = viewOf(entries, { band, lineups });
         const spec = drawn(view)!;
         expect(empty(spec)).toEqual([]);
-        const everything = JSON.stringify([spec, spec.board.clock.face(0), spec.board.clock.atFloor(0)]);
+        // A row that ends a card has to send the player. What is drawn of it does not name him.
+        const { more = [], ...board } = spec;
+        const everything = JSON.stringify([board, more.map((row) => ({ ...row, press: undefined })), spec.board.clock.face(0), spec.board.clock.atFloor(0)]);
         expect(everything).not.toContain("~");
         if (named) {
           expect(JSON.stringify(view.state), "the match has the ids").toContain(no("home", 7));

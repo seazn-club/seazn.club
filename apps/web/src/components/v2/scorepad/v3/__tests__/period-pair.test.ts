@@ -504,6 +504,44 @@ describe("what the pad emits is what the fold accepts", () => {
         expect(members.find((m) => m.personId === off)?.onField, "the outgoing player is still on").toBe(false);
       });
 
+      it("a substitution carries who, and the place on the team sheet he takes: every player on the field for every one on the bench", () => {
+        const view = viewFor(sport, cfg, livePhaseState(sport, cfg));
+        const sheets = lineupsFor(sport.module, cfg);
+        const slots = sport.factory(T).swap!(view) as SwapSlot[];
+        let checked = 0;
+        for (const [side, by] of [["home", "H"], ["away", "A"]] as const) {
+          const slot = slots.find(({ id }) => id === `sub-${side}`)!;
+          const onSheet = (place: "starting" | "bench") => sheets[side].slots.filter((one) => one.slot === place);
+          for (const off of onSheet("starting")) {
+            for (const on of onSheet("bench")) {
+              expect(slot.buildEvent(off.personId, on.personId)).toEqual({
+                type: "core.lineup.substitution",
+                payload: { side: by, off: off.personId, on: { personId: on.personId, slot: "starting", orderNo: on.orderNo, positionKey: off.positionKey } },
+              });
+              checked++;
+            }
+          }
+        }
+        // Two teams, eleven or six on the field or the ice, two on the bench.
+        expect(checked).toBe(2 * (sport.key === "hockey" ? 11 : 6) * 2);
+      });
+
+      it("a substitution keeps a captain's role, and takes the player's own last position where the other one had none", () => {
+        const { home, away } = lineupsFor(sport.module, cfg);
+        const [first, second, ...rest] = home.slots;
+        const placeless = { ...second!, positionKey: undefined };
+        const captain = { ...rest.at(-1)!, roles: [CAPTAIN_ROLE] };
+        const squads = initSquads({ home: { ...home, slots: [first!, placeless, ...rest.slice(0, -1), captain] }, away });
+        const played = squads.home.members.map((member) => (member.personId === captain.personId ? { ...member, lastPositionKey: "D" } : member));
+        const view = { ...viewFor(sport, cfg, livePhaseState(sport, cfg)), squads: { ...squads, home: { ...squads.home, members: played } } };
+        const slot = (sport.factory(T).swap!(view) as SwapSlot[]).find(({ id }) => id === "sub-home")!;
+        const on = { personId: captain.personId, slot: "starting", orderNo: captain.orderNo, roles: [CAPTAIN_ROLE] };
+        expect(slot.buildEvent(first!.personId, captain.personId).payload).toEqual({ side: "H", off: first!.personId, on: { ...on, positionKey: first!.positionKey } });
+        expect(slot.buildEvent(placeless.personId, captain.personId).payload).toEqual({ side: "H", off: placeless.personId, on: { ...on, positionKey: "D" } });
+        const plain = home.slots.at(-2)!;
+        expect(slot.buildEvent(placeless.personId, plain.personId).payload).toEqual({ side: "H", off: placeless.personId, on: { personId: plain.personId, slot: "starting", orderNo: plain.orderNo } });
+      });
+
       it("the shoot-out sheet folds — when the cfg has a shoot-out to reach", () => {
         const withShootout = shippedVariantCfgs(sport.module).find(
           ({ cfg: c }) => (c as { shootout: unknown }).shootout !== null,
