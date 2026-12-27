@@ -22,6 +22,7 @@ Success is that organiser going on to create a club.
 | S6 | The button reads **Live Stream** and carries a **Beta** tag on its top-right corner. |
 | S7 | Layout **B, the camera card**: one card on the page for preview, set-up, live and replay; it moves to the top while live. Mockup: `~/seazn-artifacts/2026-12-27_quick-match-stream_qms27a01/`. |
 | S8 | The app is called the **Seazn Sports Mobile app** in all copy. |
+| S9 | Set-up asks people to **scan** the QR code, not to choose between this phone and another. |
 
 ## 3. Goals, non-goals, anti-goals
 
@@ -51,9 +52,10 @@ bounds our cost, not S5.
 
 1. The quick match page shows **Live Stream** (tagged Beta, S6) under the match up next, with "Free trial · 3 streams left · up to 1 hour each".
 2. The tap turns the card into its set-up step:
-   - On an **Android phone**: "Open in the Seazn Sports Mobile app", with the Play Store link as the fallback.
-   - On **any other device**: a QR to scan from the Seazn Sports Mobile app on an Android phone.
-   - A line above both: "Anyone with this quick match link can watch. Make sure the people you film are happy with that."
+   - **A QR code on every device**: "Scan with the Seazn Sports Mobile app", on the Android phone that will film (owner, S9).
+   - On an Android phone only, a small link under it: "Filming with this phone? Open the app". A phone cannot scan its own
+     screen. It falls back to the Play Store.
+   - A line under them: "Anyone with this quick match link can watch. Make sure the people you film are happy with that."
 3. The phone pairs. The card shows "Phone ready" and a **Go live** button.
 4. While live, the quick match page shows the player at the top, for everyone with the link. The card offers **Stop**.
 5. The stream ends on Stop, at 1 hour, or by the existing rule after the result. The replay then plays on the same page.
@@ -115,13 +117,12 @@ and the stop after the result.
    home token returns the same shape through the organisation-scoped read, after the ownership check. The signed video
    addresses are short-lived and never cached, as today.
 5. **Score on the video.** The phone draws it, as it does for Seazn Hosted today. No server compositor.
-6. **Deleting.** Today a quick match's delete leaves its replay rows and hosted video behind (the fixture link becomes null).
-   Before the delete, inside its transaction, every replay of the quick match is marked deleted, and the existing cleanup
-   removes the hosted copies. Recordings not yet moved are removed too, rather than moved after the match is gone. This covers
-   all three deletes: expiry, the saver's Delete, and a failed create.
-   A quick match with an open stream is not expired; going live counts as activity and restarts the 7 days.
-7. **Migration.** The overrides for the system organisation, and a new `quick_match` value for the replay's deleted reason.
-   Take the next free number at merge.
+6. **Deleting.** The daily cleanup already removes hosted replays whose match was deleted (`purgeFixturelessReplays`), so no
+   new cleanup is built. The page, and every address it gives out, is gone at once. A recording deleted within hours of its
+   stream, before it was moved, stays at Cloudflare until its own 30-day limit; nobody has an address for it.
+   Two additions: deleting a quick match stops its open stream first, and going live counts as activity, which restarts the
+   7 days, so an unsaved match can never expire while streaming.
+7. **Migration.** One row: the "courts at once" override of 3 for the system organisation. Take the next free number at merge.
 
 Replays live as long as the quick match: 7 days after the last activity, or for as long as it is saved.
 
@@ -134,7 +135,7 @@ each would be about $43 a day, which is the worst case the site-wide cap allows 
 ## 9. When something goes wrong
 
 - **Phone lost:** the existing reconnect and "phone not responding" rules, with guest wording.
-- **Bad video:** staff can stop a stream and remove its replay from the admin quick matches page. An anonymous broadcast has
+- **Bad video:** staff can delete a streamed quick match from the admin quick matches page, which stops the stream and ends the link. An anonymous broadcast has
   nobody to contact, so this is required for launch. The quick match page gets a "Report this video" link to support.
 - **Legal pages:** Terms and Privacy are checked for anonymous video before launch. Any wording change is the owner's to approve.
 
