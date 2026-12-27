@@ -1934,7 +1934,7 @@ describe("a number to step", () => {
     });
 
     if (others) it("a question that was asked for: once its number has gone out, Add detail has the entry as it is now", async () => {
-      const pad = await mount({ sport: HOCKEY, skin: asks((payload) => ({ ...both(payload), opens: "asked" })) });
+      const pad = await mount({ sport: HOCKEY, skin: asks((payload) => ({ ...both(payload), onRequest: true })) });
       pad.server.theirs("icehockey.clock", { at: { period: "P1", elapsed: 0 }, running: true });
       await pad.refresh();
       await pass(60_000);
@@ -2216,7 +2216,7 @@ describe("a question that waits to be asked for", () => {
   const waiting = (over: Partial<SkinDefV3> = {}): Partial<SkinDefV3> => ({
     phoneFollowUp: (type, view, payload) => {
       const question = followUpOf(FOOTBALL)(type, view as PadHostView, payload);
-      return question && { ...question, opens: "asked" };
+      return question && { ...question, onRequest: true };
     },
     ...over,
   });
@@ -2280,7 +2280,7 @@ describe.each([[FOOTBALL, "H1"], [HOCKEY, "P1"]] as const)("an entry that opens 
   const waiting: Partial<SkinDefV3> = {
     phoneFollowUp: (type, view, payload) => {
       const spec = question(type, view as PadHostView, payload);
-      return spec && { ...spec, opens: "asked" };
+      return spec && { ...spec, onRequest: true };
     },
   };
 

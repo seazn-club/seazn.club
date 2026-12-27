@@ -347,7 +347,7 @@ describe("an attempt", () => {
   it("without one it waits with Add detail, which opens the list there is before an attempt; no list opens by itself", () => {
     const phone = new Phone().theirs("+9 -4 -3 +5").press("scored");
     expect([phone.entry, phone.held, phone.spec.last]).toEqual([{ by: "H", scored: true }, true, "Scored · Westbrook"]);
-    expect(phone.question).toMatchObject({ title: "Who took it?", note: "Scored, Westbrook", switches: [], skip: "Don't know", opens: "asked" });
+    expect(phone.question).toMatchObject({ title: "Who took it?", note: "Scored, Westbrook", switches: [], skip: "Don't know", onRequest: true });
     const [group] = phone.question!.groups;
     expect(phone.question!.groups).toHaveLength(1);
     expect(group!.rows.map(({ lead, note }) => [lead, note].filter(Boolean).join(" "))).toEqual(["1", "2", "4", "5", "6", "7", "8", "10", "11", "12", "13", "3 Has taken one", "9 Has taken one"]);
@@ -644,7 +644,7 @@ describe("the result", () => {
   it("the deciding attempt without a taker: the result is there at once, and Add detail still opens the list", () => {
     const phone = new Phone().theirs("-1 +1 -2 +2 -3").press("scored");
     expect([phone.phase, phone.spec.result, phone.spec.rows, phone.held]).toEqual(["done", "Eastfield won 3–0 in the shootout", [], true]);
-    expect(phone.question).toMatchObject({ title: "Who took it?", note: "Scored, Eastfield", opens: "asked" });
+    expect(phone.question).toMatchObject({ title: "Who took it?", note: "Scored, Eastfield", onRequest: true });
     const rows = phone.question!.groups.flatMap((group) => group.rows);
     expect(rows.map(({ lead, note }) => [lead, note].filter(Boolean).join(" ")).slice(-3)).toEqual(["13", "1 Has taken one", "2 Has taken one"]);
     expect(rows).toHaveLength(13);

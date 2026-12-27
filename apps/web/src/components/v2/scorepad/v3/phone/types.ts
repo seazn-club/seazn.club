@@ -277,7 +277,8 @@ export interface PhoneFollowUp {
   groups: readonly { heading?: string; rows: readonly PhoneFollowUpRow[] }[];
   /** What to call the way out without an answer: "Don't know", "No assist". */
   skip: string;
-  /** It does not open by itself: *Add detail* opens it, and so does the entry's row in the activity. */
+  /** It does not open by itself: *Add detail* opens it, and so does the entry's row in the activity. The entry waits for it as for a panel. With another
+   *  device in the match an entry with a time goes at once, and *Add detail* is there for as long as it is the last one: the answers are corrections. */
   onRequest?: true;
   /** A number to change by one, between two keys over the rows. The question stays open. `usual` stands under the number. `words`: the two keys and the
    *  number with their unit; without them "−1", the number and "+1". */
@@ -287,9 +288,6 @@ export interface PhoneFollowUp {
   adds?: { label: string; event: TapEvent; asks: boolean };
   /** What is asked after *skip*. Asked again with every answer given there, and with the match, as `phoneFollowUp` is. Absent, or null: the entry goes. */
   afterSkip?: (payload: Record<string, unknown>, view: PadHostView) => PhoneFollowUp | null;
-  /** The first question about an entry does not open by itself, only from *Add detail*. The entry waits for it as for a panel. With another device in the
-   *  match it goes at once, and *Add detail* is there for as long as it is the last entry: the answers are corrections. */
-  opens?: "asked";
 }
 
 export interface PhoneBoardSpec {

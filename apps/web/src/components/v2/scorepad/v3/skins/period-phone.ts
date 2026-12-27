@@ -1112,7 +1112,7 @@ function attemptQuestion(pad: Pad, side: Side, payload: Record<string, unknown>)
   }));
   if (rows.length === 0) return null;
   const note = t("pad.phone.forTeam", { what: attemptWord(pad, endOf(payload)), team: teamOf(pad, side) });
-  return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups: [{ rows }], skip: t("pad.phone.ask.dontKnow"), opens: "asked" };
+  return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups: [{ rows }], skip: t("pad.phone.ask.dontKnow"), onRequest: true };
 }
 
 /** Who it was, where the sheet did not ask, then what for, with the minutes. The minutes alone below the level that records players. A card without a

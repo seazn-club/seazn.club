@@ -2718,8 +2718,7 @@ export function PadHostV3(props: PadHostV3Props) {
         recordedBy: props.identity.recordedBy,
       };
       const match = matchOf([...pipeline.foldedEvents, entry]);
-      const question = match === null ? null : asksAbout(eventType)(payload, { ...view, ...match, events: [...pipeline.events, entry] });
-      return question?.onRequest === true ? null : question;
+      return match === null ? null : asksAbout(eventType)(payload, { ...view, ...match, events: [...pipeline.events, entry] });
     },
     [phoneAsks, props.skin, props.fixtureId, props.identity, pipeline.events, pipeline.foldedEvents, matchOf, asksAbout, view],
   );
@@ -2768,7 +2767,7 @@ export function PadHostV3(props: PadHostV3Props) {
       }
       const entry = await heldSubmit(type, payload);
       if (entry === null || (question === null && !quiet)) return;
-      const opens = question !== null && question.opens !== "asked";
+      const opens = question !== null && question.onRequest !== true;
       if (opens) setAsking({ id: entry.heldId, eventType: type, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
       if (sendUnlessAlone(entry.heldId, tap) && !opens) setUnasked({ id: entry.heldId, eventType: type, tapped: tap, payload: tap });
     },
