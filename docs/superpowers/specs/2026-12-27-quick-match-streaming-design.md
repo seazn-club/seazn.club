@@ -1,0 +1,152 @@
+# Streaming in quick match: design
+
+Status: **DRAFT, awaiting the owner's approval** (2026-12-27). Code facts read on `origin/main` at `e79a73a0b8`.
+Extends `2026-11-03-quick-match-design.md` (it lifts "streaming" from that document's non-goals) and builds on
+`2026-11-20-seazn-hosted-video-design.md`.
+
+## 1. Intent
+
+An organiser who is deciding on Seazn wants to try live streaming before committing (owner: "like org wants to try first").
+They open a quick match, stream it from a phone with the live score, share the link, and see what their club would get.
+Success is that organiser going on to create a club.
+
+## 2. The owner's decisions
+
+| # | Decision |
+|---|---|
+| S1 | Quick match gets a streaming option. |
+| S2 | Seazn hosts the video (Seazn Hosted). No YouTube or other destination. |
+| S3 | No sign-up to stream (approach A). |
+| S4 | One stream runs for at most **1 hour**. |
+| S5 | At most **3 streams per quick match**, counted by the quick match's id. |
+
+## 3. Goals, non-goals, anti-goals
+
+**Goals:** first live picture without an account; score on the video; friends watch on the same quick match link; a clear step
+to "Create your club" afterwards.
+
+**Non-goals:** external destinations, OBS, sponsors on the video, buying credits, more than one camera, automatic start,
+downloading the replay, moving a quick match into a club.
+
+**Anti-goals**
+- A guest stream stops a paying club from streaming.
+- Guest video appears on any public listing, or is readable without the quick match link.
+- Video outlives the quick match it belongs to.
+- A second streaming path beside the existing one.
+
+## 4. Approaches
+
+| | A. No sign-up (**picked by the owner**) | B. Free sign-in to stream | C. Send them to a free club |
+|---|---|---|---|
+| Good | Fastest first try | A known person and a cap that holds | Least to build |
+| Bad | Anonymous broadcasting on our bill; limits can be reset | One extra step | The quick match cannot move, so they start again |
+
+Consequence of A with S5: the limit is per quick match, so a new quick match gives 3 more. The site-wide cap (§6) is what
+bounds our cost, not S5.
+
+## 5. The flow
+
+1. The quick match page shows **Stream this match** under the match up next, with "Free trial · 3 streams left · up to 1 hour each".
+2. The tap opens a sheet:
+   - On an **Android phone**: "Open in the Seazn app", with the Play Store link as the fallback.
+   - On **any other device**: a QR to scan from the Seazn app on an Android phone.
+   - A line above both: "Anyone with this quick match link can watch. Make sure the people you film are happy with that."
+3. The phone pairs. The sheet shows "Phone ready" and a **Go live** button.
+4. While live, the quick match page shows the player at the top, for everyone with the link. The sheet offers **Stop**.
+5. The stream ends on Stop, at 1 hour, or by the existing rule after the result. The replay then plays on the same page.
+6. After the third stream the button is replaced by **"Create your club: free Seazn credits every month"**, linking to `/start`.
+   The number shown is read from the Community plan, never typed.
+
+```
+ Badminton · Sat 27 Dec
+ 1 of 3 matches played
+ ┌──────────────────────────┐
+ │  ▶ LIVE   Ravi 11 – 8 Sam │   only while live, or when a replay exists
+ └──────────────────────────┘
+ Up next · match 2 of 3
+ Ravi v Sam
+ [ Score this match ]
+ [ Stream this match ]  Free trial · 2 streams left · up to 1 hour each
+```
+
+**Android only.** The capture app has only a Play Store listing in the product and help pages today, so an organiser with
+only an iPhone cannot film. Watching works on any phone. The sheet says this before they try.
+
+## 6. Limits
+
+| Limit | Value | Who set it |
+|---|---|---|
+| Length of one stream | 60 min | Owner (S4) |
+| Streams per quick match | 3 | Owner (S5) |
+| Live at once in one quick match | 1 | My call |
+| Guest streams live at once, whole site | 3 | My call: bounds cost |
+| Storage kept free for clubs | a guest start is refused if it would leave under 300 recording minutes | My call: clubs come first |
+
+- **What counts as a stream:** each Go live that actually got a picture. One that never went live does not count. Stopping and
+  starting again counts again, so a quick match can never exceed 3 hours of video.
+- The count is taken inside the existing start transaction, under the organisation lock, so two taps cannot both take the last one.
+- The site-wide cap is the existing "courts at once" limit: every quick match lives in the one system organisation, so an
+  override on that organisation is the whole-site number, and staff can change it without a release.
+- When the site is full: "All free trial streams are in use. Try again in a few minutes." It does not use up a stream.
+- An off switch for guest streaming alone: turning off the Seazn destination on the system organisation, which already
+  refuses new starts and leaves running ones alone.
+
+## 7. How it fits the system
+
+**Reused unchanged:** stream codes, phone pairing, the phone app's routes, session states, the Seazn player, the replay move,
+and the stop after the result.
+
+**Changed or new**
+
+1. **A guest door.** New routes under `/q/[token]/stream/...` for: show the code, read the phone and stream state, go live,
+   stop. Each resolves the home token and checks that the fixture belongs to that quick match before anything else, then calls
+   the existing usecases as the quick match system user (`systemAuth`), as Show on a TV does. Every quick match shares one
+   organisation, so this check is the only thing between two strangers. Rate-limited per quick match, like the TV door.
+   The organiser read models carry the organisation's balance and destination; the guest routes return only named fields.
+2. **Price.** A guest trial stream costs 0 credits. `domain/stream-cost.ts` stays the one place that decides it, with a new
+   `trial` reason. The system organisation needs no credits and never sees a checkout.
+3. **Length.** `startBroadcast` writes the constant 180 into `max_duration_minutes` today. It takes the length as an input, 60
+   for a quick match. Expiry already reads the session's own number, so the 1-hour stop needs no new timer. A phone start
+   reaches the same function, so the limits live there and not in the guest route.
+4. **Watching.** The public video read answers only for public fixtures, and quick matches are private. A new read behind the
+   home token returns the same shape through the organisation-scoped read, after the ownership check. The signed video
+   addresses are short-lived and never cached, as today.
+5. **Score on the video.** The phone draws it, as it does for Seazn Hosted today. No server compositor.
+6. **Deleting.** Today a quick match's delete leaves its replay rows and hosted video behind (the fixture link becomes null).
+   Before the delete, inside its transaction, every replay of the quick match is marked deleted, and the existing cleanup
+   removes the hosted copies. Recordings not yet moved are removed too, rather than moved after the match is gone. This covers
+   all three deletes: expiry, the saver's Delete, and a failed create.
+   A quick match with an open stream is not expired; going live counts as activity and restarts the 7 days.
+7. **Migration.** The overrides for the system organisation, and a new `quick_match` value for the replay's deleted reason.
+   Take the next free number at merge.
+
+Replays live as long as the quick match: 7 days after the last activity, or for as long as it is saved.
+
+## 8. What it costs us
+
+The hosted-video design lists delivery at $1 per 1,000 viewer-minutes: a 1-hour stream with 10 viewers is about $0.60, so one
+quick match's 3 streams are about $1.80. Viewers are not capped, as for clubs. Three streams running all day with 10 viewers
+each would be about $43 a day, which is the worst case the site-wide cap allows at that audience.
+
+## 9. When something goes wrong
+
+- **Phone lost:** the existing reconnect and "phone not responding" rules, with guest wording.
+- **Bad video:** staff can stop a stream and remove its replay from the admin quick matches page. An anonymous broadcast has
+  nobody to contact, so this is required for launch. The quick match page gets a "Report this video" link to support.
+- **Legal pages:** Terms and Privacy are checked for anonymous video before launch. Any wording change is the owner's to approve.
+
+## 10. Tests
+
+Happy-path tests for new work (owner, 2026-12-14), plus the three guards that protect other people:
+- the walkthrough: set up, stream, watch on a second device, stop, replay, third stream, then the club invitation;
+- another quick match's fixture or token is refused on every new route;
+- the fourth stream and the start over the site cap are refused;
+- deleting a quick match removes its video.
+
+Screens are checked at 320, 768 and 1280. All copy goes in the 4 languages. The help page for quick match and the streaming
+page are updated in the same PR.
+
+## 11. Left to the builder
+
+Exact route names, component split, polling intervals (reuse the panel's), and copy wording within the lines above. The look
+of the button, sheet and player is shown to the owner as two mockup options before the plan is written.
