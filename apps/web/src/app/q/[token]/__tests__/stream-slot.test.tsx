@@ -42,7 +42,7 @@ vi.mock("next/dynamic", () => ({ default: () => () => <div data-testid="the-play
 const HAS_DB = !!process.env.DATABASE_URL;
 const EMAIL = "creator@seazn.example";
 const stream = (over: Partial<GuestStream> = {}): GuestStream => ({
-  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null, ...over,
+  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null, replayComingFixtureId: null, ...over,
 });
 
 let variant: string;
@@ -168,6 +168,20 @@ describe.skipIf(!HAS_DB)("the camera card on the quick match page", () => {
     expect(Object.fromEntries(Object.entries(card!.matches).map(([id, w]) => [id, w.label]))).toEqual({ [last.id]: "Match 3" });
     expect(html).toContain("Match 3 replay");
     expect(html).not.toContain("qm-stream-open");
+  });
+
+  it("opened while a replay is on its way, also after the last match: the card says so, for THAT match", async () => {
+    const { token, home } = await make();
+    const last = home.fixtures[2]!;
+    at.read.mockResolvedValue(stream({ left: 2, replayComingFixtureId: last.id }));
+    const between = await open(token);
+    expect(between.html).toMatch(/data-testid="qm-stream"[^>]*data-step="preparing"/);
+    expect(between.card!.matches[last.id]?.label).toBe("Match 3");
+    await sql`update fixtures set status = 'decided', outcome = ${sql.json({ kind: "win", winner: home.fixtures[0]!.home!.entrantId })}
+              where division_id = ${home.divisionId}`;
+    const after = await open(token);
+    expect(after.card, "every match is played").toMatchObject({ upNext: null });
+    expect(after.html).toContain("Your replay is on its way");
   });
 
   it("a stream on one match while another is up next: both are named; a knockout's by its round", async () => {

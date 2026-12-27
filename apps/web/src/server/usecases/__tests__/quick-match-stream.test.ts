@@ -21,6 +21,7 @@ vi.mock("@/server/logger", () => {
   return { log: quiet };
 });
 
+import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import { sql } from "@/lib/db";
 import { captureQrV2Text } from "@/lib/capture-qr";
 import { QUICK_MATCH_ERRORS, QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
@@ -91,7 +92,7 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     const [m1, m2] = m as [string, string];
     await sql`update quick_matches set expires_at = ${new Date(r.deps.now().getTime() + HOUR)} where id = ${qm.id}`;
     expect(await readGuestStream(qm, m1, deps), "the empty case").toEqual({
-      available: true, left: 3, active: null, phone: NO_PHONE, videoFixtureId: null,
+      available: true, left: 3, active: null, phone: NO_PHONE, videoFixtureId: null, replayComingFixtureId: null,
     });
 
     const shown = await showGuestStreamCode(qm, m1);
@@ -117,7 +118,7 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     expect(onAir).toEqual({
       available: true, left: 2,
       active: { fixtureId: m1, sessionId: started.sessionId, state: "live", endsAt: new Date(started_at!.getTime() + 60 * MIN).toISOString() },
-      phone: NO_PHONE, videoFixtureId: m1,
+      phone: NO_PHONE, videoFixtureId: m1, replayComingFixtureId: null,
     });
     const playing = await guestFixtureVideo(qm, m1, r.deps.now());
     expect(playing.live?.src).toMatch(/^https:\/\/.+\.m3u8$/);
@@ -143,7 +144,7 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     const sessionId = await live(qm, m[0]!);
     const state = await readGuestStream(qm, m[0]!, deps);
     const keys = (o: object) => Object.keys(o).sort();
-    expect(keys(state)).toEqual(["active", "available", "left", "phone", "videoFixtureId"]);
+    expect(keys(state)).toEqual(["active", "available", "left", "phone", "replayComingFixtureId", "videoFixtureId"]);
     expect(keys(state.active!)).toEqual(["endsAt", "fixtureId", "sessionId", "state"]);
     expect(keys(state.phone)).toEqual(["battery", "model", "standing"]);
     expect(state.active!.sessionId).toBe(sessionId);
@@ -174,7 +175,7 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     const asked = r.recorder.calls.length;
     expect(await storedGuestStream(qm, f, r.deps.now())).toEqual({
       available: true, left: 2, active: { fixtureId: f, sessionId, state: "warming", endsAt: null },
-      phone: { standing: "ready", model: "Pixel 8", battery: null }, videoFixtureId: null,
+      phone: { standing: "ready", model: "Pixel 8", battery: null }, videoFixtureId: null, replayComingFixtureId: null,
     });
     expect(await streamRow(sessionId), "a page load moves nothing").toMatchObject({ state: "warming" });
     expect([provider.mock.calls.length, r.recorder.calls.length - asked]).toEqual([0, 0]);
@@ -194,6 +195,61 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     await sql`delete from fixtures where id = ${m2}`;
     expect((await streamRow(second)).fixture_id, "PREMISE: the stream lost its match").toBeNull();
     expect(await readGuestStream(qm, m1, deps)).toMatchObject({ left: 1, active: null, videoFixtureId: null });
+  });
+
+  // Ruling R12. How long a recording can still come is the public match page's rule (seazn-video-hold.ts), and its number is read from there.
+  it("a replay on its way is named from the end of the stream until it plays, on a page that saw none of it", async () => {
+    const { qm, m } = await quickMatch();
+    const [m1, m2] = m as [string, string];
+    const coming = async () => {
+      const { videoFixtureId, replayComingFixtureId } = await storedGuestStream(qm, null, r.deps.now());
+      return { plays: videoFixtureId, coming: replayComingFixtureId };
+    };
+    expect(await coming(), "the empty case").toEqual({ plays: null, coming: null });
+    const first = await live(qm, m1);
+    expect(await coming(), "on air").toEqual({ plays: m1, coming: null });
+    await stopGuestStream(qm, m1, first, deps);
+    expect(await coming(), "just stopped").toEqual({ plays: null, coming: m1 });
+    r.tick(MIN);
+    await seedReplay(first);
+    expect(await coming(), "it plays").toEqual({ plays: m1, coming: null });
+    // A second match: its replay is on its way while the first one's still plays.
+    const second = await live(qm, m2);
+    await stopGuestStream(qm, m2, second, deps);
+    expect(await coming()).toEqual({ plays: m1, coming: m2 });
+    await seedReplay(second);
+    expect(await coming()).toEqual({ plays: m2, coming: null });
+  });
+
+  it("it stops being named when no recording can come any more, and is never named for a stream that never went live", async () => {
+    const { qm, m } = await quickMatch();
+    const [m1, m2] = m as [string, string];
+    const coming = async () => (await readGuestStream(qm, null, deps)).replayComingFixtureId;
+    const sessionId = await live(qm, m1);
+    r.tick(20 * MIN);   // counted from the end of the stream, not from its start
+    await stopGuestStream(qm, m1, sessionId, deps);
+    const endedAt = new Date((await streamRow(sessionId)).ended_at!).getTime();
+    const at = (ms: number) => r.tick(endedAt + ms - r.deps.now().getTime());
+    at(SEAZN_RECORDING_SHOWN_BY_MS - SEC);
+    expect(await coming(), "the last second it can still come").toBe(m1);
+    // Set up and cancelled before the picture: it recorded nothing, and says nothing about the stream before it.
+    r.tick(-5 * MIN);
+    await stopGuestStream(qm, m2, await goLive(qm, m2), deps);
+    expect((await streamRowsOf([m2])).sessions, "PREMISE: a second stream, over").toBe(1);
+    expect(await coming(), "still the first match's").toBe(m1);
+    at(SEAZN_RECORDING_SHOWN_BY_MS);
+    expect(await coming(), "no recording can come now").toBeNull();
+    at(DAY);
+    expect(await coming()).toBeNull();
+  });
+
+  it("a live stream that failed may have a recording too, as the player already says; one whose match is gone has no name", async () => {
+    const { qm, m } = await quickMatch();
+    const sessionId = await live(qm, m[0]!);
+    await sql`update fixture_stream_sessions set state = 'failed', ended_at = ${r.deps.now()} where id = ${sessionId}`;
+    expect((await storedGuestStream(qm, null, r.deps.now())).replayComingFixtureId).toBe(m[0]);
+    await sql`delete from fixtures where id = ${m[0]!}`;
+    expect((await storedGuestStream(qm, null, r.deps.now())).replayComingFixtureId).toBeNull();
   });
 
   it("a stream that never got a picture gives its place back", async () => {

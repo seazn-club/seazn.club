@@ -23,6 +23,7 @@ import "server-only";
 // spend the viewers' per-address limit in their routes.
 //
 // `deps` IS A FUNCTION, called inside `guestSafe`: building the relay throws on a deployment missing a setting, and that error names it.
+import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import { sql } from "@/lib/db";
 import { captureQrV2Text } from "@/lib/capture-qr";
 import { HttpError } from "@/lib/errors";
@@ -54,6 +55,9 @@ export interface GuestStream {
   phone: { standing: "none" | "ready" | "silent"; model: string | null; battery: number | null };
   /** The streamed match with something to play, newest first. */
   videoFixtureId: string | null;
+  /** The match whose replay is on its way: its stream was the last one live, it is over, and nothing of that match plays yet. Null once it
+   *  plays, and once no recording can come any more. */
+  replayComingFixtureId: string | null;
 }
 
 /** The match `fixtureId` belongs to THIS quick match, or 404. The only wall between two guests: every function asks it first. */
@@ -165,7 +169,7 @@ async function stateOf(qm: QuickMatchRow, fixtureId: string | null, now: Date): 
     left: Math.max(0, QUICK_MATCH_STREAM_MAX - used),
     active,
     phone: await phoneOf(fixtureId ?? active?.fixtureId ?? null, now),
-    videoFixtureId: await playableFixture(qm, now),
+    ...(await videosOf(qm, now)),
   };
 }
 
@@ -187,18 +191,29 @@ async function phoneOf(fixtureId: string | null, now: Date): Promise<GuestStream
   return { standing: "ready", model: phone.model, battery: phone.beat.battery?.percent ?? null };
 }
 
-/** The match whose stream went live last and still has something to play: it is live, or a recording of it is ready. */
-async function playableFixture(qm: QuickMatchRow, now: Date): Promise<string | null> {
-  const streamed = await sql<{ fixture_id: string; live: boolean }[]>`
-    select fixture_id, bool_or(state = 'live') as live
-      from fixture_stream_sessions
-     where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${qm.competitionId}
-       and fixture_id is not null and started_at is not null
-     group by fixture_id order by max(started_at) desc`;
+/** What there is to watch, and what is coming. The match to play is the one whose stream went live last and still has something to play: it
+ *  is live, or a recording of it is ready. A replay is COMING for the newest stream that went live, once it is over (stopped or failed: both
+ *  may have a recording), for as long after its end as the match page waits for one (`SEAZN_RECORDING_SHOWN_BY_MS`). */
+async function videosOf(qm: QuickMatchRow, now: Date): Promise<Pick<GuestStream, "videoFixtureId" | "replayComingFixtureId">> {
+  const streamed = await sql<{ fixture_id: string; state: StreamSessionState; ended_at: Date | null }[]>`
+    select fixture_id, state, ended_at from (
+      select distinct on (fixture_id) fixture_id, state, ended_at, started_at
+        from fixture_stream_sessions
+       where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${qm.competitionId}
+         and fixture_id is not null and started_at is not null
+       order by fixture_id, started_at desc) newest
+     order by started_at desc`;
+  let videoFixtureId: string | null = null;
   for (const f of streamed) {
-    if (f.live || (await seaznReplayPartNosForOrg(QUICK_MATCH_SYSTEM_ORG_ID, f.fixture_id, now)).length > 0) return f.fixture_id;
+    if (f.state === "live" || (await seaznReplayPartNosForOrg(QUICK_MATCH_SYSTEM_ORG_ID, f.fixture_id, now)).length > 0) {
+      videoFixtureId = f.fixture_id;
+      break;
+    }
   }
-  return null;
+  const [last] = streamed;
+  const coming = last !== undefined && last.fixture_id !== videoFixtureId && last.ended_at !== null
+    && now.getTime() < new Date(last.ended_at).getTime() + SEAZN_RECORDING_SHOWN_BY_MS;
+  return { videoFixtureId, replayComingFixtureId: coming ? last.fixture_id : null };
 }
 
 /** End every stream of the quick match, before it is deleted: a stream loses its match with the delete, and `stopSession` can no longer

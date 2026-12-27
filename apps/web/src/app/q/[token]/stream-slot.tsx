@@ -54,7 +54,7 @@ export async function quickMatchStreamSlot({ home, token, copy, ui, pub }: {
         base={routes.quickMatchStream(token) as `/q/${string}`}
         initial={stream}
         upNext={upNext}
-        matches={streamMatchWords(home, copy, [upNext, stream.active?.fixtureId, stream.videoFixtureId])}
+        matches={streamMatchWords(home, copy, [upNext, stream.active?.fixtureId, stream.videoFixtureId, stream.replayComingFixtureId])}
         duration={lengthOf(QUICK_MATCH_STREAM_MINUTES, copy.locale)}
         credits={credits}
         createHref={startHrefForSport(copy.locale, home.sport.key, "home-stream")}

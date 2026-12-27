@@ -17,6 +17,7 @@ import { DictProvider } from "@/components/i18n/dict-provider";
 import enPublic from "@/dictionaries/en/public.json";
 import { LOCALES, type Dict } from "@/lib/i18n-constants";
 import { renderSeaznQr } from "@/lib/seazn-qr";
+import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import { seaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 
@@ -44,7 +45,8 @@ const DESKTOP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537
 const SEC = 1000;
 
 const stream = (over: Partial<GuestStream> = {}): GuestStream => ({
-  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null, ...over,
+  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null,
+  replayComingFixtureId: null, ...over,
 });
 const READY: GuestStream["phone"] = { standing: "ready", model: "Pixel 8", battery: 84 };
 const SILENT: GuestStream["phone"] = { standing: "silent", model: "Pixel 8", battery: null };
@@ -401,7 +403,7 @@ describe("going live, watching, stopping", () => {
     expect(has(c, "qm-stream-stop-confirm")).toBe(false);
     expect(doorsTapped()).toHaveLength(before);
     await tap(c, "qm-stream-stop");
-    server.after = () => void (server.state = stream({ left: 2 }));
+    server.after = () => void (server.state = stream({ left: 2, replayComingFixtureId: M1 }));
     await tap(c, "qm-stream-stop-yes");
     expect(sent.filter((r) => r.door.endsWith("/stop"))).toEqual([{ method: "POST", door: `/${M1}/stop`, body: { sessionId: SESSION } }]);
     expect(step(c)).toBe("preparing");
@@ -427,7 +429,7 @@ describe("going live, watching, stopping", () => {
     const parents = () => c.tree().filter((el) => el.key !== null).map((el) => el.key);
     const keys = parents();
     expect(has(c, "the-player")).toBe(true);
-    server.state = stream({ left: 2 });
+    server.state = stream({ left: 2, replayComingFixtureId: M1 });
     await pass(15 * SEC);
     expect(step(c)).toBe("preparing");
     expect(has(c, "the-player"), "the player holds its place").toBe(true);
@@ -443,6 +445,47 @@ describe("going live, watching, stopping", () => {
     const asked = sent.length;
     await pass(5 * 60 * SEC);
     expect(sent, "nothing left to wait for").toHaveLength(asked);
+  });
+
+  it("a page opened after the stream ended waits for the replay too, at a watcher's pace; it plays as soon as the card knows, in the same player", async () => {
+    const coming = stream({ left: 2, replayComingFixtureId: M1 });
+    server.state = coming;
+    const c = mount({ initial: coming, upNext: null });
+    expect(step(c)).toBe("preparing");
+    expect(said(c)).toContain("Your replay is on its way");
+    // Nothing has played on this page, so the player is told to keep its box: a recording can take minutes.
+    const waiting = player.props.at(-1)!;
+    expect(Date.parse(String(waiting.holdUntil)) - Date.now(), "at least the whole wait").toBeGreaterThanOrEqual(SEAZN_RECORDING_SHOWN_BY_MS);
+    expect(waiting).toMatchObject({ fixtureId: M1, reserve: true, liveExpected: false });
+    await pass(60 * SEC);
+    expect(sent, "one every fifteen seconds").toHaveLength(4);
+    const keys = c.tree().filter((el) => el.key !== null).map((el) => el.key);
+    server.state = stream({ left: 2, videoFixtureId: M1 });
+    await pass(15 * SEC);
+    expect(step(c)).toBe("replay");
+    expect(c.tree().filter((el) => el.key !== null).map((el) => el.key), "the same player").toEqual(keys);
+    expect(said(c)).toContain("Match 2 replay");
+    expect(player.props.at(-1)!.activeUntil, "its read loop starts again, so it looks at once").not.toBe(waiting.activeUntil);
+    const asked = sent.length;
+    await pass(5 * 60 * SEC);
+    expect(sent, "nothing left to wait for").toHaveLength(asked);
+    c.unmount();
+  });
+
+  it("a replay that never comes: the server stops naming it, the card stops saying it, and the page stops asking", async () => {
+    const coming = stream({ left: 2, replayComingFixtureId: M1 });
+    server.state = coming;
+    const c = mount({ initial: coming, upNext: M2 });
+    await pass(15 * SEC);
+    expect(step(c)).toBe("preparing");
+    server.state = stream({ left: 2 });
+    await pass(15 * SEC);
+    expect(step(c)).toBe("idle");
+    expect(said(c)).not.toContain("replay");
+    const asked = sent.length;
+    await pass(5 * 60 * SEC);
+    expect(sent).toHaveLength(asked);
+    c.unmount();
   });
 
   it("the match ends and the next one comes up while it still streams: the card stays on the streamed match and names it", () => {
@@ -503,7 +546,7 @@ describe("a page that only watches", () => {
   });
 
   it("the card does not move under a finger: it waits until the page is left alone", async () => {
-    server.state = stream({ left: 2 });
+    server.state = stream({ left: 2, replayComingFixtureId: M1 });
     const c = mount({ initial: LIVE });
     await pass(15 * SEC);
     expect(step(c)).toBe("preparing");

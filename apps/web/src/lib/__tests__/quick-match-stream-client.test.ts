@@ -12,6 +12,7 @@ const M1 = "00000000-0000-4000-8000-000000000001";
 const SESSION = "00000000-0000-4000-9000-000000000001";
 const STATE: GuestStream = {
   available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null,
+  replayComingFixtureId: null,
 };
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -68,14 +69,14 @@ describe("the doors", () => {
 
   it("an answer that is not the state, or no code, is a failure and never reaches the card (counted)", async () => {
     const doors = streamDoors(BASE);
-    const bad: unknown[] = [null, {}, { ...STATE, left: "3" }, { ...STATE, phone: null }, { ...STATE, active: undefined }, { ...STATE, active: {} }, { ...STATE, videoFixtureId: 1 }];
+    const bad: unknown[] = [null, {}, { ...STATE, left: "3" }, { ...STATE, phone: null }, { ...STATE, active: undefined }, { ...STATE, active: {} }, { ...STATE, videoFixtureId: 1 }, { ...STATE, replayComingFixtureId: undefined }];
     for (const data of bad) {
       answer = () => json({ ok: true, data });
       expect(await failure(doors.state(null)), JSON.stringify(data)).toBeInstanceOf(StreamDoorError);
     }
     answer = () => json({ ok: true, data: { text: "" } });
     expect(await failure(doors.code(M1)), "an empty code").toBeInstanceOf(StreamDoorError);
-    expect(bad).toHaveLength(7);
+    expect(bad).toHaveLength(8);
   });
 });
 

@@ -20,6 +20,7 @@
 // `ph-no-capture` (scrub-secret-painters.test.ts).
 import dynamic from "next/dynamic";
 import { Component, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import type { SeaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
@@ -54,7 +55,7 @@ export interface QuickMatchStreamCardProps {
   initial: GuestStream;
   /** The match the page offers to score, or null. */
   upNext: string | null;
-  /** The words for the matches the card may name: the one up next, the one on air, the one with the video. */
+  /** The words for the matches the card may name: the one up next, the one on air, the one with the video, the one whose replay is coming. */
   matches: Readonly<Record<string, StreamMatchWords>>;
   /** How long one stream may last, in the viewer's words ("1 hour"). */
   duration: string;
@@ -105,12 +106,15 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const canOpenApp = useOpenInAppGate();
   const titleId = useId();
 
-  const [state, dispatch] = useReducer(streamCardReducer, { stream: initial, ended: null, setupOpen: false });
+  const [state, dispatch] = useReducer(streamCardReducer, { stream: initial, setupOpen: false });
   const { stream, setupOpen } = state;
   const { active, phone } = stream;
-  const view = streamCardView({ stream, upNext, setupOpen, ended: state.ended?.fixtureId ?? null });
+  const view = streamCardView({ stream, upNext, setupOpen });
   const { step } = view;
   const [openedAt] = useState(step);
+  // Until when the player waits for a recording that nothing on this page has announced yet: at least as long as the server goes on saying
+  // one is coming (`replayComingFixtureId`), which is what ends the wait.
+  const [replayBy] = useState(() => new Date(Date.now() + SEAZN_RECORDING_SHOWN_BY_MS).toISOString());
 
   const [control, setControl] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -135,7 +139,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     const next = await doors.state(fixtureId, signal);
     if (mine > reads.current.shown) {
       reads.current.shown = mine;
-      dispatch({ type: "read", stream: next, nowMs: Date.now() });
+      dispatch({ type: "read", stream: next });
       if (move) setFirst(streamCardView({ stream: next, upNext: null, setupOpen: false }).first);
     }
     return next;
@@ -143,7 +147,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
 
   // ── the read loop ──
   const settingUp = step === "setup" || step === "ready" ? view.fixtureId : null;
-  const waiting = active !== null || state.ended !== null;
+  const waiting = active !== null || stream.replayComingFixtureId !== null;
   const everyMs = settingUp !== null || (control && active !== null) ? STREAM_POLL_MS : waiting ? WATCH_POLL_MS : null;
   useEffect(() => {
     if (everyMs === null) return;
@@ -483,7 +487,18 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
         // The island draws its own rule and margin above itself for the match page's column; here it opens the card.
         <div key={view.fixtureId} data-testid="qm-stream-player" className="min-w-0 [&>section]:mt-0 [&>section]:border-t-0 [&>section]:pt-0">
           <PlayerBoundary failed={videoLabels.unavailable}>
-            <SeaznVideoIsland fixtureId={view.fixtureId} endpoint={base} labels={videoLabels} reserve liveExpected={step === "live"} cfPlayer />
+            {/* `activeUntil` also starts the player's read loop again as the wait begins and ends, so the replay plays as soon as the card
+                knows of it, not at the player's own next look. */}
+            <SeaznVideoIsland
+              fixtureId={view.fixtureId}
+              endpoint={base}
+              labels={videoLabels}
+              reserve
+              liveExpected={step === "live"}
+              holdUntil={step === "preparing" ? replayBy : null}
+              activeUntil={step === "preparing" ? replayBy : null}
+              cfPlayer
+            />
           </PlayerBoundary>
         </div>
       ) : (
