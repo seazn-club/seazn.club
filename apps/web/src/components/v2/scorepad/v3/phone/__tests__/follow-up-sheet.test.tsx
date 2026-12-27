@@ -85,7 +85,7 @@ const pass = async (ms: number) => {
 };
 const now = () => performance.now();
 const undo: (() => void)[] = [];
-let page: { press: (madeAt: number, handler: () => void) => void; focus: () => void };
+let page: { press: (madeAt: number, handler: () => void) => void; focus: () => void; closing: () => void; hidden: (is: boolean) => void };
 let n = 0;
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -109,6 +109,14 @@ beforeEach(async () => {
       draw();
     },
     focus: () => void win.dispatchEvent(new Event("focus")),
+    /** The browser closes the page, or puts it away for its Back. */
+    closing: () => void win.dispatchEvent(new Event("pagehide")),
+    /** Another tab, another app, or the phone locked. */
+    hidden(is) {
+      Object.assign(document, { visibilityState: is ? "hidden" : "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      draw();
+    },
   };
   await pass(10_000); // a page that has been open for a while, so no press falls at the clock's zero
 });
@@ -308,6 +316,26 @@ async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start
     },
     /** Start or stop the pad's clock. */
     clock: () => page.press(now(), () => fromHost().clock!.onToggle()),
+    /** The pad is closed, by its Back or the browser's. The host stays on the page. What it says there, or null. */
+    async back() {
+      drawn.delete(cover);
+      props.phone = { open: false, onBack: () => {} };
+      host.rerender({ ...props });
+      await pass(0);
+      return () => (host.tree()[0] === undefined ? null : textOf(host.tree()[0]!));
+    },
+    async reopened() {
+      props.phone = { open: true, onBack: () => {} };
+      host.rerender({ ...props });
+      cover();
+      drawn.add(cover);
+      await pass(400);
+    },
+    /** A link inside the app: the pad is gone from the page, and the page lives. */
+    gone() {
+      undo.splice(undo.indexOf(leave), 1);
+      leave();
+    },
     /** The phone is turned, and the screen has room for the wide pad. */
     async turn() {
       drawn.delete(cover);
@@ -1703,18 +1731,254 @@ describe("a number to step", () => {
     expect([await entry(pad), says(pad)]).toEqual([[{ ...PENALTY, minutes: 6 }], "−1 6 Usually 2 min +1"]);
   });
 
-  it("after the hold each step corrects the penalty", async () => {
-    const pad = await opened(alone);
-    await pass(HOLD_MS);
-    expect([pad.asks(), pad.server.posts.length], "rig: it was sent").toEqual(["Minutes", 1]);
-    for (const step of [1, 2]) {
-      pad.step("more");
+  // Each correction is a take-back and a new entry in the match's history, so the number goes out once, when the scorer is done with it.
+  describe.each([["its hold is over", false], ["another device writes too, so it went at once", true]] as const)("the penalty was sent: %s", (_when, others) => {
+    const AT = { at: { period: "P1", elapsed: 60 } };
+    const SENT = others ? { ...PENALTY, ...AT } : PENALTY;
+    /** The minutes, and who had it. */
+    const both = (payload: Payload): PhoneFollowUp => ({ ...alone(payload), groups: [{ rows: [row(SERVER, "person")] }], stepper: { ...minutes(payload), max: 9 } });
+    const sent = async (question: (payload: Payload) => PhoneFollowUp | null = both, skin: Partial<SkinDefV3> = {}) => {
+      const pad = await mount({ sport: HOCKEY, skin: { ...asks(question), ...skin } });
+      if (others) {
+        pad.server.theirs("icehockey.clock", { at: { period: "P1", elapsed: 0 }, running: true });
+        await pad.refresh();
+        await pass(60_000);
+      }
+      pad.key("penalty");
+      await pass(others ? 400 : HOLD_MS + 400);
+      expect([pad.asks() !== null, pad.server.posts.map((p) => p.payload), await pad.queue()], "rig: it was sent").toEqual([true, [SENT], []]);
+      return pad;
+    };
+    const steps = async (pad: Pad, ...to: ("less" | "more")[]) => {
+      for (const one of to) {
+        pad.step(one);
+        await pass(300);
+      }
+    };
+    const FIVE = ["more", "more", "more", "more", "more"] as const;
+    const five = async (...more: Parameters<typeof sent>) => {
+      const pad = await sent(...more);
+      await steps(pad, ...FIVE);
+      return pad;
+    };
+    const penalties = (pad: Pad) => pad.server.standing().filter((e) => e.type === "icehockey.suspension.start").map((e) => e.payload);
+    const voids = (pad: Pad) => pad.server.rows.filter((e) => e.type === "core.void").length;
+    const settled = async (pad: Pad) => {
+      await pass(HOLD_MS * 4);
+      return [penalties(pad), voids(pad), pad.server.posts.length, await pad.queue()];
+    };
+    /** One correction, with this. */
+    const once = (payload: Payload) => [[{ ...SENT, ...payload }], 1, 2, []];
+    const NOTHING = [[SENT], 0, 1, []];
+
+    it("five steps change the number on the sheet, and nothing goes out for as long as it is open", async () => {
+      const pad = await five();
+      expect([pad.asks(), says(pad), pad.server.posts.length, await pad.queue(), pad.refusal()]).toEqual(["Minutes", "−1 7 Usually 2 min +1", 1, [], null]);
+      expect([await settled(pad), says(pad)]).toEqual([NOTHING, "−1 7 Usually 2 min +1"]);
+    });
+
+    it("then an answer: one correction, with both", async () => {
+      const pad = await five();
+      pad.answer(SERVER);
+      await pass(0);
+      expect([pad.asks(), penalties(pad)]).toEqual([null, [{ ...SENT, minutes: 7, person: SERVER }]]);
+      expect(await settled(pad)).toEqual(once({ minutes: 7, person: SERVER }));
+    });
+
+    it.each([
+      ["skip", (pad: Pad) => pad.skip()],
+      ["a tap outside", (pad: Pad) => pad.outside()],
+      ["More", (pad: Pad) => pad.more()],
+    ] as const)("then %s: one correction, at once", async (_name, press) => {
+      const pad = await five();
+      press(pad);
+      await pass(0);
+      expect([pad.asks(), penalties(pad)]).toEqual([null, [{ ...SENT, minutes: 7 }]]);
+      expect([await settled(pad), pad.refusal()]).toEqual([once({ minutes: 7 }), null]);
+    });
+
+    it("then Back: one correction, at once, and the question is still there when the pad is opened again", async () => {
+      const pad = await five();
+      await pad.back();
+      expect(penalties(pad)).toEqual([{ ...SENT, minutes: 7 }]);
+      expect(await settled(pad)).toEqual(once({ minutes: 7 }));
+      await pad.reopened();
+      expect([pad.asks(), says(pad)]).toEqual(["Minutes", "−1 7 Usually 2 min +1"]);
+      pad.answer(SERVER);
       await pass(400);
-      expect([pad.asks(), says(pad)]).toEqual(["Minutes", `−1 ${2 + step} Usually 2 min +1`]);
-    }
-    pad.skip();
-    await pass(HOLD_MS * 2);
-    expect(pad.server.standing()).toEqual([{ type: "icehockey.suspension.start", payload: { ...PENALTY, minutes: 4 } }]);
+      expect(penalties(pad)).toEqual([{ ...SENT, minutes: 7, person: SERVER }]);
+    });
+
+    it("then the pad is gone from the page: one correction, at once", async () => {
+      const pad = await five();
+      pad.gone();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(penalties(pad)).toEqual([{ ...SENT, minutes: 7 }]);
+      expect(await settled(pad)).toEqual(once({ minutes: 7 }));
+    });
+
+    // A page that is closed gets no answer from its storage any more: what is not asked for inside the event is not sent.
+    it("then the page is closed: it is asked for inside the event, once, though the page says a second time that it goes", async () => {
+      const pad = await five();
+      page.closing();
+      expect(pad.server.posts.map((p) => p.payload)).toEqual([SENT, { ...SENT, minutes: 7 }]);
+      page.hidden(true);
+      page.closing();
+      await pass(0);
+      expect([await settled(pad), pad.refusal()]).toEqual([once({ minutes: 7 }), null]);
+    });
+
+    it("then another app: one correction, at once; back on the pad the question goes on, and what is stepped there is one more", async () => {
+      const pad = await five();
+      page.hidden(true);
+      await pass(0);
+      expect(penalties(pad)).toEqual([{ ...SENT, minutes: 7 }]);
+      expect(await settled(pad)).toEqual(once({ minutes: 7 }));
+      page.hidden(false);
+      await pass(400);
+      expect([pad.asks(), says(pad)]).toEqual(["Minutes", "−1 7 Usually 2 min +1"]);
+      page.hidden(true);
+      await pass(400);
+      page.hidden(false);
+      expect(pad.server.posts, "nothing new, nothing sent").toHaveLength(2);
+      await steps(pad, "less", "less");
+      pad.skip();
+      expect(await settled(pad)).toEqual([[{ ...SENT, minutes: 5 }], 2, 3, []]);
+    });
+
+    it.each([
+      ["skip", (pad: Pad) => pad.skip()],
+      ["a tap outside", (pad: Pad) => pad.outside()],
+      ["Back", (pad: Pad) => pad.back()],
+      ["another app", () => page.hidden(true)],
+      ["the page is closed", () => page.closing()],
+      ["the pad is gone", (pad: Pad) => pad.gone()],
+    ] as const)("up and back to the first number, then %s: nothing goes out", async (_name, press) => {
+      const pad = await sent();
+      await steps(pad, "more", "more", "less", "less");
+      expect(says(pad)).toBe("−1 2 The usual time +1");
+      await press(pad);
+      expect(await settled(pad)).toEqual(NOTHING);
+    });
+
+    it("another scorer's entry between two steps: the penalty is not the last any more, so it keeps its minutes, and the scorer is told", async () => {
+      const pad = await sent();
+      await steps(pad, "more", "more");
+      pad.server.theirs("icehockey.goal", { by: "A", kind: "pp", ...(others ? { at: { period: "P1", elapsed: 90 } } : {}) });
+      await pad.refresh();
+      expect([pad.asks(), pad.refusal()]).toEqual([null, en("scorepad.rejection.fallback")]);
+      await pass(HOLD_MS * 4);
+      expect([penalties(pad), pad.server.posts.length, await pad.queue()]).toEqual([[SENT], 1, []]);
+    });
+
+    it("without a step before it, that entry closes the question and there is nothing to tell", async () => {
+      const pad = await sent();
+      pad.server.theirs("icehockey.goal", { by: "A", kind: "pp", ...(others ? { at: { period: "P1", elapsed: 90 } } : {}) });
+      await pad.refresh();
+      expect([pad.asks(), pad.refusal()]).toEqual([null, null]);
+    });
+
+    it("the question goes for something that happened elsewhere, and the penalty is still the last: one correction", async () => {
+      let nothingMore = false;
+      const pad = await five((payload) => (nothingMore ? null : both(payload)));
+      nothingMore = true;
+      await pad.refresh();
+      expect([pad.asks(), penalties(pad)]).toEqual([null, [{ ...SENT, minutes: 7 }]]);
+      expect([await settled(pad), pad.refusal()]).toEqual([once({ minutes: 7 }), null]);
+    });
+
+    it("Undo between two steps takes the penalty back, and its number does not bring it back", async () => {
+      const pad = await sent();
+      await steps(pad, "more", "more");
+      pad.undo();
+      await pass(400);
+      expect([pad.asks(), penalties(pad)]).toEqual([null, []]);
+      page.hidden(true);
+      expect([await settled(pad), pad.refusal()]).toEqual([[[], 1, 2, []], null]);
+    });
+
+    it("another scorer takes it back between two steps: the question closes, and nothing goes out or is said", async () => {
+      const pad = await sent();
+      await steps(pad, "more");
+      pad.server.takeBack(pad.server.rows.at(-1)!.id);
+      await pad.refresh();
+      expect([pad.asks(), await settled(pad), pad.refusal()]).toEqual([null, [[], 1, 1, []], null]);
+    });
+
+    it("the server refuses the number: the penalty stands as it was, and the scorer is told, on the pad and beside a closed one", async () => {
+      const pad = await five();
+      pad.server.refusing = true;
+      pad.skip();
+      await pass(400);
+      expect([pad.asks(), penalties(pad), pad.refusal()]).toEqual([null, [SENT], expect.any(String)]);
+      const closed = await five();
+      closed.server.refusing = true;
+      const line = await closed.back();
+      await pass(400);
+      expect([penalties(closed), line()]).toEqual([[SENT], pad.refusal()]);
+    });
+
+    it.each([
+      ["a tap outside", (pad: Pad) => pad.outside()],
+      ["another app", () => (page.hidden(true), page.hidden(false))],
+    ] as const)("the phone has no room for the correction, %s: it says so, and the penalty stands as it was", async (_name, press) => {
+      const said = vi.spyOn(console, "error").mockImplementation(() => {});
+      undo.push(() => said.mockRestore());
+      const pad = await five();
+      storage.full = true;
+      press(pad);
+      await pass(400);
+      expect([pad.asks(), pad.refusal(), penalties(pad)]).toEqual([null, en("scorepad.rejection.fallback"), [SENT]]);
+      await pass(HOLD_MS);
+      expect([pad.server.posts.length, said.mock.calls.length], "and it does not try again by itself").toEqual([1, 1]);
+    });
+
+    it("a second entry from the question's own row: the number goes first, then that entry", async () => {
+      const pad = await five((payload) => ({ ...both(payload), adds: { label: "Add another", event: { type: "icehockey.suspension.start", payload: { ...PENALTY, by: HOCKEY.lineups.away.entrantId } }, asks: false } }));
+      pad.add();
+      await pass(HOLD_MS * 2);
+      expect([pad.asks(), penalties(pad), voids(pad)]).toEqual([null, [{ ...SENT, minutes: 7 }, expect.objectContaining({ by: HOCKEY.lineups.away.entrantId, class: "minor" })], 1]);
+    });
+
+    it("skip on to another question: the number goes, and that question's answer after it", async () => {
+      const pad = await five((payload) => ({ ...both(payload), afterSkip: who().afterSkip }));
+      pad.skip();
+      await pass(400);
+      expect(pad.asks()).toBe(SERVES);
+      pad.answer(SERVER_2);
+      await pass(400);
+      // Alone the number waits for that answer on its new hold, and they go as one.
+      expect(await settled(pad)).toEqual([[{ ...SENT, minutes: 7, servedBy: SERVER_2 }], others ? 2 : 1, others ? 3 : 2, []]);
+    });
+  });
+
+  it("the hold ends during a step: the penalty goes as it was, and the number waits on the sheet like any after it", async () => {
+    const pad = await opened(alone);
+    await pass(HOLD_MS - 400 - 100);
+    storage.writeMs = 300;
+    // The queue is at work when the hold ends, and the step comes behind it.
+    await pass(100);
+    pad.step("more");
+    await pass(2_000);
+    storage.writeMs = 0;
+    expect([pad.asks(), says(pad), pad.server.posts.map((p) => p.payload)]).toEqual(["Minutes", "−1 3 Usually 2 min +1", [PENALTY]]);
+    pad.outside();
+    await pass(HOLD_MS);
+    expect(pad.server.posts.map((p) => p.payload)).toEqual([PENALTY, { ...PENALTY, minutes: 3 }]);
+  });
+
+  it("and the question is closed before the step is through: the number goes all the same", async () => {
+    const pad = await opened(alone);
+    await pass(HOLD_MS - 400 - 100);
+    storage.writeMs = 300;
+    await pass(100);
+    pad.step("more");
+    await pass(100);
+    pad.outside();
+    await pass(3_000);
+    storage.writeMs = 0;
+    await pass(HOLD_MS);
+    expect([pad.asks(), pad.server.posts.map((p) => p.payload)]).toEqual([null, [PENALTY, { ...PENALTY, minutes: 3 }]]);
   });
 
   describe("a question after Don't know", () => {

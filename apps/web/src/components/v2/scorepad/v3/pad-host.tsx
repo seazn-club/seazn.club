@@ -37,7 +37,7 @@
 // concretely while building action-form.tsx's own list — see that file's
 // header). The React shell is covered by e2e in a later task; this file's
 // own suite proves every DECISION, not the DOM.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { summaryOf, type EventEnvelope, type FoldedOutcomeFacts, type LineupPair, type PendingEndingSanction, type SanctionEndingDecl, type SquadState } from "@seazn/engine/core";
 import { foldedFactsOf } from "@/lib/folded-facts";
 import {
@@ -114,7 +114,7 @@ import {
 import { MORE_SHEET_KEY, type ContextStripSpec, type DockChip, type DockSpec, type GuidedSheetSpec, type PadHostView, type PadPhase, type ScorebugSpec, type SkinDefV3, type StripItem, type SwapSlot, type TapEvent, type TileSpec } from "./types";
 import { usePadEvents } from "./pad-events";
 import { sportThemeAttr, sportThemeStyle } from "./sport-theme";
-import { lateAnswerTarget } from "./phone/follow-up";
+import { lateAnswerTarget, stillCounts } from "./phone/follow-up";
 import { othersHaveWritten, ownEntriesKey, useOwnEntries } from "./phone/own-entries";
 import { PhonePad } from "./phone/phone-pad";
 import type { PhoneHostProps } from "./phone/phone-shell";
@@ -122,6 +122,7 @@ import { coveredBy } from "./phone/place-keys";
 import { FreshPanel } from "./phone/tap-guard";
 import type { PhoneAnswer, PhoneFollowUp } from "./phone/types";
 import { phoneUndoTarget } from "./phone/undo-target";
+import { useLeaving } from "./phone/use-leaving";
 import { usePhonePad } from "./phone/use-phone-pad";
 import { knownEvents, type ReportedMatch } from "@/lib/ladder/reported-score";
 import { isOrganiserOnlyEvent, ORGANISER_ONLY } from "@/lib/organiser-only-events";
@@ -2191,6 +2192,9 @@ interface Asking {
   payload: Record<string, unknown>;
   /** An answer is on its way into the entry, and this is the question as it was answered. */
   writing: PhoneFollowUp | null;
+  /** The number and the payload the entry has, while the number on the sheet is another one. After the entry was sent each step would be a correction,
+   *  which is a take-back and a new entry in the history: so the steps stay on the sheet, and the last number goes out once (`sendNumber`). */
+  behind?: { value: number; payload: Record<string, unknown> };
 }
 
 /** W2d T18 — a tap whose dock asks a REQUIRED question (`softCommitPlan` → "choose"): nothing is queued while this is
@@ -3186,45 +3190,56 @@ export function PadHostV3(props: PadHostV3Props) {
   // The phone pad's question about an entry (`SkinDefV3.phoneFollowUp`). Made again on every draw, so its lists are never older than the match.
   const questionAbout = ({ ask, payload }: Asking) => (phoneAsks ? ask(payload, askedView) : null);
   const followUp = asking === null ? null : (asking.writing ?? questionAbout(asking));
+  const tooLate = asking !== null && held?.id !== asking.id && lateAnswerTarget(asking.id, activityEvents, pipeline.serverIds) === null;
   // Closed once its entry can take no answer: taken back, voided, refused by the server, or sent and no longer the last that counts. An answer on
-  // its way decides that when it is through: until then the entry it replaces is voided and the new one has no name here.
-  if (asking !== null && asking.writing === null && phoneAsks && (followUp === null || (held?.id !== asking.id && lateAnswerTarget(asking.id, activityEvents, pipeline.serverIds) === null))) {
+  // its way decides that when it is through: until then the entry it replaces is voided and the new one has no name here. One with nothing left to ask
+  // stays, unseen, until its number has gone out.
+  if (asking !== null && asking.writing === null && phoneAsks && (tooLate || (followUp === null && asking.behind === undefined))) {
     setAsking(null);
+    // A correction would go behind the entry that came after it. The scorer saw the new number, so he is told that it was not taken.
+    if (asking.behind !== undefined && stillCounts(asking.id, activityEvents, pipeline.serverIds)) setDispatchRefusal(msg("scorepad.rejection.fallback"));
   }
   /** After an answer, and after a skip: on to what `about` asks now. Nothing: an entry on hold has nothing more to wait for, and goes. `was` is the
    *  entry's id when the press was made. A question that was closed meanwhile stays closed. */
   const go = (about: Asking, was: string = about.id) => {
     const next = questionAbout(about);
-    setAsking((open) => (open?.id !== was ? open : next === null ? null : { ...about, writing: null }));
+    setAsking((open) => (open?.id !== was ? open : next === null ? null : { ...about, writing: null, behind: undefined }));
     if (next === null) void dockStore.releaseHeld(about.id);
+  };
+  /** On hold an answer changes the entry, and starts the hold again. False: the hold is over. */
+  const changeOnHold = async ({ id, payload }: Asking, answer: PhoneAnswer): Promise<boolean> => {
+    const changed = await changeHeld(id, answer, HOLD_MS);
+    if (changed === null) return false;
+    setHeld((prev) => (prev?.id === id ? { ...prev, payload, until: changed.heldUntil } : prev));
+    sendUnlessAlone(id, payload);
+    return true;
   };
   /** Writes an answer into its entry, straight from the press, and gives the entry's id from then on. Null: nothing was written. The entry has gone
    *  meanwhile, or this was a double press's second half. */
-  const writeAnswer = async ({ id, eventType, tapped, payload }: Asking, answer: PhoneAnswer): Promise<string | null> => {
+  const writeAnswer = async (about: Asking, answer: PhoneAnswer): Promise<string | null> => {
     // On hold it changes the entry. Later it is a correction. Only an entry whose hold ends during this very press is corrected after a wait.
-    const changed = held?.id === id ? await changeHeld(id, answer, HOLD_MS) : null;
-    if (changed !== null) {
-      setHeld((prev) => (prev?.id === id ? { ...prev, payload, until: changed.heldUntil } : prev));
-      sendUnlessAlone(id, payload);
-      return id;
-    }
-    const corrected = await heldCorrection(eventType, payload, id, { tapped });
+    if (held?.id === about.id && (await changeOnHold(about, answer))) return about.id;
+    const corrected = await heldCorrection(about.eventType, about.payload, about.id, { tapped: about.tapped });
     if (corrected === null) return null;
     // Undone while it was written: nothing to wait for, and its void is behind it.
     if (corrected.heldId === undoneRef.current) void dockStore.releaseHeld(corrected.heldId);
-    else sendUnlessAlone(corrected.heldId, payload);
+    else sendUnlessAlone(corrected.heldId, about.payload);
     return corrected.heldId;
   };
-  const answerFollowUp = async (answer: PhoneAnswer, step?: number): Promise<void> => {
-    if (asking === null || !claimAnswer(asking.writing !== null, step)) return;
-    const about = { ...asking, payload: answer(asking.payload) };
+  /** The number on the sheet that went out last (`Asking.behind`). A page that is left says so more than once before it is drawn again. */
+  const numberGone = useRef<Asking["behind"]>(undefined);
+  /** `about` with the answer in it, and with what it asks from then on. */
+  const sendAnswer = async (about: Asking, answer: PhoneAnswer): Promise<void> => {
+    if (asking === null) return;
     setAsking({ ...asking, writing: followUp });
+    numberGone.current = asking.behind; // the answer takes it along
     const written = writeAnswer(about, answer);
     // Whatever else this press sends goes here: behind the answer, and before the wait.
     const id = await written;
     // The rule above closes the question of an entry that has gone. After a double press's second half the question stands.
-    if (id === null) setAsking((open) => (open?.id === asking.id ? { ...open, writing: null } : open));
-    else go({ ...about, id }, asking.id);
+    if (id !== null) return go({ ...about, id }, asking.id);
+    numberGone.current = undefined;
+    setAsking((open) => (open?.id === asking.id ? { ...open, writing: null } : open));
   };
   /** The phone could not keep the answer. Said like any tap that was not recorded, and the question takes another. */
   const answerLost = (err: unknown) => {
@@ -3232,18 +3247,68 @@ export function PadHostV3(props: PadHostV3Props) {
     setDispatchRefusal(msg("scorepad.rejection.fallback"));
     setAsking((open) => open && { ...open, writing: null });
   };
-  const stepFollowUp = (value: number) => {
-    if (followUp?.stepper !== undefined) void answerFollowUp(followUp.stepper.answer(value), value).catch(answerLost);
+  const answerFollowUp = (answer: PhoneAnswer) => {
+    if (asking !== null && claimAnswer(asking.writing !== null)) void sendAnswer({ ...asking, payload: answer(asking.payload) }, answer).catch(answerLost);
   };
   const skipFollowUp = () => {
-    if (asking !== null && claimAnswer(asking.writing !== null)) go({ ...asking, ask: followUp?.afterSkip ?? (() => null) });
+    if (asking === null || !claimAnswer(asking.writing !== null)) return;
+    const next: Asking = { ...asking, ask: followUp?.afterSkip ?? (() => null) };
+    if (asking.behind === undefined) go(next);
+    else void sendAnswer(next, () => asking.payload).catch(answerLost);
+  };
+  /** The number on the sheet goes out, when the scorer is done with it in another way than by an answer or a skip: the question closed, or the pad left.
+   *  One correction, straight from the event. A question that is open stays open. `stays`: as in `useLeaving`. */
+  const sendNumber = (about: Asking | null, stays: boolean) => {
+    if (about?.behind === undefined || about.writing !== null || about.behind === numberGone.current) return;
+    numberGone.current = about.behind;
+    const its = (change: (open: Asking) => Asking) => setAsking((open) => (open?.id === about.id ? change(open) : open));
+    its((open) => ({ ...open, writing: followUp }));
+    heldCorrection(about.eventType, about.payload, about.id, { tapped: about.tapped })
+      .then((corrected) => {
+        if (corrected === null) return its((open) => ({ ...open, writing: null }));
+        its(() => ({ ...about, id: corrected.heldId, writing: null, behind: undefined }));
+        if (stays) void dockStore.releaseHeld(corrected.heldId);
+      })
+      .catch(answerLost);
+  };
+  // Left with the pad closed or the phone turned, or because the match has nothing to ask here any more.
+  const numberIsLeft = asking?.behind !== undefined && followUp === null;
+  /** The question as it is on the screen now, for what comes after a wait. */
+  const onScreen = useRef<Asking | null>(null);
+  useLayoutEffect(() => {
+    onScreen.current = asking;
+    if (numberIsLeft) sendNumber(asking, true);
+  });
+  useLeaving((stays) => sendNumber(asking, stays));
+  const stepFollowUp = (value: number) => {
+    const stepper = followUp?.stepper;
+    if (asking === null || stepper === undefined || !claimAnswer(asking.writing !== null, value)) return;
+    const answer = stepper.answer(value);
+    const stepped: Asking = { ...asking, payload: answer(asking.payload) };
+    const behind = { ...(asking.behind ?? { value: stepper.value, payload: asking.payload }) };
+    const onSheet: Asking = value === behind.value ? { ...asking, payload: behind.payload, behind: undefined } : { ...stepped, behind };
+    if (held?.id !== asking.id) return setAsking(onSheet);
+    setAsking({ ...asking, writing: followUp });
+    changeOnHold(stepped, answer)
+      .then((changed) => {
+        if (changed) go(stepped);
+        // Its hold ended during this very press. The question can have been closed since, and then nothing else sends the number.
+        else if (onScreen.current?.id === asking.id) setAsking(onSheet);
+        else sendNumber(onSheet, true);
+      })
+      .catch(answerLost);
+  };
+  /** A tap outside, or More. */
+  const closeFollowUp = () => {
+    setAsking(null);
+    sendNumber(asking, true);
   };
   /** The question's own row records an entry as a key does, straight from the press. That sends the one it was about: a new entry ends the hold of those
    *  before it (`record`, `enqueueHeld`), and a release of our own here would take that one's `onDue` away. */
   const addFromFollowUp = () => {
     const adds = followUp?.adds;
     if (asking === null || adds === undefined || !claimAnswer(asking.writing !== null)) return;
-    setAsking(null);
+    closeFollowUp();
     send(adds.event.type, adds.event.payload, { quiet: !adds.asks });
   };
   /** Opens the question about an entry on hold. Null: there is none about it. */
@@ -3761,7 +3826,7 @@ export function PadHostV3(props: PadHostV3Props) {
           moreList={moreList}
           held={held}
           detail={dockSpec === null ? null : detailBody}
-          followUp={followUp === null ? null : { spec: followUp, onAnswer: (answer) => void answerFollowUp(answer).catch(answerLost), onStep: stepFollowUp, onAdd: addFromFollowUp, onSkip: skipFollowUp, onClose: () => setAsking(null) }}
+          followUp={followUp === null ? null : { spec: followUp, onAnswer: answerFollowUp, onStep: stepFollowUp, onAdd: addFromFollowUp, onSkip: skipFollowUp, onClose: closeFollowUp }}
           onAsk={held === null || asking !== null ? null : asker(held)}
           unanswered={unanswered}
           onUnanswered={setUnanswered}

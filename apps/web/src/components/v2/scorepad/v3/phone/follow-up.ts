@@ -9,7 +9,16 @@ import { isNewestFoldingEvent, type ActivityEvent } from "../activity";
  * newest of the same kind": with the entry gone, that is an older one nobody asked about.
  */
 export function lateAnswerTarget(id: string, events: readonly ActivityEvent[], serverIds: ReadonlyMap<string, string>): string | null {
-  // The last: for a moment both are there, the server's row and the one it is about to replace.
-  const asked = events.findLast((event) => event.id === id || event.id === serverIds.get(id));
+  const asked = rowOf(id, events, serverIds);
   return asked !== undefined && isNewestFoldingEvent(asked, events) ? asked.id : null;
 }
+
+/** The entry still counts, whatever came after it. */
+export function stillCounts(id: string, events: readonly ActivityEvent[], serverIds: ReadonlyMap<string, string>): boolean {
+  const asked = rowOf(id, events, serverIds);
+  return asked !== undefined && !events.some((event) => event.voids === asked.id);
+}
+
+// The last: for a moment both are there, the server's row and the one it is about to replace.
+const rowOf = (id: string, events: readonly ActivityEvent[], serverIds: ReadonlyMap<string, string>): ActivityEvent | undefined =>
+  events.findLast((event) => event.id === id || event.id === serverIds.get(id));
