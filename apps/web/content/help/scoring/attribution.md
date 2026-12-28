@@ -17,7 +17,7 @@ A football goal is recorded the moment you press **Goal** on the side that score
 
 On a phone, football asks in a sheet over the pad. After **Goal** it asks **Who scored?**, then **Who assisted?**. **Own goal** is at the end of the first list. After it the pad asks **Who put it in?** with the other team's players. A yellow or a red card asks **Who was carded?**, then **What was the offence?** Press **Don't know** when you cannot name the player.
 
-Name the scorer before you record the next entry. If you tap outside the question, **Add detail** beside **Undo** opens it again for a few seconds. Once you record something else, such as a substitution, the goal is saved without a scorer and **Add detail** can no longer add one. See [football on a phone](/help/sports/football#on-a-phone).
+Name the scorer before you record the next entry. If you tap outside the question, **Add detail** beside **Undo** opens it again for a few seconds. Once you record something else, such as a substitution or a press on the clock, the goal is saved without a scorer and **Add detail** can no longer add one. See [football on a phone](/help/sports/football#on-a-phone).
 
 Other entries open a sheet with the names inside it, and some sheets mark a name as **Required** when the entry cannot be recorded without one. In football, **More**, then **Shot**, is one of them: **Confirm** stays disabled until you pick the player. On a phone, **Shot** has **Don't know** instead.
 
