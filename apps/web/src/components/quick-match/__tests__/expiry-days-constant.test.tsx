@@ -1,4 +1,4 @@
-// Owner 2026-11-12: a guest is told plainly that an unsaved quick match is DELETED some days after its last score: one line
+// Owner 2026-11-12: a guest is told plainly that an unsaved quick match is DELETED some days after its last score or stream: one line
 // above Start on the setup page, and the home's count line. The number is the sweep's own constant
 // (`QUICK_MATCH_EXPIRY_DAYS`), never a 7 typed into a component, so a change to the constant moves every line with it.
 //

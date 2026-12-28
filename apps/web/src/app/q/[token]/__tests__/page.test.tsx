@@ -729,7 +729,7 @@ describe("the empty case: a quick match with no match left", () => {
     });
 
     it("(c2) a finished home, unsaved: the played line drops its countdown (T4 review m1); the dated 'deleted on' line stays", async () => {
-      // The countdown names "the last score", which on a finished league is no clock the guest can still run, and on a
+      // The countdown names "the last score or stream", which on a finished league is no clock the guest can still run, and on a
       // nothing-played league does not exist. The dated line under Save carries the deletion truthfully in both.
       const at = new Date("2026-11-19T10:00:00.000Z");
       const unsavedAt = (h: QuickMatchHome): QuickMatchHome => ({ ...h, row: { ...h.row, expiresAt: at, savedByUserId: null } });

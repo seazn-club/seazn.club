@@ -124,6 +124,7 @@ and the stop after the result.
    removed from Cloudflare by the same cleanup, at its next pass, or the one after if it had not finished or its move had begun
    (corrected 2026-12-28: it was held for the move, which never comes once the match is gone, so it filled the storage clubs
    share until Cloudflare's own 30-day limit). This is for quick matches only: a club's recording is kept as before.
+   It goes before its watched minutes are measured, so the cost staff see for a deleted trial may read low (accepted 2026-12-28).
    Two additions: deleting a quick match stops its open stream first, and going live counts as activity, which restarts the
    7 days, so an unsaved match can never expire while streaming.
 7. **Migration.** One row: the "courts at once" override of 3 for the system organisation. Take the next free number at merge.
