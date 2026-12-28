@@ -564,14 +564,14 @@ describe("quick match guest copy: plurals", () => {
     // home.html's count; owner 2026-11-12: an unsaved match says plainly that it is DELETED, and that saving it stops that
     // (it read "kept 7 days after the last score", which a guest took for a promise, not a deletion).
     expect(plural(ui, "quickMatch.home.played", 6, "en", { played: 2, days: 7 })).toBe(
-      "2 of 6 matches played · deleted 7 days after the last score unless saved",
+      "2 of 6 matches played · deleted 7 days after the last score or stream unless saved",
     );
     expect(plural(ui, "quickMatch.home.played", 1, "en", { played: 0, days: 7 })).toBe(
-      "0 of 1 match played · deleted 7 days after the last score unless saved",
+      "0 of 1 match played · deleted 7 days after the last score or stream unless saved",
     );
     // Owner 2026-11-12, the owner's words: the setup line above Start, and the dated line under Save.
     expect(interpolate(m["quickMatch.setup.keepNote"]!, { days: 7 })).toBe(
-      "No account needed. Deleted 7 days after the last score unless you save it.",
+      "No account needed. Deleted 7 days after the last score or stream unless you save it.",
     );
     expect(interpolate(ui["quickMatch.home.notSaved"]!, { date: "19 November 2026" })).toBe(
       "Not saved — deleted on 19 November 2026",
@@ -634,10 +634,10 @@ describe("quick match guest copy: plurals", () => {
     // unsaved countdown on it (the owner's 11-12 rule that the purge is stated), where mockup frames 4-5 say "league finished".
     const skipped = (k: number) => plural(ui, "quickMatch.home.notPlayedPart", k, "en");
     expect(plural(ui, "quickMatch.home.playedSkipped", 6, "en", { played: 4, days: 7, skipped: skipped(2) })).toBe(
-      "4 of 6 matches played · 2 not played · deleted 7 days after the last score unless saved",
+      "4 of 6 matches played · 2 not played · deleted 7 days after the last score or stream unless saved",
     );
     expect(plural(ui, "quickMatch.home.playedSkipped", 1, "en", { played: 0, days: 7, skipped: skipped(1) })).toBe(
-      "0 of 1 match played · 1 not played · deleted 7 days after the last score unless saved",
+      "0 of 1 match played · 1 not played · deleted 7 days after the last score or stream unless saved",
     );
     expect(plural(ui, "quickMatch.home.playedSkippedSaved", 6, "en", { played: 4, skipped: skipped(2) })).toBe(
       "4 of 6 matches played · 2 not played",

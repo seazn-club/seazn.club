@@ -74,7 +74,7 @@ describe("the deletion lines read the sweep's constant, never a typed number (ow
       initialError: null,
     };
     const html = renderToStaticMarkup(createElement(QuickMatchSetupForm, props));
-    expect(textOfTestId(html, "qm-keep-note")).toBe("No account needed. Deleted 11 days after the last score unless you save it.");
+    expect(textOfTestId(html, "qm-keep-note")).toBe("No account needed. Deleted 11 days after the last score or stream unless you save it.");
   });
 
   it("home: an unsaved match's count line says 11 days; a saved one names no days", () => {
@@ -114,7 +114,7 @@ describe("the deletion lines read the sweep's constant, never a typed number (ow
     const played = (h: QuickMatchHome) =>
       textOfTestId(renderToStaticMarkup(createElement(QuickMatchHomeView, { home: h, copy })), "qm-played");
     expect(played(home(new Date("2026-11-19T10:00:00Z"), null))).toBe(
-      "1 of 3 matches played · deleted 11 days after the last score unless saved",
+      "1 of 3 matches played · deleted 11 days after the last score or stream unless saved",
     );
     expect(played(home(null, "u-1"))).toBe("1 of 3 matches played");
   });

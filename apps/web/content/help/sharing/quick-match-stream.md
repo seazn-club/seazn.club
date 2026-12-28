@@ -13,7 +13,7 @@ Each quick match has **3 free streams, up to 1 hour each**.
 ## What you need
 
 - **An Android phone** with the Seazn Sports Mobile App, to film with. The app does not stream from an iPhone.
-- **A steady internet connection** where that phone stands. See [what you need to stream a match](/blog/what-you-need-to-stream-a-match).
+- **A steady internet connection** where that phone stands. [What you need to stream a match](/blog/what-you-need-to-stream-a-match) helps with the tripod, the power and the connection. Its parts on YouTube and credits are for clubs: a quick match needs neither.
 
 Watching needs only a browser, on any phone or computer.
 
@@ -34,9 +34,9 @@ If something is wrong with a video, **Report this video** beside it writes to Se
 
 ## Stop, and the replay
 
-Press **Stop stream** and confirm. A stream also stops by itself after 1 hour. The replay appears in the same place on the page when it is ready.
+Press **Stop stream** and confirm. A stream also stops by itself 15 minutes after the match's result, or after 1 hour, whichever comes first. The replay appears in the same place on the page when it is ready.
 
-The replay is kept for as long as the quick match is. A quick match nobody saves is deleted 7 days after it was last scored or streamed, and its page says when. Its link stops working then, and the replay goes with it. Save the quick match to an account to keep both.
+The replay is kept for as long as the quick match is. A quick match nobody saves is deleted 7 days after it was last scored or streamed, and its page says when. Its link stops working then, and the replay goes with it. Someone already watching may be able to finish. Save the quick match to an account to keep both.
 
 ## What counts as a stream
 

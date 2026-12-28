@@ -81,7 +81,7 @@ async function atEachWidth(page: Page, check: (width: number) => Promise<void>, 
 test("home (Task 5): a league of 4 with a 43-character side, at 320, 768 and 1280: hero, table and list, no sideways scroll", async ({ guest: page }) => {
   await createThroughSetup(page, [LONG, "Priya & Tom", "Lee & Ana", "Jo & Max"]);
   await atEachWidth(page, async (width) => {
-    await expect(page.getByTestId("qm-played"), `${width}`).toHaveText("0 of 6 matches played · deleted 7 days after the last score unless saved");
+    await expect(page.getByTestId("qm-played"), `${width}`).toHaveText("0 of 6 matches played · deleted 7 days after the last score or stream unless saved");
     await expect(page.getByTestId("qm-hero"), `${width}`).toContainText("Up next · match 1 of 6");
     await expect(page.getByTestId("qm-standings-row"), `${width}`).toHaveCount(4);
     // The short table's own row header: the closed Full table's copy of the name is in the DOM too (a native <details>).
@@ -465,7 +465,7 @@ test("Add a match (Task 8): a league of 4 at 320, 768 and 1280: closed on first 
   await expect(page.getByTestId("qm-flash")).toHaveCount(0);
   // A round robin of 4 plays 6 (n(n-1)/2); the added match is the 7th, listed last, seated as picked.
   await expect(page.getByTestId("qm-match")).toHaveCount(7);
-  await expect(page.getByTestId("qm-played")).toHaveText("0 of 7 matches played · deleted 7 days after the last score unless saved");
+  await expect(page.getByTestId("qm-played")).toHaveText("0 of 7 matches played · deleted 7 days after the last score or stream unless saved");
   await expect(page.getByTestId("qm-match").last().getByTestId("qm-match-sides")).toHaveText("Jo & Max v Priya & Tom");
   await expect(page.getByTestId("qm-hero"), "the hero is still the first match").toContainText("Up next · match 1 of 7");
   await expectNoHorizontalScroll(page);
@@ -668,8 +668,8 @@ test("Not played (skip): a league of 4 at 320, 768 and 1280: ⋯ opens, the shee
   const total = 6;
   const line = (k: number) =>
     k === 0
-      ? `0 of ${total} matches played · deleted 7 days after the last score unless saved`
-      : `0 of ${total} matches played · ${k} not played · deleted 7 days after the last score unless saved`;
+      ? `0 of ${total} matches played · deleted 7 days after the last score or stream unless saved`
+      : `0 of ${total} matches played · ${k} not played · deleted 7 days after the last score or stream unless saved`;
   const skipped: string[] = [];
   await atEachWidth(page, async (width) => {
     const { id, row } = await nextMatch(page);
@@ -771,14 +771,14 @@ test("Put back: the row returns with its Score and the hero, and that Score land
   const [h, a] = await sidesOf(row, sides);
   // A round robin of 3 plays 3; skipping one leaves two, so the sheet says `body`.
   await skipThroughSheet(page, row, en("quickMatch.skip.body"), "skip");
-  await expect(page.getByTestId("qm-played")).toHaveText("0 of 3 matches played · 1 not played · deleted 7 days after the last score unless saved");
+  await expect(page.getByTestId("qm-played")).toHaveText("0 of 3 matches played · 1 not played · deleted 7 days after the last score or stream unless saved");
   await expect(nextRow(page), "the hero moved on to another match").not.toHaveAttribute("data-fixture-id", id);
 
   await openRowMenu(row, "Not played");
   const landed = await postAndLand(page, row.getByTestId("qm-put-back"), "put-back");
   expect([landed.pathname, landed.search], "Put back lands on the bare home").toEqual([home, ""]);
   await expect(row, "back to play, as it was: nothing scored").toHaveAttribute("data-state", "ready");
-  await expect(page.getByTestId("qm-played")).toHaveText("0 of 3 matches played · deleted 7 days after the last score unless saved");
+  await expect(page.getByTestId("qm-played")).toHaveText("0 of 3 matches played · deleted 7 days after the last score or stream unless saved");
   await expect(page.getByTestId("qm-standings-note"), "no Not played match, no note").toHaveCount(0);
   await expect(nextRow(page), "the hero is this match again, first in play order").toHaveAttribute("data-fixture-id", id);
   expect((await recordOf([id])).get(id), "the record: unplayed again").toEqual({ status: "scheduled", events: 0 });
@@ -843,12 +843,12 @@ test("Finished by skips: one match of a league of 3 played on the pad, the other
   await page.getByTestId("quick-match-back-link").click();
   await expect(page).toHaveURL(new RegExp(`${home}$`));
   await expect(played.row).toHaveAttribute("data-state", "settled", { timeout: 20_000 });
-  await expect(page.getByTestId("qm-played")).toHaveText("1 of 3 matches played · deleted 7 days after the last score unless saved");
+  await expect(page.getByTestId("qm-played")).toHaveText("1 of 3 matches played · deleted 7 days after the last score or stream unless saved");
 
   // ---- The first skip: two left, so the sheet says `body` ----
   const second = await nextMatch(page);
   await skipThroughSheet(page, second.row, en("quickMatch.skip.body"), "the first skip");
-  await expect(page.getByTestId("qm-played")).toHaveText("1 of 3 matches played · 1 not played · deleted 7 days after the last score unless saved");
+  await expect(page.getByTestId("qm-played")).toHaveText("1 of 3 matches played · 1 not played · deleted 7 days after the last score or stream unless saved");
 
   // A second phone holds the home as it is now: the Not played match still offers Put back there.
   const stale = await page.context().newPage();
