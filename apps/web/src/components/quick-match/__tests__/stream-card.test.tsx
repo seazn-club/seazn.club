@@ -1494,6 +1494,26 @@ describe("folding the card away", () => {
     one.unmount();
   });
 
+  it("a chosen replay holds until the next stream, and then the newest one plays", async () => {
+    const c = mount({ initial: stream({ left: 1, videoFixtureId: M2, replays: [M2, M1] }) });
+    const choose = async () => {
+      (propsOf(c.tree().filter((el) => propsOf(el)["aria-pressed"] !== undefined).at(-1)!).onClick as () => void)();
+      await settle();
+    };
+    await choose();
+    html(c);
+    expect(player.props.at(-1), "PREMISE: the older one plays").toMatchObject({ fixtureId: M1 });
+    server.state = stream({ left: 1, active: onAir(M2), phone: READY, videoFixtureId: M2, replays: [M2, M1] });
+    await tap(c, "qm-stream-open");
+    expect(step(c)).toBe("live");
+    server.state = stream({ left: 0, videoFixtureId: M2, replays: [M2, M1] });
+    await pass(20 * SEC);
+    expect(step(c)).toBe("used");
+    html(c);
+    expect(player.props.at(-1), "the same match again: still the newest").toMatchObject({ fixtureId: M2 });
+    c.unmount();
+  });
+
   it("the title and the close button stand above the video", () => {
     const c = mount({ initial: stream({ left: 2, videoFixtureId: M1 }) });
     const page = html(c);

@@ -86,6 +86,25 @@ describe("replays of several matches", () => {
     expect(player.props.at(-1)).toMatchObject({ fixtureId: M1.fixtureId });
     v.unmount();
   });
+
+  it("a chosen replay holds until the next stream, and then the newest one plays", async () => {
+    const other = { ...M1, fixtureId: "00000000-0000-4000-8000-00000000000a" };
+    const over = { ...at("replay", other), replays: [other, M1] };
+    const v = open(over);
+    const older = v.tree().find((el) => (el.props as Record<string, unknown>)["aria-pressed"] === false)!;
+    (older.props as { onClick: () => void }).onClick();
+    await pass(0);
+    html(v);
+    expect(player.props.at(-1), "PREMISE: the older one plays").toMatchObject({ fixtureId: M1.fixtureId });
+    server = { ...at("live", other), replays: [other, M1] };
+    await pass(16_000);
+    server = over;
+    await pass(16_000);
+    expect(html(v)).toContain('data-step="replay"');
+    html(v);
+    expect(player.props.at(-1)).toMatchObject({ fixtureId: other.fixtureId });
+    v.unmount();
+  });
 });
 
 describe("each thing the link can show, in words a friend understands", () => {

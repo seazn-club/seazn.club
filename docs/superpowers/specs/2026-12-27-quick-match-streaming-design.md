@@ -184,8 +184,8 @@ the home token or the id. The link dies with the quick match: at its expiry, on 
 
 **The wall between the two links.** Each door looks in its own column for its own shape, so `/q/` doors refuse the watch code and `/watch/` doors
 refuse the home token. There are two doors under `/watch/`, both GET: the state and the video. Neither they nor the page carry the home token,
-the quick match's id, its name or its creator; the id of the match on show is in the answer, because the player's address is made of it, and it
-opens nothing by itself. A code never made, one that is no code and one that has died get the same page and the same 404.
+the quick match's id, its name or its creator; the ids of the match on show and of those with a
+replay to choose (§13) are in the answer with their two names, because the player's address is made of the id, and it opens nothing by itself. A code never made, one that is no code and one that has died get the same page and the same 404.
 
 **How often an open page asks.** Every 15 seconds while something is on or on its way, as the card's viewers do. With nothing on, every 15 seconds
 for ten minutes, every 30 up to an hour, then once a minute; a change, or coming back to the tab, starts that again. A hidden tab asks nothing,
@@ -201,6 +201,7 @@ telemetry like the home token. A chat app's preview is the same for every link: 
 
 One quick match can have up to three streams, on different matches. The card and the video link show one button per match that has a
 replay, above the video, the newest first and playing. No buttons when there is only one such match, nor while a stream is on air or
-being set up. While a new replay is on its way, the earlier ones can be played. The parts of one match's replay stay the player's own
+being set up. While a new replay is on its way, the earlier ones can be played. A choice
+lasts until the next stream, or until the card is closed; then the newest plays. The parts of one match's replay stay the player's own
 "Part 1 / Part 2". On the card a button says the match's label; on the video link it says the two names, with a number where two
 matches have the same sides.

@@ -131,8 +131,9 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   const [foldHere, setFoldHere] = useState<{ mark: string | null } | null>(null);
   const folded = streamCardFolded(step, stream, foldHere === null ? foldBefore : foldHere.mark);
 
-  /** The match whose replay this person chose. It stays while that replay can be chosen, whatever else comes. */
-  const [picked, setPicked] = useState<string | null>(null);
+  /** The match whose replay this person chose, and the match the card was about then. It holds for as long as the card is about that one,
+   *  so also when the replay on its way arrives. A new stream or a close ends it: the newest plays again. */
+  const [picked, setPicked] = useState<{ id: string; about: string | null } | null>(null);
 
   const root = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -160,6 +161,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
       reads.current.shown = mine;
       reads.current.stream = next.active ?? reads.current.stream;
       dispatch({ type: "read", stream: next, askedAt });
+      if (next.active !== null) setPicked(null);
       if (move) setFirst(streamCardView({ stream: next, upNext: null, setupOpen: false }).first);
     }
     return next;
@@ -219,7 +221,9 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     // Folded away again by itself, the card has no heading: its row takes the focus.
     const to = asking ? question.current : (title.current ?? row.current);
     const at = document.activeElement;
-    const move = (control || closedHere.current) && to !== null && (at === null || at === document.body || root.current?.contains(at) === true);
+    const mayMove = control || closedHere.current;
+    if (title.current !== null) closedHere.current = false;
+    const move = mayMove && to !== null && (at === null || at === document.body || root.current?.contains(at) === true);
     setToSay(move ? null : focusOn);
     // Their own tap brings the new step into view; a step that came by itself does not scroll the page.
     if (move) to.focus({ preventScroll: !own });
@@ -324,13 +328,14 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     const mark = away ? foldMark(stream) : null;
     folding.current = true;
     closedHere.current = away;
+    if (away) setPicked(null);
     setFoldHere({ mark });
     keepFold(quickMatchId, mark);
   };
 
   // ── what it says ──
   const choices = replayChoices(step, view.fixtureId, stream.replays);
-  const shownId = picked !== null && choices.includes(picked) ? picked : view.fixtureId;
+  const shownId = picked !== null && picked.about === view.fixtureId && choices.includes(picked.id) ? picked.id : view.fixtureId;
   const other = shownId !== view.fixtureId;
   const about = shownId === null ? undefined : matches[shownId];
   const onAir = active !== null && active.endsAt !== null;
@@ -601,7 +606,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
       <div className="min-w-0 px-1.5 pb-2.5 pt-1.5">{drawn.heading}</div>
       {replayPicker({
         choices: choices.map((id) => ({ fixtureId: id, label: matches[id]?.label ?? msg("quickMatch.stream.replay.untitled") })),
-        shown: shownId, label: msg("quickMatch.stream.replay.untitled"), onPick: setPicked, className: "px-1.5 pb-3 pt-0.5",
+        shown: shownId, label: msg("quickMatch.stream.replay.untitled"), onPick: (id) => setPicked({ id, about: view.fixtureId }), className: "px-1.5 pb-3 pt-0.5",
       })}
       {player ?? drawn.picture}
       <div className={`min-w-0 px-1.5 ${playing || drawn.picture !== null ? "pt-2" : ""}`}>

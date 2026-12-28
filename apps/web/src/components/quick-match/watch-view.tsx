@@ -39,8 +39,8 @@ export function QuickMatchWatch({ base, initial, reportHref, videoLabels }: Quic
   const [shown, setShown] = useState<WatchedStream | null>(initial);
   /** The status line is empty until something changes: nothing is read out over the page's own first words. */
   const [turned, setTurned] = useState(false);
-  /** The match whose replay this person chose. */
-  const [picked, setPicked] = useState<string | null>(null);
+  /** The match whose replay this person chose, and the match the page was about then: a new stream ends the choice. */
+  const [picked, setPicked] = useState<{ id: string; about: string | null } | null>(null);
   const door = useMemo(() => watchDoor(base), [base]);
 
   const step = shown?.step ?? null;
@@ -55,6 +55,7 @@ export function QuickMatchWatch({ base, initial, reportHref, videoLabels }: Quic
     });
     const show = (next: WatchedStream | null) => {
       setShown(next);
+      if (next?.step === "live" || next?.step === "starting") setPicked(null);
       if (next?.step !== step || next.match?.fixtureId !== (fixtureId ?? undefined)) setTurned(true);
     };
     const stop = startStreamPoll({
@@ -77,7 +78,7 @@ export function QuickMatchWatch({ base, initial, reportHref, videoLabels }: Quic
 
   const known = shown === null ? [] : [...(shown.match === null ? [] : [shown.match]), ...shown.replays];
   const choices = shown === null ? [] : replayChoices(shown.step, fixtureId, shown.replays.map((m) => m.fixtureId));
-  const playing = picked !== null && choices.includes(picked) ? picked : fixtureId;
+  const playing = picked !== null && picked.about === fixtureId && choices.includes(picked.id) ? picked.id : fixtureId;
   const other = playing !== fixtureId;
   const namesOf = (m: WatchedMatch | undefined) => (m?.home && m.away ? `${m.home} ${msg("quickMatch.home.versus")} ${m.away}` : null);
   const line = shown === null ? msg("quickMatch.watch.gone.title") : lineOf(other ? "replay" : shown.step, msg);
@@ -100,7 +101,7 @@ export function QuickMatchWatch({ base, initial, reportHref, videoLabels }: Quic
   return (
     <div data-testid="qm-watch-view" data-step={shown.step}>
       {status}
-      {replayPicker({ choices: numbered(called), shown: playing, label: msg("quickMatch.stream.replay.untitled"), onPick: setPicked, className: "px-4 pb-3 pt-3 sm:px-0 sm:pt-0" })}
+      {replayPicker({ choices: numbered(called), shown: playing, label: msg("quickMatch.stream.replay.untitled"), onPick: (id) => setPicked({ id, about: fixtureId }), className: "px-4 pb-3 pt-3 sm:px-0 sm:pt-0" })}
       {player ?? streamFrame(null, line, hint, { heading: true })}
       <div className="min-w-0 px-4 pt-4 empty:hidden sm:px-0">
         {plays ? (
