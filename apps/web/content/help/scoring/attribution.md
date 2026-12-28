@@ -21,6 +21,8 @@ Name the scorer before you record the next entry. If you tap outside the questio
 
 Field hockey on a phone works the same way, with two differences. **Goal** asks **What kind of goal?** first, and the goal counts when you answer that. Then it asks **Who scored?** and no more, because field hockey records no assists. See [field hockey on a phone](/help/sports/hockey#on-a-phone).
 
+Ice hockey on a phone asks **Who scored?**, then **First assist?** and **Second assist?** A penalty asks **Who was penalised?**, then **What for?** See [ice hockey on a phone](/help/sports/icehockey#on-a-phone).
+
 Other entries open a sheet with the names inside it, and some sheets mark a name as **Required** when the entry cannot be recorded without one. In football, **More**, then **Shot**, is one of them: **Confirm** stays disabled until you pick the player. On a phone, **Shot** has **Don't know** instead.
 
 > **Example**
@@ -32,7 +34,7 @@ Where a name is not marked **Required**, leaving it blank is fine. The entry sti
 
 With no lineup saved, the strip has no names to offer and only shows **Own goal** and **Penalty**. The message "No roster available yet." comes with an **Open lineup** button in the match console, while a side's lineup can still be saved. A scoring link shows the message alone; see [started without saving](/help/scoring/lineups).
 
-On a phone, football asks for no names when a team has no lineup. The pad says **No lineup submitted.** under that team, a goal is recorded with one tap, and a card asks only for the offence. **Add detail** has **Own goal** and **Penalty**. Field hockey asks only for the kind of goal, and for a card what it was for.
+On a phone, football asks for no names when a team has no lineup. The pad says **No lineup submitted.** under that team, a goal is recorded with one tap, and a card asks only for the offence. **Add detail** has **Own goal** and **Penalty**. Field hockey asks only for the kind of goal, and for a card what it was for. Ice hockey asks nothing after a goal, and for a penalty what it was for.
 
 ## Common questions
 
