@@ -30,8 +30,9 @@ class PlayerBoundary extends Component<{ failed: string; children: ReactNode }, 
 }
 
 /** Until when (ISO) the player waits for the replay of `fixtureId`: null while none is on its way. Counted from when this page began to wait,
- *  never from when it was opened, which may be an hour before: that is at least as long as the server goes on saying one is coming, which is
- *  what ends the wait. */
+ *  never from when it was opened, which may be an hour before. It is as long as the server goes on saying that one is coming, but the server
+ *  counts from the stream's end: a page that began to wait while the stream was still being stopped may give up as much as five minutes
+ *  before the server does. */
 export function useReplayWait(fixtureId: string | null, preparing: boolean): string | null {
   const about = preparing ? fixtureId : null;
   const [wait, setWait] = useState(() => waitFor(about));

@@ -150,13 +150,14 @@ export async function releaseOutput(sessionId: string, site: ReleaseSite, deps: 
  *     rethrow: this effect must not fail the reader);
  *   - a READ failed before any call (`relay.disable_phone_input_db`, stage `read`): nothing was attempted.
  *  A provider fault whose own ledger row then also failed is still the provider alarm — the input may still be on.
- *  One camera failing does not stop the next. No retry owner: each input belongs to ONE session (`provisionSession` makes a
- *  fresh pair per session), so nothing starts on it again, and it is reclaimed with the session's recordings by the
- *  retention sweep.
+ *  One camera failing does not stop the next. No retry owner, except for a quick match: its delete asks again for a stream that
+ *  is running or ended in the last hour (`stopQuickMatchStreams`, quick-match-stream.ts). Each input belongs to ONE session
+ *  (`provisionSession` makes a fresh pair per session), so nothing starts on it again, and it is reclaimed with the session's
+ *  recordings by the retention sweep.
  *
  *  Idempotent at the provider (a disable of a disabled or gone input is success). The domain emits the effect once per
- *  session — on ENTERING a terminal state — so a second Stop of an ended session decides nothing and calls nothing. The one
- *  other caller is `provisionSession` (above), so an end racing the store can switch the same input twice.
+ *  session — on ENTERING a terminal state — so a second Stop of an ended session decides nothing and calls nothing. The two
+ *  other callers are `provisionSession` (above) and that delete, so the same input can be switched off twice.
  *  `true` when no input was left on by a provider fault (and none was missed by a read fault). */
 export async function disablePhoneInput(sessionId: string, deps: SessionDeps): Promise<boolean> {
   let s: Session;

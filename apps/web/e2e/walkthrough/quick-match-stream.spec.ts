@@ -24,8 +24,9 @@
 //
 // SECRETS. A quick match's link scores it, its video link plays its video, and the code's text drives its camera: none is put in a message.
 //
-// ONE SPORT, TWO WIDTHS: streaming reads no sport. The guest is on a phone, whoever watches on a laptop; the card's set-up at all seven
-// widths is mobile/quick-match-stream.spec.ts.
+// ONE SPORT is enough: nothing that starts, counts, shows or plays a guest's stream decides anything by the sport (the start only notes it
+// for the usage records). TWO WIDTHS: the guest is on a phone, whoever watches on a laptop; the card's set-up at all seven widths is
+// mobile/quick-match-stream.spec.ts.
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, withDb } from "../helpers";
 import { signInStaff } from "../overlay-kit";
@@ -275,7 +276,7 @@ test("a guest films three streams with no account: the phone pairs, a friend's v
   await phoneBack(page).click();
   await page.waitForURL((u) => u.pathname === match.path, { timeout: NAV_MS });
   await expect(title(page), "still on air").toHaveText(ui("quickMatch.stream.live.title"), { timeout: CALL_MS });
-  await expect(page.getByTestId("qm-stream-stop"), "and still theirs to stop").toBeVisible();
+  await expect(page.getByTestId("qm-stream-stop"), "with Stop, as anyone with the link has it: whose stream it is, the next two say").toBeVisible();
   expect(await keptHere(page), "this tab knows the stream as its own").toBe((await sessionsOf(match))[0]!.id);
   expect(await asksAsOwner(page), "and asks about it as the one filming does, not as a watcher").toBe(true);
 

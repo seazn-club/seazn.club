@@ -1,8 +1,9 @@
 import "server-only";
 // Quick match (spec docs/superpowers/specs/2026-11-03-quick-match-design.md C1, §7.2; plan 1 Task 7; pre-flight B7b, D5):
-// the 7-day clock. An unsaved quick match expires QUICK_MATCH_EXPIRY_DAYS after its last activity, "creation or the last
-// score" (C1); every activity moves `last_activity_at` and re-arms `expires_at` from it. A saved row carries no expiry
-// (§7.7, plan 3) and keeps none: its activity still moves, its `expires_at` stays null.
+// the 7-day clock. An unsaved quick match expires QUICK_MATCH_EXPIRY_DAYS after its last activity: creation, the last score
+// (C1) or the last stream to start (quick match streaming, 2026-12-27); every activity moves `last_activity_at` and re-arms
+// `expires_at` from it. A saved row carries no expiry (§7.7, plan 3) and keeps none: its activity still moves, its `expires_at`
+// stays null.
 //
 // A re-armed expiry re-arms the reminder too (plan-1 T8 review, controller ruling; plan 3 Task 2): an unsaved row's touch
 // clears `reminder_sent_at`, so a match revived after its "save it before it expires" mail gets that mail again before its
