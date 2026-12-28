@@ -91,5 +91,7 @@ If a scan records something wrong, the person who set the match up can undo it f
 
 A phone that scanned the TV can undo what was entered through the screen only while the match is being played. In a knockout, a result cannot be changed once its winner has moved into the next match.
 
+To film a quick match and share it live, see [stream a quick match](/help/sharing/quick-match-stream).
+
 > **Example**
 > Riverside Badminton runs a Saturday league on two courts. The secretary opens the competition, selects **Open**, then **Screens**, and presses **Show on a TV** on **Court 1**. She types the address into the TV behind that court. Before the first match it reads **Up next**; once the umpire starts it, the score follows point by point. A player sees the TV from the bench, but cannot change the score, because the secretary left the scoring switch off.
