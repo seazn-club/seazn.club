@@ -147,7 +147,7 @@ describe("a queued tap made for players who have gone", () => {
     mountGate();
     const pad = await mountHost("badminton", badminton, [rally, { type: "badminton.rally", payload: { wonBy: OLD.away } }, rally]);
     expect(pad.posts.length).toBe(3);
-    expect(pad.text()).toContain("the players in this match have changed");
+    expect(pad.text()).toMatch(/3 entries were not recorded \([^)]+ ×3\)\. The players in this match have changed/);
   });
 
   it("an undo or a toss is said without asking for the score again; a score lost beside it is", async () => {

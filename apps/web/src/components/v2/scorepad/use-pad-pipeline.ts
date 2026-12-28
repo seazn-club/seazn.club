@@ -508,6 +508,8 @@ export interface RulesChangedInfo {
   rulesVersion: number;
 }
 
+export type LostEntry = Pick<PendingEvent, "type" | "payload">;
+
 export interface RejectionInfo {
   code: string;
   message: string;
@@ -522,8 +524,10 @@ export interface RejectionInfo {
   setRule?: SetScoreRule;
   /** An added goal was not sent either, because it was there already (`RECORDED_MEANWHILE`). Said after this one. */
   goalThere?: true;
-  /** The refused entry, when the scorer had already made another: without a name for it, the words read as if they were about that one. */
-  earlier?: { type: string; payload: unknown };
+  /** The entries the server refused since the scorer last closed the notice, in the order they were made. The rest of this is about the last. */
+  lost?: readonly LostEntry[];
+  /** The scorer had already made another entry when the last was refused: without a name for it, the words read as if they were about that one. */
+  earlier?: true;
   /** Who said it. `"fold"`: this pad's OWN optimistic fold threw on a tap - a guess made from what this device happens to know, which the
    *  server may well contradict by recording that very tap. Absent: the server's word (a 422 on a write, or a write that can never be
    *  sent): that entry is not recorded. Only the second is evidence; see `isSticky`. */
@@ -935,10 +939,12 @@ function isSticky(rejection: RejectionInfo): boolean {
   return rejection.source !== "fold" && rejection.code !== "DOUBLE_SUBMIT";
 }
 
-/** What a refusal leaves there. That an added goal was there already is said beside it, and not in its place: neither may hide the other. */
+/** What a refusal leaves there. That an added goal was there already is said beside it, and not in its place: neither may hide the other. Nor may the
+ *  refusal of one entry hide that another was lost. */
 function beside(prev: RejectionInfo | null, next: RejectionInfo): RejectionInfo {
   if (next.code === RECORDED_MEANWHILE) return prev !== null && isSticky(prev) && prev.code !== RECORDED_MEANWHILE ? { ...prev, goalThere: true } : next;
-  return prev?.code === RECORDED_MEANWHILE || prev?.goalThere === true ? { ...next, goalThere: true } : next;
+  const all = prev?.lost === undefined ? next : { ...next, lost: [...prev.lost, ...(next.lost ?? [])] };
+  return prev?.code === RECORDED_MEANWHILE || prev?.goalThere === true ? { ...all, goalThere: true } : all;
 }
 
 /** What a new tap leaves on the pad's refusal line (P0, 2026-12). A refusal that is evidence - the server's 422 or a dead-lettered write -
@@ -1761,7 +1767,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
    *  throw, `foldedState` raises it again on the next render. */
   const clearHealedRefusal = useCallback((healedIds: readonly string[]) => {
     setLastRejection((prev) =>
-      prev !== null && prev.code === "INVALID_EVENT" && healedIds.some((id) => prev.message.includes(`"${id}"`))
+      prev !== null && prev.lost === undefined && prev.code === "INVALID_EVENT" && healedIds.some((id) => prev.message.includes(`"${id}"`))
         ? null
         : prev,
     );
@@ -2557,7 +2563,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
             ...(outcome.reason ? { reason: outcome.reason } : {}),
             ...(outcome.setRule ? { setRule: outcome.setRule } : {}),
-            ...(queuedAfter.some((entry) => entry.idempotencyKey !== next.idempotencyKey && !followers.includes(entry.idempotencyKey)) ? { earlier: { type: next.type, payload: next.payload } } : {}),
+            lost: [{ type: next.type, payload: next.payload }],
+            ...(queuedAfter.some((entry) => entry.idempotencyKey !== next.idempotencyKey && !followers.includes(entry.idempotencyKey)) ? { earlier: true as const } : {}),
           });
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never
           // resent; said out loud (`lastRejection`); and the pad moves to the corrected rules so the scorer retakes it

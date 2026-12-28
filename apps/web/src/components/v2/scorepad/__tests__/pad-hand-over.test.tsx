@@ -202,6 +202,7 @@ describe("a pad that replaces one still sending", () => {
     expect(d.state.most, "never two on the wire").toBe(1);
     expect([pad.shown(), pad.current.queueDepth, await queue()]).toEqual([["core.start"], 0, []]);
     expect(pad.current.lastRejection?.code).toBe("FIXTURE_PLAYERS_CHANGED");
+    expect(pad.current.lastRejection?.lost, "the one the old pad sent too").toEqual(["a", "b", "c"].map((text) => ({ type: "core.note", payload: { text } })));
   });
 
   it("a tap kept when the link ended is not recorded for the players that have come since", async () => {

@@ -419,4 +419,34 @@ describe("with time and another scorer", () => {
     await kicks.key("scored");
     expect(kicks.said()).toBe("Scored · Westbrook · #9 Byrne");
   });
+
+  // Field hockey, as the one sport whose pad calls its cards otherwise than the match's list does. The words for every sport are in refusal-copy.test.ts.
+  it.each([
+    { refused: 1, says: "An earlier entry was not recorded (Green card). That action isn't valid here.", goals: 1 },
+    { refused: 2, says: "2 entries were not recorded (Green card, Goal). That action isn't valid here.", goals: 0 },
+  ])("a card and a goal wait for the network, and the server refuses $refused: each lost one is named until the scorer closes the notice", async ({ refused, says, goals }) => {
+    const pad = await mount({ opened: [["core.start"], clockAt("Q1", 0, true)] });
+    pad.server.offline = true;
+    await open(pad, "card-away", "Card, Eastfield");
+    await choose(pad, "data-choice-option-id", "green");
+    await choose(pad, "data-candidate-id", no("away", 5));
+    await choose(pad, "data-role", "phone-follow-up-skip");
+    await open(pad, "goal-home", "Goal, Westbrook");
+    await choose(pad, "data-choice-option-id", "fg");
+    await choose(pad, "data-role", "phone-follow-up-skip");
+    await pass(HOLD_MS * 3);
+    let told = 0;
+    pad.server.refusing = () => told < refused && ++told > 0;
+    pad.server.offline = false;
+    await pass(90_000);
+    expect([told, pad.kinds(), pad.scores()], "rig: refused, and off the screen").toEqual([refused, Array(goals).fill("hockey.goal"), [String(goals), "0"]]);
+    expect(pad.fromHost().refusal?.text).toBe(says);
+    // What is recorded after that leaves it there.
+    await pad.key("corner-home");
+    await pass(HOLD_MS * 3);
+    expect([pad.kinds().at(-1), pad.fromHost().refusal?.text]).toEqual(["hockey.set_piece", says]);
+    pad.fromHost().refusal!.onDismiss();
+    await pass(0);
+    expect(pad.fromHost().refusal).toBeNull();
+  });
 });

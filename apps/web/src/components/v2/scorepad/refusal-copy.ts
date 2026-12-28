@@ -37,7 +37,7 @@ import { describeEvent } from "@/lib/event-copy";
 import type { MessageKey } from "@/lib/messages";
 import { engineErrorLabel, type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import { RECORDED_MEANWHILE } from "./pipeline";
-import type { RejectionInfo } from "./use-pad-pipeline";
+import type { LostEntry, RejectionInfo } from "./use-pad-pipeline";
 import { NEXT_MATCH_STARTED_CODE, nextMatchLabel } from "@/lib/next-match-started";
 import { americanoErrorText } from "@/lib/americano-error";
 import { TIME_CALLED_NOT_OFFERED } from "@/lib/time-called-policy";
@@ -114,16 +114,42 @@ export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: 
   const there = m("scorepad.rejection.goalThere");
   if (rejection.code === RECORDED_MEANWHILE) return there;
   const reason = whyRefused(rejection, m, surface, control);
-  const why = rejection.earlier === undefined ? reason : m("scorepad.rejection.earlier", { entry: entryName(rejection.earlier, m), why: reason });
+  const why = rejection.lost === undefined || (rejection.lost.length === 1 && rejection.earlier === undefined) ? reason : withLost(rejection.lost, rejection.earlier, reason, m);
   return rejection.goalThere === true ? `${why} ${there}` : why;
 }
 
-/** "Own goal", "Red card". The two kinds of a set piece have one type, and only the pad's own words keep them apart: "Penalty stroke". */
-function entryName({ type, payload }: NonNullable<RejectionInfo["earlier"]>, m: MsgFn): string {
-  const [sport, what] = type.split(".");
-  const kind = (payload as { kind?: unknown } | null)?.kind;
-  if (what === "set_piece" && typeof kind === "string") return m(`pad.${sport}.setPiece.${kind}` as MessageKey);
-  return describeEvent(type, payload, {}, m).label;
+const NAMED_AT_MOST = 3;
+/** Which entries were lost, then the reason, which does not say "Not recorded" once more. Many are named by the first kinds of them. */
+function withLost(lost: readonly LostEntry[], earlier: true | undefined, reason: string, m: MsgFn): string {
+  const lead = m("scorepad.rejection.lead");
+  const rest = reason.startsWith(lead) ? reason.slice(lead.length).trimStart() : reason;
+  const why = rest.charAt(0).toUpperCase() + rest.slice(1);
+  if (lost.length === 1) return m("scorepad.rejection.earlier", { entry: entryName(lost[0]!, m), why });
+  const times = new Map<string, number>();
+  for (const name of lost.map((entry) => entryName(entry, m))) times.set(name, (times.get(name) ?? 0) + 1);
+  const names = [...times].map(([name, n]) => (n === 1 ? name : `${name} ×${n}`));
+  const entries = [...names.slice(0, NAMED_AT_MOST), ...(names.length > NAMED_AT_MOST ? ["…"] : [])].join(", ");
+  return m(earlier ? "scorepad.rejection.earlierMany" : "scorepad.rejection.many", { count: lost.length, entries, why });
+}
+
+/** The entries that the pad calls otherwise than the match's list does, by their type and by what was picked for them. */
+const PAD_NAME: Readonly<Record<string, MessageKey>> = {
+  "football.sinbin.end": "pad.football.action.sinbinEnd",
+  "hockey.suspension.start": "pad.hockey.action.suspensionStart",
+  "hockey.suspension.start green": "pad.hockey.class.green",
+  "hockey.suspension.start yellow": "pad.hockey.class.yellow",
+  "hockey.suspension.start red": "pad.hockey.class.red",
+  "hockey.suspension.end": "pad.hockey.ribbon.suspension.end",
+  "hockey.set_piece stroke": "pad.hockey.setPiece.stroke",
+  "icehockey.suspension.start": "pad.icehockey.action.suspensionStart",
+  "icehockey.suspension.end": "pad.icehockey.ribbon.suspension.end",
+  "icehockey.set_piece ps": "pad.icehockey.setPiece.ps",
+};
+/** "Own goal", "Red card", "Penalty stroke". */
+function entryName({ type, payload }: LostEntry, m: MsgFn): string {
+  const picked = (payload ?? {}) as { class?: unknown; kind?: unknown };
+  const key = PAD_NAME[`${type} ${picked.class ?? picked.kind}`] ?? PAD_NAME[type];
+  return key === undefined ? describeEvent(type, payload, {}, m).label : m(key);
 }
 
 function whyRefused(rejection: RejectionInfo, m: MsgFn, surface: RefusalSurface, control: string | undefined): string {

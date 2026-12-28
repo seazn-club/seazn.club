@@ -9,9 +9,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { builtinModules } from "@seazn/engine/sports";
 import type { MessageKey } from "@/lib/messages";
 import type { MsgFn } from "@/lib/scoring-vocab";
-import { ENGINE_ERROR_KEY } from "@/lib/scoring-vocab";
+import { ENGINE_ERROR_KEY, ENGINE_ERROR_REASON_KEY } from "@/lib/scoring-vocab";
+import { SET_SCORE_UNREACHABLE } from "@/lib/set-score-refusal";
 import en from "@/dictionaries/en/ui.json";
 import es from "@/dictionaries/es/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
@@ -20,6 +22,9 @@ import { interpolate } from "@/lib/i18n-runtime";
 import { matchRef } from "@/lib/slot-label";
 import { REFUSAL_FALLBACK, REFUSAL_KEY, refusalText } from "../refusal-copy";
 import { CHROME_TERMINAL_CODES, TERMINAL_CONFLICT_CODES, isPermanentRefusal } from "../transport";
+import type { RejectionInfo } from "../use-pad-pipeline";
+import { HOCKEY_CLASSES } from "../v3/skins/hockey";
+import { ICEHOCKEY_CLASSES } from "../v3/skins/icehockey";
 
 const identityMsg = ((key: string) => key) as MsgFn;
 const dict = en as Record<string, string>;
@@ -375,28 +380,101 @@ describe("refusalText — ALREADY_DECIDED names the control of the surface it is
     }
     expect(checked).toBe(4);
   });
+});
 
-  // A refusal can come when the scorer is an entry further, and both can be a goal.
-  it.each([["en", en], ["es", es], ["fr", fr], ["nl", nl]] as const)("%s: a refused EARLIER entry is named as one, before the reason", (_locale, words) => {
-    const said = words as Record<string, string>;
-    const m = ((key: string, vars?: Record<string, string | number>) => interpolate(said[key]!, vars)) as MsgFn;
-    const rejection = { code: "NON_MONOTONIC_TIME", message: "raw" };
+// A refusal can come when the scorer is an entry further, and more than one entry can be refused before he looks: each is named.
+describe("the entries that were lost are named", () => {
+  const LOCALES = Object.entries({ en, es, fr, nl } as Record<string, Record<string, string>>);
+  const say = (said: Record<string, string>) => ((key: string, vars?: Record<string, string | number>) => interpolate(said[key] ?? `NO WORDS FOR ${key}`, vars)) as MsgFn;
+  const TOO_EARLY = { code: "NON_MONOTONIC_TIME", message: "raw" };
+  const lostOne = (type: string, payload: object) => ({ lost: [{ type, payload }], earlier: true as const });
+  const GOAL = { type: "football.goal", payload: { by: "H" } };
+  const GREEN = { type: "hockey.suspension.start", payload: { by: "H", class: "green" } };
+  const STROKE = { type: "hockey.set_piece", payload: { by: "H", kind: "stroke" } };
+  const SHOT = { type: "hockey.shot", payload: { by: "H" } };
+
+  // The pad's own word: what is on its key, or on the row that was picked for it.
+  const LEVELS = Object.keys(en).flatMap((key) => /^sanction\.(\w+)$/.exec(key)?.[1] ?? []);
+  const NAMES: [type: string, payload: object, word: string][] = [
+    ["football.goal", { by: "H" }, "event.football.goal"],
+    ["football.goal", { by: "H", ownGoal: true }, "eventCopy.ownGoal"],
+    ...["yellow", "red", "second_yellow"].map((color): [string, object, string] => ["football.card", { by: "H", color }, `cardColor.${color}`]),
+    ["football.sinbin.start", { by: "H" }, "pad.football.action.sinbinStart"],
+    ["football.sinbin.end", { by: "H" }, "pad.football.action.sinbinEnd"],
+    ...Object.keys(HOCKEY_CLASSES).map((card): [string, object, string] => ["hockey.suspension.start", { by: "H", class: card }, `pad.hockey.class.${card}`]),
+    ["hockey.suspension.start", { by: "H", class: "one of this organiser's own" }, "pad.hockey.action.suspensionStart"],
+    ["hockey.suspension.end", { by: "H", class: "green" }, "pad.hockey.ribbon.suspension.end"],
+    ...Object.keys(ICEHOCKEY_CLASSES).map((penalty): [string, object, string] => ["icehockey.suspension.start", { by: "H", class: penalty }, "pad.icehockey.action.suspensionStart"]),
+    ["icehockey.suspension.end", { by: "H", class: "minor" }, "pad.icehockey.ribbon.suspension.end"],
+    ...["badminton", "tabletennis", "tennis", "volleyball"].flatMap((sport) => LEVELS.map((level): [string, object, string] => [`${sport}.sanction`, { by: "H", level }, `sanction.${level}`])),
+    ["hockey.set_piece", { by: "H", kind: "pc" }, "pad.hockey.setPiece.pc"],
+    ["hockey.set_piece", { by: "H", kind: "stroke" }, "pad.hockey.setPiece.stroke"],
+    ["hockey.set_piece", { by: "H", kind: "a new one" }, "event.hockey.set_piece"],
+    ["icehockey.set_piece", { by: "H", kind: "ps" }, "pad.icehockey.setPiece.ps"],
+  ];
+
+  it("the names cover every card, penalty and set piece that a sport declares", () => {
+    const declared = builtinModules.flatMap((sport) => Object.keys(sport.eventSchemas ?? {})).filter((type) => /card|sanction|suspension|sinbin|set_piece/.test(type));
+    expect(declared.length).toBeGreaterThan(9);
+    expect(declared.filter((type) => !NAMES.some(([named]) => named === type))).toEqual([]);
+  });
+
+  it.each(LOCALES)("%s: an EARLIER entry is called what the pad calls it, before the reason", (_locale, said) => {
+    const m = say(said);
     const why = said["engineError.NON_MONOTONIC_TIME"]!;
-    expect(refusalText(rejection, m)).toBe(why);
-    const setPieces = Object.keys(en).flatMap((key) => /^pad\.(\w+)\.setPiece\.(\w+)$/.exec(key) ?? []).length / 3;
-    const ENTRIES: [type: string, payload: object, word: string][] = [
-      ["football.goal", { by: "H" }, "event.football.goal"],
-      ["football.goal", { by: "H", ownGoal: true }, "eventCopy.ownGoal"],
-      ["hockey.set_piece", { by: "H", kind: "pc" }, "pad.hockey.setPiece.pc"],
-      ["hockey.set_piece", { by: "H", kind: "stroke" }, "pad.hockey.setPiece.stroke"],
-      ["icehockey.set_piece", { by: "H", kind: "ps" }, "pad.icehockey.setPiece.ps"],
+    expect(refusalText({ ...TOO_EARLY, lost: [GOAL] }, m), "the last thing he did needs no name").toBe(why);
+    for (const [type, payload, word] of NAMES) {
+      expect(said[word], word).toBeTruthy();
+      expect(refusalText({ ...TOO_EARLY, ...lostOne(type, payload) }, m)).toBe(interpolate(said["scorepad.rejection.earlier"]!, { entry: said[word]!, why }));
+    }
+  });
+
+  it.each(LOCALES)('%s: a reason that begins with "Not recorded" does not say it again, and no other reason changes', (_locale, said) => {
+    const m = say(said);
+    const lead = said["scorepad.rejection.lead"]!;
+    const nextMatch = { fixture_id: "fx", round: 2, seq: 1 };
+    const refusals: RejectionInfo[] = [
+      ...[...Object.keys(REFUSAL_KEY), ...Object.keys(ENGINE_ERROR_KEY), "NOT_A_CODE"].map((code) => ({ code, message: "raw" })),
+      ...Object.entries(ENGINE_ERROR_REASON_KEY).flatMap(([code, reasons]) => Object.keys(reasons!).map((reason) => ({ code, message: "raw", reason }))),
+      { code: "NEXT_MATCH_STARTED", message: "raw", nextMatch },
+      ...[21, null].map((cap) => ({ code: "INVALID_EVENT", message: "raw", reason: SET_SCORE_UNREACHABLE, setRule: { target: 15, winBy: 2, cap } })),
     ];
-    expect(ENTRIES.filter(([type]) => type.endsWith(".set_piece")), "every kind of set piece the pads have a word for").toHaveLength(setPieces);
-    for (const [type, payload, word] of ENTRIES) {
-      const text = refusalText({ ...rejection, earlier: { type, payload } }, m)!;
-      expect(text.endsWith(` ${why}`)).toBe(true);
-      expect(said[word]).toBeTruthy();
-      expect(text).toContain(`(${said[word]})`);
+    const seen = { twice: new Set<string>(), once: new Set<string>() };
+    for (const rejection of refusals) {
+      const why = refusalText(rejection, m)!;
+      expect(why, "every reason has words").not.toContain("NO WORDS FOR");
+      const cut = why.startsWith(lead);
+      seen[cut ? "twice" : "once"].add(why);
+      const rest = cut ? why.slice(lead.length + 1) : why;
+      expect(refusalText({ ...rejection, ...lostOne("football.goal", { by: "H" }) }, m)).toBe(
+        interpolate(said["scorepad.rejection.earlier"]!, { entry: said["event.football.goal"]!, why: rest[0]!.toUpperCase() + rest.slice(1) }),
+      );
+    }
+    const withLead = Object.keys(en).filter((key) => /^scorepad\.refusal\./.test(key) && dict[key]!.startsWith("Not recorded"));
+    expect([seen.twice.size, seen.once.size > 30], "all of those reasons, and the others").toEqual([withLead.length, true]);
+  });
+
+  it("two and more: how many, which, and the last reason", () => {
+    const m = say(dict);
+    const lost = (...entries: { type: string; payload: object }[]) => refusalText({ code: "VALIDATION", message: "raw", lost: entries, earlier: true }, m);
+    expect(lost(GOAL, GREEN)).toBe("2 earlier entries were not recorded (Goal, Green card). That action isn't valid here.");
+    expect(lost(GOAL, GREEN, GOAL, GOAL), "the same more than once").toBe("4 earlier entries were not recorded (Goal ×3, Green card). That action isn't valid here.");
+    expect(lost(GOAL, GREEN, STROKE, SHOT, SHOT), "many").toBe("5 earlier entries were not recorded (Goal, Green card, Penalty stroke, …). That action isn't valid here.");
+    expect(refusalText({ ...TOO_EARLY, lost: [GOAL, GOAL] }, m), "the last one is the last thing he did").toBe(
+      "2 entries were not recorded (Goal ×2). That time is earlier than the last entry. Check the clock and try again.",
+    );
+    expect(refusalText({ ...TOO_EARLY, lost: [GOAL, GOAL], goalThere: true }, m)).toBe(
+      "2 entries were not recorded (Goal ×2). That time is earlier than the last entry. Check the clock and try again. The goal was already recorded.",
+    );
+  });
+
+  it.each(LOCALES)("%s: and in its own words", (locale, said) => {
+    const texts = [true, undefined].map((earlier) => refusalText({ ...TOO_EARLY, lost: [GOAL, GREEN], ...(earlier && { earlier }) }, say(said))!);
+    expect(new Set(texts).size).toBe(2);
+    for (const text of texts) {
+      expect(text).toMatch(/^2 /);
+      expect(text).toContain(`(${said["event.football.goal"]}, ${said["pad.hockey.class.green"]}). ${said["engineError.NON_MONOTONIC_TIME"]}`);
+      if (locale !== "en") expect(text).not.toContain("recorded");
     }
   });
 });
