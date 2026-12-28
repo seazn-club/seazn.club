@@ -293,9 +293,9 @@
 //
 // SCOPE BOUNDARY, device-void-mine UPDATE (owner-reported, 2026-09-23). R5's
 // id heal above only works when the TARGET row is re-delivered, and on the
-// poll path it never is: the read cursor is the COUNT and `listEvents` is
-// strict, so once this pad has acked its own event, `seq > count` never asks
-// for that seq again. The device chrome's "Void my last entry"
+// poll path it never is: the read cursor is past every row this pad holds and
+// `listEvents` is strict, so once this pad has acked its own event, no read
+// asks for that seq again. The device chrome's "Void my last entry"
 // (`device-score-pad.tsx`) names the server's row id — the only id it has —
 // so only the void arrived, naming an id this ledger did not hold, and the
 // pad froze on the undone score while the chrome's header was right. R5's own
@@ -946,24 +946,15 @@ function afterCountedPress(prev: RejectionInfo | null): RejectionInfo | null {
 
 /**
  * The ledger's highest known seq — NOT `events.length`. This is the WRITE
- * cursor: both `expected_seq` sites below take it, and the poll's READ cursor
- * deliberately does not (see `useFixtureStream`'s `sinceSeq` below, which
- * explains why the two want opposite errors).
+ * cursor: both `expected_seq` sites below take it. What a READ starts from is
+ * `unbrokenTo`, below: the two want opposite errors.
  *
  * `mergeEnvelopesIntoLedger` above keys by seq into a Map and returns the
- * values sorted ascending, so the ledger is legitimately SPARSE after a 409
- * renegotiation: our ack is merged at the server's own seq (`runDrain`'s
- * `confirmedSeq`) while the foreign row that caused the conflict was only
- * read inside `resolveConflict` and never committed. `{1,2,4}` then has
- * length 3 — and a write that claims `expected_seq` 3 is claiming a slot the
- * server already filled. It earns a 409 it did not need, renegotiates into
- * another gap, and the next write repeats it from a count that is now one
- * further behind. It compounds, and that compounding is the whole reason this
- * helper exists.
- *
- * On the READ side that same under-count is not a skip but an OVER-fetch, and
- * a useful one, so the poll keeps it. Fix round 1 had moved all three cursors
- * onto the tip together; the read cursor is corrected back at its call site.
+ * values sorted ascending, so the ledger can be SPARSE for a moment: our ack is
+ * merged at the server's own seq (`runDrain`'s `confirmedSeq`) before the rows
+ * another device wrote in front of it are read. `{1,2,4}` then has length 3 —
+ * and a write that claims `expected_seq` 3 is claiming a slot the server
+ * already filled. It earns a 409 it did not need.
  *
  * Reads the LAST element rather than scanning for a max: the sort order is
  * that function's contract, and duplicating a max() here would let the two
@@ -978,6 +969,24 @@ function afterCountedPress(prev: RejectionInfo | null): RejectionInfo | null {
  */
 function ledgerTipSeq(events: readonly EventEnvelope[]): number {
   return events.length === 0 ? 0 : (events[events.length - 1]?.seq ?? 0);
+}
+
+/**
+ * The last seq in front of the first one this ledger lacks, and its tip when it
+ * lacks none: where every read of "what came after" starts. The server gives
+ * out the seqs 1, 2, 3, … of a match without a gap, and `listEvents` is strict
+ * (`seq > since_seq`), so a read from here brings every missing row, the oldest
+ * one too. From the tip it would bring none of them, and from the COUNT (which
+ * it was until 2026-12) all but the oldest: after one lost race the other
+ * scorer's entry stayed off the pad until a reload.
+ */
+function unbrokenTo(events: readonly EventEnvelope[]): number {
+  let seq = 0;
+  for (const event of events) {
+    if (event.seq !== seq + 1) break;
+    seq = event.seq;
+  }
+  return seq;
 }
 
 /**
@@ -1008,10 +1017,10 @@ function mergeLedgerEvents(
  *
  * Two ways one arises, and the stream can heal neither by itself: this pad
  * holds the target under an id the server never assigned (an ack with no
- * `event_id`, see the file header), or it never held the target row at all
- * (the oldest row of a gap, which `> count` never asks for). The poll will
- * not help, because the cursor is past the target by construction; the fix is
- * one whole-ledger read. From 0, not from the target's seq: the only thing a
+ * `event_id`, see the file header), or it does not hold the target row yet (a
+ * hole that is still being read). The poll will not help with the first,
+ * because the cursor is past the target by construction; the fix is one
+ * whole-ledger read. From 0, not from the target's seq: the only thing a
  * dangling void says about its target is an id this ledger does not hold, so
  * its position is exactly what is unknown.
  *
@@ -1825,8 +1834,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         const merged = batch.length === 0 ? ledgerEventsRef.current : mergeLedgerEvents(fixtureId, ledgerEventsRef.current, batch);
         const dangling = danglingVoidTargets(merged).filter((id) => !healAttemptedRef.current.has(id));
         if (dangling.length === 0) {
-          // An empty tick with nothing to heal is still a no-op.
-          if (batch.length === 0) return;
+          // An empty tick with nothing to heal is still a no-op, and so is a read of rows that are all here: told of as a change, it would have
+          // the page around the pad read the whole ledger again.
+          if (merged.every((row, i) => row === ledgerEventsRef.current[i])) return retireLanded(batch);
           takeIn(merged, () => {
             commitLedgerEvents(merged);
             retireLanded(batch);
@@ -1867,35 +1877,20 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     },
     [fixtureId, transport, commitLedgerEvents, retireLanded, reconcileAfterAck, clearHealedRefusal, takeIn],
   );
+  // A hole is closed as soon as it is there: an ack landed past rows this pad has not read (written between its two tries, or in a retry's pause). One
+  // read for each, whatever comes of it. The stream asks from the same place, so its next read makes up for one that failed.
+  const unbroken = unbrokenTo(ledgerEvents);
+  const holed = unbroken < ledgerTipSeq(ledgerEvents);
+  useEffect(() => {
+    if (!holed) return;
+    void transport.listEventsSince(fixtureId, unbroken).then(onStreamEvents).catch(() => undefined);
+  }, [holed, unbroken, transport, fixtureId, onStreamEvents]);
   const drainNow = useCallback(() => share.running, [share]);
   useFixtureStream({
     fixtureId,
     auth: params.auth ?? SESSION_AUTH,
-    // W3 task 1, fix round 1 — the COUNT here, on purpose, where both
-    // `expected_seq` sites below take the TIP. A read cursor and a write
-    // cursor want OPPOSITE errors, and reading this line as an oversight is
-    // how round 1 got it wrong.
-    //
-    // `listEvents` is strict — `seq > since_seq`
-    // (`server/usecases/fixtures.ts`) — and over a ledger of distinct
-    // ascending positive seqs `tip >= length` ALWAYS, with equality only while
-    // it is gapless from 1. So a count cursor asks for a strict SUPERSET of
-    // what a tip cursor asks for: it under-shoots by exactly the width of the
-    // gaps, re-requests the window `(length, tip]` on every tick, and any row
-    // this pad is missing inside that window comes home. Over `{1,2,5}` it
-    // asks `> 3` and recovers the organiser's seq 4. A tip cursor asks `> 5`
-    // and strands seq 4 for the rest of the match — a rally the pad's fold
-    // never applies, with nothing on screen to say so.
-    //
-    // What the under-shoot costs: while the ledger is sparse, every tick
-    // re-fetches that window and runs one `reconcileAfterAck` round trip.
-    // Bounded by the gap's own width, and it stops the moment the gap closes.
-    //
-    // What it does NOT do: heal the OLDEST missing row. `> length` still
-    // excludes seq `length` itself, so a hole's first row needs an
-    // `initialEvents` re-seed. Polling from `firstMissingSeq - 1` would close
-    // that too; that is a separate design and deliberately not taken here.
-    sinceSeq: ledgerEvents.length,
+    // Where both `expected_seq` sites below take the tip: see `unbrokenTo`.
+    sinceSeq: unbroken,
     listEventsSince: transport.listEventsSince,
     onEvents: onStreamEvents,
     writeInFlight: drainNow,
@@ -2231,8 +2226,17 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           }
         }
 
+        const wire = leaveSends.through(transport);
         const outcome = await sendOne(
-          leaveSends.through(transport),
+          {
+            ...wire,
+            // What took this entry's number is on the pad from here on, and not only a reason to send it again.
+            listEventsSince: async (id, since) => {
+              const rows = await wire.listEventsSince(id, since);
+              onStreamEvents(rows);
+              return rows;
+            },
+          },
           store,
           fixtureId,
           eventToSend,
@@ -2265,7 +2269,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // void written elsewhere (the device chrome's "Void my last entry",
           // the console) names the server's id and nothing else, and this
           // pad's stream never re-reads a row it already holds (its cursor is
-          // the COUNT, and `listEvents` is strict), so the ack is the one
+          // past it, and `listEvents` is strict), so the ack is the one
           // moment this pad can learn it. See `pendingToEnvelope`.
           const confirmedId = outcome.kind === "acked" ? outcome.result.event_id : undefined;
           // S12/#421 pass I — `next` itself still never reassigned (pass G's
@@ -2475,7 +2479,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     });
     share.running = run;
     await run;
-  }, [store, share, pad, sayRefused, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, rekey, reloadRules, releaseRows, reaimBehind, dropUnlanded, leaveSends]);
+  }, [store, share, pad, sayRefused, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, rekey, reloadRules, releaseRows, reaimBehind, dropUnlanded, onStreamEvents, leaveSends]);
 
   // The timer above calls the CURRENT `runDrain`, and stops with the pad. Kept out of the mount effect below on purpose:
   // that one returns before its cleanup in a window-less environment, and this one has no such exit.
@@ -2489,7 +2493,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   }, [share, pad]);
 
   /** What the pads before this one sent and the server took, into the ledger - the page may have been rendered before it. Only in an unbroken run from
-   *  the tip: a row past a gap would put the gap's first row out of the stream's reach (`sinceSeq` above), so then the ledger is read instead. */
+   *  the tip: a row past a gap would be shown without those in front of it, so then the ledger is read instead. */
   const adoptLanded = useCallback(async () => {
     const take = () => {
       const tip = ledgerTipSeq(ledgerEventsRef.current);
@@ -2509,7 +2513,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     };
     if (!take()) return;
     try {
-      const rows = await transport.listEventsSince(fixtureId, ledgerEventsRef.current.length);
+      const rows = await transport.listEventsSince(fixtureId, unbrokenTo(ledgerEventsRef.current));
       commitLedgerEvents(mergeLedgerEvents(fixtureId, ledgerEventsRef.current, rows));
     } catch {
       // Best-effort, like every read here: the server's own state still corrects the board.

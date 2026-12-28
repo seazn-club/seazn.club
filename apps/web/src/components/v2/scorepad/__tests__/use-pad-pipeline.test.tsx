@@ -5764,27 +5764,21 @@ describe("W2e T30 — the sanction-and-ending pair over the real pipeline", () =
 // W3 task 1 (device-link scoring gaps, §5) — the pad's own ledger cursor.
 describe("usePadPipeline — a sparse ledger after a 409 renegotiation (W3 task 1)", () => {
   // THE DEFECT: `expectedSeq` read the ARRAY LENGTH as if it were the ledger
-  // tip. That is true only while the ledger is gapless. A 409 renegotiation
-  // makes it sparse: our ack is merged at the SERVER's seq (`runDrain`'s
-  // `confirmedSeq`) while the foreign row that caused the conflict is read
-  // inside `resolveConflict` and never committed. Length 3 over {1,2,4} then
-  // claims `expected_seq` 3 — a slot the server already filled — and earns
-  // another 409, another renegotiation and another gap. It compounds.
+  // tip. That is true only while the ledger is gapless. After a 409
+  // renegotiation it can be sparse for a moment: our ack is merged at the
+  // SERVER's seq (`runDrain`'s `confirmedSeq`) before the rows in front of it are
+  // read. Length 3 over {1,2,4} then claims `expected_seq` 3, a slot the server
+  // already filled, and earns another 409.
   //
-  // FIX ROUND 1 CORRECTION: the POLL cursor is a different question and gets
-  // the opposite answer. `listEvents` is strict (`seq > since_seq`), so a
-  // count cursor asks for a strict SUPERSET of what a tip cursor asks for —
-  // it over-fetches rather than skipping, and that over-fetch recovers any
-  // row the ledger is missing above the count. Round 1 moved all three
-  // cursors onto the tip together and removed that heal; `sinceSeq` is the
-  // count again and the two `expected_seq` sites keep the tip.
+  // The READ cursor is a different question and gets the opposite answer.
+  // `listEvents` is strict (`seq > since_seq`), so it asks from the last row in
+  // front of the first missing one: from the tip nothing missing would come, and
+  // from the count, which it was until 2026-12-28, all but the oldest.
   //
   // Read the fixtures before the assertions. Most cases here SEED a sparse
-  // ledger and pin what the CURSOR does with it; one case
-  // ("a REAL 409 renegotiation produces the sparse ledger") drives the
-  // PRODUCER and pins that a 409 actually strands the foreign row. Those are
-  // two different claims and the suite needs both — a seeded fixture on its
-  // own proves the fixture.
+  // ledger and pin what the CURSOR does with it; the cases of a real 409 drive
+  // the PRODUCER. Those are two different claims and the suite needs both — a
+  // seeded fixture on its own proves the fixture.
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -5840,9 +5834,10 @@ describe("usePadPipeline — a sparse ledger after a 409 renegotiation (W3 task 
    *  crossed the wire too. */
   async function renderPipeline(
     initialEvents: EventEnvelope[],
-    opts: { appendResults?: AppendCallResult[]; serverLedger?: LedgerSlotEvent[] } = {},
+    opts: { appendResults?: AppendCallResult[]; serverLedger?: LedgerSlotEvent[]; over?: (transport: PadTransport) => PadTransport } = {},
   ) {
     const rig = fakeTransport({ appendResults: opts.appendResults ?? [], serverLedger: opts.serverLedger });
+    if (opts.over !== undefined) rig.transport = opts.over(rig.transport);
     const pad = mountPipeline(
       baseParams({
         transport: rig.transport,
@@ -5857,50 +5852,32 @@ describe("usePadPipeline — a sparse ledger after a 409 renegotiation (W3 task 
     return { pad, ...rig };
   }
 
-  it("asks the poll from the COUNT, not the tip — the read cursor under-shoots on purpose", async () => {
-    // CORRECTED in fix round 1. This case originally pinned the poll cursor at
-    // the TIP (5), on the reading that a count "skips" rows. It does the
-    // opposite: `listEvents` is strict (`seq > since_seq`), so the LOWER
-    // cursor asks for a strict superset. The tip was the right answer for the
-    // two `expected_seq` sites and the wrong one here, and pinning 5 froze
-    // that regression as the expected value. The case below that holds a
-    // populated `serverLedger` is what actually witnesses the difference.
+  it("asks for what is missing from the last row in front of it: not from the count, and not from the tip", async () => {
     const rig = await renderPipeline(sparseLedger());
-
-    // Over `{1,2,5}` the three candidates are all different — count 3,
-    // `count + 1` 4, tip 5 — so this number distinguishes them inside the case
-    // under test rather than relying on the gapless control.
-    expect(rig.lastSinceSeq()).toBe(3);
+    // Over `{1,2,5}` the candidates are all different: unbroken to 2, count 3, tip 5.
+    expect(rig.lastSinceSeq()).toBe(2);
   });
 
-  it("RECOVERS a row that sits above the count — the poll under-shoot is a self-heal", async () => {
-    // GAP 5 (fix round 1). Every other sparse case in this describe runs
-    // against an EMPTY `serverLedger`, so they can only witness what the pad
-    // ASKS for — never what it FETCHES. This one holds the rows the pad is
-    // missing, which is the only way the difference is observable.
-    //
-    // The endpoint is STRICT (`seq > since_seq`,
-    // `server/usecases/fixtures.ts` `listEvents`), so a LOWER cursor asks for
-    // a strict SUPERSET. Over `{1,2,5}` the count is 3 and the tip is 5: the
-    // count asks `> 3` and seq 4 comes home, the tip asks `> 5` and seq 4 is
-    // stranded for the rest of the match. Each stranded row is a rally the
-    // pad's fold never applies and nothing on screen says so.
+  it("gets every row that is missing, the oldest one too", async () => {
     const rig = await renderPipeline(sparseLedger(), { serverLedger: [foreignRow(3), foreignRow(4)] });
+    expect(rig.pad.current.events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5]);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(rig.lastSinceSeq(), "and goes on from the tip").toBe(5);
+  });
 
-    // The CONSEQUENCE first — it is the assertion that matters, and reading it
-    // first means a regression reds on the rally that went missing rather than
-    // on a number.
-    expect(
-      rig.pad.current.events.map((e) => e.seq),
-      "seq 4 sits above the count and at-or-below the tip — the under-shoot is what brings it back",
-    ).toEqual([1, 2, 4, 5]);
-    // The read that brought it home is the FIRST one — the stream's catch-up on
-    // subscribe, asked from the mount-time count. Every later read asks from
-    // the count as it stands after seq 4 landed.
-    expect(
-      rig.listEventsSinceCalls[0]?.sinceSeq,
-      "the read cursor under-shoots the tip while the ledger is sparse",
-    ).toBe(3);
+  it("a match that is not on the server from its first row on: asked for in vain, and nothing is made of it", async () => {
+    const reconciled: string[] = [];
+    const rig = await renderPipeline(sparseLedger(), {
+      serverLedger: [foreignRow(4)],
+      over: (base) => ({ ...base, fetchState: async (id) => (reconciled.push(id), base.fetchState(id)) }),
+    });
+    const before = rig.pad.current.events;
+    expect(before.map((e) => e.seq)).toEqual([1, 2, 4, 5]);
+    reconciled.length = 0;
+    const asked = rig.listEventsSinceCalls.length;
+    await vi.advanceTimersByTimeAsync(POLL_MS * 10);
+    expect(rig.listEventsSinceCalls.length - asked, "the ticks go on, and there is no other read").toBe(10);
+    expect([rig.pad.current.events === before, reconciled], "a tick that brings nothing new changes nothing, and asks nothing").toEqual([true, []]);
   });
 
   it("derives the next expectedSeq from the TIP, not the count", async () => {
@@ -5960,50 +5937,113 @@ describe("usePadPipeline — a sparse ledger after a 409 renegotiation (W3 task 
     expect(rig.lastSubmittedExpectedSeq()).toBe(5);
   });
 
-  it("a REAL 409 renegotiation produces the sparse ledger — it is not merely seeded that way", async () => {
-    // GAP 3. Every other case here SEEDS `{1,2,5}` and proves what the cursor
-    // does given a sparse ledger. This one drives the PRODUCER the plan
-    // blames: `sendOne`'s conflict path reads the foreign slot through
-    // `findLedgerSlot` to DECIDE the conflict, and those rows never reach the
-    // hook — so `runDrain` merges our ack at the server's own `confirmedSeq`
-    // and the foreign row is left behind.
+  /** The pad has {1,2}, and the organiser writes while its entry is on the way: `lost[i]` rows in front of the next try. */
+  async function race(lost: readonly number[]) {
     const serverLedger: LedgerSlotEvent[] = [];
+    let tip = 2;
+    const posts: number[] = [];
+    /** What a test does with a request before it is judged, with the answer to it, and with a read before it is answered. */
+    const on = { post: async () => {}, answer: (a: AppendCallResult) => a, read: () => {} };
+    const append: PadTransport["appendEvent"] = async (_id, body) => {
+      for (let i = lost[posts.length] ?? 0; i > 0; i -= 1) serverLedger.push(foreignRow(++tip));
+      posts.push(body.expected_seq);
+      await on.post();
+      const landed = serverLedger.find((row) => row.idempotency_key === body.idempotency_key);
+      if (landed === undefined && body.expected_seq !== tip) return { kind: "conflict", currentSeq: tip, message: "seq conflict" };
+      const row = landed ?? { ...foreignRow(++tip), id: `row-${tip}`, type: body.type, payload: body.payload, recorded_by: ME.recordedBy, idempotency_key: body.idempotency_key };
+      if (landed === undefined) serverLedger.push(row);
+      return on.answer({ kind: "ok", data: { seq: row.seq, state_summary: null, outcome: null, status: "in_play", event_id: row.id } });
+    };
     const rig = await renderPipeline([slotEvent(1), slotEvent(2)], {
-      // 1st append (expected_seq 2): the organiser already took seq 3 -> 409.
-      // 2nd append (renegotiated to expected_seq 3): lands at seq 4.
-      appendResults: [{ kind: "conflict", currentSeq: 3, message: "seq conflict" }, success(4)],
       serverLedger,
+      over: (base) => ({ ...base, appendEvent: append, listEventsSince: async (id, since) => (on.read(), base.listEventsSince(id, since)) }),
     });
-    expect(rig.pad.current.events.map((e) => e.seq)).toEqual([1, 2]);
-    expect(rig.lastSinceSeq()).toBe(2);
+    rig.listEventsSinceCalls.length = 0;
+    return { ...rig, serverLedger, posts, on };
+  }
+  type Raced = Awaited<ReturnType<typeof race>>;
+  const score = ({ pad }: Raced) => (pad.current.state as { running: unknown }).running;
+  const listOf = ({ pad }: Raced) => pad.current.events.map((e) => [e.seq, e.id]);
+  const inLedger = ({ serverLedger }: Raced) => [[1, "e-1"], [2, "e-2"], ...serverLedger.map((r) => [r.seq, r.id])];
+  const reads = (rig: Raced) => rig.listEventsSinceCalls.map((c) => c.sinceSeq);
+  /** A tap that is outrun and goes again after its pause, in less than one tick. */
+  const outrun = async (rig: Raced) => {
+    void rig.pad.current.submit("generic.score", { by: "H", points: 1 });
+    for (let waited = 0; rig.pad.current.queueDepth + Number(waited === 0) > 0 && waited < 900; waited += 20) await vi.advanceTimersByTimeAsync(20);
+    expect(rig.posts, "rig: outrun, and it landed before the next tick").toEqual([2, 3, 5]);
+  };
 
-    // The organiser console commits seq 3, now — AFTER this pad's last poll and
-    // BEFORE its own write lands. That ordering is the race, and seeding the
-    // row up front instead would have let the first poll tick deliver it.
-    serverLedger.push(foreignRow(3));
-
+  it("a REAL 409: what took this entry's number is on the pad with the answer that says so, in front of the entry", async () => {
+    const rig = await race([2]);
     await rig.pad.current.submit("generic.score", { by: "H", points: 1 });
-
-    // The protocol did renegotiate: original expected_seq, then the 409 body's
-    // own current_seq. Same event, one resend.
-    expect(rig.appendCalls.map((c) => c.body.expected_seq)).toEqual([2, 3]);
-
-    // …and THIS is the finding the plan only reasoned about. The ledger is
-    // genuinely sparse — produced, not seeded. Seq 3 was read by
-    // `resolveConflict` and never committed.
-    expect(rig.pad.current.events.map((e) => e.seq)).toEqual([1, 2, 4]);
-
-    // The next poll therefore asks from 3, the count — and seq 3 is lost
-    // anyway, because `> 3` excludes 3 itself. That is the residual: the read
-    // cursor's under-shoot heals every row ABOVE the count, never the oldest
-    // missing one. Only an `initialEvents` re-seed closes that, and the write
-    // cursor's tip is what stops the NEXT gap from opening.
+    expect(rig.posts, "rig: refused once, and sent again at the number named").toEqual([2, 4]);
+    expect(listOf(rig)).toEqual(inLedger(rig));
+    expect(score(rig)).toEqual({ home: 3, away: 18 });
+    expect(reads(rig), "by the one read a refusal has always made").toEqual([2]);
     await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(rig.lastSinceSeq()).toBe(3);
+    expect(rig.lastSinceSeq()).toBe(5);
+  });
+
+  it("it is there already while the entry is on its way again", async () => {
+    const rig = await race([1]);
+    let release!: () => void;
+    const answered = new Promise<void>((resolve) => (release = resolve));
+    rig.on.post = async () => (rig.posts.length === 2 ? answered : undefined);
+    const sending = rig.pad.current.submit("generic.score", { by: "H", points: 1 });
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.pad.current.events.map((e) => e.seq), "seq 3 stays stranded — prevention, not healing").toEqual([
-      1, 2, 4,
-    ]);
+    expect([rig.posts.length, score(rig)]).toEqual([2, { home: 3, away: 9 }]);
+    release();
+    await sending;
+    expect(listOf(rig)).toEqual(inLedger(rig));
+  });
+
+  it("a second lost race: the rows written between its tries come by one read more, once it has landed", async () => {
+    const rig = await race([1, 2]);
+    await outrun(rig);
+    expect(listOf(rig)).toEqual(inLedger(rig));
+    expect(reads(rig)).toEqual([2, 3]);
+  });
+
+  it("that read fails: the next tick asks from the same place, and gets them", async () => {
+    const rig = await race([1, 2]);
+    let n = 0;
+    rig.on.read = () => {
+      if (++n === 2) throw new Error("no connection");
+    };
+    await outrun(rig);
+    expect(rig.pad.current.events.map((e) => e.seq), "rig: a hole").toEqual([1, 2, 3, 6]);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect([listOf(rig), rig.lastSinceSeq()]).toEqual([inLedger(rig), 3]);
+  });
+
+  it("a row this pad holds stays as it is when a read brings it again: its own, under this device's time", async () => {
+    const rig = await race([0, 1]);
+    // Two taps, the second made while the first is on its way: its number is the one behind it, and the read starts in front of that.
+    await Promise.all([rig.pad.current.submit("generic.score", { by: "H", points: 1 }), rig.pad.current.submit("core.note", { text: "mine" })]);
+    expect(rig.posts, "rig: the second lost its number").toEqual([2, 3, 4]);
+    expect(listOf(rig)).toEqual(inLedger(rig));
+    const mine = rig.pad.current.events.at(-1)!;
+    await rig.pad.current.submit("generic.score", { by: "H", points: 2 });
+    rig.serverLedger.push(foreignRow(99));
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect([rig.pad.current.events.find((e) => e.id === mine.id) === mine, mine.recordedAt === rig.serverLedger.find((r) => r.id === mine.id)!.recorded_at]).toEqual([true, false]);
+  });
+
+  it("this pad's own earlier try is the row that took the number: it counts once, on the way and after", async () => {
+    const rig = await race([]);
+    rig.on.answer = () => ((rig.on.answer = (a) => a), { kind: "network-error", message: "the answer was lost" });
+    await rig.pad.current.submit("generic.score", { by: "H", points: 1 });
+    // An old server, which has no memory of a key: the refusal is what tells the pad that its first try landed.
+    const landed = { ...rig.serverLedger[0]! };
+    rig.serverLedger[0] = { ...landed, idempotency_key: undefined };
+    const scores = [score(rig)];
+    rig.on.read = () => ((rig.serverLedger[0] = landed), void Promise.resolve().then(() => scores.push(score(rig))));
+    await rig.pad.current.retryDrain();
+    await vi.advanceTimersByTimeAsync(0);
+    scores.push(score(rig));
+    expect(scores.length, "rig: it was read").toBeGreaterThan(2);
+    expect(scores).toEqual(scores.map(() => ({ home: 3, away: 0 })));
+    expect([rig.serverLedger.length, rig.pad.current.queueDepth, listOf(rig)]).toEqual([1, 0, inLedger(rig)]);
   });
 
   it("the cursor FOLLOWS the ledger — a later poll asks from the NEW tip, not the mount-time one", async () => {

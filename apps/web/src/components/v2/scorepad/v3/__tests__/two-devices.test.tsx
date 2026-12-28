@@ -1,9 +1,10 @@
-// Two devices score one match, and this one's entry loses its number twice in one pass because the other writes in between, both times. It has to go by
-// itself, once, with nobody touching the pad (2026-12-28: it stayed on the phone as "1 waiting" until the next tap). The REAL host of every sport in
-// the registry, over the real queue and transport, and a ledger that takes an entry only at its own number and only if the engine does (`_ledger.ts`).
-// The pauses, and what ends them, are in use-pad-pipeline.test.tsx.
+// Two devices score one match, and this one's entry loses its number because the other writes first. The REAL host of every sport in the registry, over
+// the real queue and transport, and a ledger that takes an entry only at its own number and only if the engine does (`_ledger.ts`). Two things are asked:
+// - an entry that loses twice in one pass goes by itself, once, with nobody touching the pad (2026-12-28: it stayed on the phone as "1 waiting" until the
+//   next tap). The pauses, and what ends them, are in use-pad-pipeline.test.tsx;
+// - what the other device wrote is on this pad (2026-12-28: it was missing until a reload).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EventEnvelope } from "@seazn/engine/core";
+import { foldMatch, type EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
@@ -42,11 +43,10 @@ vi.mock("../../module-client", async (importOriginal) => {
   };
 });
 
-let unmount: (() => void) | null = null;
+const mounted: (() => void)[] = [];
 afterEach(async () => {
-  if (unmount === null) return;
-  unmount();
-  unmount = null;
+  if (mounted.length === 0) return;
+  for (const leave of mounted.splice(0)) leave();
   await vi.advanceTimersByTimeAsync(5_000); // what is still being answered
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -65,7 +65,9 @@ const DOORS = {
 type Door = keyof typeof DOORS;
 
 let n = 0;
-function mount(sport: string, layout: "wide" | "phone", door: Door) {
+type Entry = readonly [type: string, payload: Record<string, unknown>];
+/** `pads`: how many devices have the match open, each a real pad. */
+function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [], pads = 1 }: { opened?: readonly Entry[]; pads?: number } = {}) {
   screen.mode = layout;
   vi.useFakeTimers();
   vi.stubGlobal("window", Object.assign(new EventTarget(), { event: undefined }));
@@ -75,17 +77,32 @@ function mount(sport: string, layout: "wide" | "phone", door: Door) {
   const engine = resolveModuleClient(sport, found.version);
   const cfg = engine.configSchema.parse(sport === "generic" ? { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: true } : Object.values(found.variants)[0]);
   const lineups = lineupPairFrom(...SIDES);
-  const server = ledger(engine, cfg, lineups, [["core.start"]]);
+  const server = ledger(engine, cfg, lineups, [["core.start"], ...opened]);
   const { identity, auth, over } = DOORS[door];
-  const props: PadHostV3Props = {
-    module: engine, cfg, stageKind: null, canOrganise: door === "a session", entrantNames: { home: "Riverside", away: "Summit" }, sideWords: {}, fixtureId: "fx-1", lineups,
-    identity, transport: over(server.fetchFn), entitlements: {}, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[], queueDbName: `two-devices-${++n}`,
-    skin: resolvePad(sport, en), auth, personNames: personNamesFrom(...SIDES), phone: { open: true, onBack: () => {} },
+  const device = () => {
+    const net = { offline: false, asked: [] as string[] };
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (net.offline) throw new TypeError("offline");
+      if (init?.method !== "POST") net.asked.push(String(input).split("/").at(-1)!);
+      return server.fetchFn(input, init);
+    }) as typeof fetch;
+    // What the pad tells the page around it is what it shows: its list of entries, and the score of its board.
+    const shown = { events: server.rows.map(envelopeOf) as readonly EventEnvelope[], state: null as unknown, reports: 0 };
+    const props: PadHostV3Props = {
+      module: engine, cfg, stageKind: null, canOrganise: door === "a session", entrantNames: { home: "Riverside", away: "Summit" }, sideWords: {}, fixtureId: "fx-1", lineups,
+      identity, transport: over(fetchFn), entitlements: {}, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[], queueDbName: `two-devices-${++n}`,
+      skin: resolvePad(sport, en), auth, personNames: personNamesFrom(...SIDES), phone: { open: true, onBack: () => {} },
+      onEvents: (events) => ((shown.events = events), (shown.reports += 1)), onStateChange: (state) => (shown.state = state),
+    };
+    const host = renderIsland<PadHostV3Props>(PadHostV3, props);
+    mounted.push(() => host.unmount());
+    const pad = () => propsOf((host.tree().find((e) => e.type === (layout === "wide" ? TileGrid : PhonePad)))!) as unknown as { tiles: readonly TileSpec[]; onAction: (action: TileSpec["action"]) => void };
+    return { net, shown, pad, tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
   };
-  const host = renderIsland<PadHostV3Props>(PadHostV3, props);
-  unmount = () => host.unmount();
-  const pad = () => propsOf((host.tree().find((e) => e.type === (layout === "wide" ? TileGrid : PhonePad)))!) as unknown as { tiles: readonly TileSpec[]; onAction: (action: TileSpec["action"]) => void };
-  return { server, pad };
+  const devices = Array.from({ length: pads }, device);
+  /** The score of these entries, by the engine. */
+  const scoreOf = (events: readonly EventEnvelope[]) => foldMatch(engine, cfg, lineups, [...events]);
+  return { server, devices, scoreOf, ...devices[0]! };
 }
 
 /** One entry of each sport as the scorer makes it, in its first minute: a whole one, so that no question stands before it. */
@@ -101,6 +118,18 @@ const ENTRIES: Record<string, { type: string; payload: Record<string, unknown> }
   tennis: { type: "tennis.point", payload: { by: "H" } },
   icehockey: { type: "icehockey.goal", payload: { by: "H" } },
   hockey: { type: "hockey.goal", payload: { by: "H", kind: "fg" } },
+};
+/** One by the other device in front of it, where the engine takes both. In the others one entry is the match, or the next ball is numbered. */
+const OTHERS: Record<string, Entry> = {
+  football: ["football.goal", { by: "A" }],
+  generic: ["generic.score", { by: "A", points: 1 }],
+  volleyball: ["volleyball.rally", { wonBy: "A", serving: "H" }],
+  badminton: ["badminton.rally", { wonBy: "A" }],
+  tabletennis: ["tabletennis.rally", { wonBy: "A", serving: "H" }],
+  tennis: ["tennis.point", { by: "A" }],
+  icehockey: ["icehockey.goal", { by: "A" }],
+  hockey: ["hockey.goal", { by: "A", kind: "fg" }],
+  carrom: ["carrom.board.summary", { winner: "A", opponentCoinsLeft: 4 }],
 };
 const PHONES = builtinModules.map(({ key }) => key).filter((key) => resolvePad(key, en).phoneBoard !== undefined);
 const CASES = (["wide", "phone"] as const).flatMap((layout) => (layout === "wide" ? builtinModules.map(({ key }) => key) : PHONES).flatMap((sport) => (Object.keys(DOORS) as Door[]).map((door) => ({ sport, layout, door }))));
@@ -126,5 +155,119 @@ describe("an entry outrun twice in one pass goes by itself", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(server.rows.filter((row) => row.type === type).map((row) => row.idempotency_key), "recorded, and once").toEqual([server.posts[0]!.idempotency_key]);
     expect(server.posts.length, "by one request more").toBe(3);
+  });
+});
+
+describe("what the other device recorded is on this pad after a lost race", () => {
+  /** What the other device writes in front of one try of ours: a real entry of the sport where the engine takes ours behind it, and a remark elsewhere. */
+  const THEIRS: Record<string, Entry> = Object.fromEntries(builtinModules.map(({ key }) => [key, key in OTHERS ? OTHERS[key]! : (["core.note", { text: "theirs" }] as const)]));
+  const ours = (sport: string): Entry => [ENTRIES[sport]!.type, ENTRIES[sport]!.payload];
+  const ids = (rows: readonly { id: string }[]) => rows.map(({ id }) => id);
+  /** Until it is sent, longer than any hold, and then until every try of it is over. Shorter than one tick of the stream. */
+  const sent = async ({ server }: ReturnType<typeof mount>, tries = 1) => {
+    for (let waited = 0; server.posts.length === 0 && waited < 60_000; waited += 100) await vi.advanceTimersByTimeAsync(100);
+    for (let waited = 0; server.posts.length < tries && waited < 10_000; waited += 100) await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(server.posts.length, "rig").toBe(tries);
+  };
+  /** In front of each try of ours, the next of these. */
+  const inFront = ({ server }: ReturnType<typeof mount>, writes: readonly (() => void)[]) => {
+    let lost = 0;
+    server.refusing = () => (writes[lost++]?.(), false);
+  };
+  const right = ({ server, devices, scoreOf }: ReturnType<typeof mount>) => {
+    for (const { shown } of devices) {
+      expect(ids(shown.events), "every row of the ledger, once, in its order").toEqual(ids(server.rows));
+      expect(shown.state, "and the score of them").toEqual(scoreOf(server.rows.map(envelopeOf)));
+    }
+  };
+
+  it("in most sports what they write is an entry that scores", () => {
+    expect(Object.keys(OTHERS).filter((key) => key in ENTRIES).length).toBeGreaterThanOrEqual(8);
+  });
+
+  const LOSES = CASES.flatMap((row) => [1, 2, 3].map((lost) => ({ ...row, lost })));
+  it.each(LOSES)("$sport, $layout, over $door, $lost lost: list and score at once, and nothing is asked twice in a quiet minute", async ({ sport, layout, door, lost }) => {
+    const match = mount(sport, layout, door);
+    await vi.advanceTimersByTimeAsync(0);
+    inFront(match, Array.from({ length: lost }, () => () => match.server.theirs(...THEIRS[sport]!)));
+    match.tap(ours(sport));
+    // One lost: 409, again. Two: 409, 409, a pause, again. Three: 409, 409, a pause, 409, again.
+    await sent(match, lost + 1);
+    right(match);
+    expect(match.server.rows.length, "rig").toBe(1 + lost + 1);
+
+    await vi.advanceTimersByTimeAsync(20_000); // whatever is still on its way
+    match.net.asked.length = 0;
+    const { reports } = match.shown;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([match.net.asked, match.shown.reports - reports]).toEqual([Array.from({ length: 4 }, () => `events?since_seq=${match.server.rows.length}`), 0]);
+    right(match);
+  });
+
+  const GOES_ON = CASES.filter(({ sport }) => sport in OTHERS);
+  it.each(GOES_ON)("$sport, $layout, over $door: the connection goes after the lost race, and the next entry waits on the right score", async ({ sport, layout, door }) => {
+    const match = mount(sport, layout, door);
+    await vi.advanceTimersByTimeAsync(0);
+    inFront(match, [() => match.server.theirs(...THEIRS[sport]!)]);
+    match.tap(ours(sport));
+    await sent(match, 2);
+    match.net.offline = true;
+    match.tap(ours(sport));
+    await vi.advanceTimersByTimeAsync(40_000);
+    const waiting = match.shown.events.at(-1)!;
+    expect([ids(match.shown.events), waiting.type]).toEqual([[...ids(match.server.rows), waiting.id], ours(sport)[0]]);
+    expect(match.shown.state).toEqual(match.scoreOf([...match.server.rows.map(envelopeOf), waiting]));
+
+    match.server.theirs("core.note", { text: "while it was gone" });
+    match.net.offline = false;
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(match.server.rows.at(-1)!.type).toBe(ours(sport)[0]);
+    right(match);
+  });
+
+  /** An entry this pad has seen, taken back or corrected in front of ours. */
+  const CHANGES = { "takes back": 1, corrects: 2 } as const;
+  const CHANGED = GOES_ON.flatMap((row) => (Object.keys(CHANGES) as (keyof typeof CHANGES)[]).map((change) => ({ ...row, change })));
+  it.each(CHANGED)("$sport, $layout, over $door: the other device $change an entry in front of ours", async ({ sport, layout, door, change }) => {
+    const match = mount(sport, layout, door, { opened: [THEIRS[sport]!] });
+    const { server } = match;
+    await vi.advanceTimersByTimeAsync(0);
+    const before = match.scoreOf(server.rows.map(envelopeOf));
+    inFront(match, [() => {
+      server.takeBack(server.rows[1]!.id);
+      if (change === "corrects") server.theirs("core.note", { text: "in its place" });
+    }]);
+    match.tap(ours(sport));
+    await sent(match, 2);
+    expect([server.rows.length, server.rows[2]!.voids_event_id], "rig").toEqual([3 + CHANGES[change], server.rows[1]!.id]);
+    expect(match.shown.state, "rig: it counted").not.toEqual(before);
+    right(match);
+  });
+
+  // The sports whose entries can follow each other without end, over both layouts there are.
+  const ENDLESS = ["generic", "football", "badminton"].flatMap((sport) => (["wide", "phone"] as const).filter((layout) => layout === "wide" || PHONES.includes(sport)).map((layout) => ({ sport, layout })));
+  it.each(ENDLESS.flatMap((row) => [2, 3].flatMap((pads) => [0, 100, 300].map((ms) => ({ ...row, pads, ms })))))("$sport, $layout: $pads pads on one match, $ms ms to the server: all show the same", async ({ sport, layout, pads, ms }) => {
+    const match = mount(sport, layout, "a device link", { pads });
+    const { server, devices } = match;
+    server.answerMs = server.readMs = ms;
+    await vi.advanceTimersByTimeAsync(1_000);
+    let refused = 0;
+    const { fetchFn } = server;
+    server.fetchFn = (async (...request: Parameters<typeof fetch>) => {
+      const answer = await fetchFn(...request);
+      if (answer.status === 409) refused += 1;
+      return answer;
+    }) as typeof fetch;
+    for (let round = 0; round < 3; round += 1) {
+      for (const [i, { tap }] of devices.entries()) tap(i % 2 === 0 ? ours(sport) : THEIRS[sport]!);
+      await vi.advanceTimersByTimeAsync(700 + round * 400); // not one press twice
+    }
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([server.rows.length, refused > 0], "rig: all are recorded, and some lost their number").toEqual([1 + 3 * pads, true]);
+    right(match);
+    for (const { net } of devices) net.asked.length = 0;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(devices.map(({ net }) => net.asked.length)).toEqual(devices.map(() => 4));
   });
 });
