@@ -8,7 +8,7 @@ related: sports/icehockey-penalties, scoring/knockout-deciders, scoring/lineups,
 
 You score ice hockey on one pad with a clock, a goal tile for each side and a tile for each penalty. This page covers the game itself. Penalties have [their own page](/help/sports/icehockey-penalties).
 
-![The ice hockey pad at 2 to 1 in the first period of an IIHF match. The header reads 3 × 20 min, Overtime, GWS, the score board shows Home 2 and Away 1 with Period P1, then a Clock at 0:00 with Start. Under the board are tiles for Goal and Penalty on each side, plus Advance period, Line change, Injured, no sub, Set piece awarded and More, then the notice Goal with Take back and the Recording chip set to Every detail.](/help/sports/icehockey-pad.webp "The ice hockey pad in the first period of an IIHF match, as a tablet or a computer shows it")
+![The ice hockey pad at 2 to 1 in the first period of an IIHF match. The header reads 3 × 20 min, Overtime, GWS and the score board shows Home 2 and Away 1 with Period P1, then the match clock at 8:21 with Start. Under it are the notice Goal recorded, with the player's shirt number and name, and Take back beside it, then the Recording chip set to Every detail. Below are tiles for Goal, Penalty, Line change and Injured, no sub on each side, plus Advance period, Set piece awarded and More.](/help/sports/icehockey-pad.webp "The ice hockey pad in the first period of an IIHF match, as a tablet or a computer shows it")
 
 ## On a phone
 
@@ -46,7 +46,7 @@ For a team that gave no lineup the pad says **No lineup submitted.** and asks no
 
 These are in **More**, with a row for each team.
 
-- **Penalty shot** asks **How did it end?**, then **Who took it?** When it went in, the pad asks **Add the goal too?** Press **Add the goal**, or **Not now**. The goal is then marked as a penalty shot.
+- **Penalty shot** asks **How did it end?**, then **Who took it?** When it went in, the pad asks **Add the goal too?** Press **Add the goal**, or **Not now**. The goal is then marked as a penalty shot. If the other scorer has recorded that goal already, the pad adds no second one and says so.
 - **Shot** asks the same questions. A shot adds no goal by itself either.
 - **Line change** asks who is **Coming off**, then who is **Going on**. **Undo** takes it back. In **Activity** a line change has a **Void** button only while it is the newest entry.
 - **Injured, no sub** asks who is injured. The player leaves the ice and nobody comes on. **Undo** cannot take this back, so check the name before you tap it.

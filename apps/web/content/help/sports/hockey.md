@@ -8,7 +8,7 @@ related: scoring/basics, scoring/knockout-deciders, scoring/lineups, sports/iceh
 
 You score field hockey in four quarters. Every goal has a type, every card leaves the team short for a while, and the pad counts both for you.
 
-![The field hockey pad at 2 to 1 in the first quarter of an FIH outdoor match. The header reads 4 × 15 min, the score board shows Home 2 and Away 1 with Period Q1, then a Clock at 0:00 with Start. Under the board are tiles for Goal, Advance period, Card, Substitution and Injured, no sub, plus Set piece awarded and More, then the notice Goal with Take back and the Recording chip set to Every detail.](/help/sports/hockey-pad.webp "The field hockey pad in the first quarter of an FIH outdoor match, as a tablet or a computer shows it")
+![The field hockey pad at 2 to 1 in the first quarter of an FIH outdoor match. The header reads 4 × 15 min and the score board shows Home 2 and Away 1 with Period Q1, then the match clock at 8:21 with Start. Under it are the notice Goal recorded, with the player's shirt number and name, and Take back beside it, then the Recording chip set to Every detail. Below are tiles for Goal, Card, Substitution and Injured, no sub on each side, plus Advance period, Set piece awarded and More.](/help/sports/hockey-pad.webp "The field hockey pad in the first quarter of an FIH outdoor match, as a tablet or a computer shows it")
 
 ## On a phone
 
