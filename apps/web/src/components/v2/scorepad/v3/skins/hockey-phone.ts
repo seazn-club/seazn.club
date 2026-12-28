@@ -7,8 +7,8 @@ import { clockDirectionOf } from "@/lib/sport-clock";
 import type { PhoneMark } from "../phone/types";
 import { RETIREMENT_TYPE } from "../retirement-slot";
 import { SIDE_WORD_KEY } from "../side-words";
-import { periodName, thePeriod, type PeriodPhoneFacts } from "./period-phone";
-import { asState, asSummary, officialScoreOf } from "./period-shared";
+import { ahead, periodName, thePeriod, type PeriodPhoneFacts } from "./period-phone";
+import { SHOOTOUT_PHASE, asState, asSummary, officialScoreOf, type TFn } from "./period-shared";
 
 /** The three cards as an umpire holds them up. The shape tells them apart, not the colour: the yellow is close to the board's own. */
 const CARDS: Readonly<Record<string, Pick<PhoneMark, "look" | "shape">>> = {
@@ -22,11 +22,7 @@ const CARDS: Readonly<Record<string, Pick<PhoneMark, "look" | "shape">>> = {
 const BREAKS: Readonly<Record<string, MessageKey>> = { Q1: "pad.hockey.phone.break.QT", Q2: "pad.hockey.phone.break.HT", Q3: "pad.hockey.phone.break.3QT", H1: "pad.hockey.phone.break.HT" };
 
 const isQuarter = (phase: string): boolean => phase.startsWith("Q");
-
-/** The winner's figure first. */
-function ahead(home: number, away: number): { winner: "home" | "away"; score: string } {
-  return { winner: home > away ? "home" : "away", score: `${Math.max(home, away)}–${Math.min(home, away)}` };
-}
+const nextIs = (phase: string, t: TFn): string => t("pad.hockey.phone.next", { period: periodName(phase, t) });
 
 export const hockeyPhoneFacts: PeriodPhoneFacts = {
   module: hockey,
@@ -59,10 +55,15 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
       const word = BREAKS[after];
       return word === undefined ? null : t(word);
     },
-    next: (next, t) => t("pad.hockey.phone.next", { period: periodName(next, t) }),
+    next: nextIs,
     startOf: (next, t) => t("pad.hockey.phone.start", { period: thePeriod(next, t) }),
     endOf: (phase, t) => t("pad.phone.periodEnd", { period: phase }),
-    endAsk: (phase, t) => (isQuarter(phase) ? t("pad.hockey.phone.end.quarter") : t("pad.phone.end.period", { period: thePeriod(phase, t) })),
+    endAsk(phase, ends, t) {
+      if (ends) return t("pad.phone.end.match");
+      return isQuarter(phase) ? t("pad.hockey.phone.end.quarter") : t("pad.phone.end.period", { period: thePeriod(phase, t) });
+    },
+    timeLeft: (time, t) => t("pad.phone.end.left", { time }),
+    levelNext: (_view, next, t) => (next === SHOOTOUT_PHASE ? t("pad.phone.end.shootoutNext") : nextIs(next, t)),
     hasCard: (t) => t("pad.hockey.phone.greenBefore"),
     thePeriod,
     cardRecorded: (t) => t("pad.phone.note.cardRecorded"),

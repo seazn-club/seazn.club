@@ -21,6 +21,7 @@ import { claimPadClockDedicated, dedicatedEventTypes, filterTilesByBand, moreAct
 import { ClockBoard } from "../../phone/clock-board";
 import { fitClockBoard } from "../../phone/fit-clock-board";
 import { boardKeys, coveredBy, placeKeys } from "../../phone/place-keys";
+import { withSideWords } from "../../side-words";
 import { tilesForPhase } from "../../tile-grid";
 import { MORE_SHEET_KEY } from "../../types";
 import { icehockey, periodCfg, shippedVariantCfgs } from "../../__tests__/_period-fold";
@@ -163,9 +164,55 @@ describe("the key that ends the period", () => {
     expect([299, 300].map((seconds) => lit(overtime(seconds)))).toEqual([undefined, true]);
   });
 
-  it("overtime is called that in the question too", () => {
+  const NO_OVERTIME = periodCfg(MODULE, { overtime: null });
+  const NO_SHOOTOUT = periodCfg(MODULE, { shootout: null });
+  /** Overtime that is played to its end, whatever falls in it. One period of it has the name sudden death has. */
+  const PLAYED_OUT = (count: number) => periodCfg(MODULE, { overtime: { kind: "periods", count, minutes: 10 } });
+  const TO_THE_LAST = [START, whistle("P2"), whistle("P3")];
+  const FROM_THE_LAST = [...TO_THE_LAST, whistle("FT")];
+  const LEVEL = [goal("H"), goal("A")];
+
+  it.each<[name: string, cfg: unknown, entries: readonly Entry[], title: string, says: readonly string[], then: string]>([
+    ["the 1st period", IIHF, [START, goal("H")], "End the 1st period?", ["1st period", "1–0", "The intermission comes next."], "P2"],
+    ["the 2nd", IIHF, [START, whistle("P2")], "End the 2nd period?", ["2nd period", "0–0", "The intermission comes next."], "P3"],
+    ["the 3rd, won", IIHF, [...TO_THE_LAST, goal("A")], "End the match?", ["3rd period", "0–1", "Eastfield wins."], "win"],
+    ["the 3rd, level", IIHF, [...TO_THE_LAST, ...LEVEL], "End the 3rd period?", ["3rd period", "1–1", "The score is level, 1–1. Overtime comes next."], "OT"],
+    ["the 3rd, level, and no overtime", NO_OVERTIME, [...TO_THE_LAST, ...LEVEL], "End the match?", ["3rd period", "1–1", "The score is level, so the shoot-out comes next."], "SHOOTOUT"],
+    ["the 3rd, level, recreational", RECREATIONAL, [...TO_THE_LAST, ...LEVEL], "End the match?", ["3rd period", "1–1", "The match ends level."], "draw"],
+    ["overtime", IIHF, [...FROM_THE_LAST], "End overtime?", ["Overtime", "0–0", "No goal in overtime. The shoot-out comes next."], "SHOOTOUT"],
+    ["overtime, and no shoot-out", NO_SHOOTOUT, [...FROM_THE_LAST], "End overtime?", ["Overtime", "0–0", "The match ends level."], "draw"],
+    ["overtime with a goal each", PLAYED_OUT(1), [...FROM_THE_LAST, ...LEVEL], "End overtime?", ["Overtime", "1–1", "The score is level, so the shoot-out comes next."], "SHOOTOUT"],
+    ["overtime played to its end, and won", PLAYED_OUT(1), [...FROM_THE_LAST, goal("H")], "End overtime?", ["Overtime", "1–0", "Westbrook wins."], "win"],
+    ["the first of two periods of overtime", PLAYED_OUT(2), [...FROM_THE_LAST], "End OT1?", ["OT1", "0–0", "The intermission comes next."], "OT2"],
+  ])("asks before it ends %s, says what comes next, and the engine goes there", (_name, cfg, entries, title, says, then) => {
+    const match = new Phone(entries, { cfg }).press("period-end");
+    expect([match.title, match.says]).toEqual([title, says]);
+    match.pick(match.offers[0]!);
+    const { phase, outcome } = match.view.state as { phase: string; outcome?: { kind: string } | null };
+    expect(outcome?.kind ?? phase).toBe(then);
+  });
+
+  it("says how much is left on the clock, and nothing of it at 0:00", () => {
+    const LAST = [...TO_THE_LAST, ...LEVEL, clock(true, at("P3", 0))];
+    expect(new Phone(LAST).wait(1070).press("period-end").says).toEqual(["3rd period · 2:10", "1–1", "2:10 is left on the clock.", "The score is level, 1–1. Overtime comes next."]);
+    expect(new Phone(LAST).wait(1200).press("period-end").says).toEqual(["3rd period · 0:00", "1–1", "The score is level, 1–1. Overtime comes next."]);
     const overtime = new Phone([...TO_OVERTIME, clock(true, at("OT", 0))]).wait(100).press("period-end");
-    expect(overtime.says[0]).toBe("Overtime · 3:20");
+    expect([overtime.title, overtime.says]).toEqual(["End overtime?", ["Overtime · 3:20", "0–0", "3:20 is left on the clock.", "No goal in overtime. The shoot-out comes next."]]);
+  });
+
+  it("asks and says it in each language", () => {
+    const said = Object.entries(LANGUAGES).map(([language, dictionary]) => {
+      const words = spokenIn(dictionary);
+      const asked = (entries: readonly Entry[], seconds = 0) => new Phone(entries, { t: words }).wait(seconds).press("period-end");
+      const [first, last, overtime] = [asked(RUNNING, 60), asked([...TO_THE_LAST, ...LEVEL]), asked(TO_OVERTIME)];
+      return [language, [first.title, ...first.says.slice(-2), last.says.at(-1), overtime.title, overtime.says.at(-1)]];
+    });
+    expect(Object.fromEntries(said)).toEqual({
+      en: ["End the 1st period?", "19:00 is left on the clock.", "The intermission comes next.", "The score is level, 1–1. Overtime comes next.", "End overtime?", "No goal in overtime. The shoot-out comes next."],
+      es: ["¿Terminar el 1.er periodo?", "Quedan 19:00 en el reloj.", "Ahora viene el descanso.", "El marcador está igualado, 1–1. Ahora viene la prórroga.", "¿Terminar la prórroga?", "Sin goles en la prórroga. Ahora viene el shoot-out."],
+      fr: ["Terminer la 1re période ?", "Il reste 19:00 au chronomètre.", "Place à l'entracte.", "Le score est à égalité, 1–1. Place à la prolongation.", "Terminer la prolongation ?", "Aucun but en prolongation. Place au shoot-out."],
+      nl: ["Wil je de 1e periode beëindigen?", "Er staat nog 19:00 op de klok.", "Nu volgt de pauze.", "De stand is gelijk, 1–1. Nu volgt de verlenging.", "Wil je de verlenging beëindigen?", "Geen doelpunt in de verlenging. Nu volgt de shoot-out."],
+    });
   });
 });
 
@@ -311,8 +358,60 @@ describe("the keys", () => {
   it("over: who won and the score, no keys, and nobody is off", () => {
     const match = new Phone([START, goal("H"), penalty("away", "match", 3)]).playOn();
     const { board, rows, result } = match.board;
-    expect([result, match.score, rows, keysOf(match.board)]).toEqual(["Westbrook won", "1–0", [], []]);
+    expect([result, match.score, rows, keysOf(match.board)]).toEqual(["Westbrook won 1–0", "1–0", [], []]);
     expect([board.clock.shown, board.clock.words, match.marks("away"), match.strength]).toEqual(["Full time", "", [], undefined]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The result. After a shoot-out it is on that board (period-phone-shootout.test.ts).
+// ---------------------------------------------------------------------------
+
+describe("the result", () => {
+  const goals = (sides: string) => [...sides].map((by) => goal(by as "H" | "A"));
+  const LEVEL = [START, ...goals("HAHA"), whistle("P2"), whistle("P3"), whistle("FT")];
+
+  it.each<[name: string, entries: readonly Entry[], result: string, score: string]>([
+    ["home in regular time", [START, ...goals("HAHAH")], "Westbrook won 3–2", "3–2"],
+    ["away in regular time, its goals first", [START, ...goals("HAAHA")], "Eastfield won 3–2", "2–3"],
+    ["home in overtime", [...LEVEL, goal("H")], "Westbrook won 3–2 in overtime", "3–2"],
+    ["away in overtime", [...LEVEL, goal("A")], "Eastfield won 3–2 in overtime", "2–3"],
+    ["home by an own goal in overtime", [...LEVEL, ["icehockey.goal", { by: "A", kind: "og" }]], "Westbrook won 3–2 in overtime", "3–2"],
+  ])("%s", (_name, entries, result, score) => {
+    const over = new Phone(entries).playOn();
+    expect([over.board.result, over.board.resultNote, over.score]).toEqual([result, undefined, score]);
+  });
+
+  it("overtime of a period played to its end, won in it", () => {
+    const cfg = periodCfg(MODULE, { overtime: { kind: "periods", count: 1, minutes: 10 } });
+    expect(new Phone([...LEVEL, goal("A"), goal("A")], { cfg }).playOn().board.result).toBe("Eastfield won 4–2 in overtime");
+  });
+
+  it("a goal in overtime taken back: play is on", () => {
+    const back = new Phone([...LEVEL, goal("H")]).undo();
+    expect([back.board.result, back.score, back.face.words]).toEqual([null, "2–2", "Overtime"]);
+  });
+
+  it("nobody won: a recreational draw, and a match that was abandoned, whatever the score", () => {
+    const draw = new Phone([START, ...goals("HA")], { cfg: RECREATIONAL }).playOn();
+    expect([draw.board.result, draw.board.resultNote, draw.score]).toEqual(["Draw", undefined, "1–1"]);
+    const stopped = new Phone([START, goal("H")]).theirs(["core.abandon", { reason: "power cut" }]);
+    expect([stopped.board.result, stopped.board.resultNote]).toEqual([expect.stringMatching(/^This match was abandoned\./), undefined]);
+  });
+
+  it("in each language, after overtime and after the shoot-out", () => {
+    const said = Object.entries(LANGUAGES).map(([language, dictionary]) => {
+      const words = withSideWords(spokenIn(dictionary), { home: "Westbrook", away: "Eastfield" });
+      const shootout = new Phone([...LEVEL, whistle("FT"), ...["H", "A", "H", "A", "H", "A"].map((by): Entry => ["icehockey.shootout.attempt", { by, scored: by === "A" }])]);
+      const { result, note } = { result: icehockeyPhoneFacts.words.result(shootout.view, words)!, note: icehockeyPhoneFacts.words.extraAttempts(words) };
+      return [language, [new Phone([...LEVEL, goal("H")], { t: words }).board.result, result.line, result.note, note, icehockeyPhoneFacts.words.hasTaken(words)]];
+    });
+    expect(Object.fromEntries(said)).toEqual({
+      en: ["Westbrook won 3–2 in overtime", "Eastfield won 3–2 after the shoot-out", "Shoot-out 3–0", "Extra attempts", "Has shot"],
+      es: ["Westbrook ganó 3–2 en la prórroga", "Eastfield ganó 3–2 tras el shoot-out", "Shoot-out 3–0", "Intentos extra", "Ya ha lanzado"],
+      fr: ["Westbrook a gagné 3–2 en prolongation", "Eastfield a gagné 3–2 après le shoot-out", "Shoot-out 3–0", "Tirs en plus", "A déjà tiré"],
+      nl: ["Westbrook won 3–2 in de verlenging", "Eastfield won 3–2 na de shoot-out", "Shoot-out 3–0", "Extra pogingen", "Is al geweest"],
+    });
   });
 });
 

@@ -2,16 +2,20 @@
 // keeps (who goes first, and who takes the next one).
 //
 // Each test taps like a scorer, and every entry is folded by the engine with the rules the server takes a new one by (`strictFromSeq: 0`). Whose turn it
-// should be is written here by hand from the rulebook (FIH, Appendix 12: series of five, and the team that went second opens the next series); the rest
-// is typed from the phone pad's hockey design (section 8).
+// should be is written here by hand from the two rulebooks (`OPENS`); the rest is typed from the phone pad's hockey design (section 8).
 //
-// Field hockey, because this is its shoot-out. "Another sport" gives the same builder ice hockey's order and words. NOT IN HERE, because it is the pad's
-// and nothing is wired yet: the 700 ms the keys rest (phone/__tests__/kicks-board.test.tsx), and the hold itself.
+// Field hockey, and what ice hockey has in common with it is run for both. "Ice hockey" has what is its own. NOT IN HERE, because it is the pad's: the
+// 700 ms the keys rest (phone/__tests__/kicks-board.test.tsx), and the hold itself.
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { foldMatch, initSquads, mulberry32, type LineupPair } from "@seazn/engine/core";
 import type { AnySportModule, FidelityBand } from "@seazn/engine/sport";
 import { makeEnvelope } from "@seazn/engine/testkit";
+import { openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
 import uiEn from "@/dictionaries/en/ui.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import uiNl from "@/dictionaries/nl/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { interpolate, lookup } from "@/lib/i18n-runtime";
 import { hockey, icehockey, lineupsFor, nextAdvanceOf, periodCfg, shootoutCfgOf, shootoutNextOf, summaryOf, type PeriodStateLike } from "../../__tests__/_period-fold";
@@ -24,6 +28,7 @@ import type { ContextSlot, PadHostView } from "../../types";
 import { hockeySpec } from "../hockey";
 import { hockeyPhoneFacts } from "../hockey-phone";
 import { icehockeySpec } from "../icehockey";
+import { icehockeyPhoneFacts } from "../icehockey-phone";
 import { makePeriodPhone, takersGone, type PeriodKicksSpec, type PeriodPhoneFacts } from "../period-phone";
 import { makePeriodSkin, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
 
@@ -40,19 +45,12 @@ interface Sport {
   readonly facts: PeriodPhoneFacts;
 }
 const FIELD: Sport = { module: hockey as AnySportModule, spec: hockeySpec, facts: hockeyPhoneFacts };
-/** Ice hockey's order and words, with stand-in facts: its real ones come with the ice pad. */
-const ICE: Sport = {
-  module: icehockey as AnySportModule,
-  spec: icehockeySpec,
-  facts: {
-    ...hockeyPhoneFacts,
-    module: icehockey as AnySportModule,
-    shootoutMore: ["card", "endEarly"],
-    words: { ...hockeyPhoneFacts.words, extraAttempts: () => "Extra attempts", hasTaken: () => "Has shot" },
-  },
-};
-const FIVE = shootoutCfgOf(FIELD.module).cfg;
-const THREE = { ...(FIVE as object), shootout: { attempts: 3 } };
+const ICE: Sport = { module: icehockey as AnySportModule, spec: icehockeySpec, facts: icehockeyPhoneFacts };
+const BOTH = [["field hockey", FIELD], ["ice hockey", ICE]] as const;
+/** So many each, and then as many more as it takes. */
+const cfgOf = (sport: Sport, attempts: number) => ({ ...(shootoutCfgOf(sport.module).cfg as object), shootout: { attempts } });
+const FIVE = cfgOf(FIELD, 5);
+const THREE = cfgOf(FIELD, 3);
 
 type Payload = Record<string, unknown>;
 type Entry = readonly [type: string, payload?: Payload, takesBack?: string];
@@ -61,7 +59,8 @@ const BANDS = [0, 1, 2, 3] as const;
 const by = (side: Side) => (side === "home" ? "H" : "A");
 const other = (side: Side): Side => (side === "home" ? "away" : "home");
 
-/** The shirt number is the place in the list: 1 to 11 play, 12 and 13 sit on the bench. An id is in "~", which is in no word of a pad. */
+/** The shirt number is the place in the list, and the last two sit on the bench: 12 and 13, in ice hockey 7 and 8. An id is in "~", which is in no word
+ *  of a pad. */
 function teams(sport: Sport, cfg: unknown): LineupPair {
   const { home, away } = lineupsFor(sport.module, cfg);
   const numbered = (side: typeof home) => ({ ...side, slots: side.slots.map((slot, i) => ({ ...slot, personId: `~${slot.personId}~`, squadNumber: i + 1 })) });
@@ -70,6 +69,19 @@ function teams(sport: Sport, cfg: unknown): LineupPair {
 const TEAMS = teams(FIELD, FIVE);
 const no = (side: Side, shirt: number) => TEAMS[side].slots[shirt - 1]!.personId;
 const called = (side: Side, shirt: number) => `${NAMES[side]} ${shirt}`;
+
+/** The team that opens this pair of attempts, counted from 0. The teams take turns, and once each has had its series the order changes: in field hockey
+ *  for a whole series (FIH, Tournament Regulations, Appendix 12), in ice hockey for every pair from then on (IIHF, Rule 84). */
+const OPENS = {
+  hockey: (first: Side, pair: number, series: number) => (Math.floor(pair / series) % 2 === 0 ? first : other(first)),
+  icehockey: (first: Side, pair: number, series: number) => (pair < series ? first : other(first)),
+};
+const turnOf = ({ module }: Sport, first: Side, taken: number, series: number): Side => {
+  const opens = OPENS[module.key as keyof typeof OPENS](first, Math.floor(taken / 2), series);
+  return taken % 2 === 0 ? opens : other(opens);
+};
+/** What stands in place of the attempt's number once each has had its series. */
+const EXTRA = { hockey: "Sudden death", icehockey: "Extra attempts" } as Readonly<Record<string, string>>;
 
 interface Match {
   cfg?: unknown;
@@ -91,7 +103,7 @@ class Phone {
   /** The newest entry of this phone's: what its key made. */
   private made: { type: string; payload: Payload; held: boolean } | null = null;
 
-  constructor({ sport = FIELD, cfg = sport === FIELD ? FIVE : shootoutCfgOf(sport.module).cfg, band = 3, lineups = teams(sport, cfg), before = [] }: Match = {}) {
+  constructor({ sport = FIELD, cfg = cfgOf(sport, 5), band = 3, lineups = teams(sport, cfg), before = [] }: Match = {}) {
     this.sport = sport;
     this.cfg = cfg;
     this.band = band;
@@ -151,7 +163,7 @@ class Phone {
         by: by(side),
         scored: how === "+",
         ...(how === "r" ? { void: true } : {}),
-        ...(shirt === "" ? {} : { person: no(side, Number(shirt)) }),
+        ...(shirt === "" ? {} : { person: this.lineups[side].slots[Number(shirt) - 1]!.personId }),
       });
     }
     return this;
@@ -421,13 +433,6 @@ describe("an attempt", () => {
 });
 
 describe("whose turn it is", () => {
-  /** FIH, Appendix 12: the teams take turns, and the team that did not go first opens the next series. */
-  const turn = (first: Side, taken: number, series: number): Side => {
-    const pair = Math.floor(taken / 2);
-    const opens = Math.floor(pair / series) % 2 === 0 ? first : other(first);
-    return taken % 2 === 0 ? opens : other(opens);
-  };
-
   it("3–3 after five each: the team that went second opens the next five, and the pad says so", () => {
     const phone = new Phone().theirs("+ + - + + - + - - +");
     expect(phone.board).toMatchObject({ count: "Sudden death", ask: "Next: Eastfield", note: "Eastfield goes first now" });
@@ -438,21 +443,21 @@ describe("whose turn it is", () => {
     expect([phone.board.ask, phone.board.note, drawn(phone)]).toEqual(["Next: Westbrook", undefined, [marks("+-++-|>"), marks("++--+|+")]]);
   });
 
-  it("the entry, the dashed mark and the words are of the team the rulebook names, over two series and into a third, whoever is first, with five and with three", () => {
+  it.each(BOTH)("%s: the entry, the dashed mark and the words are of the team the rulebook names, over two series and into a third, whoever is first, with five and with three", (_name, sport) => {
     const seen = { turns: 0, changes: 0 };
-    for (const [cfg, series] of [[FIVE, 5], [THREE, 3]] as const) {
+    for (const series of [5, 3]) {
       for (const first of SIDES) {
-        const phone = new Phone({ cfg }).press(`first-${first}`);
+        const phone = new Phone({ sport, cfg: cfgOf(sport, series) }).press(`first-${first}`);
         for (let taken = 0; taken < 4 * series + 3; taken++) {
-          const side = turn(first, taken, series);
+          const side = turnOf(sport, first, taken, series);
           const where = `${series} each, ${first} first, ${taken} taken`;
           const { board } = phone;
           expect(board.ask, where).toBe(`Next: ${NAMES[side]}`);
-          const changes = taken > 0 && turn(first, taken - 1, series) === side;
+          const changes = taken > 0 && turnOf(sport, first, taken - 1, series) === side;
           expect(board.note, where).toBe(changes ? `${NAMES[side]} goes first now` : undefined);
           if (changes) seen.changes++;
           expect(board.rows.map((row) => row.marks.filter((mark) => mark === "next").length), where).toEqual(side === "home" ? [1, 0] : [0, 1]);
-          expect(board.count, where).toBe(taken < 2 * series ? `Attempt ${Math.floor(taken / 2) + 1} of ${series}` : "Sudden death");
+          expect(board.count, where).toBe(taken < 2 * series ? `Attempt ${Math.floor(taken / 2) + 1} of ${series}` : EXTRA[sport.module.key]);
           expect([board.taken, phone.bottom], where).toEqual([taken, [taken === 0 ? "other-first" : "(other-first)", "retake", "more"]]);
           // Every pair level, so it goes on.
           phone.press(taken % 4 < 2 ? "scored" : "missed");
@@ -461,8 +466,9 @@ describe("whose turn it is", () => {
         }
       }
     }
-    console.info(`[period-phone-shootout] turns: ${JSON.stringify(seen)}`);
-    expect(seen).toEqual({ turns: 2 * (23 + 15), changes: 2 * 2 * 2 });
+    console.info(`[period-phone-shootout] ${sport.module.key} turns: ${JSON.stringify(seen)}`);
+    // In field hockey the order changes after each series, in ice hockey once.
+    expect(seen).toEqual({ turns: 2 * (23 + 15), changes: 2 * 2 * (sport === FIELD ? 2 : 1) });
   });
 
   it("the keys keep their names from one attempt to the next: new ones would take no tap for a moment", () => {
@@ -817,14 +823,22 @@ describe("More", () => {
 // A whole shoot-out, by chance
 // ---------------------------------------------------------------------------
 
-it("whole shoot-outs with retakes, takers and Undo, five and three each: the board has the count, the score, the turn and the winner of a sheet of paper", () => {
+/** What the pad says once a team has won, from the goals before and the attempts. */
+const WON: Readonly<Record<string, (won: Side, attempts: string) => readonly [string, string | undefined, string]>> = {
+  hockey: (won, attempts) => [`${NAMES[won]} won ${attempts} in the shoot-out`, undefined, "0–0"],
+  // The winner gets one goal for all of it (IIHF, Rule 84).
+  icehockey: (won, attempts) => [`${NAMES[won]} won 1–0 after the shoot-out`, `Shoot-out ${attempts}`, won === "home" ? "1–0" : "0–1"],
+};
+
+it.each(BOTH)("%s: whole shoot-outs with retakes, takers and Undo, five and three each: the board has the count, the score, the turn and the winner of a sheet of paper", (_name, sport) => {
   const seen = { matches: 0, looks: 0, retakes: 0, undone: 0, sudden: 0, wonBySecond: 0 };
   const random = mulberry32(20271227);
   const chance = (one: number) => random() < one;
   for (let match = 0; match < 60; match++) {
     const series = match % 2 === 0 ? 5 : 3;
     const first = SIDES[match % 4 < 2 ? 0 : 1];
-    const phone = new Phone({ cfg: series === 5 ? FIVE : THREE }).press(`first-${first}`);
+    const phone = new Phone({ sport, cfg: cfgOf(sport, series) }).press(`first-${first}`);
+    const players = lineupsFor(sport.module, phone.cfg).home.slots.length;
     /** The sheet of paper: what each attempt was, without the retakes. */
     let paper: { side: Side; scored: boolean }[] = [];
     const undos: { side: Side; scored: boolean }[][] = [];
@@ -837,7 +851,8 @@ it("whole shoot-outs with retakes, takers and Undo, five and three each: the boa
       const where = `match ${match}, step ${step}`;
       const won = winner();
       expect([board.rows.map(({ score }) => Number(score)), board.taken], where).toEqual([SIDES.map(goals), paper.length]);
-      expect(spec.result, where).toBe(won === null ? null : `${NAMES[won]} won ${goals(won)}–${goals(other(won))} in the shoot-out`);
+      const [result, note, score] = won === null ? [null, undefined, "0–0"] : WON[sport.module.key]!(won, `${goals(won)}–${goals(other(won))}`);
+      expect([spec.result, spec.resultNote, board.title], where).toEqual([result, note, `Shoot-out, match score ${score}`]);
       seen.looks++;
       if (won !== null) {
         // The deciding attempt taken back once in a while, and played again.
@@ -850,9 +865,7 @@ it("whole shoot-outs with retakes, takers and Undo, five and three each: the boa
         seen.undone++;
         continue;
       }
-      const pair = Math.floor(paper.length / 2);
-      const opens = Math.floor(pair / series) % 2 === 0 ? first : other(first);
-      const side = paper.length % 2 === 0 ? opens : other(opens);
+      const side = turnOf(sport, first, paper.length, series);
       expect(board.ask, where).toBe(`Next: ${NAMES[side]}`);
       if (of(side).length >= series) seen.sudden++;
       if (undos.length > 0 && chance(0.1)) {
@@ -861,7 +874,7 @@ it("whole shoot-outs with retakes, takers and Undo, five and three each: the boa
         seen.undone++;
         continue;
       }
-      if (chance(0.3)) phone.choose(1 + Math.floor(random() * 13));
+      if (chance(0.3)) phone.choose(1 + Math.floor(random() * players));
       undos.push([...paper]);
       if (chance(0.15)) {
         phone.press("retake");
@@ -874,21 +887,39 @@ it("whole shoot-outs with retakes, takers and Undo, five and three each: the boa
     }
     seen.matches++;
   }
-  console.info(`[period-phone-shootout] by chance: ${JSON.stringify(seen)}`);
+  console.info(`[period-phone-shootout] by chance, ${sport.module.key}: ${JSON.stringify(seen)}`);
   expect(seen.matches).toBe(60);
   expect(Object.entries(seen).filter(([, count]) => count < 10)).toEqual([]);
 }, 120_000);
 
 // ---------------------------------------------------------------------------
-// Another sport, and what a board must never hold
+// Ice hockey
 // ---------------------------------------------------------------------------
 
-describe("another sport: its own order, words and rows, from its engine and its facts", () => {
-  const series = (shootoutCfgOf(ICE.module).cfg as { shootout: { attempts: number } }).shootout.attempts;
-  const level = Array.from({ length: 2 * series }, () => "+").join(" ");
+describe("ice hockey", () => {
+  const scored = (by: "H" | "A"): Entry => ["icehockey.goal", { by }];
+  const TWO_ALL = [scored("H"), scored("H"), scored("A"), scored("A")];
+  const ice = (match: Match = {}) => new Phone({ sport: ICE, before: TWO_ALL, ...match });
+  const PEOPLE = teams(ICE, cfgOf(ICE, 5));
+  const id = (side: Side, shirt: number) => PEOPLE[side].slots[shirt - 1]!.personId;
+  const given = (side: Side, classKey: string, shirt: number, elapsed?: number): Entry => [
+    "icehockey.suspension.start",
+    { by: by(side), class: classKey, person: id(side, shirt), ...(elapsed === undefined ? {} : { at: { period: "P3", elapsed } }) },
+  ];
 
-  it("IIHF: after the first series the team that shot second opens every pair, and it is said once", () => {
-    const phone = new Phone({ sport: ICE }).theirs(level);
+  it("asks which team goes first, over the score of the match", () => {
+    const { board, bottom } = ice();
+    expect([board.title, board.count, board.ask, board.keys!.map(({ label }) => label), bottom]).toEqual([
+      "Shoot-out, match score 2–2",
+      "Attempt 1 of 5",
+      "Which team goes first?",
+      ["Westbrook", "Eastfield"],
+      ["(other-first)", "(retake)", "more"],
+    ]);
+  });
+
+  it("level after five each: Extra attempts, the team that shot second opens every pair, and it is said once", () => {
+    const phone = ice().theirs("+ + + + + + + + + +");
     const said: (string | undefined)[] = [];
     for (let i = 0; i < 6; i++) {
       expect([phone.board.ask, phone.board.count]).toEqual([`Next: ${i % 2 === 0 ? "Eastfield" : "Westbrook"}`, "Extra attempts"]);
@@ -899,29 +930,108 @@ describe("another sport: its own order, words and rows, from its engine and its 
     expect(said).toEqual(["Eastfield goes first now", undefined, undefined, undefined, undefined, undefined]);
   });
 
-  it("its rows of More, and no substitution, not even among what is left over", () => {
-    const phone = new Phone({ sport: ICE });
-    expect(phone.more).toEqual(["Penalty | Westbrook", "Penalty | Eastfield"]);
-  });
-
-  it("who has gone, in its own words, and its series of the config", () => {
-    const line = Array.from({ length: series - 1 }, (_, i) => `+${i + 1} +${i + 1}`).join(" ");
-    const people = teams(ICE, shootoutCfgOf(ICE.module).cfg);
-    const phone = new Phone({ sport: ICE });
-    line.split(" ").forEach((one, i) => phone.record("icehockey.shootout.attempt", { by: i % 2 === 0 ? "H" : "A", scored: true, person: people[i % 2 === 0 ? "home" : "away"].slots[Number(one.slice(1)) - 1]!.personId }));
-    expect(phone.takers.filter((one) => one.includes("Has shot"))).toHaveLength(series - 1);
+  it("who has gone says so, until the team has had its series", () => {
+    const phone = ice().theirs("+2 +2 -3 -3 +4 +4 -5 -5");
+    expect(phone.takers.slice(-4)).toEqual(["2 Has shot", "3 Has shot", "4 Has shot", "5 Has shot"]);
+    expect(phone.takers).toHaveLength(8);
     phone.press("scored").press("scored");
     expect(phone.takers.filter((one) => one.includes("Has shot"))).toEqual([]);
   });
+
+  it.each([
+    ["home", "+ - + + - - - - -", "-", "Westbrook won 3–2 after the shoot-out", "3–2"],
+    ["away", "+ + - - - - - - -", "+", "Eastfield won 3–2 after the shoot-out", "2–3"],
+  ])("won by the %s team: no attempt is a goal before the last one, and then the winner has one more", (_side, line, last, result, score) => {
+    const phone = ice();
+    let checked = 0;
+    for (const attempt of line.split(" ")) {
+      phone.theirs(attempt);
+      expect([phone.board.title, phone.spec.result, phone.spec.resultNote], `${checked + 1} taken`).toEqual(["Shoot-out, match score 2–2", null, undefined]);
+      checked++;
+    }
+    expect(checked).toBe(9);
+    const before = [standing(phone), phone.bottom];
+    phone.theirs(last);
+    expect([phone.phase, phone.spec.result, phone.spec.resultNote, phone.board.title]).toEqual(["done", result, "Shoot-out 2–1", `Shoot-out, match score ${score}`]);
+    expect([phone.board.keys, phone.spec.rows, phone.spec.more]).toEqual([null, [], []]);
+    phone.undo();
+    expect([phone.board.title, phone.spec.result, standing(phone), phone.bottom], "the last one taken back").toEqual(["Shoot-out, match score 2–2", null, ...before]);
+  });
+
+  it("abandoned in the middle: nobody won it, and the score is the one of the match", () => {
+    const { spec, board } = ice().theirs("+ - +").record("core.abandon", { reason: "floodlight failure" });
+    expect([spec.result, spec.resultNote, board.title]).toEqual([expect.stringMatching(/^This match was abandoned\./), undefined, "Shoot-out, match score 2–2"]);
+  });
+
+  it("More has the penalties and what ends one early, no line change and nobody injured, before the first attempt and after it", () => {
+    const phone = ice({ before: [...TWO_ALL, ["icehockey.period.advance", { to: "P2" }], ["icehockey.period.advance", { to: "P3" }], given("home", "misconduct", 5)] });
+    const rows = ["Penalty | Westbrook", "Penalty | Eastfield", "End early: #5 Westbrook 5 | Misconduct, Westbrook"];
+    expect(phone.more).toEqual(rows);
+    expect(phone.theirs("+").more).toEqual(rows);
+    phone.row(phone.spec.more!.at(-1)!.id);
+    expect([phone.entry, phone.more]).toEqual([{ by: "H", class: "misconduct", person: id("home", 5) }, rows.slice(0, 2)]);
+  });
+
+  it("no penalty of the match with a time is left at the last whistle, as in the engine; one for the rest of the match has no row, and its player is no taker", () => {
+    const late = [given("away", "misconduct", 3, 1190), given("home", "minor", 4, 1195), given("away", "game_misconduct", 5, 1195)];
+    const phone = ice({ before: [...TWO_ALL, ["icehockey.period.advance", { to: "P2" }], ["icehockey.period.advance", { to: "P3" }], ...late] });
+    expect(phone.more).toEqual(["Penalty | Westbrook", "Penalty | Eastfield"]);
+    expect(phone.press("first-away").takers).toEqual(["1", "2", "3", "4", "6", "7", "8"]);
+  });
+
+  it("a misconduct given here stays until it is ended", () => {
+    const phone = ice().press("first-home").row("card-away", "misconduct");
+    expect(phone.more.slice(2)).toEqual(["End early: Misconduct | Eastfield"]);
+    expect(phone.row(phone.spec.more!.at(-1)!.id).more).toHaveLength(2);
+  });
+
+  it("a minor given here is asked about, is over at once, and changes neither the turn nor the rows of More", () => {
+    const phone = ice().press("first-home");
+    const [turn, rows] = [standing(phone), phone.more];
+    phone.row("card-away", "minor");
+    expect(phone.entry).toEqual({ by: "A", class: "minor", at: { period: "SHOOTOUT", elapsed: 0 } });
+    expect(phone.question).toMatchObject({ title: "Who was penalised?", note: "Minor, Eastfield. The penalty is recorded." });
+    expect([standing(phone), phone.more]).toEqual([turn, rows]);
+  });
+
+  it("by the recording level: with no penalty to give the place of More is empty", () => {
+    expect(BANDS.map((band) => [ice({ band }).more, ice({ band }).bottom.at(-1)])).toEqual([[[], "(more)"], ...[1, 2, 3].map(() => [["Penalty | Westbrook", "Penalty | Eastfield"], "more"])]);
+  });
 });
 
-it("nothing a person reads, and no name of a key, has a player's id or a text without its words; no field is there without a value", () => {
+it("the line over the rows holds the match score and which attempt it is, whole, on the narrowest phone in four languages", () => {
+  const type = openFace(join(process.cwd(), "assets/fonts/Geist-Regular.ttf"), "Geist");
+  let checked = 0;
+  for (const [language, dictionary] of Object.entries({ en: uiEn, es: uiEs, fr: uiFr, nl: uiNl })) {
+    const words: TFn = (key, vars) => {
+      const text = lookup(dictionary as Dict, key);
+      return typeof text === "string" ? interpolate(text, vars) : key;
+    };
+    const title = words("pad.phone.shootout.matchScore", { score: "9–9" });
+    for (const [name, { facts }] of BOTH) {
+      for (const count of [facts.words.extraAttempts(words), words("pad.phone.shootout.attemptOf", { n: 5, total: 5 })]) {
+        // As football's is measured (phone/__tests__/kicks-board.test.tsx): 13 px on 320 less 8 at each side, 14 px on 360 less 12, and 8 between the two.
+        for (const [size, room] of [[13, 320 - 2 * 8 - 8], [14, 360 - 2 * 12 - 8]] as const) {
+          expect(textWidth(type, title, size) + textWidth(type, count, size), `${language}, ${name}: ${title} ${count}`).toBeLessThanOrEqual(room);
+          checked++;
+        }
+      }
+    }
+  }
+  expect(checked).toBe(4 * 2 * 2 * 2);
+});
+
+// ---------------------------------------------------------------------------
+// What a board must never hold
+// ---------------------------------------------------------------------------
+
+it.each(BOTH)("%s: nothing a person reads, and no name of a key, has a player's id or a text without its words; no field is there without a value", (_name, sport) => {
   const empty = (value: unknown, path = ""): string[] =>
     value === undefined ? [path] : value !== null && typeof value === "object" ? Object.entries(value).flatMap(([key, inner]) => empty(inner, `${path}.${key}`)) : [];
   let checked = 0;
   for (const band of BANDS) {
-    const phones = [new Phone({ band }), new Phone({ band }).press("first-home"), new Phone({ band }).theirs("+4 -5 +"), new Phone({ band }).theirs("+ - + - + -"), new Phone({ band }).theirs("+ -").press("scored")];
-    if (band >= 2) phones.push(new Phone({ band }).press("first-home").choose(9), new Phone({ band }).theirs("+ + - - + + - - + +").choose(9));
+    const phones = [new Phone({ sport, band }), new Phone({ sport, band }).press("first-home"), new Phone({ sport, band }).theirs("+4 -5 +"), new Phone({ sport, band }).theirs("+ - + - + -"), new Phone({ sport, band }).theirs("+ -").press("scored")];
+    if (band >= 2) phones.push(new Phone({ sport, band }).press("first-home").choose(7), new Phone({ sport, band }).theirs("+ + - - + + - - + +").choose(7));
     for (const phone of phones) {
       const { spec } = phone;
       const rest = Object.fromEntries(Object.entries(spec).filter(([field]) => field !== "sheets" && field !== "context"));

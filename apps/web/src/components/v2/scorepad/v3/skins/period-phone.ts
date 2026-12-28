@@ -163,14 +163,20 @@ export interface PeriodPhoneFacts {
     phaseName: (phase: string, t: TFn) => string;
     /** The break between these two phases. Null: it has no word of its own. */
     breakWord: (after: string, next: string, t: TFn) => string | null;
-    /** The phase that comes: under a break's word, where `breakIs` is "word", and in the question before overtime. */
-    next: (next: string, t: TFn) => string;
+    /** The phase that comes, under a break's word. Only where `breakIs` is "word". */
+    next?: (next: string, t: TFn) => string;
     /** The wide key in a break. */
     startOf: (next: string, t: TFn) => string;
     /** The key that ends this phase. The last period of regulation time never asks: that is full time in every sport. */
     endOf: (phase: string, t: TFn) => string;
-    /** The question before this phase ends. One that ends play has a question every sport shares. */
-    endAsk: (phase: string, t: TFn) => string;
+    /** The question before this phase ends. `ends`: play is over with it. */
+    endAsk: (phase: string, ends: boolean, t: TFn) => string;
+    /** Under that question: the time the period still has. */
+    timeLeft: (time: string, t: TFn) => string;
+    /** Under it as well: a break comes next, and then another period. Absent: only the break itself says it. */
+    breakNext?: (t: TFn) => string;
+    /** Under it as well: the score is level, and overtime or a shoot-out comes next. */
+    levelNext: (view: PadHostView, next: string, t: TFn) => string;
     /** Over the players who are in play now, where a list has the bench too. Absent: only the bench has a heading. */
     playing?: (t: TFn) => string;
     /** Beside a player who has a card already, where the engine says so (`escalatingOf`). Absent in a sport where a second card is no worse than a first. */
@@ -205,6 +211,11 @@ export interface PeriodPhone {
   /** What to ask about an entry that counts already. Null: nothing, or nothing more. `view` has the entry as its key made it. What was answered
    *  since is only in `payload`. */
   followUp: (eventType: string, view: PadHostView, payload: Record<string, unknown>, t: TFn) => PhoneAsks;
+}
+
+/** The winner of a match or of a shoot-out, with the winner's figure first. */
+export function ahead(home: number, away: number): { winner: Side; score: string } {
+  return { winner: home > away ? "home" : "away", score: `${Math.max(home, away)}–${Math.min(home, away)}` };
 }
 
 export function makePeriodPhone(spec: PeriodSkinSpec, facts: PeriodPhoneFacts): PeriodPhone {
@@ -271,7 +282,7 @@ function clockFace(pad: Pad): PhoneClockFace {
   const after = breakAfter(view, eventTypesOf(spec), order);
   const word = after === null ? null : facts.words.breakWord(after, phase, t);
   const large = facts.breakIs === "word" ? word : null;
-  const line = after !== null && facts.breakIs === "word" ? facts.words.next(phase, t) : (word ?? facts.words.phaseName(phase, t));
+  const line = after !== null && facts.breakIs === "word" ? (facts.words.next?.(phase, t) ?? "") : (word ?? facts.words.phaseName(phase, t));
   // None while an entry of a later period stands, after a whistle was taken back. Then no digits either: 0:00 is not the time.
   const noClock = buildClock(view) === null;
   const started = after === null && view.clockAt !== undefined;
@@ -770,17 +781,16 @@ function cardSheet(pad: Pad, side: Side, pressedAt: GameTimeStamp | undefined): 
   };
 }
 
-/** What the whistle on this phase brings. `ends`: play is over. `says`: null where another period follows, which the board says in its break. */
+/** What the whistle on this phase brings. `ends`: play is over. `says`: null where only the break says it. */
 function afterWhistle(pad: Pad, to: string): { ends: boolean; says: string | null } {
   const { facts, view, t } = pad;
   const order = phasesOf(pad);
-  if (order.includes(to)) return { ends: false, says: null };
+  if (order.includes(to)) return { ends: false, says: facts.words.breakNext?.(t) ?? null };
   const { home = 0, away = 0 } = asState(view.state).goals ?? {};
   if (home !== away) return { ends: true, says: t("pad.phone.end.wins", { team: teamOf(pad, home > away ? "home" : "away") }) };
   const next = order[order.indexOf(readPhase(view.state)) + 1];
   if (next === undefined) return { ends: true, says: t("pad.phone.end.level") };
-  if (next === SHOOTOUT_PHASE) return { ends: true, says: t("pad.phone.end.shootoutNext") };
-  return { ends: false, says: facts.words.next(next, t) };
+  return { ends: next === SHOOTOUT_PHASE, says: facts.words.levelNext(view, next, t) };
 }
 
 /** One question with one answer, the key's own words: a tap by mistake would end the period. */
@@ -799,7 +809,7 @@ function endSheet(pad: Pad, label: string, to: string, pressedAt: GameTimeStamp 
   const lines = [
     [facts.words.phaseName(phase, t), ...time].join(" · "),
     `${officialScoreOf(view, "home")}–${officialScoreOf(view, "away")}`,
-    ...(left > 0 ? [t("pad.phone.end.left", { time: formatClock(left) })] : []),
+    ...(left > 0 ? [facts.words.timeLeft(formatClock(left), t)] : []),
     ...(says === null ? [] : [says]),
   ];
   return {
@@ -810,7 +820,7 @@ function endSheet(pad: Pad, label: string, to: string, pressedAt: GameTimeStamp 
         kind: "choice",
         layout: "rows",
         title: `pad.${spec.key}.action.advance`,
-        titleText: ends ? t("pad.phone.end.match") : facts.words.endAsk(phase, t),
+        titleText: facts.words.endAsk(phase, ends, t),
         options: [{ id: "end", label: `pad.${spec.key}.action.advance`, labelText: label }],
         context: () => lines.map((text) => ({ text })),
       },

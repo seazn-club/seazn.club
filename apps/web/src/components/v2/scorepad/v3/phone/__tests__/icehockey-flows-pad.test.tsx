@@ -1,6 +1,6 @@
-// An ice hockey penalty and an injured player on the real phone pad, tap by tap: its skin in the real host, over the real engine on both sides. What each
-// question says and offers is in icehockey-phone-flows.test.ts. Here is what only the host does: it goes on from *Don't know*, keeps *What for?* open at a
-// change of the minutes, and makes one entry of all the answers.
+// An ice hockey penalty, an injured player and the end of a match on the real phone pad, tap by tap: its skin in the real host, over the real engine on
+// both sides. What each question says and offers is in icehockey-phone-flows.test.ts, and each board in icehockey-phone.test.ts. Here is what only the
+// host does: it goes on from *Don't know*, keeps *What for?* open at a change of the minutes, makes one entry of all the answers, and changes boards.
 //
 // Ice hockey only: field hockey asks for the player before its card is saved.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import type { QueueStore } from "../../../queue-store";
 import { sideWordsFrom, withSideWords } from "../../side-words";
 import { IIHF, TEAMS, at, called, no, skinOf, spokenIn } from "../../skins/__tests__/_ice-phone";
 import type { Spec } from "./_ledger";
-import { mount as mountPad, pass, takeDown } from "./_pad-rig";
+import { all, mount as mountPad, one, pass, takeDown } from "./_pad-rig";
 
 vi.mock("../use-phone-pad", () => ({ usePhonePad: () => "phone" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
@@ -122,4 +122,44 @@ it("an injured player goes off, from More, at the time of the first tap", async 
   expect(pad.sheet(), "nobody is asked to come on").toBeNull();
   await pass(HOLD_MS * 3);
   expect(pad.stands()).toEqual([{ type: "core.lineup.retirement", payload: { side: "A", personId: no("away", 3), reason: "injured", at: NOW } }]);
+});
+
+describe("the end of a match", () => {
+  // Overtime with 1–1 on the board. Nobody reads a clock.
+  const OVERTIME: Spec[] = [["core.start"], ["icehockey.goal", { by: "H" }], ["icehockey.goal", { by: "A" }], ...["P2", "P3", "FT"].map((to): Spec => ["icehockey.period.advance", { to }])];
+  const texts = (html: string, role: string) => all(html, "data-role", role).map(({ text }) => text);
+
+  it("a goal in overtime ends it, and Who scored? is still asked, over the result", async () => {
+    const pad = await mount(OVERTIME);
+    await pad.settled(pad.key("goal-away"));
+    expect([texts(pad.html(), "phone-result"), pad.sheet()]).toEqual([["Eastfield won 2–1 in overtime"], "Who scored?"]);
+    await pad.answer("player-2");
+    await pad.skip();
+    await pass(HOLD_MS * 3);
+    expect([pad.stands().at(-1), pad.sheet(), texts(pad.html(), "phone-score")]).toEqual([{ type: "icehockey.goal", payload: { by: "A", person: no("away", 3) } }, null, ["1", "2"]]);
+  });
+
+  it("no goal in overtime: the shoot-out, its result with the attempts under it, and an Undo of the last attempt", async () => {
+    const pad = await mount(OVERTIME);
+    await pad.settled(pad.key("period-end"));
+    expect([pad.sheet(), pad.inner().includes("End overtime?"), pad.inner().includes("No goal in overtime. The shoot-out comes next.")]).toEqual(["End overtime", true, true]);
+    await pad.settled(pad.tap("data-choice-option-id", "end"));
+    await pad.settled(pad.key("first-home"));
+    const attempt = async (id: string) => {
+      await pad.key(id);
+      await pass(HOLD_MS * 2);
+    };
+    // Westbrook score one of their five and Eastfield two of four: that decides it, and Eastfield's fifth is not taken.
+    for (const id of ["scored", "scored", "missed", "scored", "missed", "missed", "missed", "missed"]) await attempt(id);
+    expect([one(pad.html(), "data-role", "phone-kicks-title").text, texts(pad.html(), "phone-result")]).toEqual(["Shoot-out, match score 1–1 Attempt 5 of 5", []]);
+    await attempt("missed");
+    const over = ["Eastfield won 2–1 after the shoot-out Shoot-out 2–1"];
+    expect([texts(pad.html(), "phone-result"), one(pad.html(), "data-role", "phone-kicks-title").text, pad.has("data-key", "missed")]).toEqual([over, "Shoot-out, match score 1–2", false]);
+    await pad.key("undo");
+    await pass(HOLD_MS * 2);
+    expect([texts(pad.html(), "phone-result"), pad.has("data-key", "missed")], "play is on").toEqual([[], true]);
+    await attempt("missed");
+    expect(texts(pad.html(), "phone-result")).toEqual(over);
+    expect(pad.stands().filter(({ type }) => type === "icehockey.shootout.attempt")).toHaveLength(9);
+  });
 });

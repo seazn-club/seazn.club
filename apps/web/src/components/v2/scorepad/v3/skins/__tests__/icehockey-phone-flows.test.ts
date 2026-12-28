@@ -96,7 +96,7 @@ describe("a goal is recorded at its tap, with its kind from the strength", () =>
     expect(pad.strength).toBe("4 v 3");
     pad.press("goal-home");
     expect(pad.entry).toEqual({ by: "H", kind: "pp", at: at("OT", 30) });
-    expect([pad.board.result, pad.key("goal-home")]).toEqual(["Westbrook won", null]);
+    expect([pad.board.result, pad.key("goal-home")]).toEqual(["Westbrook won 1–0 in overtime", null]);
     expect(pad.question?.title).toBe("Who scored?");
     expect(pad.answer("Silva").question?.title).toBe("First assist?");
     expect(pad.skip("No assist").done().entry).toEqual({ by: "H", kind: "pp", person: id("Silva"), at: at("OT", 30) });
