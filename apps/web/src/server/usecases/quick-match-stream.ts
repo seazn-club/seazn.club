@@ -224,27 +224,33 @@ async function videosOf(qm: QuickMatchRef, now: Date): Promise<Pick<GuestStream,
 const STOP_LIMIT_MS = 10_000;
 
 /** End every stream of the quick match, before it is deleted: a stream loses its match with the delete, and `stopSession` can no longer
- *  find it. Holds nothing back: a stop that fails is logged, and one with no answer in ten seconds is left to go on by itself. `deps` is
- *  built only when there is a stream to stop, and a relay that cannot be built is a stop that failed. `leftRunning`: one of these
- *  streams was not seen to stop, so its phone may still be sending. */
+ *  find it. A stream that ended in the last hour has its phone's input switched off again: its own Stop stands even when the provider
+ *  refused that, and until its addresses run out, an hour later, somebody may still be watching. Holds nothing back: a stop that fails is
+ *  logged, and one with no answer in ten seconds is left to go on by itself. `deps` is built only when there is a stream to stop or switch
+ *  off, and a relay that cannot be built is a stop that failed. `leftRunning`: one of these streams was not seen to stop, so its phone may
+ *  still be sending. */
 export async function stopQuickMatchStreams(competitionId: string, deps: () => SessionDeps): Promise<{ leftRunning: boolean }> {
-  const running = await sql<{ id: string; fixture_id: string }[]>`
-    select id, fixture_id from fixture_stream_sessions
+  const active = sql`state in ${sql([...ACTIVE_STATES])}`;
+  // The running ones first: the ten seconds are theirs before anyone else's.
+  const streams = await sql<{ id: string; running_on: string | null }[]>`
+    select id, case when ${active} then fixture_id end as running_on
+      from fixture_stream_sessions
      where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${competitionId}
-       and fixture_id is not null and state in ${sql([...ACTIVE_STATES])}`;
+       and ((${active} and fixture_id is not null) or (not (${active}) and ended_at > now() - interval '1 hour'))
+     order by running_on nulls last`;
   // Never rejects: it may outlive this call, and then nobody is left to catch it.
   const stopAll = async (): Promise<boolean> => {
     let allOff = true;
-    for (const s of running) {
+    for (const s of streams) {
       let off = false;
       try {
         const relay = deps();
-        await stopSession(systemAuth(), s.fixture_id, s.id, relay);
+        if (s.running_on !== null) await stopSession(systemAuth(), s.running_on, s.id, relay);
         // The stop stands even when the provider refused to switch the phone's input off, and nothing else tries that again. So it is
         // switched off once more here (harmless when it already is), and this answer is the one that counts.
         off = await disablePhoneInput(s.id, relay);
       } catch (err) {
-        log.error({ err, competitionId, sessionId: s.id }, "quick match stream: a stream was not stopped before its quick match was deleted");
+        log.error({ err, competitionId, sessionId: s.id }, "quick match stream: a stream may not have been stopped before its quick match was deleted");
       }
       allOff &&= off;
     }
@@ -254,7 +260,7 @@ export async function stopQuickMatchStreams(competitionId: string, deps: () => S
   const limit = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), STOP_LIMIT_MS); });
   const answer = await Promise.race([stopAll(), limit]).finally(() => clearTimeout(timer));
   if (answer === "late") {
-    log.error({ competitionId, sessionIds: running.map((s) => s.id) }, "quick match stream: the stop had no answer in time, so the quick match is deleted without it");
+    log.error({ competitionId, sessionIds: streams.map((s) => s.id) }, "quick match stream: the stop had no answer in time, so the quick match is deleted without it");
   }
   return { leftRunning: answer !== true };
 }

@@ -297,6 +297,46 @@ describe.skipIf(!HAS_DB)("staff delete a quick match", () => {
     expect(checked).toBe(2);
   });
 
+  it("the guest's own Stop left the phone's input on: a delete within the hour switches it off, or says it may still run; a later one asks nothing", async () => {
+    const answer = r.ingest.setInputEnabled.bind(r.ingest);
+    const down = async () => { throw Object.assign(new Error("the provider is down"), { status: 503 }); };
+    let checked = 0;
+    for (const [endedAgo, stillDown, leftRunning, inputOn] of [
+      [0, false, false, false],
+      [59 * MIN, true, true, true],
+      [61 * MIN, false, false, true],   // by then every address given out for it has run out
+    ] as const) {
+      const why = `ended ${endedAgo / MIN} minutes ago, the provider ${stillDown ? "still down" : "back"}`;
+      const made = await quickMatch();
+      const sid = await live(made, made.m[0]!);
+      r.ingest.setInputEnabled = down;
+      await stopGuestStream(made.qm, made.m[0]!, sid, deps);
+      expect([(await streamRow(sid)).state, await phoneInputOn(sid)], `PREMISE, ${why}: over, with its input on`).toEqual(["completed", true]);
+      await sql`update fixture_stream_sessions set ended_at = now() - ${endedAgo / SEC} * interval '1 second' where id = ${sid}`;
+      if (!stillDown) r.ingest.setInputEnabled = answer;
+      await signInAs(true);
+      expect(await adminDeleteQuickMatch(made.qm.id, deps), why).toEqual({ streamLeftRunning: leftRunning });
+      expect(await phoneInputOn(sid), why).toBe(inputOn);
+      expect(await audited(made.qm.id), why).toMatchObject([{ detail: { stream_left_running: leftRunning } }]);
+      r.ingest.setInputEnabled = answer;
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("the stream that is running is stopped before an earlier one is switched off again: the ten seconds are its own first", async () => {
+    const made = await quickMatch();
+    const over = await live(made, made.m[0]!);
+    await stopGuestStream(made.qm, made.m[0]!, over, deps);
+    const running = await live(made, made.m[1]!);
+    const uids = await sql<{ session_id: string; uid: string }[]>`
+      select session_id, ingest_input_id as uid from fixture_stream_inputs where session_id = any(${[over, running]}::uuid[]) and role = 'camera'`;
+    await signInAs(true);
+    const off = vi.spyOn(r.ingest, "setInputEnabled");
+    expect(await adminDeleteQuickMatch(made.qm.id, deps)).toEqual({ streamLeftRunning: false });
+    expect(off.mock.calls.map(([uid]) => uids.find((u) => u.uid === uid)?.session_id), "the running one, twice, then the other").toEqual([running, running, over]);
+  });
+
   it("a provider that never answers holds neither delete back past ten seconds: staff are told, the saver's answer is as ever, and a late refusal harms nothing", async () => {
     const user = await signInAs(true);
     const unhandled: unknown[] = [];
@@ -332,7 +372,7 @@ describe.skipIf(!HAS_DB)("staff delete a quick match", () => {
         expect(await exists(made.qm.id), who).toBe(false);
         expect(JSON.stringify(sink.logged), `${who}: the stream left behind is named`).toContain(sid);
         // The answer that comes after all, a refusal, meets a match that is gone: the stop ends by itself, in the log and nowhere else.
-        const ended = "a stream was not stopped before its quick match was deleted";
+        const ended = "a stream may not have been stopped before its quick match was deleted";
         expect(JSON.stringify(sink.logged), `PREMISE: ${who}'s stop has not ended yet`).not.toContain(ended);
         refuse(new Error("too late"));
         await vi.waitFor(() => expect(JSON.stringify(sink.logged)).toContain(ended), { timeout: 10_000 });
