@@ -108,6 +108,19 @@ export interface PhoneHalf {
   tap: TapEvent | null;
   /** `text` is on the half; `says` is the whole of it, for a screen reader. */
   hint: { text: string; says: string } | null;
+  /** Which of a pair serves, on a line of its own under the names: "Meyer serves". */
+  server?: string | null;
+  /** Drawn before the finished periods, in place of the board's `periodsLabel`, which is only read out. */
+  periodsWord?: string;
+  /** What this period stands at, after the finished ones. */
+  count?: { label: string; value: string };
+  /** What the next point can decide, on the half's last line: "Break point". Null: the line keeps its room, so the points never move. */
+  call?: string | null;
+  /** The match is over: everything under the names gives way to a box for each period and one for the periods won. `note` is small and in brackets. */
+  final?: {
+    boxes: readonly { label: string; value: string; note?: string; won: boolean }[];
+    total: { label: string; value: string; won: boolean };
+  };
 }
 
 export interface PhoneHalvesBoard {
@@ -117,6 +130,8 @@ export interface PhoneHalvesBoard {
   /** What the tally and the finished periods count. */
   periodsLabel: string;
   left: string;
+  /** Between the two. Null keeps its place. Absent: `right` may be as long as the line, as for a name. */
+  middle?: string | null;
   right: string | null;
   halves: readonly [PhoneHalf, PhoneHalf];
 }

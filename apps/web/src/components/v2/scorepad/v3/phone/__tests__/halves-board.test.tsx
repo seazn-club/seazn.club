@@ -193,6 +193,101 @@ describe("the halves board", () => {
   });
 });
 
+/** `BOARD` as it was drawn when a half had only its names, its server, its points, the finished games and a card. */
+const BEFORE = [
+  '<div class="flex min-w-0 flex-1 flex-col gap-2 px-3 [@media(max-height:600px)]:gap-1.5">',
+  '<p class="flex min-w-0 shrink-0 justify-between gap-3 text-[13.5px] leading-[18px] text-phone-ink-2"><span class="shrink-0">Game 2 of 3</span>',
+  '<span class="min-w-0 truncate">Interval at 11</span></p>',
+  '<button type="button" data-half="home" class="relative isolate flex min-w-0 flex-1 basis-0 flex-col rounded-xl border-l-[6px] bg-phone-surface px-3.5 py-3 text-left font-phone transition-colors active:enabled:bg-phone-raised [@media(max-height:600px)]:px-3 [@media(max-height:600px)]:py-2 [@media(max-height:500px)]:py-1 border-phone-led">',
+  '<span class="flex min-h-6 w-full min-w-0 shrink-0 items-start justify-between gap-2">',
+  '<span data-role="phone-half-names" class="flex max-h-[42px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px]">',
+  '<span class="line-clamp-2 min-w-0 break-words">Asha Sharma</span></span>',
+  '<span data-role="phone-serving" class="shrink-0 bg-phone-led px-2 py-[3px] text-[15px] font-bold leading-[17px] text-phone-ground">Serving, left</span></span>',
+  '<span class="flex min-h-8 w-full flex-1 items-center justify-center [container-type:size] [@media(max-height:500px)]:min-h-6">',
+  '<span data-role="phone-points" class="text-[length:min(180px,90cqh)] font-bold leading-none text-phone-led" style="font-variant-numeric:tabular-nums">19</span></span>',
+  '<span class="flex h-[26px] w-full shrink-0 items-center gap-1.5"><span class="sr-only">Games</span>',
+  '<span data-role="phone-period" class="h-[26px] min-w-8 border-[1.5px] px-1 text-center text-[17px] font-semibold leading-[23px] border-phone-led text-phone-led" style="font-variant-numeric:tabular-nums">21',
+  '</span><span class="ml-auto font-sans text-[13px] text-phone-ink-2"><span aria-hidden="true">Tap</span><span class="sr-only">Tap to award the rally</span></span></span>',
+  '</button>',
+  '<button type="button" data-half="away" class="relative isolate flex min-w-0 flex-1 basis-0 flex-col rounded-xl border-l-[6px] bg-phone-surface px-3.5 py-3 text-left font-phone transition-colors active:enabled:bg-phone-raised [@media(max-height:600px)]:px-3 [@media(max-height:600px)]:py-2 [@media(max-height:500px)]:py-1 border-phone-line">',
+  '<span class="flex min-h-6 w-full min-w-0 shrink-0 items-start justify-between gap-2">',
+  '<span data-role="phone-half-names" class="flex max-h-[42px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px]">',
+  '<span class="flex min-w-0 max-w-full"><span class="min-w-0 truncate">Venkataraghavan Subramaniam Ramakrishnan</span><span class="shrink-0 whitespace-pre"> / </span>',
+  '</span><span class="flex min-w-0 max-w-full"><span class="min-w-0 truncate">Mei Wong</span></span></span>',
+  '<span data-role="phone-card" class="pad-tone-caution mt-[3px] h-[17px] w-3 shrink-0 rounded-sm border border-phone-line bg-[var(--pad-tone)]">',
+  '<span class="sr-only">Warning</span></span></span>',
+  '<span class="flex min-h-8 w-full flex-1 items-center justify-center [container-type:size] [@media(max-height:500px)]:min-h-6">',
+  '<span data-role="phone-points" class="text-[length:min(180px,90cqh)] font-bold leading-none text-phone-led" style="font-variant-numeric:tabular-nums">17</span></span>',
+  '<span class="flex h-[26px] w-full shrink-0 items-center gap-1.5"><span class="sr-only">Games</span>',
+  '<span data-role="phone-period" class="h-[26px] min-w-8 border-[1.5px] px-1 text-center text-[17px] font-semibold leading-[23px] border-phone-line text-phone-ink-2" style="font-variant-numeric:tabular-nums">18',
+  '</span><span class="ml-auto font-sans text-[13px] text-phone-ink-2"><span aria-hidden="true">Tap</span><span class="sr-only">Tap to award the rally</span></span></span>',
+  '</button></div>',
+].join("");
+
+// Tennis's words on the board, but any sport can have these parts: who of the pair serves, the games of this set, a break point, the state of the game.
+const PAIR_HOME: PhoneHalf = { ...HALF, names: ["Asha Sharma", "Mei Wong"], big: "40", won: 71, periods: [{ value: "6", won: false }, { value: "3", won: false }], periodsWord: "Sets", count: { label: "Games", value: "4" }, server: null, call: "Break point" };
+const PAIR_AWAY: PhoneHalf = { ...PAIR_HOME, side: "away", names: ["Lin Chen", "Rosa Fernandez"], big: "30", serving: "Serving, right", lit: true, periods: [{ value: "4", won: false }, { value: "6", won: false }], server: "Rosa Fernandez serves", call: null };
+const SETS: Partial<PhoneHalvesBoard> = { tally: "1:1", periodsLabel: "Sets", left: "Set 3 of 3", middle: "Deuce", right: "Ends changed", halves: [PAIR_HOME, PAIR_AWAY] };
+/** What is in the element of this role, once for each there is. */
+const inRole = (html: string, role: string) => [...html.matchAll(new RegExp(`<span data-role="${role}"[^>]*>(.*?)</span>`, "g"))].map((m) => m[1]!);
+/** The words nobody sees. */
+const hiddenWords = (html: string) => [...html.matchAll(/<span class="sr-only">([^<]*)<\/span>/g)].map((m) => m[1]!);
+
+describe("what a sport with more to say adds to the halves", () => {
+  it("who serves under the names, the word before the finished sets, the games after them, the point call at the bottom, and a middle place over them all", () => {
+    const html = draw(SETS);
+    const [home, away] = buttons(html);
+    expect(words(html).slice(0, 3)).toEqual(["Set 3 of 3", "Deuce", "Ends changed"]);
+    expect(words(home!.inside)).toEqual(["Asha Sharma", "/", "Mei Wong", "40", "Sets", "6", "3", "Games", "4", "Tap", "Tap to award the rally", "Break point"]);
+    expect(words(away!.inside)).toEqual(["Lin Chen", "/", "Rosa Fernandez", "Serving, right", "Rosa Fernandez serves", "30", "Sets", "4", "6", "Games", "4", "Tap", "Tap to award the rally"]);
+    expect(buttons(html), "each half is still one button").toHaveLength(2);
+    expect(hiddenWords(html), "the words can be seen").toEqual(["Tap to award the rally", "Tap to award the rally"]);
+    expect(html.match(/font-size:clamp\(15px, [\d.]+cqw, 19px\)/g), "each name gets smaller before it is cut").toHaveLength(4);
+  });
+
+  it("a middle place and a point call with nothing to say keep their room; without them there is none", () => {
+    const quiet = draw({ ...SETS, middle: null, halves: [{ ...PAIR_HOME, call: null }, PAIR_AWAY] });
+    expect(inRole(quiet, "phone-middle")).toEqual([""]);
+    expect(inRole(quiet, "phone-call")).toEqual(["", ""]);
+    expect(words(quiet).slice(0, 2)).toEqual(["Set 3 of 3", "Ends changed"]);
+    const place = (html: string, role: string) => html.match(new RegExp(`<span data-role="${role}"[^>]*>`))![0];
+    for (const role of ["phone-middle", "phone-call"]) expect(place(quiet, role), `${role}: the same place, full or empty`).toBe(place(draw(SETS), role));
+    expect(draw()).not.toMatch(/phone-(middle|call|server|count|final)/);
+  });
+
+  it("from four finished sets on, the words Sets and Games are only read out", () => {
+    const sets = (count: number) => Array.from({ length: count }, () => ({ value: "6", won: false }));
+    const drawn = (count: number) => draw({ ...SETS, halves: [{ ...PAIR_HOME, hint: null, periods: sets(count) }, { ...PAIR_AWAY, hint: null }] });
+    expect(hiddenWords(drawn(3))).toEqual([]);
+    expect(hiddenWords(drawn(4))).toEqual(["Sets", "Games"]);
+    expect(words(buttons(drawn(4))[0]!.inside), "and the figures stay").toEqual(["Asha Sharma", "/", "Mei Wong", "40", "Sets", "6", "6", "6", "6", "Games", "4", "Break point"]);
+  });
+
+  it("the final score takes the place of the figures: a box for each set, the loser's tie-break points in brackets, and the sets won last", () => {
+    const over = { ...PAIR_HOME, tap: null, hint: null, server: null, call: null };
+    const html = draw({
+      ...SETS,
+      left: "Final",
+      halves: [
+        { ...over, serving: "Won", lit: true, final: { boxes: [{ label: "Set 1", value: "6", won: true }, { label: "Set 2", value: "7", won: true }], total: { label: "Sets", value: "2", won: true } } },
+        { ...over, side: "away", names: ["Lin Chen"], final: { boxes: [{ label: "Set 1", value: "4", won: false }, { label: "Set 2", value: "6", note: "5", won: false }], total: { label: "Sets", value: "0", won: false } } },
+      ],
+    });
+    const [home, away] = buttons(html);
+    expect(words(home!.inside)).toEqual(["Asha Sharma", "/", "Mei Wong", "Won", "Set 1", "6", "Set 2", "7", "Sets", "2"]);
+    expect(words(away!.inside)).toEqual(["Lin Chen", "Set 1", "4", "Set 2", "6", "(5)", "Sets", "0"]);
+    expect(html).not.toMatch(/phone-(points|period|count|call)"/);
+    const looks = (inside: string) => [...inside.matchAll(/data-role="phone-final-box" class="([^"]*)"/g)].map(([, names]) => (/\bbg-phone-led\b/.test(names!) ? "total" : /\btext-phone-led\b/.test(names!) ? "won" : "plain"));
+    expect(looks(home!.inside), "its sets in the bright colour, the winner's total a bright box").toEqual(["won", "won", "total"]);
+    expect(looks(away!.inside)).toEqual(["plain", "plain", "plain"]);
+    expect([home, away].map((half) => / disabled=""/.test(half!.attributes))).toEqual([true, true]);
+  });
+
+  it("a half without them is drawn as it was before there were any", () => {
+    expect(draw()).toBe(BEFORE);
+  });
+});
+
 // ------------------------------------------------------------------------------------------------- badminton through the real host
 
 const HOME = "11111111-1111-4111-8111-111111111111";
