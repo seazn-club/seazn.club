@@ -3,7 +3,8 @@
 // public match page's own (`SeaznVideoIsland`), reading the quick match's route on its own schedule, so there is one player and one way it
 // behaves here. A plain function, not a component: the caller's own tree holds it.
 import dynamic from "next/dynamic";
-import { Component, type ReactNode } from "react";
+import { Component, useState, type ReactNode } from "react";
+import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import type { SeaznVideoEndpoint } from "@/components/public-site/match-centre/seazn-video-island";
 import type { SeaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
 import { streamFrame } from "./stream-frame";
@@ -28,13 +29,27 @@ class PlayerBoundary extends Component<{ failed: string; children: ReactNode }, 
   }
 }
 
+/** Until when (ISO) the player waits for the replay of `fixtureId`: null while none is on its way. Counted from when this page began to wait,
+ *  never from when it was opened, which may be an hour before: that is at least as long as the server goes on saying one is coming, which is
+ *  what ends the wait. */
+export function useReplayWait(fixtureId: string | null, preparing: boolean): string | null {
+  const about = preparing ? fixtureId : null;
+  const [wait, setWait] = useState(() => waitFor(about));
+  // Worked out as the step changes, not a render later: the player would be told of no wait in between, and give its place up.
+  if (wait.about === about) return wait.until;
+  const next = waitFor(about);
+  setWait(next);
+  return next.until;
+}
+const waitFor = (about: string | null) => ({ about, until: about === null ? null : new Date(Date.now() + SEAZN_RECORDING_SHOWN_BY_MS).toISOString() });
+
 export function streamPlayer({ fixtureId, endpoint, labels, live, waitUntil }: {
   fixtureId: string;
   endpoint: SeaznVideoEndpoint;
   labels: SeaznVideoLabels;
   /** The match is on air. */
   live: boolean;
-  /** Its replay is on its way: until when (ISO) the player waits for it. Null: nothing is coming. */
+  /** `useReplayWait`. */
   waitUntil: string | null;
 }): ReactNode {
   return (

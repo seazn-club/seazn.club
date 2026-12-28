@@ -11,6 +11,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/sentry", () => ({ captureError: vi.fn() }));
+import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import { sql } from "@/lib/db";
 import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
@@ -169,6 +170,31 @@ describe.skipIf(!HAS_DB)("what the link shows, from before the stream to the rep
     r.tick(4 * SEC);
     expect(await now(), "one link for all its streams").toEqual({ step: "live", match: await about(m2), earlier: false });
     expect((await namesOf(m1)), "PREMISE: two different matches").not.toEqual(await namesOf(m2));
+  });
+
+  it("a start that never got a picture is no stream; one that ended and left no replay says so, until the next one starts", async () => {
+    const { qm } = await makeQuickMatchWithToken();
+    const [m1, m2] = (await matchesOf(qm.competitionId)) as [string, string];
+    const now = async () => (await readWatchedStream(qm, deps)).step;
+    const goLive = async (fixtureId: string) => {
+      await phoneScans((await showGuestStreamCode(qm, fixtureId)).text, { at: r.deps.now() });
+      return (await startGuestStream(qm, fixtureId, deps)).sessionId;
+    };
+    await stopGuestStream(qm, m1, await goLive(m1), deps);
+    expect(await now(), "stopped before its picture came").toBe("waiting");
+
+    const s = await goLive(m1);
+    r.tick(4 * SEC);
+    expect(await now()).toBe("live");
+    await stopGuestStream(qm, m1, s, deps);
+    expect(await now()).toBe("preparing");
+    r.tick(SEAZN_RECORDING_SHOWN_BY_MS);
+    expect(await readWatchedStream(qm, deps), "no recording came in its time").toEqual({ step: "over", match: null, earlier: false });
+
+    await goLive(m2);
+    expect(await now()).toBe("starting");
+    r.tick(4 * SEC);
+    expect(await now()).toBe("live");
   });
 
   it("a side nobody has taken has no name", async () => {

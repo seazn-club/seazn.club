@@ -5,11 +5,10 @@
 //
 //   - IT TURNS BY ITSELF. The link is often opened before the stream starts, so the open page keeps asking. How often is `watchPollMs`'s: less
 //     and less while nothing happens, as often as at first once somebody comes back to the tab. Never while the tab is hidden.
-//   - IT NEVER TAKES THE FOCUS: no change here is the viewer's own. The status line says each one.
+//   - IT NEVER TAKES THE FOCUS: no change here is the viewer's own. The status line says each one, and whose match it is.
 //   - A link that has died while the page was open (the match was deleted) says so and asks no more. Any other failure leaves the screen as it
 //     was.
 import { useEffect, useMemo, useState } from "react";
-import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import type { SeaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
 import { documentVisibility } from "@/components/public-site/match-centre/seazn-video-poll";
 import { useMsg } from "@/components/i18n/dict-provider";
@@ -17,7 +16,7 @@ import { StreamDoorError, startStreamPoll, watchDoor } from "@/lib/quick-match-s
 import { WATCH_GONE, watchPollMs, type WatchStep, type WatchedStream } from "@/lib/quick-match-watch";
 import { FOCUS } from "./ghost-button";
 import { streamFrame } from "./stream-frame";
-import { streamPlayer } from "./stream-player";
+import { streamPlayer, useReplayWait } from "./stream-player";
 import { watchGone } from "./watch-page";
 
 export interface QuickMatchWatchProps {
@@ -38,12 +37,11 @@ export function QuickMatchWatch({ base, initial, reportHref, videoLabels }: Quic
   const [shown, setShown] = useState<WatchedStream | null>(initial);
   /** The status line is empty until something changes: nothing is read out over the page's own first words. */
   const [turned, setTurned] = useState(false);
-  // Until when the player waits for a recording: at least as long as the server goes on saying one is coming, which is what ends the wait.
-  const [replayBy] = useState(() => new Date(Date.now() + SEAZN_RECORDING_SHOWN_BY_MS).toISOString());
   const door = useMemo(() => watchDoor(base), [base]);
 
   const step = shown?.step ?? null;
   const fixtureId = shown?.match?.fixtureId ?? null;
+  const waitUntil = useReplayWait(fixtureId, step === "preparing");
   useEffect(() => {
     if (step === null) return;
     const visibility = documentVisibility();
@@ -75,8 +73,8 @@ export function QuickMatchWatch({ base, initial, reportHref, videoLabels }: Quic
 
   const line = shown === null ? msg("quickMatch.watch.gone.title") : lineOf(shown.step, msg);
   const names = shown?.match?.home && shown.match.away ? `${shown.match.home} ${msg("quickMatch.home.versus")} ${shown.match.away}` : null;
-  // `left-4`: the page has no margin on a phone, and `sr-only` alone sits a pixel past its edge.
-  const status = <p role="status" data-testid="qm-watch-status" className="sr-only left-4">{turned ? line : ""}</p>;
+  // With the names: a replay may give way to another match's. `left-4`: the page has no margin on a phone, and `sr-only` alone sits a pixel past its edge.
+  const status = <p role="status" data-testid="qm-watch-status" className="sr-only left-4">{turned ? [line, names].filter(Boolean).join(". ") : ""}</p>;
   if (shown === null) return <>{status}{watchGone(line, msg("quickMatch.watch.gone.body"))}</>;
 
   const plays = PLAYS.has(shown.step) && fixtureId !== null;
@@ -87,7 +85,7 @@ export function QuickMatchWatch({ base, initial, reportHref, videoLabels }: Quic
   const Names = plays ? "h1" : "p";
   const Line = plays && names === null ? "h1" : "p";
   const player = plays
-    ? streamPlayer({ fixtureId, endpoint: base, labels: videoLabels, live: shown.step === "live", waitUntil: shown.step === "preparing" ? replayBy : null })
+    ? streamPlayer({ fixtureId, endpoint: base, labels: videoLabels, live: shown.step === "live", waitUntil })
     : null;
   return (
     <div data-testid="qm-watch-view" data-step={shown.step}>

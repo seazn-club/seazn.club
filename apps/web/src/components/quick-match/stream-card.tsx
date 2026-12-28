@@ -26,7 +26,6 @@
 // and "Report this video".
 import { ChevronDown, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import type { SeaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
@@ -43,7 +42,7 @@ import type { GuestStream } from "@/server/usecases/quick-match-stream";
 import { FOCUS, GHOST } from "./ghost-button";
 import { quickMatchHeroButton } from "./score-form";
 import { streamFrame } from "./stream-frame";
-import { streamPlayer } from "./stream-player";
+import { streamPlayer, useReplayWait } from "./stream-player";
 import { QuickMatchStreamShare } from "./stream-share";
 
 /** A match as the card names it, in the viewer's language. */
@@ -111,9 +110,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   const { active, phone } = stream;
   const view = streamCardView({ stream, upNext, setupOpen });
   const { step } = view;
-  // Until when the player waits for a recording that nothing on this page has announced yet: at least as long as the server goes on saying
-  // one is coming (`replayComingFixtureId`), which is what ends the wait.
-  const [replayBy] = useState(() => new Date(Date.now() + SEAZN_RECORDING_SHOWN_BY_MS).toISOString());
+  const waitUntil = useReplayWait(view.fixtureId, step === "preparing");
 
   const [touched, setTouched] = useState(false);
   // Read after the first paint, which is the server's: it knows nothing of this tab.
@@ -582,7 +579,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   };
   const drawn = steps[step]();
   const player = playing && view.fixtureId !== null
-    ? streamPlayer({ fixtureId: view.fixtureId, endpoint: base, labels: videoLabels, live: step === "live", waitUntil: step === "preparing" ? replayBy : null })
+    ? streamPlayer({ fixtureId: view.fixtureId, endpoint: base, labels: videoLabels, live: step === "live", waitUntil })
     : null;
   const part = (
     <>

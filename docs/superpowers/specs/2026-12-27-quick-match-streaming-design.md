@@ -168,7 +168,7 @@ latest replay, by the same rule as the camera card.
 
 **Before the stream.** It can be sent early. The page then says "The stream has not started yet. Keep this page open. The video starts here by
 itself", and it does, with no reload. The steps an open page goes through: waiting, starting, live, the replay on its way, the replay; or
-"There is no video to watch" when all free streams are used and none left a replay.
+"There is no video to watch" when what was streamed has ended and left no replay, until another stream starts.
 
 **On the card.** "Share video", from the moment the phone is ready, through live and the wait, to the replay, with "People with this link can only
 watch. They can't score." under it. It opens the phone's share sheet; where there is none, or it fails, the link is copied and the button says so.

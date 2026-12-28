@@ -35,6 +35,10 @@ describe("what the link shows", () => {
     ["a replay", stream({ left: 2, videoFixtureId: M1 }), "replay", M1, false],
     ["a replay, the last free stream used", stream({ left: 0, videoFixtureId: M2 }), "replay", M2, false],
     ["a replay, streaming turned off since", stream({ available: false, left: 2, videoFixtureId: M1 }), "replay", M1, false],
+    ["a stream has ended and left no replay, and free ones remain", stream({ left: 2 }), "over", null, false],
+    ["the same with streaming turned off since", stream({ available: false, left: 2 }), "over", null, false],
+    ["ended with no replay, then started again: no picture yet", stream({ left: 1, active: running("warming", M2) }), "starting", M2, false],
+    ["ended with no replay, then started again: on air", stream({ left: 1, active: running("live", M2), videoFixtureId: M2 }), "live", M2, false],
     ["every free stream used, none of them can be watched", stream({ left: 0 }), "over", null, false],
     ["the same with streaming turned off since", stream({ available: false, left: 0 }), "over", null, false],
   ];

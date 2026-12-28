@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import enPublic from "@/dictionaries/en/public.json";
+import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import { seaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
 import type { WatchedStream } from "@/lib/quick-match-watch";
 
@@ -118,28 +119,49 @@ describe("each thing the link can show, in words a friend understands", () => {
 });
 
 describe("a page opened before the stream starts", () => {
-  it("turns into the video by itself, then into the replay, saying each once; it never takes the focus", async () => {
+  it("turns into the video by itself, then into the replay, saying each once and whose match it is; it never takes the focus", async () => {
     page.activeElement = { id: "somewhere" };
     const v = open();
     const trail: [string, string, boolean][] = [];
-    for (const next of [WAITING, at("starting"), at("live"), at("preparing"), at("replay"), at("live", M2)]) {
+    for (const next of [WAITING, at("starting"), at("live"), at("preparing"), at("replay"), at("replay", M2), at("over", null), at("live", { ...M1, away: null })]) {
       server = next;
       await pass(15 * SEC);
       trail.push([announced(v), heading(v)[0]!, plays(v)]);
     }
     expect(trail).toEqual([
       ["", "The stream has not started yet", false],
-      ["The stream is starting", "The stream is starting", false],
-      ["Live now", `Ravi v ${M1.away}`, true],
-      ["The replay is on its way", `Ravi v ${M1.away}`, true],
-      ["Replay", `Ravi v ${M1.away}`, true],
-      ["Live now", "Mia v Noor", true],
+      [`The stream is starting. Ravi v ${M1.away}`, "The stream is starting", false],
+      [`Live now. Ravi v ${M1.away}`, `Ravi v ${M1.away}`, true],
+      [`The replay is on its way. Ravi v ${M1.away}`, `Ravi v ${M1.away}`, true],
+      [`Replay. Ravi v ${M1.away}`, `Ravi v ${M1.away}`, true],
+      ["Replay. Mia v Noor", "Mia v Noor", true],
+      ["There is no video to watch", "There is no video to watch", false],
+      ["Live now", "Live now", true],
     ]);
-    expect(asked.map((a) => a.url), "one address, this link's own").toEqual(Array(6).fill(BASE));
+    expect(asked.map((a) => a.url), "one address, this link's own").toEqual(Array(8).fill(BASE));
     expect(focused).toBe(0);
     v.unmount();
     await pass(10 * MIN);
-    expect(asked, "a page that is gone asks nothing").toHaveLength(6);
+    expect(asked, "a page that is gone asks nothing").toHaveLength(8);
+  });
+
+  it("the wait for a replay is counted from when it begins on this page, however long the page was open, and is the same until it ends", async () => {
+    const v = open();
+    show(false);
+    await pass(60 * MIN);
+    const waits: unknown[] = [];
+    for (const match of [M1, M1, M2]) {
+      server = at("preparing", match);
+      if (page.hidden) show(true);
+      await pass(waits.length === 0 ? 0 : 15 * SEC);
+      html(v);
+      const { fixtureId, holdUntil } = player.props.at(-1)!;
+      expect(fixtureId).toBe(match.fixtureId);
+      waits.push(Date.parse(String(holdUntil)));
+    }
+    const back = Date.now() - 30 * SEC;
+    expect(waits, "the whole wait, not started again by a look, and the next match's own").toEqual([back + SEAZN_RECORDING_SHOWN_BY_MS, back + SEAZN_RECORDING_SHOWN_BY_MS, back + 30 * SEC + SEAZN_RECORDING_SHOWN_BY_MS]);
+    v.unmount();
   });
 
   it("left open for hours with nothing on it slows down, and is as quick as at first once somebody comes back to it", async () => {

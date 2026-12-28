@@ -57,7 +57,8 @@ const utc = (d: Date | null): string => (d === null ? "—" : `${d.toISOString()
  * Never on this page: a home link or its token, a device link, the address a guest typed, or who saved a match (only that
  * someone did). A guest's link is the key to their match; staff never need it. The reads do not select any of them
  * (usecases/quick-match-admin.ts), and the page test renders it and looks. `?id=` is what staff pasted to find one match: the video link a
- * "Report this video" mail carries, or the match's row id. The link only plays the video, and the scrubber keeps a pasted one out of our records.
+ * "Report this video" mail carries, or the match's row id. The link only plays the video. The scrubber keeps a whole link out
+ * of our records; it cannot tell a code pasted alone from any other word.
  */
 export default async function AdminQuickMatchesPage({
   searchParams,

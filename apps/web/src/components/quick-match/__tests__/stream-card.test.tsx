@@ -1081,6 +1081,22 @@ describe("going live, watching, stopping", () => {
     expect(sent, "nothing left to wait for").toHaveLength(asked);
   });
 
+  it("the wait for the replay is counted from when it begins, however long the page was open", async () => {
+    const live = stream({ left: 2, active: onAir(), videoFixtureId: M1 });
+    server.state = live;
+    const c = mount({ initial: live, upNext: M2 });
+    await pass(50 * 60 * SEC);
+    expect(step(c), "PREMISE: on air all that time").toBe("live");
+    server.state = stream({ left: 2, replayComingFixtureId: M1 });
+    await pass(15 * SEC);
+    expect(said(c)).toContain("Your replay is on its way");
+    const until = String(player.props.at(-1)!.holdUntil);
+    expect(Date.parse(until) - Date.now()).toBe(SEAZN_RECORDING_SHOWN_BY_MS);
+    await pass(30 * SEC);
+    expect(said(c)).toContain("Your replay is on its way");
+    expect(player.props.at(-1)!.holdUntil, "a look does not start it again").toBe(until);
+  });
+
   it("a page opened after the stream ended waits for the replay too, at a watcher's pace; it plays as soon as the card knows, in the same player", async () => {
     const coming = stream({ left: 2, replayComingFixtureId: M1 });
     server.state = coming;

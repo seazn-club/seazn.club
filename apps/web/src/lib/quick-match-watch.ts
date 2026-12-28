@@ -5,6 +5,7 @@
 // can never be about two different matches. What it leaves out is on purpose: the stream's id, the phone, how many free streams are left,
 // and the quick match. Nobody needs them to watch.
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
+import { QUICK_MATCH_STREAM_MAX } from "@/lib/quick-match-constants";
 import { streamCardView, WATCH_POLL_MS } from "@/lib/quick-match-stream-view";
 
 /** The code of a watch link: 22 url-safe characters, made by the database (V611). */
@@ -20,8 +21,8 @@ export function watchCodeIn(text: string): string | null {
   return isWatchCode(pasted) ? pasted : (WATCH_CODE_IN_LINK.exec(pasted)?.[1] ?? null);
 }
 
-/** Waiting: nothing has been streamed yet. Starting: asked for, no picture yet. Preparing: over, its replay is being made. Over: every
- *  free stream is used and none of them can be watched. */
+/** Waiting: nothing has been streamed yet. Starting: asked for, no picture yet. Preparing: over, its replay is being made. Over: what was
+ *  streamed has ended and none of it can be watched. Another stream may still follow. */
 export type WatchStep = "waiting" | "starting" | "live" | "preparing" | "replay" | "over";
 const STEPS: ReadonlySet<unknown> = new Set<WatchStep>(["waiting", "starting", "live", "preparing", "replay", "over"]);
 
@@ -48,7 +49,8 @@ export function watchedStep(stream: GuestStream): { step: WatchStep; fixtureId: 
   if (step === "live") return about(stream.active?.endsAt == null ? "starting" : "live");
   if (step === "preparing") return about(step);
   if (fixtureId !== null) return about("replay");
-  return about(stream.left === 0 ? "over" : "waiting");
+  // A free stream that is gone went live: a start that never got its picture gives its place back.
+  return about(stream.left < QUICK_MATCH_STREAM_MAX ? "over" : "waiting");
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
