@@ -691,8 +691,8 @@ test("period skin (icehockey): a suspension with a reason selected (PeriodSuspen
     home: [{ fullName: `Skins IH Offender ${TAG}` }],
     away: [{ fullName: `Skins IH Susp Away ${TAG}` }],
   });
-  // The sheet under test is the wide pad's: it asks for the minutes and for who serves them. At this file's width ice hockey has the phone
-  // pad, which asks neither (`e2e/mobile/phone-pad-icehockey.spec.ts`).
+  // The sheet under test is the wide pad's: it asks everything before the penalty is recorded. At this file's width ice hockey has the phone
+  // pad, which records it at its class and asks the rest after that (`e2e/mobile/phone-pad-icehockey.spec.ts`).
   await page.setViewportSize({ width: 768, height: 1024 });
   await openLiveConsole(page, fx);
 
