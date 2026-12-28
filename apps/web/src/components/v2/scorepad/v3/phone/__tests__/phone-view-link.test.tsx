@@ -64,6 +64,11 @@ describe("PhoneViewLink", () => {
     expect(windows.get(NAME)).toMatchObject({ loads: [`${PAGE}?pad=start`], focused: 2 });
   });
 
+  it("is not offered below the pad's own width, or to a finger: a tablet would only open the same page in a tab", () => {
+    const classes = String(link("pad").props.className).split(" ");
+    expect(classes).toEqual(expect.arrayContaining(["max-md:hidden", "pointer-coarse:hidden"]));
+  });
+
   it("is a link all the same: the browser follows it when it blocks the window, and when a key asks for a tab", () => {
     browser({ blocked: true });
     const { props, url, click } = link("pad");

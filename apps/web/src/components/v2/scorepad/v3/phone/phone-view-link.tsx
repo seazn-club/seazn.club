@@ -37,8 +37,8 @@ export function PhoneViewLink({ fixtureId, place, label }: PhoneViewLinkProps): 
       target={name}
       onClick={openWindow}
       data-testid="phone-view-open"
-      // As tall as a finger needs, in a row that stays as tall as its heading.
-      className="-my-3 inline-flex min-h-11 items-center text-sm font-medium text-purple-700 hover:underline max-md:hidden"
+      // Not for a finger: a tablet or a sideways phone opens a whole tab, the same page again. As tall as a finger needs for a hybrid with a mouse.
+      className="-my-3 inline-flex min-h-11 items-center text-sm font-medium text-purple-700 hover:underline max-md:hidden pointer-coarse:hidden"
     >
       {label}
     </a>
