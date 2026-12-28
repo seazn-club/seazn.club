@@ -35,14 +35,14 @@ On a phone, **Penalty** is the small key under **Goal**. The penalty counts as s
 
 1. Tap **Penalty** for the team. The pad asks **Which penalty?** Choose the class. The penalty is recorded now, with the time of your first tap.
 2. The pad asks **Who was penalised?** Pick the player. After a **Bench minor** it asks **Who serves it?** instead.
-3. When the player is the goalkeeper, or when you press **Don't know**, the pad asks **Who serves it?** It does not offer the goalkeeper or the penalised player.
+3. When the player is the goalkeeper, or when you press **Don't know**, the pad asks **Who serves it?** It lists the players on the ice, without the goalkeeper and the penalised player.
 4. The pad asks **What for?** Change the minutes first with **−1 min** and **+1 min** if the referee gave more or less than the usual. Then pick the reason, or press **No reason**.
 
-A game misconduct lasts the rest of the match, so it has no minutes. For a team that gave no lineup the pad asks only which penalty and what for.
+A game misconduct lasts the rest of the match, so the pad asks neither for minutes nor for who serves it, and you cannot end it early. For a team that gave no lineup the pad asks only which penalty and what for.
 
 The penalty is then above the team's **Goal** key, with the shirt number and the time left. A minor reads **2 min**, a double minor **4 min** and a major **5 min**. The others read **Misc.**, **Game** and **Match**. It leaves the pad by itself when its time is over. When a goal ends the first half of a double minor, the time left goes to 2:00.
 
-To end a penalty before its time, press **More**, then **End early** with the player's name. When the row says **If it stays, end it again**, look at the pad after the tap. If the penalty is still there, tap the row once more.
+To end a penalty before its time, press **More**, then **End early** with the player's name. A penalty without a player has its class there instead. When the row says **If it stays, end it again**, look at the pad after the tap. If the penalty is still there, tap the row once more.
 
 A penalty that you give in the intermission starts with the next period. If you score without the clock, a penalty shows no time and can stay on the pad until you end it.
 

@@ -23,7 +23,7 @@ The clock is at the top, and each team has a column under it.
 - **Goal** is the big key of each team, with the score on it. **Penalty** is the small key under it.
 - Above **Goal** the pad shows the team's running penalties, each with its minutes, the shirt number and the time left. When there are too many to show, the pad says how many more, for example "+1". See [penalties on a phone](/help/sports/icehockey-penalties#record-a-penalty-on-a-phone).
 - **Undo** takes back your latest entry. Press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone. [Fixing a mistake](/help/scoring/corrections) says what to press then.
-- **More** has **Penalty shot**, **Shot**, **Line change** and **Injured, no sub** for each team, a row to end each running penalty early, and **Correct the clock**.
+- **More** has **Penalty shot**, **Shot**, **Line change** and **Injured, no sub** for each team, a row for each running penalty that you can end early, and **Correct the clock**.
 - Two buttons are at the top right. The clock opens **Activity**, where each entry that you can take back has a **Void** button. The **i** opens **Match details**, with the rink, the time, the match rules and the recording level.
 
 From [Choose the format](#choose-the-format) on, this page describes the pad you get on a tablet, a computer or a phone turned on its side. The rules and the entries are the same on both.
@@ -67,7 +67,7 @@ When the match goes to overtime, the clock stands at the length of the overtime 
 
 1. The shoot-out asks **Which team goes first?** Tap the team. **Other team first** changes it until the first attempt.
 2. The pad says which team is next, for example "Next: Hawks", and which attempt it is, for example "Attempt 2 of 5".
-3. Press **Who is taking it?** if you want to name the player. Players who have had their attempt are at the end of the list with **Has shot**.
+3. Press **Who is taking it?** if you want to name the player. Players who have had their attempt are at the end of the list with **Has shot**. **May not shoot** marks a player whose penalty was still running when overtime ended, or who got a penalty in the shoot-out. You can still pick that player. If you scored without the clock, the pad does not know whose penalty was still running.
 4. Press **Scored** or **Missed**. Both keys rest for a moment after each attempt, so a double tap counts once.
 
 Press **Retake** instead of **Scored** or **Missed** when the referee orders the attempt to be taken again. The same team goes again and nothing is counted. If you have already pressed **Scored** or **Missed**, press **Undo** first.
