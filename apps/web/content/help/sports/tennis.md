@@ -8,7 +8,7 @@ related: scoring/basics, scoring/fidelity, scoring/corrections, sports/badminton
 
 You score tennis one point at a time. The pad turns points into games and games into sets, rotates the serve and switches to tie-break scoring when the set needs one.
 
-![The tennis pad in the first game of a Tour match. The score board reads Best of 3, Set 1, with Home 30 and Away 15, and the strip below it reads Sets 0–0, Games 0–0, Serving Home. Under the board are the notice Point recorded with Take back, then the Recording chip set to Every detail, then tiles for Code violation and Award game for each side and one for Interruption.](/help/sports/tennis-pad.webp "The tennis pad at 30–15 in the first game of a Tour match")
+![The tennis pad in the first game of a Tour match. The score board reads Best of 3, Set 1, with Home 30 and Away 15, and the strip below it reads Sets 0–0, Games 0–0, Serving Home. Under the board are the notice Point recorded — Home with Take back, then the Recording chip set to Every detail, then tiles for Code violation and Award game for each side and one for Interruption.](/help/sports/tennis-pad.webp "The tennis pad at 30–15 in the first game of a Tour match")
 
 ## Choose the format
 
