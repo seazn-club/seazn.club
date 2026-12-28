@@ -77,7 +77,7 @@ export interface MyLadderChallenge {
   /** The result that waits, if one does. */
   report: ShownReport | null;
   /** The steps open to the reader now. */
-  can: { accept: boolean; report: boolean; answer: boolean };
+  can: { accept: boolean; report: boolean; answer: boolean; change: boolean };
   /** How to ask for the score, home the challenger. Null: this sport or format is the organiser's to enter. */
   score_form: FinalScoreForm | null;
 }
@@ -267,6 +267,7 @@ async function myLadder(userId: string, stageId: string, seats: readonly LadderS
             accept: open && receiver && c.status === "open",
             report: open && started && c.status === "accepted" && !c.report_live && form !== null,
             answer: open && started && c.report_live && !own && c.disputed_at === null,
+            change: open && started && c.report_live && mine.includes(c.reported_by_entrant_id!) && c.disputed_at === null && form !== null,
           },
           score_form: form,
         };

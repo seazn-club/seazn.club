@@ -15,7 +15,7 @@ import { importEvents } from "../event-import";
 import { confirmResult, confirmResultAsOrganiser, confirmUnansweredResult } from "../ladder-selfserve";
 import { walkOverUnanswered } from "../ladder-selfserve/result";
 import { stubOutboxEnv } from "./_invite-mail";
-import { reportedChallenge, seedMailLadder, sendChallenge, type MailLadder } from "./_ladder-mail-rig";
+import { REPORTED, reportedChallenge, seedMailLadder, sendChallenge, type MailLadder } from "./_ladder-mail-rig";
 import { seedOrg } from "./_seed";
 import { deviceFor, fixturesOf, seedStage } from "./_sheets-rig";
 import { seedOrg as seedImportOrg, startedDivisionWithFixture, decidingStream } from "./_rig";
@@ -114,8 +114,8 @@ describe.skipIf(!HAS_DB)("result_entered carries the deciding append's source (f
       expect(sentFor(fixtureId).source).toBe("player");
       checked++;
     };
-    await reported((r, fixtureId) => confirmResult(r.users[1]![0]!.id, fixtureId));
-    await reported((r, fixtureId) => confirmResultAsOrganiser(r.auth, r.stageId, fixtureId));
+    await reported((r, fixtureId) => confirmResult(r.users[1]![0]!.id, fixtureId, REPORTED));
+    await reported((r, fixtureId) => confirmResultAsOrganiser(r.auth, r.stageId, fixtureId, REPORTED));
     await reported(async (_r, fixtureId) => {
       await sql`update ladder_challenges set reported_at = now() - interval '48 hours' where fixture_id = ${fixtureId}`;
       await confirmUnansweredResult(fixtureId);

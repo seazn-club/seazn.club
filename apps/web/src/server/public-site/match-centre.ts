@@ -1381,7 +1381,7 @@ function buildInfoView(
 
 export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
   const { fixture, sportKey, cfg, lineups, sides, venueTz, locale, now, hrefs, stage, moduleVersion, formatLabel } = input;
-  // The score of a match that stands as a player reported it, without what was made up to carry it. `fixture.summary` comes in without it too.
+  // A match whose score came from a player's report, without what was made up to carry it. `fixture.summary` comes in without it too.
   const events = fixture.reported_span ? knownEvents(sportKey, fixture.reported_span, input.events) : input.events;
   const personOf = makePersonOf(lineups);
   const lineupPair = toLineupPair(lineups, sides);
@@ -1479,8 +1479,8 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
       onlineKnockout: input.onlineKnockout,
       notReady: input.notReady,
     });
-    // Where events were made up, the report tells nothing to follow: not them, nor the start and the end they were written with. A note or an award
-    // the organiser added is no part of it.
+    // Where events were made up, the report tells nothing to follow: not them, nor the start and the end they were written with. A note, an award or a
+    // correction the organiser added is no part of it.
     const madeUp = events.length < input.events.length ? fixture.reported_span : null;
     timelineLines = madeUp ? timelineResult.lines.filter(({ seq }) => seq < madeUp.from || seq > madeUp.to) : timelineResult.lines;
     derivedComplete = timelineResult.derivedComplete;

@@ -18,6 +18,8 @@ export interface LadderNotice {
    *  `reply_due`, `play_due`: a date is near - for the player challenged, for both sides. */
   kind: "challenged" | "reported" | "disputed" | "reply_due" | "play_due";
   fixtureId: string;
+  /** `reported`: the score replaces one the same side had sent. */
+  changed?: boolean;
 }
 
 interface NoticeRow {
@@ -52,7 +54,7 @@ interface Mail {
 
 /** Queue what `notice` owes; returns how many mails that was. The first one that tells the player challenged what a late reply costs is kept on the
  *  challenge (`told_at`, V609): without it no date takes the match from them (challenge-row.ts `walkoverHeld`). */
-export async function noticeLadder(tx: postgres.TransactionSql, { kind, fixtureId }: LadderNotice): Promise<number> {
+export async function noticeLadder(tx: postgres.TransactionSql, { kind, fixtureId, changed = false }: LadderNotice): Promise<number> {
   const [row] = await tx<NoticeRow[]>`
     select c.org_id, c.challenger_entrant_id as challenger, c.defender_entrant_id as defender, c.reply_due_at, c.play_due_at, c.reported_result,
            c.reported_by_entrant_id as reported_by, c.reported_at, c.dispute_note, o.name as org_name, o.slug as org_slug, o.timezone as tz,
@@ -128,7 +130,7 @@ export async function noticeLadder(tx: postgres.TransactionSql, { kind, fixtureI
           };
         case "reported": {
           const countsAt = new Date(c.reported_at!.getTime() + REPORT_STANDS_AFTER_HOURS * 3_600_000);
-          const args = { ...match, ...result(nameOf), hours: REPORT_STANDS_AFTER_HOURS, countsAt: countsAt.toISOString() };
+          const args = { ...match, ...result(nameOf), changed, hours: REPORT_STANDS_AFTER_HOURS, countsAt: countsAt.toISOString() };
           return { kind: "ladder_result_reported", key: c.reported_at!.toISOString(), until: countsAt, render: (locale) => ladderResultReportedEmail(args, locale) };
         }
         case "reply_due":

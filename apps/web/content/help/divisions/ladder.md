@@ -11,7 +11,7 @@ Players with an account challenge each other, accept, and report their results f
 
 Your side is the division's **Fixtures** tab. The ladder is on the left. **Open challenges** and **New challenge** are beside it, and above them **Needs your decision**, when something waits for you. On a phone they are two tabs, **Challenges** and **Ladder**.
 
-![The Fixtures tab of a doubles ladder. The rungs are on the left. On the right are the open challenges, each with Enter score and Cancel challenge, and the New challenge form under them.](/help/divisions/ladder-fixtures-tab.webp "The rungs on the left, the open challenges and the New challenge form on the right.")
+![The Fixtures tab of a doubles ladder. The rungs are on the left. On the right are the open challenges, each with Enter score, Accept for them and Cancel challenge, and the New challenge form under them.](/help/divisions/ladder-fixtures-tab.webp "The rungs on the left, the open challenges and the New challenge form on the right.")
 
 ## How a win moves people
 
@@ -50,6 +50,8 @@ To set the captain, open the team's row on the **Entrants** tab, tick **captain*
 
 If the other side does nothing, the result counts by itself after 48 hours. This happens only if they were asked: they had an account when the result was reported, and they were emailed about it. If they were not, the result waits for you.
 
+Whoever reported a wrong score can press **Change score** on the same card while it waits. The new score takes the place of the old one, the other side gets a new email, and the 48 hours start again. After the other side has answered, it can no longer be changed.
+
 Players cannot challenge or report until you press **Start division**.
 
 > **Example**
@@ -67,7 +69,7 @@ Players cannot challenge or report until you press **Start division**.
 | Chess | Who won, or a draw |
 | Any other game | The points, or only who won |
 
-A reported match has its final score and no more: no scorers, no goal times and no ball by ball. If you want those, score the match yourself.
+A reported match has its final score and no more: no scorers, no goal times and no ball by ball. If you [correct it](#correct-a-result), the match lists only what you entered yourself. If you want the full record, score the match yourself.
 
 You enter these results. A player cannot report them:
 

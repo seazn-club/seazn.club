@@ -17,6 +17,7 @@ export type Write = (send: () => Promise<unknown>) => Promise<unknown>;
 const DONE = {
   accept: "me.ladder.done.accepted",
   report: "me.ladder.done.reported",
+  change: "me.ladder.done.changed",
   confirm: "me.ladder.done.confirmed",
   dispute: "me.ladder.done.disputed",
 } as const satisfies Record<ChallengeWrite, string>;
@@ -57,7 +58,7 @@ export function LadderCard({ ladder, short, publicWords, now, busy, readOnly, wr
 
   const answer: WriteChallenge = async (c, step, json) => {
     setSaid(null);
-    const refused = await write(() => apiV1(`/api/v1/me/ladder/challenges/${c.fixture_id}/${step}`, { method: "POST", json }));
+    const refused = await write(() => apiV1(`/api/v1/me/ladder/challenges/${c.fixture_id}/${step === "change" ? "report" : step}`, { method: "POST", json }));
     if (refused === null) setSaid(msg(DONE[step]));
     return refused;
   };

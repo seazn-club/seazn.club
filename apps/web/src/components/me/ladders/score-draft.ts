@@ -107,6 +107,38 @@ export function scoreOf(form: FinalScoreForm, draft: Draft, sent: boolean): Fina
   }
 }
 
+/** The fields a score fills in, `scoreOf` the other way round: a reporter who changes their score starts from what they sent. */
+export function draftOf(form: FinalScoreForm, score: FinalScoreInput, sent: boolean): Draft {
+  const whoOf = (side: Side): Who => ((side === "home") === sent ? "me" : "them");
+  /** Both sides' numbers of one row: `pair`, the other way round. */
+  const row = (field: (who: Who) => string, { home, away }: { home: number; away: number }): Draft => ({
+    [field(whoOf("home"))]: String(home),
+    [field(whoOf("away"))]: String(away),
+  });
+  switch (score.kind) {
+    case "winner":
+      return { winner: score.winner === null ? "draw" : whoOf(score.winner) };
+    case "totals":
+      return { ...row((who) => `${who}.total`, score), ...(score.shootout && row((who) => `${who}.so`, score.shootout)) };
+    case "sets":
+      return Object.assign(
+        {},
+        ...score.sets.map((set, i) => ({ ...row((who) => `${who}.${i}`, set), ...(set.tiebreak && row((who) => `${who}.tb.${i}`, set.tiebreak)) })),
+      ) as Draft;
+    case "innings": {
+      if (form.kind !== "innings") return {};
+      const { ballsPerOver } = form;
+      const typed = score.innings.map(({ runs, wickets, balls }, i) => ({
+        [`runs.${i}`]: String(runs),
+        [`wickets.${i}`]: String(wickets),
+        [`overs.${i}`]: String(Math.floor(balls / ballsPerOver)),
+        [`balls.${i}`]: String(balls % ballsPerOver),
+      }));
+      return { first: whoOf(score.battedFirst), ...typed[0], ...typed[1] };
+    }
+  }
+}
+
 const ahead = (home: number, away: number): Side | null => (home === away ? null : home > away ? "home" : "away");
 
 /** Who won at this score, null for a level match that stands as a draw, undefined while the score does not end the match. */

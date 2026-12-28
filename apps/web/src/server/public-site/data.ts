@@ -49,7 +49,7 @@ import type { PublicExternalPlay } from "@/server/external-play/public-view";
 import { routes } from "@/lib/routes";
 import { inStageThenPoolOrder } from "@/lib/pool-order";
 import { isStoredVoidLine } from "@/lib/bye-line";
-import { knownSummary, type ReportedSpan } from "@/lib/ladder/reported-score";
+import { knownSummary, type ReportedMatch } from "@/lib/ladder/reported-score";
 import { reportedSpanSql } from "@/server/usecases/ladder/reported-span";
 
 /**
@@ -338,9 +338,9 @@ export interface PublicFixture {
     detail?: unknown;
   } | null;
   last_seq: number | null;
-  /** The reported events of a match that stands as a player reported it (`reportedSpanSql`), null for every other. Only what the match
+  /** The reported events of a match whose score came from a player's report (`reportedSpanSql`), null for every other. Only what the match
    *  centre is built from carries it; `summary` is then the known part of it (`knownSummary`). */
-  reported_span?: ReportedSpan | null;
+  reported_span?: ReportedMatch | null;
   /** F1 (2026-08-17): the engine's bracket-position role, exposed on
    *  public_fixtures_v by V369. `lane` is null for single-lane brackets and
    *  non-bracket stages. postgres.js's `sql<T>` generic is an assertion,
@@ -1313,7 +1313,7 @@ export async function getPublicFixture(
       if (!read) return null;
       // The span feeds the match centre alone, and is no part of the page's fixture, as it is none of the poll's (`publicFixture`).
       const { reported_span, ...fixtureRow } = read;
-      if (reported_span) fixtureRow.summary = knownSummary(division.sport_key, fixtureRow.summary);
+      if (reported_span?.stands) fixtureRow.summary = knownSummary(division.sport_key, fixtureRow.summary);
       // W6 Task 14c (owner option C): a stored VOID line (a double elimination's draw-dead line) is no match and has no public page - the same "not found" any
       // unknown fixture gets, so the page, its metadata and the overlay all answer it. Nothing public links to it; this is the direct URL.
       if (isStoredVoidLine(fixtureRow)) return null;

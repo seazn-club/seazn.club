@@ -211,7 +211,7 @@ export {
 } from "./seeding-discipline.ts";
 export {
   LadderFinalScore, MyLadderChallengeRequest, MyLadderChallengeSent, MyLadderChallengeAccepted, LadderReport, LadderReported, LadderDispute,
-  LadderDisputed, LadderResultConfirmed, MyLadders, LadderQueue,
+  LadderDisputed, LadderResultConfirm, LadderResultConfirmed, MyLadders, LadderQueue,
 } from "./me-ladder.ts";
 export {
   PostKind, PostStatus, CreatePost, PatchPost, OrgPost, MergeResult, DuplicateEvidence, DuplicateCandidates, MergeLog,

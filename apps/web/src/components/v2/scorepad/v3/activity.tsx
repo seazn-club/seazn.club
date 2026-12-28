@@ -523,12 +523,12 @@ export interface ActivityPanelProps {
   authority?: boolean;
   /**
    * Rendered inside the panel, under the rows — the audit strip on the
-   * console (`Match record verified ✓` / `Download match record`), nothing on the device
+   * console (`Match record verified ✓` / `Download match record`), nothing of it on the device
    * link. A SLOT rather than audit props: the panel is chassis-level and
    * sport-agnostic, entitlement and chain-verification are neither, and the
-   * device link simply passes nothing, which is what "only when mounted with
+   * pad's own mount simply passes no audit, which is what "only when mounted with
    * authority" has to mean structurally rather than by a flag it could get
-   * wrong.
+   * wrong. Both mounts use it for the line on a player's reported score.
    */
   footer?: ReactNode;
   /** Phone composition (spec §3.9): below `md` show only the latest row until
@@ -934,8 +934,7 @@ export function ActivityPanel({
         </ul>
       )}
 
-      {/* Authority-only, by construction: the device link passes no footer.
-          See `ActivityPanelProps.footer`. */}
+      {/* See `ActivityPanelProps.footer`. */}
       {footer && <div className="border-t border-slate-100 px-4 py-3">{footer}</div>}
     </section>
   );

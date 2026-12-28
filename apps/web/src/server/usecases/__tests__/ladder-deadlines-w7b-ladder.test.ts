@@ -12,7 +12,7 @@ import { organiserLadder } from "../ladder";
 import { acceptChallenge, acceptChallengeAsOrganiser, disputeResult, ladderQueue, myLadders, reportResult, sweepLadderDeadlines } from "../ladder-selfserve";
 import { scoreEvent } from "../scoring";
 import { stubOutboxEnv } from "./_invite-mail";
-import { reportedChallenge, seedMailLadder, sendChallenge, type MailLadder } from "./_ladder-mail-rig";
+import { REPORTED, reportedChallenge, seedMailLadder, sendChallenge, type MailLadder } from "./_ladder-mail-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 beforeEach(() => stubOutboxEnv());
@@ -72,7 +72,7 @@ describe.skipIf(!HAS_DB)("W7b PR 2: the mails a challenge owes", () => {
     expect(asked.text).toContain("21 — 11\nWinner: Dee F.");
     expect(await mails(fixtureId, "ladder_result_disputed")).toEqual([]);
 
-    await disputeResult(r.users[1]![1]!.id, fixtureId, "It was 21-19 to us");
+    await disputeResult(r.users[1]![1]!.id, fixtureId, REPORTED, "It was 21-19 to us");
     const disputed = await mails(fixtureId, "ladder_result_disputed");
     expect(disputed.map((m) => m.recipient_user_id)).toEqual([r.auth.userId]);
     expect(disputed[0]!.subject).toBe("A result needs your decision: Dee Four against Ben Two");
@@ -80,6 +80,24 @@ describe.skipIf(!HAS_DB)("W7b PR 2: the mails a challenge owes", () => {
     expect(disputed[0]!.text).toContain("Their note: It was 21-19 to us");
     expect(disputed[0]!.text).toMatch(/\/o\/\S+\/c\/\S+\/d\/open\?tab=fixtures$/);
     expect((await mails(fixtureId)).length, "two, two and one").toBe(5);
+  }, 60_000);
+
+  it("a changed score is told to the other side in a mail of its own", async () => {
+    const r = await seedMailLadder();
+    const fixtureId = await reportedChallenge(r);
+    const four = r.users[3]![0]!.id;
+    await reportResult(four, fixtureId, { kind: "totals", home: 11, away: 21 }, { kind: "totals", home: 21, away: 11 });
+    const told = await mails(fixtureId, "ladder_result_reported");
+    expect(told.map((m) => [m.recipient, m.status]), "the first had not left yet").toEqual([
+      [r.users[1]![0]!.email, "replaced"],
+      [r.users[1]![0]!.email, "queued"],
+    ]);
+    expect(told[1]!.subject).toBe("The result has changed: Dee Four against Ben Two");
+    expect(told[1]!.text).toContain(`Dee Four has changed the result of your match in ${r.divisionName}.`);
+    expect(told[1]!.text).toContain("11 — 21\nWinner: Ben Two");
+
+    await reportResult(four, fixtureId, { kind: "totals", home: 11, away: 21 }, { kind: "totals", home: 11, away: 21 });
+    expect((await mails(fixtureId, "ladder_result_reported")).length, "the same score again is no change").toBe(2);
   }, 60_000);
 });
 
@@ -123,6 +141,11 @@ describe.skipIf(!HAS_DB)("W7b PR 2: the dates of a challenge", () => {
     expect(await queueOf(r)).toMatchObject([{ fixture_id: fixtureId, reason: "nobody_to_answer", report: { counts_at: null } }]);
     const [seen] = (await myLadders(r.users[1]![0]!.id)).ladders[0]!.challenges;
     expect(seen, "player 2 is promised no time, and may still answer").toMatchObject({ report: { counts_at: null }, can: { answer: true } });
+
+    // A changed score is a new report: player 2 can be asked about this one.
+    await reportResult(r.users[3]![0]!.id, fixtureId, { kind: "totals", home: 21, away: 15 }, { kind: "totals", home: 21, away: 11 });
+    expect(await decides(r, 2)).toMatchObject({ report: { counts_at: expect.any(String) }, can: { answer: true } });
+    expect(await queueOf(r)).toEqual([]);
   }, 60_000);
 
   it("a reported result that could not be recorded reaches the organiser two hours after it should have counted", async () => {

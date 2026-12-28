@@ -25,7 +25,7 @@ export interface LadderMailResult {
 }
 
 export type LadderChallengedArgs = LadderMailMatch & { replyDue: string };
-export type LadderResultReportedArgs = LadderMailMatch & LadderMailResult & { hours: number; countsAt: string };
+export type LadderResultReportedArgs = LadderMailMatch & LadderMailResult & { changed: boolean; hours: number; countsAt: string };
 export type LadderResultDisputedArgs = LadderMailMatch & LadderMailResult & { disputer: string; note: string | null };
 /** `rival` is the other side from the reader. */
 export type LadderDeadlineNearArgs = LadderMailMatch & { due: string } & ({ deadline: "reply" } | { deadline: "play"; rival: string });
@@ -85,15 +85,15 @@ export function ladderChallengedTemplate(args: LadderChallengedArgs & { url: str
   });
 }
 
-/** To the side that did not report it: the result, and when it counts without them. */
+/** To the side that did not report it: the result, and when it counts without them. `changed`: it replaces one they may have read already. */
 export function ladderResultReportedTemplate(args: LadderResultReportedArgs & { url: string }, dict: Dict, locale: Locale): Rendered {
-  const { challenger, opponent, reporter, divisionName: division, hours } = args;
+  const { challenger, opponent, reporter, divisionName: division, hours, changed } = args;
   return mail(dict, args.url, args, {
-    subject: t(dict, "ladderResultReported.subject", { challenger, opponent }),
-    preheader: t(dict, "ladderResultReported.preheader", { reporter }),
+    subject: t(dict, changed ? "ladderResultReported.changed.subject" : "ladderResultReported.subject", { challenger, opponent }),
+    preheader: t(dict, changed ? "ladderResultReported.changed.preheader" : "ladderResultReported.preheader", { reporter }),
     title: t(dict, "ladderResultReported.title"),
     sentences: [
-      ["ladderResultReported.body", { reporter, division }],
+      [changed ? "ladderResultReported.changed.body" : "ladderResultReported.body", { reporter, division }],
       ["ladderResultReported.byItself", { hours, when: formatPublicInstant(locale, args.tz, args.countsAt, MOMENT)! }],
     ],
     panel: result(dict, args),

@@ -65,9 +65,11 @@ export interface Match {
   lineups: LineupPair;
   names: PadHostV3Props["entrantNames"];
   opened?: readonly Spec[];
+  /** Which of those a player's report wrote, as the page tells the pad. */
+  reportedSpan?: PadHostV3Props["reportedSpan"];
 }
 /** The host over a real match, with the server that folds what it sends. */
-export async function mountHost({ sport = "football", skin, cfg, lineups, names, opened = [["core.start"]] }: Match) {
+export async function mountHost({ sport = "football", skin, cfg, lineups, names, opened = [["core.start"]], reportedSpan }: Match) {
   vi.useFakeTimers();
   vi.stubGlobal("window", Object.assign(new EventTarget(), { event: undefined }));
   vi.stubGlobal("document", Object.assign(new EventTarget(), { activeElement: null, visibilityState: "visible", querySelectorAll: () => [] }));
@@ -80,7 +82,7 @@ export async function mountHost({ sport = "football", skin, cfg, lineups, names,
     module: engine, cfg, stageKind: null, canOrganise: false, entrantNames: names, sideWords: {}, fixtureId: "fx-1", lineups,
     identity: { recordedBy: null, deviceLinkId: "dl-1" }, transport: deviceLinkTransport("dl_secret", { fetchFn: server.fetchFn }), entitlements: {},
     initialEvents: server.rows.map(envelopeOf), queueDbName: `rig-${++mounts}`, skin, auth: { kind: "device_link", token: "dl_secret" },
-    phone: { open: true, onBack: () => {} },
+    phone: { open: true, onBack: () => {} }, reportedSpan,
   };
   const host = renderIsland(PadHostV3, props);
   undo.push(() => host.unmount());

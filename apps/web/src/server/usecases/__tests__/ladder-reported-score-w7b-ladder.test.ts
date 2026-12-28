@@ -1,4 +1,4 @@
-// W7b PR 2: a match whose result came from a player's report shows the final score and nothing else, until the organiser changes it.
+// W7b PR 2: a match whose result came from a player's report shows the final score, and beside it only what the organiser entered (owner, 2026-12-28).
 //
 // Through the real writes over Postgres: 4 challenges 2, the organiser accepts for 2, 4 reports, the organiser confirms. Then the match is read as the
 // public page, its poll and the video overlay read it. The three sports are the ones whose events are made up to carry a score (`final-score.ts`):
@@ -75,7 +75,7 @@ async function challenge(sport: string, variant: string): Promise<Match> {
 async function reported(sport: string, variant: string, score: FinalScoreInput): Promise<Match> {
   const m = await challenge(sport, variant);
   await reportResult(m.player, m.fixtureId, score);
-  await confirmResultAsOrganiser(m.auth, m.stageId, m.fixtureId);
+  await confirmResultAsOrganiser(m.auth, m.stageId, m.fixtureId, score);
   return m;
 }
 
@@ -101,7 +101,7 @@ const enters = (m: Match, expected_seq: number, type: string, payload: unknown) 
 const THREE_ONE: FinalScoreInput = { kind: "totals", home: 3, away: 1 };
 
 describe("W7b PR 2: a reported result shows the score alone", () => {
-  it.skipIf(!HAS_DB)("football: no goals, no periods; and all of it once the organiser has corrected the match", async () => {
+  it.skipIf(!HAS_DB)("football: no goals, no periods; and once the organiser has corrected the match, their own entries alone", async () => {
     const m = await reported("football", "11-a-side", THREE_ONE);
 
     const { summary, doc, overlay } = await shown(m);
@@ -114,13 +114,11 @@ describe("W7b PR 2: a reported result shows the score alone", () => {
     expect(overlay).not.toHaveProperty("scorers");
     expect(overlay.outcome).toMatchObject({ kind: "win" });
 
-    // A note and an award score nothing: they are on the page, alone. A goal taken back is the organiser's correction: the match is still decided,
-    // and it is theirs from then on.
+    // A note and an award score nothing: they are on the page, alone.
     const events = await ledger(m.fixtureId);
-    const reportedSpan = { from: 1, to: events.length };
+    const reportedSpan = { from: 1, to: events.length, stands: true };
     expect(await spanOf(m)).toEqual(reportedSpan);
     await enters(m, events.length, "core.note", { text: "Played on court 2." });
-    expect(await spanOf(m)).toEqual(reportedSpan);
     const [person] = await sql<{ id: string }[]>`select id from persons where user_id = ${m.player}`;
     await enters(m, events.length + 1, "core.award", { person: person!.id, key: "motm" });
     const { doc: noted } = await shown(m);
@@ -130,14 +128,45 @@ describe("W7b PR 2: a reported result shows the score alone", () => {
       { seq: events.length + 1, text: { params: { text: "Played on court 2." } } },
     ]);
     expect(noted.derivedComplete).toBe(true);
-    await enters(m, events.length + 2, "core.void", { event_id: events.find((e) => e.type === "football.goal")!.id });
 
-    expect(await spanOf(m)).toBeUndefined();
+    // The organiser takes back one goal, then the final whistle, so the match is in play again. The goals they did not touch are still nobody's word.
+    const seq = { note: events.length + 1, award: events.length + 2, goal: events.length + 5, whistle: events.length + 6 };
+    await enters(m, events.length + 2, "core.void", { event_id: events.find((e) => e.type === "football.goal")!.id });
+    expect(await spanOf(m)).toEqual(reportedSpan);
+    const corrected = await shown(m);
+    expect(corrected.summary.headline).toBe("2 — 1");
+    expect(corrected.summary.detail).not.toHaveProperty("periods");
+    expect(corrected.doc.timeline!.map((line) => line.seq)).toEqual([seq.award, seq.note]);
+    expect(corrected.overlay.recent!.filter((e) => e.type.startsWith("football."))).toEqual([]);
+
+    await enters(m, events.length + 3, "core.void", { event_id: events.at(-1)!.id });
+    expect(await sql`select status from fixtures where id = ${m.fixtureId}`, "premise: it is open again").toEqual([{ status: "in_play" }]);
+    expect(await spanOf(m)).toEqual(reportedSpan);
+    // Then they enter one goal of their own and end the match: those two show, and nothing of the report.
+    await enters(m, events.length + 4, "football.goal", { by: m.ids[3] });
+    await enters(m, events.length + 5, "football.period", { phase: "FT" });
+    expect(await spanOf(m)).toEqual(reportedSpan);
     const after = await shown(m);
-    expect(after.summary.headline).toBe("2 — 1");
-    expect(after.summary.detail).toHaveProperty("periods");
-    expect(after.doc.tabs).toContain("timeline");
-    expect(after.overlay.recent!.some((e) => e.type === "football.goal")).toBe(true);
+    expect(after.summary.headline).toBe("3 — 1");
+    expect(after.summary.detail).not.toHaveProperty("periods");
+    expect(after.doc.timeline!.map((line) => line.seq)).toEqual([seq.whistle, seq.goal, seq.award, seq.note]);
+    expect(after.overlay.recent!.filter((e) => e.type.startsWith("football.")).map((e) => e.type).sort()).toEqual(["football.goal", "football.period"]);
+    expect(after.overlay.summary!.detail).not.toHaveProperty("periods");
+  });
+
+  it.skipIf(!HAS_DB)("football: once the organiser has taken the whole report back and scored the match, all of it is theirs and shows", async () => {
+    const m = await reported("football", "11-a-side", { kind: "totals", home: 1, away: 0 });
+    const events = await ledger(m.fixtureId);
+    for (const [i, e] of [...events].reverse().entries()) await enters(m, events.length + i, "core.void", { event_id: e.id });
+    expect(await spanOf(m), "the pad and the console still hide its entries, and no longer call the score reported").toEqual({ from: 1, to: events.length, stands: false });
+    const own: [string, object][] = [["core.start", {}], ["football.period", { phase: "HT" }], ["football.goal", { by: m.ids[3] }], ["football.period", { phase: "FT" }]];
+    for (const [i, [type, payload]] of own.entries()) await enters(m, 2 * events.length + i, type, payload);
+
+    const { summary, doc, overlay } = await shown(m);
+    expect(summary.headline).toBe("1 — 0");
+    expect(summary.detail).toHaveProperty("periods");
+    expect(overlay.summary!.detail).toHaveProperty("periods");
+    expect(doc.timeline!.some((line) => line.seq === 2 * events.length + 3), "the goal").toBe(true);
   });
 
   it.skipIf(!HAS_DB)("football: the same score entered by the organiser while the report waits is the organiser's", async () => {
@@ -183,11 +212,11 @@ describe("W7b PR 2: a reported result shows the score alone", () => {
     };
     expect(await stats()).toEqual(known);
 
-    // Folded between the result and the ladder's own record of it, they are folded again once that is written.
-    await sql`update ladder_challenges set status = 'accepted', closed_at = null where fixture_id = ${m.fixtureId}`;
-    expect((await stats())["Player 4"], "premise: nothing says yet that the boards are made up").toHaveProperty("boards_won");
-    await sql`update ladder_challenges set status = 'played', closed_at = now() where fixture_id = ${m.fixtureId}`;
-    expect(await stats()).toEqual(known);
+    // The organiser takes the last board back and enters what they saw: the one board anybody knows of counts, the others still do not.
+    const boards = await ledger(m.fixtureId);
+    await enters(m, boards.length, "core.void", { event_id: boards.at(-1)!.id });
+    await enters(m, boards.length + 1, "carrom.board.summary", { winner: m.ids[3], opponentCoinsLeft: 9 });
+    expect(await stats()).toEqual({ ...known, "Player 4": { matches: 1, wins: 1, boards_won: 1 } });
   });
 
   it.skipIf(!HAS_DB)("cricket: the innings stay with their sides, and no toss is told", async () => {
@@ -199,5 +228,31 @@ describe("W7b PR 2: a reported result shows the score alone", () => {
     expect(doc.cricket).toMatchObject({ toss: null });
     expect(doc.info.rows.map((r) => r.label.key)).not.toContain("matchCentre.info.toss");
     expect(overlay).not.toHaveProperty("cricketToss");
+  });
+
+  it.skipIf(!HAS_DB)("cricket: a report made after the organiser took the innings back stands on no toss of the first one, and none is told", async () => {
+    const innings = (runs: number, wickets: number, balls: number) => ({ runs, wickets, balls });
+    // The first report made a toss up, because the defender batted first. The second has either side bat first.
+    const cases: [FinalScoreInput, string][] = [
+      [{ kind: "innings", battedFirst: "home", innings: [innings(180, 5, 120), innings(170, 9, 120)] }, "180/5 (20) — 170/9 (20)"],
+      [{ kind: "innings", battedFirst: "away", innings: [innings(160, 7, 120), innings(161, 4, 112)] }, "161/4 (18.4) — 160/7 (20)"],
+    ];
+    let checked = 0;
+    for (const [score, headline] of cases) {
+      const m = await reported("cricket", "t20", { kind: "innings", battedFirst: "away", innings: [innings(150, 7, 120), innings(151, 4, 112)] });
+      const events = await ledger(m.fixtureId);
+      const listed = events.filter((e) => e.type !== "cricket.toss");
+      expect(listed.length, "premise: the console lists all but the toss").toBe(events.length - 1);
+      for (const [i, e] of listed.reverse().entries()) await enters(m, events.length + i, "core.void", { event_id: e.id });
+
+      await reportResult(m.player, m.fixtureId, score);
+      const tossOf = async () => (await shown(m)).doc.info.rows.map((r) => r.label.key).filter((key) => key === "matchCentre.info.toss");
+      expect(await tossOf(), `${headline}: while it waits`).toEqual([]);
+      await confirmResultAsOrganiser(m.auth, m.stageId, m.fixtureId, score);
+      expect((await shown(m)).summary.headline).toBe(headline);
+      expect(await tossOf(), headline).toEqual([]);
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 });

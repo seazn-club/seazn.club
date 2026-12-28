@@ -41,14 +41,14 @@ export function challenge(from: string, to: string, over: Partial<MyLadderChalle
     play_due_at: null,
     organiser_decides: false,
     report: null,
-    can: { accept: !sent, report: false, answer: false },
+    can: { accept: !sent, report: false, answer: false, change: false },
     score_form: null,
     ...over,
   };
 }
 /** Accepted, and to be played by 9 January. */
 export const accepted = (from: string, to: string, over: Partial<MyLadderChallenge> = {}): MyLadderChallenge =>
-  challenge(from, to, { status: "accepted", play_due_at: "2099-01-09T23:59:59.999Z", can: { accept: false, report: true, answer: false }, score_form: BADMINTON, ...over });
+  challenge(from, to, { status: "accepted", play_due_at: "2099-01-09T23:59:59.999Z", can: { accept: false, report: true, answer: false, change: false }, score_form: BADMINTON, ...over });
 export const report = (by: string, over: Partial<ShownReport> = {}): ShownReport => ({
   by_entrant_id: id(by),
   at: "2026-12-27T10:15:00.000Z",

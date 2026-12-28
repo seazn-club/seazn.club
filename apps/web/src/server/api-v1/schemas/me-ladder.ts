@@ -56,7 +56,10 @@ export const MyLadderChallengeAccepted = z.object({
 });
 
 /** `POST /me/ladder/challenges/{fixtureId}/report`. */
-export const LadderReport = z.object({ score: LadderFinalScore });
+export const LadderReport = z.object({
+  score: LadderFinalScore,
+  replaces: LadderFinalScore.optional().meta({ description: "To change a score your side reported: the score that waits now (`report.score`). Leave it out of a first report." }),
+});
 export const LadderReported = z.object({
   fixture_id: Uuid,
   status: z.literal("reported"),
@@ -64,10 +67,17 @@ export const LadderReported = z.object({
   winner_entrant_id: Uuid.nullable().meta({ description: "Null for a level match: the defender holds." }),
 });
 
-/** `POST /me/ladder/challenges/{fixtureId}/dispute`. The body may be left out. */
-export const LadderDispute = z.object({ note: z.string().trim().max(DISPUTE_NOTE_MAX).nullish() });
+/** `POST /me/ladder/challenges/{fixtureId}/dispute`. */
+export const LadderDispute = z.object({
+  score: LadderFinalScore.meta({ description: "The score you say is wrong, as you were shown it (`report.score`)." }),
+  note: z.string().trim().max(DISPUTE_NOTE_MAX).nullish(),
+});
 export const LadderDisputed = z.object({ fixture_id: Uuid, status: z.literal("disputed") });
 
+/** The body of both confirms. */
+export const LadderResultConfirm = z.object({
+  score: LadderFinalScore.meta({ description: "The score you confirm, as you were shown it (`report.score`)." }),
+});
 /** The answer of both confirms. */
 export const LadderResultConfirmed = z.object({ fixture_id: Uuid, status: z.literal("played") });
 
@@ -140,8 +150,8 @@ export const MyLadders = z.object({
             description: "Not accepted by `reply_due_at`, and no walkover will come of it: the organiser decides. It can still be accepted.",
           }),
           report: ReportedResult.nullable(),
-          can: z.object({ accept: z.boolean(), report: z.boolean(), answer: z.boolean() }).meta({
-            description: "The steps open to you now; `answer` is confirm and dispute.",
+          can: z.object({ accept: z.boolean(), report: z.boolean(), answer: z.boolean(), change: z.boolean() }).meta({
+            description: "The steps open to you now; `answer` is confirm and dispute, `change` is a report that replaces your side's own.",
           }),
           score_form: LadderScoreForm.nullable().meta({ description: "Null before it is accepted, and where only the organiser can enter this format's result." }),
         }),

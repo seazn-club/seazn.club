@@ -119,7 +119,7 @@ import { putMyReport, submitMyReport } from "@/server/usecases/match-reports";
 import { refreshDiscipline } from "@/server/usecases/scoring";
 import { createManualSuspension, decideSuspension } from "@/server/usecases/discipline";
 import { disputeResult, sweepLadderDeadlines } from "@/server/usecases/ladder-selfserve";
-import { reportedChallenge, seedMailLadder, sendChallenge } from "@/server/usecases/__tests__/_ladder-mail-rig";
+import { REPORTED, reportedChallenge, seedMailLadder, sendChallenge } from "@/server/usecases/__tests__/_ladder-mail-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -468,7 +468,7 @@ describe.skipIf(!HAS_DB)("an account kind's sealed body never names its recipien
     ladder_result_disputed: async () => {
       const r = await seedMailLadder();
       const fixtureId = await reportedChallenge(r);
-      await disputeResult(r.users[1]![0]!.id, fixtureId, null);
+      await disputeResult(r.users[1]![0]!.id, fixtureId, REPORTED, null);
       return ladderRows("ladder_result_disputed", fixtureId, r.divisionName);
     },
     ladder_deadline_near: async () => {

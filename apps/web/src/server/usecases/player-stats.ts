@@ -11,7 +11,7 @@ import {
   sumPlayerStats,
   type PlayerStatRow,
 } from "@seazn/engine/stats";
-import type { EventEnvelope } from "@seazn/engine/core";
+import { resolveVoids, type EventEnvelope } from "@seazn/engine/core";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { hasFeature, requireFeature } from "@/lib/entitlements";
@@ -27,7 +27,7 @@ import { DEFAULT_LOCALE } from "@/lib/i18n-constants";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { msgFor } from "@/lib/messages-i18n";
 import { playerLinkId } from "@/lib/name-display";
-import { isMadeUp } from "@/lib/ladder/reported-score";
+import { isMadeUp, knownEvents, type ReportedMatch } from "@/lib/ladder/reported-score";
 import { reportedSpanSql } from "./ladder/reported-span";
 
 type Tx = postgres.TransactionSql;
@@ -449,11 +449,11 @@ async function foldDivision(
       rules_override: unknown;
       home_entrant_id: string | null;
       away_entrant_id: string | null;
-      reported: boolean;
+      reported: ReportedMatch | null;
     }[]
   >`
     select f.id, f.stage_id, f.config_snapshot, f.rules_override, f.home_entrant_id, f.away_entrant_id,
-           ${reportedSpanSql(tx, "f")} is not null as reported
+           ${reportedSpanSql(tx, "f")} as reported
     from fixtures f where f.division_id = ${divisionId}`;
   const stageIds = [...new Set(fixtureInfoRows.map((r) => r.stage_id))];
   // W2a: the kind beside the config — a bracket stage adds the sport's deciders (fixture-cfg.ts).
@@ -469,10 +469,12 @@ async function foldDivision(
   const sportModule = resolveModule(division.sport_key, division.module_version);
 
   // A score a player reported stands on events made up to carry it (a carrom game's boards). The match and who won it are known, so the fold below
-  // still reads the whole ledger; what happened on a board is not, so no figure is counted from one.
-  const reportedModel = { ...model, metrics: model.metrics.filter((m) => !isMadeUp(division.sport_key, m.from)) };
+  // still reads the whole ledger; what happened on a board is not, so a figure counted from one is counted from the organiser's own entries alone.
+  const fromMadeUp = (m: (typeof model.metrics)[number]) => isMadeUp(division.sport_key, m.from);
+  const reportedModel = { ...model, metrics: model.metrics.filter((m) => !fromMadeUp(m)) };
+  const enteredModel = { metrics: model.metrics.filter(fromMadeUp) };
 
-  const perFixtureResults = [...byFixture.entries()].map(([fixtureId, ledger]) => {
+  const perFixtureResults = [...byFixture.entries()].flatMap(([fixtureId, ledger]) => {
     const info = fixtureInfoById.get(fixtureId);
     const cfg = resolveFixtureCfg(
       info ?? { config_snapshot: undefined, rules_override: undefined },
@@ -486,7 +488,12 @@ async function foldDivision(
       entrantMembers,
       cfg,
     );
-    return aggregatePlayerStatsWithDiagnostics(ledger, info?.reported ? reportedModel : model, lineupsByFixture.get(fixtureId), ctx);
+    const lineups = lineupsByFixture.get(fixtureId);
+    if (!info?.reported) return [aggregatePlayerStatsWithDiagnostics(ledger, model, lineups, ctx)];
+    return [
+      aggregatePlayerStatsWithDiagnostics(ledger, reportedModel, lineups, ctx),
+      aggregatePlayerStatsWithDiagnostics(knownEvents(division.sport_key, info.reported, resolveVoids(ledger)), enteredModel, lineups, ctx),
+    ];
   });
   const perFixture = perFixtureResults.map((r) => r.rows);
   // #404: a merged person's id still appears in every historical score event,

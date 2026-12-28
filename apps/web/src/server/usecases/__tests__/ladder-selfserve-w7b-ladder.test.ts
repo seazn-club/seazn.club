@@ -154,7 +154,8 @@ function as(userId: string, impersonated = false) {
     },
     accept: step(acceptRoute),
     report: step(reportRoute),
-    confirm: step(confirmRoute),
+    /** `seen`: the score on their screen. */
+    confirm: (fixtureId: string, seen: unknown = WON_BY_CHALLENGER) => step(confirmRoute)(fixtureId, seen),
     dispute: step(disputeRoute),
   };
 }
@@ -166,12 +167,12 @@ const queueOf = async (r: Rig) => {
   expect(queue, "the API's own shape").toEqual(data);
   return queue.items;
 };
-const asOrganiser = (route: typeof organiserConfirmRoute) => (r: Rig, fixtureId: string, stageId = r.stageId) => {
+const asOrganiser = (route: typeof organiserConfirmRoute, r: Rig, stageId: string, fixtureId: string, body?: unknown) => {
   session.organiser = r.auth;
-  return answered(route(post(), { params: Promise.resolve({ id: stageId, fixtureId }) }));
+  return answered(route(post(body), { params: Promise.resolve({ id: stageId, fixtureId }) }));
 };
-const organiserConfirms = asOrganiser(organiserConfirmRoute);
-const organiserAccepts = asOrganiser(organiserAcceptRoute);
+const organiserConfirms = (r: Rig, fixtureId: string, seen: unknown = WON_BY_CHALLENGER) => asOrganiser(organiserConfirmRoute, r, r.stageId, fixtureId, seen);
+const organiserAccepts = (r: Rig, fixtureId: string, stageId = r.stageId) => asOrganiser(organiserAcceptRoute, r, stageId, fixtureId);
 
 const order = async (r: Rig) => (await organiserLadder(r.auth, r.stageId)).rungs.map((e) => String(r.ids.indexOf(e.entrant_id) + 1)).join("");
 const ledger = (fixtureId: string) => sql<{ type: string; recorded_by: string | null }[]>`select type, recorded_by from score_events where fixture_id = ${fixtureId} order by seq`;
@@ -193,6 +194,7 @@ async function accepted(r: Rig, member = 0): Promise<string> {
 /** This entrant's people are on the roster, and nobody's account is linked to them. */
 const unlink = (r: Rig, seed: number) => sql`update persons set user_id = null where user_id = any(${r.users[seed - 1]!}::uuid[])`;
 const WON_BY_CHALLENGER = { score: { kind: "totals", home: 21, away: 11 } };
+const WON_BY_DEFENDER = { score: { kind: "totals", home: 11, away: 21 } };
 
 describe("W7b PR 2: a ladder its players run", () => {
   it.skipIf(!HAS_DB)("RB7-D7 to D10: 4 challenges 2, 2 accepts, 4 reports, 2 confirms, and 4 stands on rung 2", async () => {
@@ -249,7 +251,7 @@ describe("W7b PR 2: a ladder its players run", () => {
     const fixtureId = await accepted(r);
     expect(await queueOf(r)).toEqual([]);
     await as(account(r, 4)).report(fixtureId, WON_BY_CHALLENGER);
-    expect(await as(account(r, 2)).dispute(fixtureId, { note: "It was 21-19 to me" })).toMatchObject({ status: 200, data: { status: "disputed" } });
+    expect(await as(account(r, 2)).dispute(fixtureId, { ...WON_BY_CHALLENGER, note: "It was 21-19 to me" })).toMatchObject({ status: 200, data: { status: "disputed" } });
 
     expect(await queueOf(r)).toMatchObject([
       { fixture_id: fixtureId, reason: "disputed", challenger: { name: "P4" }, opponent: { name: "P2" }, report: { dispute_note: "It was 21-19 to me", counts_at: null, score: WON_BY_CHALLENGER.score } },
@@ -266,6 +268,42 @@ describe("W7b PR 2: a ladder its players run", () => {
     const fixtureId = await accepted(r);
     await sql`update ladder_challenges set play_due_at = now() - interval '1 minute' where fixture_id = ${fixtureId}`;
     expect(await queueOf(r)).toMatchObject([{ fixture_id: fixtureId, reason: "overdue", report: null }]);
+  });
+
+  it.skipIf(!HAS_DB)("the reporter changes the score while it waits: the 48 hours start again, and nobody confirms the score it replaced", async () => {
+    const r = await ladder();
+    const fixtureId = await accepted(r);
+    const [four, two] = [as(account(r, 4)), as(account(r, 2))];
+    await four.report(fixtureId, WON_BY_CHALLENGER);
+    await sql`update ladder_challenges set reported_at = now() - interval '49 hours' where fixture_id = ${fixtureId}`;
+    expect((await four.list()).ladders[0]!.challenges[0]!.can).toEqual({ accept: false, report: false, answer: false, change: true });
+    expect((await two.list()).ladders[0]!.challenges[0]!.can).toEqual({ accept: false, report: false, answer: true, change: false });
+
+    const correction = { ...WON_BY_DEFENDER, replaces: WON_BY_CHALLENGER.score };
+    expect(await two.report(fixtureId, correction), "only the side that reported it").toMatchObject({ status: 409, code: "LADDER_ALREADY_REPORTED" });
+    expect(await four.report(fixtureId, WON_BY_DEFENDER), "a first report replaces nothing").toMatchObject({ status: 409, code: "LADDER_ALREADY_REPORTED" });
+    expect(await four.report(fixtureId, correction)).toMatchObject({ status: 200, data: { status: "reported", winner_entrant_id: id(r, 2) } });
+    const { report } = (await two.list()).ladders[0]!.challenges[0]!;
+    expect(report).toMatchObject({ by_entrant_id: id(r, 4), score: WON_BY_DEFENDER.score, winner_entrant_id: id(r, 2) });
+    expect(Math.round((Date.parse(report!.counts_at!) - Date.now()) / 3_600_000), "48 hours from the change").toBe(48);
+    await expect(confirmUnansweredResult(fixtureId)).rejects.toMatchObject({ code: "LADDER_REPORT_TOO_NEW" });
+
+    expect(await two.confirm(fixtureId, WON_BY_CHALLENGER), "a screen from before the change").toMatchObject({ status: 409, code: "LADDER_REPORT_CHANGED" });
+    expect(await organiserConfirms(r, fixtureId, WON_BY_CHALLENGER)).toMatchObject({ status: 409, code: "LADDER_REPORT_CHANGED" });
+    expect(await two.dispute(fixtureId, WON_BY_CHALLENGER), "nor is the new score called wrong from there").toMatchObject({ status: 409, code: "LADDER_REPORT_CHANGED" });
+    expect((await two.list()).ladders[0]!.challenges[0]!.report).toMatchObject({ disputed_at: null });
+    expect(await ledger(fixtureId)).toEqual([]);
+    expect((await two.confirm(fixtureId, WON_BY_DEFENDER)).status).toBe(200);
+    expect(await order(r), "the player challenged won, so nobody moves").toBe("1234");
+  });
+
+  it.skipIf(!HAS_DB)("a disputed score is the organiser's, so its reporter cannot change it", async () => {
+    const r = await ladder();
+    const fixtureId = await accepted(r);
+    await as(account(r, 4)).report(fixtureId, WON_BY_CHALLENGER);
+    expect((await as(account(r, 2)).dispute(fixtureId, WON_BY_CHALLENGER)).status, "a note is not needed").toBe(200);
+    expect((await as(account(r, 4)).list()).ladders[0]!.challenges[0]!.can).toMatchObject({ change: false });
+    expect(await as(account(r, 4)).report(fixtureId, { ...WON_BY_DEFENDER, replaces: WON_BY_CHALLENGER.score })).toMatchObject({ status: 409, code: "LADDER_REPORT_DISPUTED" });
   });
 
   it.skipIf(!HAS_DB)("an outsider and the side that reported are refused, and nothing moves", async () => {
@@ -362,7 +400,7 @@ describe("W7b PR 2: a ladder its players run", () => {
     });
     expect((await as(account(r, 4)).report(fixtureId, { score: { kind: "sets", sets } })).status).toBe(200);
     expect(await ledger(fixtureId), "the check was taken back").toEqual([]);
-    expect((await as(account(r, 2)).confirm(fixtureId)).status).toBe(200);
+    expect((await as(account(r, 2)).confirm(fixtureId, { score: { kind: "sets", sets } })).status).toBe(200);
     expect(await order(r)).toBe("1423");
     const [match] = await sql<{ outcome: { winner: string }; summary: { headline: string } }[]>`
       select f.outcome, m.summary from fixtures f join match_states m on m.fixture_id = f.id where f.id = ${fixtureId}`;
@@ -383,7 +421,8 @@ describe("W7b PR 2: a ladder its players run", () => {
       const { fixture_id: fixtureId } = await issueChallenge(r.auth, r.stageId, { challenger_id: id(r, 4), opponent_id: id(r, 2) });
       const two = as(account(r, 2));
       await two.accept(fixtureId);
-      expect(await two.report(fixtureId, { score: { kind: "totals", home: 0, away: 9 } })).toMatchObject({ status: 200 });
+      const nineNil = { score: { kind: "totals", home: 0, away: 9 } };
+      expect(await two.report(fixtureId, nineNil)).toMatchObject({ status: 200 });
 
       expect(await queueOf(r), answerer).toMatchObject([
         { fixture_id: fixtureId, reason: "nobody_to_answer", report: { by_entrant_id: expect.any(String), counts_at: null, disputed_at: null, score: { away: 9 } } },
@@ -394,7 +433,7 @@ describe("W7b PR 2: a ladder its players run", () => {
       await expect(confirmUnansweredResult(fixtureId), answerer).rejects.toMatchObject({ code: "LADDER_NOBODY_TO_ANSWER" });
       expect(await ledger(fixtureId)).toEqual([]);
 
-      expect(await organiserConfirms(r, fixtureId)).toMatchObject({ status: 200, data: { status: "played" } });
+      expect(await organiserConfirms(r, fixtureId, nineNil)).toMatchObject({ status: 200, data: { status: "played" } });
       expect(await queueOf(r)).toEqual([]);
       checked++;
     }
@@ -416,7 +455,7 @@ describe("W7b PR 2: a ladder its players run", () => {
 
     expect((await four.report(fixtureId, won(3))).status, "best of five is won by three").toBe(200);
     expect(await queueOf(r), "it has been played").toEqual([]);
-    expect((await two.confirm(fixtureId)).status).toBe(200);
+    expect((await two.confirm(fixtureId, won(3))).status).toBe(200);
     expect(await order(r)).toBe("1423");
   });
 
@@ -436,7 +475,7 @@ describe("W7b PR 2: a ladder its players run", () => {
       status: 200,
       data: { winner_entrant_id: id(r, 4) },
     });
-    expect((await as(account(r, 2, 1)).confirm(fixtureId)).status).toBe(200);
+    expect((await as(account(r, 2, 1)).confirm(fixtureId, { score: { kind: "innings", battedFirst: "away", innings } })).status).toBe(200);
     expect((await ledger(fixtureId)).filter((e) => e.type === "cricket.toss").length, "the toss is not sent again").toBe(1);
     expect(await order(r)).toBe("1423");
   });

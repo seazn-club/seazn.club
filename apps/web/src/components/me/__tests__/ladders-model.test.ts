@@ -13,10 +13,10 @@ describe("stepOf: where a challenge stands for the reader", () => {
     expect(at(challenge(ME, KHAN))).toBe("waiting");
     expect(at(accepted(ME, KHAN))).toBe("play");
     // No form for this sport, or a division that has not started.
-    expect(at(accepted(ME, KHAN, { score_form: null, can: { accept: false, report: false, answer: false } }))).toBe("organiser");
-    expect(at(accepted(ME, KHAN, { can: { accept: false, report: false, answer: false } }), "not_started")).toBe("notStarted");
-    expect(at(accepted(ME, KHAN, { match_status: "in_play", can: { accept: false, report: false, answer: false } }))).toBe("scoring");
-    const waits = { accept: false, report: false, answer: false };
+    expect(at(accepted(ME, KHAN, { score_form: null, can: { accept: false, report: false, answer: false, change: false } }))).toBe("organiser");
+    expect(at(accepted(ME, KHAN, { can: { accept: false, report: false, answer: false, change: false } }), "not_started")).toBe("notStarted");
+    expect(at(accepted(ME, KHAN, { match_status: "in_play", can: { accept: false, report: false, answer: false, change: false } }))).toBe("scoring");
+    const waits = { accept: false, report: false, answer: false, change: false };
     expect(at(accepted(ME, KHAN, { report: report(KHAN), can: { ...waits, answer: true } }))).toBe("answer");
     expect(at(accepted(ME, KHAN, { report: report(ME), can: waits }))).toBe("reported");
     expect(at(accepted(ME, KHAN, { report: report(ME, { disputed_at: "2026-12-27T12:00:00.000Z", counts_at: null }), can: waits }))).toBe("disputed");

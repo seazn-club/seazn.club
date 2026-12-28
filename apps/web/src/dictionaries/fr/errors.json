@@ -63,6 +63,7 @@
   "ladder.LADDER_ALREADY_REPORTED": "Un résultat a déjà été envoyé et attend d'être confirmé.",
   "ladder.LADDER_REPORT_DISPUTED": "Ce résultat est contesté : l'organisateur décide.",
   "ladder.LADDER_NO_REPORT": "Aucun résultat n'attend de réponse pour ce défi.",
+  "ladder.LADDER_REPORT_CHANGED": "Le score a changé depuis que vous avez ouvert la page. Vérifiez d'abord le nouveau.",
   "ladder.LADDER_OWN_REPORT": "Ce résultat vient de votre côté : c'est à l'autre côté d'y répondre.",
   "ladder.LADDER_REPORT_TOO_NEW": "L'autre côté a encore le temps de répondre à ce résultat.",
   "ladder.LADDER_NOBODY_TO_ANSWER": "Personne de l'autre côté ne peut répondre à ce résultat : l'organisateur décide.",

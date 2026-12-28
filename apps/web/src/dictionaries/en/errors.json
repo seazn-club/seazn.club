@@ -63,6 +63,7 @@
   "ladder.LADDER_ALREADY_REPORTED": "A result has already been sent and waits to be confirmed.",
   "ladder.LADDER_REPORT_DISPUTED": "This result is disputed, so the organiser decides.",
   "ladder.LADDER_NO_REPORT": "There is no result to answer on this challenge.",
+  "ladder.LADDER_REPORT_CHANGED": "The score has changed since you opened the page. Check the new one first.",
   "ladder.LADDER_OWN_REPORT": "Your side sent this result, so the other side answers it.",
   "ladder.LADDER_REPORT_TOO_NEW": "The other side still has time to answer this result.",
   "ladder.LADDER_NOBODY_TO_ANSWER": "Nobody on the other side can answer this result, so the organiser decides.",

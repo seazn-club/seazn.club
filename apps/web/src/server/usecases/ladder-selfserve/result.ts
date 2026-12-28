@@ -2,16 +2,19 @@ import "server-only";
 // The result of a challenge, from the players (RB7-D9, D10, D11): either side reports it, the other confirms or disputes it. A report scores
 // nothing. A confirmation writes the report's events to the match's ledger by the one append path, and then a ladder result is a ladder result:
 // the same hook, table, outbox and live updates as when the organiser scores it.
+import { isDeepStrictEqual } from "node:util";
 import { EngineError } from "@seazn/engine/core";
 import type { Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { finalScoreEvents, type FinalScoreEvent, type FinalScoreInput, type FinalScoreOnTopOf } from "@/lib/ladder/final-score";
 import { REPORT_STANDS_AFTER_HOURS } from "@/lib/ladder/self-serve";
+import { publishFixtureUpdate } from "@/lib/realtime";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { appendEventInTx, type AppendInput } from "@/server/engine-db/append-event";
 import { afterResultWritten, type WrittenResult } from "../after-result";
 import { loadFixturePadCfg } from "../fixtures";
 import { noticeLadder } from "../ladder";
+import { reportedSpanSql } from "../ladder/reported-span";
 import { ladderActorsOf, ladderSeatsOf } from "./acting";
 import { asPlayer, refreshOpenScreens } from "./challenge";
 import {
@@ -67,52 +70,82 @@ async function rehearse(tx: Tx, c: ChallengeRow, events: readonly FinalScoreEven
   throw new Error("rehearse: the savepoint ended without a result");
 }
 
-/** What stands on the match's ledger before anybody plays, which a report is built on top of: a cricket toss the organiser recorded and did not take
- *  back. A match with only that is still unplayed. */
-async function standingToss(tx: Tx, fixtureId: string): Promise<FinalScoreOnTopOf> {
-  const [toss] = await tx<{ payload: NonNullable<FinalScoreOnTopOf["recordedToss"]> }[]>`
-    select e.payload from score_events e
+/** What stands on the match's ledger before anybody plays, a cricket toss: a match with only that is still unplayed. A report is built on top of the
+ *  one the organiser recorded. `madeUp`: an earlier report made this one up to carry its score, and the organiser took back the rest of it. */
+async function standingToss(tx: Tx, fixtureId: string) {
+  const [toss] = await tx<{ id: string; payload: NonNullable<FinalScoreOnTopOf["recordedToss"]>; madeUp: boolean }[]>`
+    select e.id, e.payload, coalesce(e.seq between (r.span ->> 'from')::int and (r.span ->> 'to')::int, false) as "madeUp"
+      from score_events e
+      join fixtures f on f.id = e.fixture_id
+      cross join lateral (select ${reportedSpanSql(tx, "f")} as span) r
      where e.fixture_id = ${fixtureId} and e.type = 'cricket.toss'
        and not exists (select 1 from score_events v where v.fixture_id = e.fixture_id and v.voids_event_id = e.id)
      order by e.seq desc limit 1`;
-  return { recordedToss: toss?.payload ?? null };
+  return toss ?? null;
 }
 
-/** Either side of an accepted challenge reports its final score (RB7-D9). It waits on the challenge for the other side; the match is untouched. */
+/** The score somebody acts on is the one that waits. A reporter may change theirs at any moment, so nobody confirms, disputes or replaces one they have not
+ *  seen. The order of the keys says nothing: jsonb keeps its own. */
+function assertSeen(c: ChallengeRow, seen: FinalScoreInput): void {
+  if (!isDeepStrictEqual(c.reported_result!.score, seen)) throw selfServeRefusal("LADDER_REPORT_CHANGED");
+}
+
+/** Which side this report is from. A second report is refused while one waits, unless it `replaces` it: the side that sent it, and nobody else, may
+ *  change its score until the other side has answered (owner, 2026-12-28). */
+function reportingSide(c: ChallengeRow, sides: ReadonlySet<string>, replaces: FinalScoreInput | undefined): string {
+  if (replaces !== undefined) assertReported(c);
+  if (!c.report_live) return [...sides][0]!;
+  if (c.disputed_at !== null) throw selfServeRefusal("LADDER_REPORT_DISPUTED");
+  if (replaces === undefined || !sides.has(c.reported_by_entrant_id!)) throw selfServeRefusal("LADDER_ALREADY_REPORTED");
+  assertSeen(c, replaces);
+  return c.reported_by_entrant_id!;
+}
+
+/** Either side of an accepted challenge reports its final score (RB7-D9). It waits on the challenge for the other side; the match is untouched.
+ *  `replaces`: the waiting score that this one corrects. The changed score is a new report in every way: its 48 hours, its mail and who was asked. */
 export async function reportResult(
   userId: string,
   fixtureId: string,
   score: FinalScoreInput,
+  replaces?: FinalScoreInput,
 ): Promise<{ fixture_id: string; status: "reported"; headline: string | null; winner_entrant_id: string | null }> {
   const home = await challengeHome(fixtureId);
   // Before the transaction: it reads on a connection of its own. The rehearsal folds by the rules as they stand then.
   const { cfg } = await loadFixturePadCfg(asPlayer(home.orgId, userId), fixtureId);
-  const { headline, winner } = await onChallenge(home, fixtureId, async (tx, c) => {
-    const [side] = await mySides(tx, c, userId);
-    if (side === undefined) throw selfServeRefusal("LADDER_NOT_YOURS");
+  const { headline, winner, ledgerMoved } = await onChallenge(home, fixtureId, async (tx, c) => {
+    const sides = await mySides(tx, c, userId);
+    if (sides.size === 0) throw selfServeRefusal("LADDER_NOT_YOURS");
     assertOpen(c);
     if (c.status !== "accepted") throw selfServeRefusal("LADDER_CHALLENGE_NOT_ACCEPTED");
     if (!c.started) throw selfServeRefusal("LADDER_NOT_STARTED");
-    if (c.report_live) throw selfServeRefusal(c.disputed_at === null ? "LADDER_ALREADY_REPORTED" : "LADDER_REPORT_DISPUTED");
-    const built = finalScoreEvents(c.sport_key, cfg, score, { home: c.challenger, away: c.defender }, await standingToss(tx, fixtureId));
+    const side = reportingSide(c, sides, replaces);
+    if (replaces !== undefined && isDeepStrictEqual(score, replaces)) return { ...c.reported_result!, ledgerMoved: false };
+    const toss = await standingToss(tx, fixtureId);
+    const built = finalScoreEvents(c.sport_key, cfg, score, { home: c.challenger, away: c.defender }, { recordedToss: toss === null || toss.madeUp ? null : toss.payload });
     if (!built.ok) {
       throw selfServeRefusal(built.reason === "toss_differs" ? "LADDER_TOSS_DIFFERS" : "LADDER_SCORE_INVALID", { reason: built.reason, at: built.at ?? null });
     }
-    const shown = await rehearse(tx, c, built.events);
+    // Nobody recorded that toss, and no screen lists it. Left there it would say who batted first in this score too, and pass for a real one.
+    const leftover = toss?.madeUp === true ? toss.id : null;
+    const tip = leftover === null ? c.tip : (await appendEventInTx(tx, c.org_id, fixtureId, c.tip, {
+      type: "core.void", payload: { event_id: leftover }, voids: leftover, recordedBy: userId, source: "player",
+    })).appended.seq;
+    const shown = await rehearse(tx, { ...c, tip }, built.events);
     const reported: ReportedResult = { score, events: built.events, ...shown };
     await tx`
       update ladder_challenges
          set reported_result = ${tx.json(reported as never)}, reported_by_entrant_id = ${side}, reported_by_user_id = ${userId}, reported_at = now(),
-             reported_seq = ${c.tip}, reported_rules_version = ${c.rules_version}, report_asked = false, disputed_by_user_id = null, disputed_at = null, dispute_note = null
+             reported_seq = ${tip}, reported_rules_version = ${c.rules_version}, report_asked = false, disputed_by_user_id = null, disputed_at = null, dispute_note = null
        where fixture_id = ${fixtureId}`;
-    const mails = await noticeLadder(tx, { kind: "reported", fixtureId });
+    const mails = await noticeLadder(tx, { kind: "reported", fixtureId, changed: replaces !== undefined });
     const sent = { ...c, reported_by_entrant_id: side, reported_by_user_id: userId };
     if (mails > 0 && canBeAnswered(sent, await ladderActorsOf(tx, [c.challenger, c.defender]))) {
       await tx`update ladder_challenges set report_asked = true where fixture_id = ${fixtureId}`;
     }
-    return shown;
+    return { ...shown, ledgerMoved: leftover !== null };
   });
   refreshOpenScreens(home.divisionId);
+  if (ledgerMoved) void publishFixtureUpdate(fixtureId, "event");
   return { fixture_id: fixtureId, status: "reported", headline, winner_entrant_id: winner };
 }
 
@@ -130,11 +163,12 @@ function assertReported(c: ChallengeRow): void {
   if (!c.report_live) throw selfServeRefusal("LADDER_NO_REPORT");
 }
 
-/** The other side says the reported result is wrong: the organiser decides it (RB7-D11). */
-export async function disputeResult(userId: string, fixtureId: string, note: string | null): Promise<{ fixture_id: string; status: "disputed" }> {
+/** The other side says the reported result, `seen` on their screen, is wrong: the organiser decides it (RB7-D11). */
+export async function disputeResult(userId: string, fixtureId: string, seen: FinalScoreInput, note: string | null): Promise<{ fixture_id: string; status: "disputed" }> {
   const home = await challengeHome(fixtureId);
   await onChallenge(home, fixtureId, async (tx, c) => {
     await assertAnswers(tx, c, userId);
+    assertSeen(c, seen);
     await tx`update ladder_challenges set disputed_by_user_id = ${userId}, disputed_at = now(), dispute_note = ${note} where fixture_id = ${fixtureId}`;
     await noticeLadder(tx, { kind: "disputed", fixtureId });
   });
@@ -159,16 +193,23 @@ async function confirm(auth: AuthCtx, home: { orgId: string; divisionId: string 
   return { fixture_id: fixtureId, status: "played" };
 }
 
-/** The other side agrees (RB7-D10). */
-export async function confirmResult(userId: string, fixtureId: string): Promise<Confirmed> {
+/** The other side agrees (RB7-D10) to `seen`, the score on their screen. */
+export async function confirmResult(userId: string, fixtureId: string, seen: FinalScoreInput): Promise<Confirmed> {
   const home = await challengeHome(fixtureId);
-  return confirm(asPlayer(home.orgId, userId), home, fixtureId, (tx, c) => assertAnswers(tx, c, userId));
+  return confirm(asPlayer(home.orgId, userId), home, fixtureId, async (tx, c) => {
+    await assertAnswers(tx, c, userId);
+    assertSeen(c, seen);
+  });
 }
 
-/** The organiser confirms the result as reported, disputed or not (RB7-D11, D12). A different score they enter on the match itself. */
-export async function confirmResultAsOrganiser(auth: AuthCtx, stageId: string, fixtureId: string): Promise<Confirmed> {
+/** The organiser confirms the result as reported, disputed or not (RB7-D11, D12): `seen`, the score on their screen. A different score they enter on
+ *  the match itself. */
+export async function confirmResultAsOrganiser(auth: AuthCtx, stageId: string, fixtureId: string, seen: FinalScoreInput): Promise<Confirmed> {
   const home = await challengeHomeOn(auth, stageId, fixtureId);
-  return confirm(auth, home, fixtureId, (_tx, c) => assertReported(c));
+  return confirm(auth, home, fixtureId, (_tx, c) => {
+    assertReported(c);
+    assertSeen(c, seen);
+  });
 }
 
 /** The clock as the actor of a write: nobody, in the club's own name. */

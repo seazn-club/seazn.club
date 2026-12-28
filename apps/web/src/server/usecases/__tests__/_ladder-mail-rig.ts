@@ -56,10 +56,13 @@ export async function sendChallenge(r: MailLadder, from: number, to: number): Pr
   return sent.fixture_id;
 }
 
+/** The score `acceptAndReport` sends. */
+export const REPORTED = { kind: "totals", home: 21, away: 11 } as const;
+
 /** Rung 2 accepts the challenge rung 4 sent them, and rung 4 reports that they won it. */
 export async function acceptAndReport(r: MailLadder, fixtureId: string): Promise<void> {
   await acceptChallenge(r.users[1]![0]!.id, fixtureId);
-  await reportResult(r.users[3]![0]!.id, fixtureId, { kind: "totals", home: 21, away: 11 });
+  await reportResult(r.users[3]![0]!.id, fixtureId, REPORTED);
 }
 
 /** Rung 4 challenges rung 2, and it is accepted and reported. */

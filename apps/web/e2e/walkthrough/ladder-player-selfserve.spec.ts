@@ -16,7 +16,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 test.afterEach(closeOpenContexts);
 
 /** Eighteen seeding calls, three sign-ins, and about forty steps on a page. */
-const BUDGET_MS = Math.max(FLOOR_MS, 18 * API_CALL_MS + 43 * STEP_MS);
+const BUDGET_MS = Math.max(FLOOR_MS, 18 * API_CALL_MS + 47 * STEP_MS);
 
 const say = (key: string, vars: Record<string, string | number> = {}) => uiString("en", key, vars);
 const WIDTHS = [320, 768, 1280];
@@ -116,13 +116,18 @@ test("two players challenge, accept, report and confirm; what they cannot settle
     await expect(kwame.getByTestId("me-tab-ladders-count")).toHaveCount(0);
   });
 
-  await test.step("Lena reports her win, Kwame confirms it, and she takes his rung", async () => {
+  await test.step("Lena reports her win, corrects a game, Kwame confirms it, and she takes his rung", async () => {
     await reportWin(lena);
     await expect(rung(lena), "nobody moves on a report").toHaveText("3");
+    await press(lena, "ladder-change");
+    await expect(lena.getByTestId("ladder-score-them.0"), "the form opens with what she sent").toHaveValue("15");
+    await lena.getByTestId("ladder-score-them.0").fill("13");
+    await lena.getByRole("button", { name: say("me.ladder.form.sendChange"), exact: true }).click();
+    await expect(band(lena, "reported").getByRole("row").nth(2)).toContainText(/13\s*18/);
     await kwame.goto("/me");
     const answer = band(kwame, "answer");
     // His own points first, whoever sent the challenge.
-    await expect(answer.getByRole("row").nth(1)).toContainText(/15\s*18/);
+    await expect(answer.getByRole("row").nth(1)).toContainText(/13\s*18/);
     await press(kwame, "ladder-confirm");
     await expect(rung(kwame)).toHaveText("3");
     await expect(band(kwame, "answer")).toHaveCount(0);

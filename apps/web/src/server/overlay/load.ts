@@ -19,7 +19,7 @@ import { log } from "@/server/logger";
 import { venueTzForDivision } from "@/server/venue-tz";
 import { foldFrom, loadFoldInputs, type FoldedFixture, type FoldInputs } from "@/server/engine-db/fold";
 import { notReadyWalkoverSql } from "@/server/engine-db/recorded-abandon";
-import { knownEvents, knownSummary, type ReportedSpan } from "@/lib/ladder/reported-score";
+import { isMadeUp, knownEvents, knownSummary, type ReportedMatch } from "@/lib/ladder/reported-score";
 import { reportedSpanSql } from "@/server/usecases/ladder/reported-span";
 import { HttpError } from "@/lib/errors";
 import type { OverlayLiveData, OverlaySource } from "@/components/public-site/live-score-data";
@@ -59,8 +59,8 @@ interface PublicRow {
    *  division in setup, `public_fixtures_v`), on both doors. */
   scheduled_at: Date | string | null;
   not_ready: boolean;
-  /** The match stands as a player of the ladder reported it (`reportedSpanSql`): the overlay shows the score alone. */
-  reported_span: ReportedSpan | null;
+  /** The score came from a player's report (`reportedSpanSql`): the overlay shows it alone, and what the organiser entered themselves. */
+  reported_span: ReportedMatch | null;
 }
 
 /** Folds once per (fixture, last_seq). The fold reads the whole ledger and
@@ -463,17 +463,28 @@ async function divisionSportKey(divisionId: string): Promise<string | null> {
   return row?.sport_key ?? null;
 }
 
-/** What the overlay may say of a match that stands as a player reported it: the score and the result, without the goals, periods, kicks, boards
- *  or toss that were made up to carry it. Every other match as it is. */
+/** What the overlay may say of a match whose score came from a player's report: the score and the result, without the goals, periods, kicks, boards
+ *  or toss that were made up to carry it. What the organiser entered since stays. Every other match as it is. */
 function knownOnAir(row: PublicRow, sportKey: string | null, bundle: CachedOverlay): { row: PublicRow; bundle: CachedOverlay } {
-  if (!row.reported_span || sportKey === null) return { row, bundle };
+  const span = row.reported_span;
+  if (!span?.stands || sportKey === null) return { row, bundle };
   const known = { ...row, summary: knownSummary(sportKey, row.summary) };
   const { folded } = bundle;
-  const active = folded === null ? [] : knownEvents(sportKey, row.reported_span, folded.active);
+  const active = folded === null ? [] : knownEvents(sportKey, span, folded.active);
   if (folded === null || active.length === folded.active.length) return { row: known, bundle };
+  // A report names no scorer and holds no card, so those of a match the organiser has added to are theirs.
+  const own = active.some((e) => e.seq > span.to && isMadeUp(sportKey, e.type));
+  const { footballCards, penaltyMinutes } = bundle.group1;
   return {
     row: known,
-    bundle: { ...bundle, folded: { ...folded, active }, group1: {}, intermission: undefined, scorerIds: undefined, cricket: { ...bundle.cricket, toss: null } },
+    bundle: {
+      ...bundle,
+      folded: { ...folded, active },
+      group1: own ? { footballCards, penaltyMinutes } : {},
+      intermission: undefined,
+      scorerIds: own ? bundle.scorerIds : undefined,
+      cricket: { ...bundle.cricket, toss: null },
+    },
   };
 }
 

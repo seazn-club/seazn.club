@@ -18,6 +18,7 @@ export const SELF_SERVE_REFUSALS = {
   LADDER_ALREADY_REPORTED: { status: 409, en: "A result has been reported already and waits to be confirmed." },
   LADDER_REPORT_DISPUTED: { status: 409, en: "This result is disputed: the organiser decides it." },
   LADDER_NO_REPORT: { status: 409, en: "No reported result waits on this challenge." },
+  LADDER_REPORT_CHANGED: { status: 409, en: "The reported score has changed since you opened this page." },
   LADDER_OWN_REPORT: { status: 403, en: "The other side confirms or disputes a result you reported." },
   LADDER_REPORT_TOO_NEW: { status: 409, en: "The other side still has time to answer this result." },
   LADDER_NOBODY_TO_ANSWER: { status: 409, en: "Nobody on the other side can answer this result: the organiser decides it." },

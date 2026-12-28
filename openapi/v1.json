@@ -30032,15 +30032,19 @@
                                         },
                                         "answer": {
                                           "type": "boolean"
+                                        },
+                                        "change": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
                                         "accept",
                                         "report",
-                                        "answer"
+                                        "answer",
+                                        "change"
                                       ],
                                       "additionalProperties": false,
-                                      "description": "The steps open to you now; `answer` is confirm and dispute."
+                                      "description": "The steps open to you now; `answer` is confirm and dispute, `change` is a report that replaces your side's own."
                                     },
                                     "score_form": {
                                       "anyOf": [
@@ -30372,7 +30376,8 @@
                             "can": {
                               "accept": true,
                               "report": true,
-                              "answer": true
+                              "answer": true,
+                              "change": true
                             },
                             "score_form": null
                           }
@@ -31255,7 +31260,7 @@
     },
     "/api/v1/me/ladder/challenges/{fixtureId}/report": {
       "post": {
-        "summary": "Report the final score of an accepted challenge, from either side. It scores nothing: the match stays unplayed until the other side confirms it, the organiser does, or 48 hours pass (where nobody on the other side has an account to answer it, only the organiser ends it). It is checked at once by the match's own rules: 422 LADDER_SCORE_INVALID `{reason, at}`, where `reason` is `not_offered`, `wrong_shape`, `unfinished`, `too_many`, `impossible_score`, `level_not_allowed`, `tiebreak_needed`, `shootout_needed` or the scoring door's own code, and `at` the game, set or innings from 0, or null; 422 LADDER_TOSS_DIFFERS, the same shape with `reason` `toss_differs`, when a cricket toss already recorded put the other side in first. 409 LADDER_CHALLENGE_NOT_ACCEPTED, LADDER_NOT_STARTED, LADDER_ALREADY_REPORTED, LADDER_REPORT_DISPUTED, and those of `accept`. A score the organiser enters meanwhile, or a change of the match's format, ends the report for good, and either side may report again. Ten reports a minute for one account, then 429 (session only)",
+        "summary": "Report the final score of an accepted challenge, from either side. It scores nothing: the match stays unplayed until the other side confirms it, the organiser does, or 48 hours pass (where nobody on the other side has an account to answer it, only the organiser ends it). It is checked at once by the match's own rules: 422 LADDER_SCORE_INVALID `{reason, at}`, where `reason` is `not_offered`, `wrong_shape`, `unfinished`, `too_many`, `impossible_score`, `level_not_allowed`, `tiebreak_needed`, `shootout_needed` or the scoring door's own code, and `at` the game, set or innings from 0, or null; 422 LADDER_TOSS_DIFFERS, the same shape with `reason` `toss_differs`, when a cricket toss already recorded put the other side in first. 409 LADDER_CHALLENGE_NOT_ACCEPTED, LADDER_NOT_STARTED, LADDER_ALREADY_REPORTED, LADDER_REPORT_DISPUTED, and those of `accept`. A score the organiser enters meanwhile, or a change of the match's format, ends the report for good, and either side may report again. The side that reported it may change the score until the other side has answered: send the new one with `replaces`, the score that waits now. It is a new report, with its own 48 hours, and the other side is told again; the same score again writes nothing. 409 LADDER_REPORT_CHANGED when `replaces` is not the score that waits, LADDER_NO_REPORT when none does, LADDER_ALREADY_REPORTED from the other side. Ten reports and changes a minute for one account, then 429 (session only)",
         "tags": [
           "player-accounts"
         ],
@@ -31496,6 +31501,225 @@
                       }
                     ],
                     "description": "The final score, home the challenger, in the kind `score_form` asks for."
+                  },
+                  "replaces": {
+                    "description": "To change a score your side reported: the score that waits now (`report.score`). Leave it out of a first report.",
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "winner"
+                          },
+                          "winner": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "home",
+                                  "away"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "winner"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "totals"
+                          },
+                          "home": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 999
+                          },
+                          "away": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 999
+                          },
+                          "shootout": {
+                            "type": "object",
+                            "properties": {
+                              "home": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 999
+                              },
+                              "away": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 999
+                              }
+                            },
+                            "required": [
+                              "home",
+                              "away"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "home",
+                          "away"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "sets"
+                          },
+                          "sets": {
+                            "minItems": 1,
+                            "maxItems": 15,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "home": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 999
+                                },
+                                "away": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 999
+                                },
+                                "tiebreak": {
+                                  "type": "object",
+                                  "properties": {
+                                    "home": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 999
+                                    },
+                                    "away": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 999
+                                    }
+                                  },
+                                  "required": [
+                                    "home",
+                                    "away"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "home",
+                                "away"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "sets"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "innings"
+                          },
+                          "battedFirst": {
+                            "type": "string",
+                            "enum": [
+                              "home",
+                              "away"
+                            ]
+                          },
+                          "innings": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "runs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "wickets": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "balls": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  }
+                                },
+                                "required": [
+                                  "runs",
+                                  "wickets",
+                                  "balls"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "runs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "wickets": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "balls": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  }
+                                },
+                                "required": [
+                                  "runs",
+                                  "wickets",
+                                  "balls"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "battedFirst",
+                          "innings"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -31505,6 +31729,10 @@
               },
               "example": {
                 "score": {
+                  "kind": "winner",
+                  "winner": "home"
+                },
+                "replaces": {
                   "kind": "winner",
                   "winner": "home"
                 }
@@ -31913,7 +32141,7 @@
     },
     "/api/v1/me/ladder/challenges/{fixtureId}/confirm": {
       "post": {
-        "summary": "Confirm the result the other side reported: it is written to the match as any score is, and the ladder moves. No body. 403 LADDER_OWN_REPORT from the side that reported it; 409 LADDER_NO_REPORT, LADDER_REPORT_DISPUTED, and those of `accept` (session only)",
+        "summary": "Confirm the result the other side reported: it is written to the match as any score is, and the ladder moves. The body names the score you confirm, as you were shown it: 409 LADDER_REPORT_CHANGED when it is no longer the one that waits, because its reporter changed it. 403 LADDER_OWN_REPORT from the side that reported it; 409 LADDER_NO_REPORT, LADDER_REPORT_DISPUTED, and those of `accept` (session only)",
         "tags": [
           "player-accounts"
         ],
@@ -31929,6 +32157,247 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "score": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "winner"
+                          },
+                          "winner": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "home",
+                                  "away"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "winner"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "totals"
+                          },
+                          "home": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 999
+                          },
+                          "away": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 999
+                          },
+                          "shootout": {
+                            "type": "object",
+                            "properties": {
+                              "home": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 999
+                              },
+                              "away": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 999
+                              }
+                            },
+                            "required": [
+                              "home",
+                              "away"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "home",
+                          "away"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "sets"
+                          },
+                          "sets": {
+                            "minItems": 1,
+                            "maxItems": 15,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "home": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 999
+                                },
+                                "away": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 999
+                                },
+                                "tiebreak": {
+                                  "type": "object",
+                                  "properties": {
+                                    "home": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 999
+                                    },
+                                    "away": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 999
+                                    }
+                                  },
+                                  "required": [
+                                    "home",
+                                    "away"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "home",
+                                "away"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "sets"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "innings"
+                          },
+                          "battedFirst": {
+                            "type": "string",
+                            "enum": [
+                              "home",
+                              "away"
+                            ]
+                          },
+                          "innings": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "runs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "wickets": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "balls": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  }
+                                },
+                                "required": [
+                                  "runs",
+                                  "wickets",
+                                  "balls"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "runs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "wickets": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "balls": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  }
+                                },
+                                "required": [
+                                  "runs",
+                                  "wickets",
+                                  "balls"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "battedFirst",
+                          "innings"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ],
+                    "description": "The score you confirm, as you were shown it (`report.score`)."
+                  }
+                },
+                "required": [
+                  "score"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "score": {
+                  "kind": "winner",
+                  "winner": "home"
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -32258,7 +32727,7 @@
     },
     "/api/v1/me/ladder/challenges/{fixtureId}/dispute": {
       "post": {
-        "summary": "Say the result the other side reported is wrong, with a note if you like. The organiser then decides it. The refusals are those of `confirm` (session only)",
+        "summary": "Say the result the other side reported is wrong, with a note if you like. The organiser then decides it. The body names the score you say is wrong, as you were shown it, and the refusals are those of `confirm`: 409 LADDER_REPORT_CHANGED when it is no longer the one that waits (session only)",
         "tags": [
           "player-accounts"
         ],
@@ -32275,12 +32744,231 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
+                  "score": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "winner"
+                          },
+                          "winner": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "home",
+                                  "away"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "winner"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "totals"
+                          },
+                          "home": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 999
+                          },
+                          "away": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 999
+                          },
+                          "shootout": {
+                            "type": "object",
+                            "properties": {
+                              "home": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 999
+                              },
+                              "away": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 999
+                              }
+                            },
+                            "required": [
+                              "home",
+                              "away"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "home",
+                          "away"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "sets"
+                          },
+                          "sets": {
+                            "minItems": 1,
+                            "maxItems": 15,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "home": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 999
+                                },
+                                "away": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 999
+                                },
+                                "tiebreak": {
+                                  "type": "object",
+                                  "properties": {
+                                    "home": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 999
+                                    },
+                                    "away": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 999
+                                    }
+                                  },
+                                  "required": [
+                                    "home",
+                                    "away"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "home",
+                                "away"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "sets"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "innings"
+                          },
+                          "battedFirst": {
+                            "type": "string",
+                            "enum": [
+                              "home",
+                              "away"
+                            ]
+                          },
+                          "innings": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "runs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "wickets": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "balls": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  }
+                                },
+                                "required": [
+                                  "runs",
+                                  "wickets",
+                                  "balls"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "runs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "wickets": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "balls": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  }
+                                },
+                                "required": [
+                                  "runs",
+                                  "wickets",
+                                  "balls"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "battedFirst",
+                          "innings"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ],
+                    "description": "The score you say is wrong, as you were shown it (`report.score`)."
+                  },
                   "note": {
                     "anyOf": [
                       {
@@ -32293,9 +32981,16 @@
                     ]
                   }
                 },
+                "required": [
+                  "score"
+                ],
                 "additionalProperties": false
               },
               "example": {
+                "score": {
+                  "kind": "winner",
+                  "winner": "home"
+                },
                 "note": "example"
               }
             }
@@ -88694,7 +89389,7 @@
                           "type": "boolean"
                         },
                         "reported_span": {
-                          "description": "Present only on a ladder match that stands as a player reported it: the seqs of the first and the last of the reported events. They carry the final score; the detail in them (who scored when) is not known. Absent on every other match.",
+                          "description": "Present only on a ladder match whose score came from a player's report: the seqs of the first and the last of the reported events. They carry the final score; the detail in them (who scored when) is not known. It stays when the organiser corrects the match: an event after `to` is their own, and `stands` is false once they have taken every scoring event of the report back. Absent on every other match.",
                           "type": "object",
                           "properties": {
                             "from": {
@@ -88706,11 +89401,15 @@
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
+                            },
+                            "stands": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "from",
-                            "to"
+                            "to",
+                            "stands"
                           ],
                           "additionalProperties": false
                         }
@@ -174893,7 +175592,7 @@
     },
     "/api/v1/stages/{id}/ladder/challenges/{fixtureId}/confirm": {
       "post": {
-        "summary": "W7b (RB7-D11, D12): the organiser confirms the result a player reported, disputed or not; it is written to the match as any score is, and the ladder moves. No body. 409 LADDER_NO_REPORT when none waits, LADDER_CHALLENGE_CLOSED, LADDER_MATCH_UNDER_WAY, LADDER_NOT_STARTED; 422 LADDER_FINISHED",
+        "summary": "W7b (RB7-D11, D12): the organiser confirms the result a player reported, disputed or not; it is written to the match as any score is, and the ladder moves. The body names the score you confirm, as you were shown it: 409 LADDER_REPORT_CHANGED when it is no longer the one that waits, because its reporter changed it. 409 LADDER_NO_REPORT when none waits, LADDER_CHALLENGE_CLOSED, LADDER_MATCH_UNDER_WAY, LADDER_NOT_STARTED; 422 LADDER_FINISHED",
         "tags": [
           "stages"
         ],
@@ -174918,6 +175617,247 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "score": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "winner"
+                          },
+                          "winner": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "home",
+                                  "away"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "winner"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "totals"
+                          },
+                          "home": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 999
+                          },
+                          "away": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 999
+                          },
+                          "shootout": {
+                            "type": "object",
+                            "properties": {
+                              "home": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 999
+                              },
+                              "away": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 999
+                              }
+                            },
+                            "required": [
+                              "home",
+                              "away"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "home",
+                          "away"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "sets"
+                          },
+                          "sets": {
+                            "minItems": 1,
+                            "maxItems": 15,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "home": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 999
+                                },
+                                "away": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 999
+                                },
+                                "tiebreak": {
+                                  "type": "object",
+                                  "properties": {
+                                    "home": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 999
+                                    },
+                                    "away": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 999
+                                    }
+                                  },
+                                  "required": [
+                                    "home",
+                                    "away"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "home",
+                                "away"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "sets"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "innings"
+                          },
+                          "battedFirst": {
+                            "type": "string",
+                            "enum": [
+                              "home",
+                              "away"
+                            ]
+                          },
+                          "innings": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "runs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "wickets": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "balls": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  }
+                                },
+                                "required": [
+                                  "runs",
+                                  "wickets",
+                                  "balls"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "runs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "wickets": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  },
+                                  "balls": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 999
+                                  }
+                                },
+                                "required": [
+                                  "runs",
+                                  "wickets",
+                                  "balls"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "battedFirst",
+                          "innings"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ],
+                    "description": "The score you confirm, as you were shown it (`report.score`)."
+                  }
+                },
+                "required": [
+                  "score"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "score": {
+                  "kind": "winner",
+                  "winner": "home"
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",

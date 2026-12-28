@@ -24,7 +24,7 @@ import { accepted, block, challenge, ME, myLadder, reach, report, SCORE } from "
 
 const KHAN = "Khan & Ellis";
 const FRASER = "Fraser & Sato";
-const NONE = { accept: false, report: false, answer: false };
+const NONE = { accept: false, report: false, answer: false, change: false };
 const publicWords = pickDictPrefixes(publicDict, LAST_RESULT_WORDS);
 const NOW = Date.parse("2026-12-28T09:00:00Z");
 
@@ -139,6 +139,7 @@ describe("a challenge, step by step", () => {
     expect(sent({ counts_at: null })).toMatch(/^Waiting for the organiser to confirm .*Khan & Ellis has no account to answer it, so the organiser confirms this result\.$/);
     const disputed = sent({ counts_at: null, disputed_at: "2026-12-27T12:00:00.000Z", dispute_note: "It was 21-19 to us." });
     expect(disputed).toMatch(/^The organiser is deciding Khan & Ellis says this score is wrong\. .*Note: It was 21-19 to us\.$/);
+    expect(buttons(band(accepted(ME, KHAN, { report: report(ME), can: { ...NONE, change: true } })))).toEqual(["Change score"]);
   });
 
   it("a staff member looking at somebody's page sees the same without a button", () => {
@@ -169,18 +170,18 @@ describe("what is sent", () => {
   const settle = () => new Promise((done) => setTimeout(done, 0));
   const text = (tree: ReactElement[]) => words(renderToStaticMarkup(tree[0]!));
 
-  it("accept and confirm: the challenge's own address, then the page is read again and the card says it", async () => {
+  it("accept and confirm: the challenge's own address, a confirmation with the score that is on the card, then the page is read again and the card says it", async () => {
     let checked = 0;
-    for (const [step, c, said] of [
-      ["accept", challenge(FRASER, ME), "Challenge accepted."],
-      ["confirm", accepted(FRASER, ME, { report: report(FRASER), can: { ...NONE, answer: true } }), "Result confirmed."],
+    for (const [step, c, json, said] of [
+      ["accept", challenge(FRASER, ME), undefined, "Challenge accepted."],
+      ["confirm", accepted(FRASER, ME, { report: report(FRASER), can: { ...NONE, answer: true } }), { score: SCORE }, "Result confirmed."],
     ] as const) {
       h.apiV1.mockClear();
       h.refresh.mockClear();
       const { card, band: draws } = open(c);
       button(draws().tree(), `ladder-${step}`).onClick();
       await settle();
-      expect(h.apiV1.mock.calls).toEqual([[`/api/v1/me/ladder/challenges/${c.fixture_id}/${step}`, { method: "POST", json: undefined }]]);
+      expect(h.apiV1.mock.calls).toEqual([[`/api/v1/me/ladder/challenges/${c.fixture_id}/${step}`, { method: "POST", json }]]);
       expect(h.refresh).toHaveBeenCalledTimes(1);
       expect(text(card.tree())).toContain(said);
       checked++;
@@ -214,7 +215,7 @@ describe("what is sent", () => {
     expect(text(card.tree())).toContain("Challenge sent to Khan & Ellis.");
   });
 
-  it("a dispute sends its note, and none when it is empty", async () => {
+  it("a dispute sends the score on the card and its note, and no note when it is empty", async () => {
     const c = accepted(FRASER, ME, { report: report(FRASER), can: { ...NONE, answer: true } });
     const it_ = open(c).band();
     button(it_.tree(), "ladder-dispute").onClick();
@@ -222,9 +223,48 @@ describe("what is sent", () => {
     await dialog.onSend("It was 21-19 to us.");
     await dialog.onSend("");
     expect(h.apiV1.mock.calls.map(([url, init]) => [url, init.json])).toEqual([
-      [`/api/v1/me/ladder/challenges/${c.fixture_id}/dispute`, { note: "It was 21-19 to us." }],
-      [`/api/v1/me/ladder/challenges/${c.fixture_id}/dispute`, {}],
+      [`/api/v1/me/ladder/challenges/${c.fixture_id}/dispute`, { score: c.report!.score, note: "It was 21-19 to us." }],
+      [`/api/v1/me/ladder/challenges/${c.fixture_id}/dispute`, { score: c.report!.score }],
     ]);
+  });
+
+  it("Change score opens the form with the score that was sent, and sends the new one with the one it replaces", async () => {
+    // The reader sent the challenge, so they are the home side: 21-18, 19-21, 21-19.
+    const c = accepted(ME, KHAN, { report: report(ME), can: { ...NONE, change: true } });
+    const { card, band: draws } = open(c);
+    const it_ = draws();
+    button(it_.tree(), "ladder-change").onClick();
+    const form = renderIsland(ScoreForm, part(it_.tree() as Node[], ScoreForm), (node) => walk(node));
+    const cells = () => (form.tree() as Node[]).filter((el) => typeof el.props.field === "string");
+    expect(cells().map((el) => (el.props.draft as Record<string, string>)[el.props.field as string])).toEqual(["21", "18", "19", "21", "21", "19"]);
+    const submit = async () => {
+      ((form.tree() as Node[])[0]!.props.onSubmit as (e: unknown) => void)({ preventDefault: () => {} });
+      await settle();
+    };
+    await submit();
+    expect(h.apiV1, "nothing was changed").not.toHaveBeenCalled();
+    button(it_.tree(), "ladder-change").onClick();
+    (cells().at(-1)!.props.onType as (f: string, t: string) => void)("them.2", "17");
+    await submit();
+    const changed = { kind: "sets", sets: [{ home: 21, away: 18 }, { home: 19, away: 21 }, { home: 21, away: 17 }] };
+    expect(h.apiV1.mock.calls).toEqual([[`/api/v1/me/ladder/challenges/${c.fixture_id}/report`, { method: "POST", json: { score: changed, replaces: SCORE } }]]);
+    expect(text(card.tree())).toContain("New score sent.");
+  });
+
+  it("Change score is closed once the card has moved on: when the card waits for an answer again, it shows the score that was sent then", () => {
+    const sent = accepted(ME, KHAN, { report: report(ME), can: { ...NONE, change: true } });
+    const { card } = open(sent);
+    const props = part(card.tree() as Node[], ChallengeBand);
+    const it_ = renderIsland(ChallengeBand, props);
+    button(it_.tree(), "ladder-change").onClick();
+    const forms = () => (it_.tree() as Node[]).filter((el) => el.type === ScoreForm).length;
+    expect(forms()).toBe(1);
+    // The organiser changed the match's rules, so the report is gone, and their partner reports it again.
+    it_.rerender({ ...props, challenge: accepted(ME, KHAN, { can: { ...NONE, report: true } }) });
+    const second = { kind: "sets" as const, sets: [{ home: 21, away: 5 }, { home: 21, away: 6 }] };
+    it_.rerender({ ...props, challenge: { ...sent, report: report(ME, { score: second }) } });
+    expect(forms()).toBe(0);
+    expect(text(it_.tree())).toContain("You 21 21 Khan & Ellis 5 6");
   });
 
   it("the report form: the reader's numbers first, what the result does before it is sent, and a refused game named", async () => {

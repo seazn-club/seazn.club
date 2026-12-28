@@ -309,7 +309,10 @@ describe("the panel, pressed", () => {
     queue.onCancel!(queue.items[0]!);
     await settle();
     expect(confirm.mock.calls.map(([{ body }]) => body)).toEqual(["Tom against Kai. Their match is cancelled with no result, and nobody moves."]);
-    expect(sent()).toEqual(["POST /api/v1/stages/s1/ladder/challenges/f1/confirm null", "POST /api/v1/stages/s1/ladder/challenges/f1/cancel null"]);
+    expect(sent(), "the confirmation names the score on the card").toEqual([
+      'POST /api/v1/stages/s1/ladder/challenges/f1/confirm {"score":{"kind":"totals","home":3,"away":1}}',
+      "POST /api/v1/stages/s1/ladder/challenges/f1/cancel null",
+    ]);
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 

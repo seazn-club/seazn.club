@@ -433,7 +433,7 @@ export function LadderConsole({ stageId, view, queue, matchHref, publicWords, dr
                 matchHref={matchHref}
                 speech={speech}
                 busy={busy}
-                onConfirm={editable ? (item) => void act(`${ladderUrl}/challenges/${item.fixture_id}/confirm`, "POST") : undefined}
+                onConfirm={editable ? ({ fixture_id, report }) => void act(`${ladderUrl}/challenges/${fixture_id}/confirm`, "POST", { score: report?.score }) : undefined}
                 onAccept={editable ? (item) => void acceptFor(item) : undefined}
                 onCancel={open ? (item) => void cancelChallenge(item) : undefined}
               />

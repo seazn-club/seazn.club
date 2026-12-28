@@ -327,10 +327,10 @@ export const FixtureState = z.object({
     ),
   /** W7b PR 2 (`reportedSpanSql`). */
   reported_span: z
-    .object({ from: z.number().int(), to: z.number().int() })
+    .object({ from: z.number().int(), to: z.number().int(), stands: z.boolean() })
     .optional()
     .describe(
-      "Present only on a ladder match that stands as a player reported it: the seqs of the first and the last of the reported events. They carry the final score; the detail in them (who scored when) is not known. Absent on every other match.",
+      "Present only on a ladder match whose score came from a player's report: the seqs of the first and the last of the reported events. They carry the final score; the detail in them (who scored when) is not known. It stays when the organiser corrects the match: an event after `to` is their own, and `stands` is false once they have taken every scoring event of the report back. Absent on every other match.",
     ),
 });
 

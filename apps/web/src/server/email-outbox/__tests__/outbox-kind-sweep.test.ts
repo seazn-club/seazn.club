@@ -393,7 +393,7 @@ import {
   type LiteralKindScenario,
 } from "./_kind-harness";
 import { disputeResult, sweepLadderDeadlines } from "@/server/usecases/ladder-selfserve";
-import { acceptAndReport, seedMailLadder, sendChallenge } from "@/server/usecases/__tests__/_ladder-mail-rig";
+import { acceptAndReport, REPORTED, seedMailLadder, sendChallenge } from "@/server/usecases/__tests__/_ladder-mail-rig";
 import { allowlistLengthFor, KIND_DIRECT_SENDER, NOT_YET_MOVED, SENDER_ALLOWLIST } from "./_kind-senders";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -2731,7 +2731,7 @@ async function ladderScenarios() {
     ladder_result_disputed: {
       locale: "fr", subjectKey: "ladderResultDisputed.subject", subjectVars: pair, recipient: owner, firstAttempt: "worker",
       run: async () => {
-        await disputeResult(r.users[1]![0]!.id, fixtureId, null);
+        await disputeResult(r.users[1]![0]!.id, fixtureId, REPORTED, null);
       },
     },
     ladder_deadline_near: {

@@ -911,7 +911,7 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
       withCourtVenueName({ ...rowBody, joint_winners_at: rowBody.joint_winners_at == null ? null : isoDateTime(rowBody.joint_winners_at) }),
       loadFixtureMatchCentreCtx(row.division_id, row.stage_id),
     ]);
-    if (reported_span) fixture.summary = knownSummary(ctx.division.sportKey, fixture.summary);
+    if (reported_span?.stands) fixture.summary = knownSummary(ctx.division.sportKey, fixture.summary);
     // Task 9 — the match-centre view model, built by the SAME loader
     // `getPublicFixture` (public-site/data.ts) uses. venue_name/court_name
     // must already be resolved on `fixture` before this call: the Info

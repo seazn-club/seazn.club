@@ -1,9 +1,10 @@
 "use client";
 // "Report the result": the final score of a ladder match, typed inside its card. What it asks follows the sport (`FinalScoreForm`), the reader's own
-// numbers always in the first column. It judges no score: it says when a field is empty, and the server says the rest, naming the game.
+// numbers always in the first column. The same form changes a score their side sent (`replaces`). It judges no score: it says when a field is empty,
+// and the server says the rest, naming the game.
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import type { FinalScoreForm, FinalScoreInput, Side } from "@/lib/ladder/final-score";
-import { asksShootout, scoreOf, setRows, winnerOf, type Draft, type Who } from "./score-draft";
+import { asksShootout, draftOf, scoreOf, setRows, winnerOf, type Draft, type Who } from "./score-draft";
 import type { LadderWords } from "./words";
 
 /** One number. Its name is the row's and the column's, both on the screen. */
@@ -25,6 +26,7 @@ function Cell({ field, draft, onType, labelledBy }: { field: string; draft: Draf
 
 export function ScoreForm({
   form,
+  replaces,
   sent,
   them,
   words,
@@ -34,6 +36,8 @@ export function ScoreForm({
   onCancel,
 }: {
   form: FinalScoreForm;
+  /** The score this one corrects: the form opens with it, and sends nothing while it still says the same. */
+  replaces?: FinalScoreInput;
   /** The reader's side sent the challenge. */
   sent: boolean;
   /** The other side's name. */
@@ -48,7 +52,8 @@ export function ScoreForm({
 }) {
   const { msg, refusal } = words;
   const id = useId();
-  const [draft, setDraft] = useState<Draft>({});
+  const [before] = useState<Draft>(() => (replaces ? draftOf(form, replaces, sent) : {}));
+  const [draft, setDraft] = useState(before);
   const [problem, setProblem] = useState<string | null>(null);
   const you = msg("me.ladder.you");
 
@@ -64,6 +69,7 @@ export function ScoreForm({
     e.preventDefault();
     if (busy) return;
     if (score === null) return setProblem(msg("me.ladder.form.incomplete"));
+    if (replaces && JSON.stringify(score) === JSON.stringify(scoreOf(form, before, sent))) return onCancel();
     setProblem(null);
     const refused = await onSend(score);
     if (refused !== null) setProblem(refusal(refused, form));
@@ -190,7 +196,7 @@ export function ScoreForm({
       )}
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={busy} className="btn btn-primary min-h-11">
-          {msg(busy ? "ladder.saving" : "me.ladder.form.send")}
+          {msg(busy ? "ladder.saving" : replaces ? "me.ladder.form.sendChange" : "me.ladder.form.send")}
         </button>
         <button type="button" disabled={busy} onClick={onCancel} className="btn btn-ghost min-h-11">
           {msg("editor.cancel")}

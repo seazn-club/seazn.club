@@ -1210,6 +1210,7 @@ export function DeviceScorePad({
               // Hall TV task 10 re-review: a court screen's scan records no ending and asks no withdrawal preview.
               screenScan={tvScan}
               screenEntryIds={screenEntryIds}
+              reportedSpan={live.reported_span}
               onEvents={handlePadEvents}
               onTerminalRefusal={enterCarriedForward}
               phone={

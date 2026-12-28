@@ -4,6 +4,7 @@
 import { compareGameTime } from "@seazn/engine/core";
 import { footballPadRules } from "@seazn/engine/pad";
 import { football as footballModule, footballNextKicker, shootoutTally } from "@seazn/engine/sports/football";
+import { knownEvents } from "@/lib/ladder/reported-score";
 import type { MessageKey } from "@/lib/messages";
 import { gameTimeOf, type GameTimeStamp } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
@@ -389,6 +390,19 @@ function takerSlotOf(view: PadHostView, state: FootballStateShape, side: Side, t
   };
 }
 
+/** A shoot-out that a player reported, or some of it: only the kicks that somebody really entered, by team. Its others were made up to carry the score,
+ *  so neither they nor how many there were is drawn. Null: every kick is known. */
+function kicksKnown(view: PadHostView, state: FootballStateShape): ((side: Side) => PhoneKickMark[]) | null {
+  if (view.reportedSpan === undefined) return null;
+  const kicks = standingEntries(view).filter(({ type }) => type === "football.shootout.kick");
+  const known = knownEvents("football", view.reportedSpan, kicks);
+  if (known.length === kicks.length) return null;
+  return (side) => known
+    .map(({ payload }) => payload as { by?: string; scored?: boolean })
+    .filter(({ by }) => by === entrantOf(state, side))
+    .map(({ scored }) => (scored === true ? "scored" : "missed"));
+}
+
 /** The regular kicks, and after them a line with the last two rounds of sudden death, the same two in both rows. `rounds`: how many were begun. */
 function kickMarks(kicks: readonly boolean[], next: boolean, sudden: boolean, attempts: number, rounds: number): PhoneKickMark[] {
   const drawn = (some: readonly boolean[]) => some.map((scored): PhoneKickMark => (scored ? "scored" : "missed"));
@@ -409,12 +423,13 @@ function kicksBoard(view: PadHostView, state: FootballStateShape, kicks: NonNull
   const sudden = next === null ? SIDES.some((side) => of(side).length > attempts) : of(next).length >= attempts;
   const tally = shootoutTally(kicks);
   const rounds = Math.max(...SIDES.map((side) => of(side).length));
+  const known = kicksKnown(view, state);
   const row = (side: Side): PhoneKickRow => ({
     side,
     name: teamOf(view, side, t),
-    marks: kickMarks(of(side), side === next, sudden, attempts, rounds),
+    marks: known === null ? kickMarks(of(side), side === next, sudden, attempts, rounds) : [...known(side), ...(side === next ? (["next"] as const) : [])],
     score: String(tally[side]),
-    says: t("pad.phone.shootout.scoredOf", { scored: tally[side], taken: of(side).length }),
+    says: known === null ? t("pad.phone.shootout.scoredOf", { scored: tally[side], taken: of(side).length }) : String(tally[side]),
   });
   const shared = {
     kind: "kicks",
@@ -424,7 +439,7 @@ function kicksBoard(view: PadHostView, state: FootballStateShape, kicks: NonNull
   } as const;
   if (over) return { board: { ...shared, count: null, ask: "", taker: null, keys: null, rest: false }, bottom: [] };
 
-  const count = sudden ? t("pad.phone.shootout.suddenDeath") : t("pad.football.phone.kickOf", { n: (next === null ? 0 : of(next).length) + 1, m: attempts });
+  const count = known !== null ? null : sudden ? t("pad.phone.shootout.suddenDeath") : t("pad.football.phone.kickOf", { n: (next === null ? 0 : of(next).length) + 1, m: attempts });
   const covers = [...SIDES.map(kickSheetKey), "football.shootout.kick"];
   if (next === null) {
     const first = (side: Side): PhoneBoardKey => {

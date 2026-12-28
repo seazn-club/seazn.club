@@ -40,7 +40,8 @@ describe("the player home's address in mail", () => {
           "/me?tab=officiating",
         ],
         challenged: [await ladderChallengedEmail({ ...challenge, replyDue: AT }, locale), "/me?tab=ladders"],
-        reported: [await ladderResultReportedEmail({ ...challenge, reporter: "Ana", headline: "2 — 1", winner: "Ana", hours: 48, countsAt: AT }, locale), "/me?tab=ladders"],
+        reported: [await ladderResultReportedEmail({ ...challenge, reporter: "Ana", headline: "2 — 1", winner: "Ana", changed: false, hours: 48, countsAt: AT }, locale), "/me?tab=ladders"],
+        corrected: [await ladderResultReportedEmail({ ...challenge, reporter: "Ana", headline: "1 — 2", winner: "Ben", changed: true, hours: 48, countsAt: AT }, locale), "/me?tab=ladders"],
         near: [await ladderDeadlineNearEmail({ ...challenge, deadline: "reply", due: AT }, locale), "/me?tab=ladders"],
         suspended: [await suspensionConfirmedEmail({ ...player, matchesTotal: 1, misses: [] }, locale), "/me"],
         served: [await suspensionServedEmail(player, locale), "/me"],
@@ -54,6 +55,6 @@ describe("the player home's address in mail", () => {
         checked++;
       }
     }
-    expect(checked).toBe(28);
+    expect(checked).toBe(32);
   });
 });

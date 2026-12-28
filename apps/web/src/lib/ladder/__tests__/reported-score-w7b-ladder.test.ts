@@ -1,11 +1,11 @@
-// W7b PR 2: what is known of a match that stands as a player reported it. Every sport a final score can be typed for: each is composed by
+// W7b PR 2: what is known of a match whose score came from a player's report. Every sport a final score can be typed for: each is composed by
 // `finalScoreEvents` and folded by its own engine module. What may be shown is written here by hand.
 import { describe, expect, it } from "vitest";
 import { foldMatchWithStoppage } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { finalScoreEvents, type FinalScoreInput } from "../final-score";
-import { knownEvents, knownSummary, standsAsReported } from "../reported-score";
+import { knownEvents, knownSummary } from "../reported-score";
 
 const MODULES = builtinModules as readonly AnySportModule[];
 const SIDES = { home: "H", away: "A" };
@@ -43,7 +43,7 @@ function played(sport: string, variant: string, input: FinalScoreInput) {
   return { events, span: { from: 1, to: events.length }, summary: sportModule.summary(state) as { headline: string; perSide: unknown; detail: Record<string, unknown> } };
 }
 
-describe("a match that stands as a player reported it", () => {
+describe("a match whose score came from a player's report", () => {
   it.each(SPORTS)("$sport: the score stays, what was made up to carry it goes", ({ sport, variant, input, left, gone }) => {
     const { events, span, summary } = played(sport, variant, input);
     for (const key of gone) expect(summary.detail, "the engine does write it").toHaveProperty(key);
@@ -65,13 +65,13 @@ describe("a match that stands as a player reported it", () => {
     expect(knownEvents("cricket", { from: 2, to: 3 }, events)).toEqual(events);
   });
 
-  it("it is the organiser's match once an entry is taken back or added; making it final changes nothing", () => {
-    const { events, span } = played("football", "11-a-side", totals(1, 0));
-    const next = (type: string, voids_event_id: string | null = null) => [...events, { ...events[0]!, id: "later", seq: span.to + 1, type, voids_event_id }];
-    expect(standsAsReported(span, events)).toBe(true);
-    expect(standsAsReported(span, next("core.finalize"))).toBe(true);
-    expect(standsAsReported(span, next("core.void", events.at(-1)!.id))).toBe(false);
-    expect(standsAsReported(span, next("football.goal"))).toBe(false);
-    expect(standsAsReported(span, [])).toBe(false);
+  it("what the organiser takes back or adds later is theirs, and the rest of the report stays unsaid", () => {
+    const { events, span } = played("football", "11-a-side", totals(2, 0));
+    const later = [
+      { ...events[0]!, id: "back", seq: span.to + 1, type: "core.void", voids_event_id: events[1]!.id },
+      { ...events[1]!, id: "goal", seq: span.to + 2 },
+    ];
+    expect(events[1]!.type, "premise: a goal").toBe("football.goal");
+    expect(knownEvents("football", span, [...events, ...later]).map((e) => e.id)).toEqual(["e1", "back", "goal"]);
   });
 });

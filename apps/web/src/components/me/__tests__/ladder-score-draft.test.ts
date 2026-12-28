@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { finalScoreEvents, finalScoreForm, type FinalScoreForm, type FinalScoreInput } from "@/lib/ladder/final-score";
-import { scoreOf, setRows, winnerOf, type Draft } from "../ladders/score-draft";
+import { draftOf, scoreOf, setRows, winnerOf, type Draft } from "../ladders/score-draft";
 
 const cfgOf = (sport: string, variant: string) => {
   const engine = (builtinModules as readonly AnySportModule[]).find((m) => m.key === sport)!;
@@ -67,6 +67,30 @@ describe("scoreOf: what was typed, as the score of the match", () => {
     }
     expect(checked).toBe(2 * TYPED.length);
     expect(new Set(TYPED.map((t) => t.sent.kind)).size, "every kind of form").toBe(4);
+  });
+
+  it("a score that was sent opens in the form as it was typed, for either side, and is sent the same again", () => {
+    // A cup match: level after extra time, then the shoot-out.
+    const cup = { ...(formOf("football", "11-a-side") as Extract<FinalScoreForm, { kind: "totals" }>), draw: false, shootout: true };
+    const opened = [
+      ...TYPED.map(({ sport, variant, draft, sent }) => ({ sport, form: formOf(sport, variant), draft, sent })),
+      {
+        sport: "football, with a shoot-out",
+        form: cup,
+        draft: { "me.total": "2", "them.total": "2", "me.so": "4", "them.so": "3" },
+        sent: { kind: "totals", home: 2, away: 2, shootout: { home: 4, away: 3 } } satisfies FinalScoreInput,
+      },
+    ];
+    let checked = 0;
+    for (const { sport, form, draft, sent } of opened) {
+      for (const [typed, isChallenger] of [[draft, true], [swapped(draft), false]] as const) {
+        const again = draftOf(form, sent, isChallenger);
+        expect(again, sport).toMatchObject(typed);
+        expect(scoreOf(form, again, isChallenger), sport).toEqual(sent);
+        checked++;
+      }
+    }
+    expect(checked).toBe(2 * (TYPED.length + 1));
   });
 
   it("nothing typed, or half a score, is no score yet", () => {

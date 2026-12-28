@@ -134,6 +134,13 @@ describe("a quick match's guest undoes the screen's entries from their own pad (
     expect(screenIdsOf(island.tree())).toEqual(["tv-1", "tv-2", "tv-3"]);
   });
 
+  it("a match a player reported: the inner pad is told which entries the report wrote, from the match's state", () => {
+    const base = props(TV_PLAYED, { decided: false });
+    const reported_span = { from: 1, to: 3, stands: true };
+    const island = renderIsland(DeviceScorePad, { ...base, initialState: { ...base.initialState, reported_span } });
+    expect(propsOf(scorePad(island.tree())!).reportedSpan).toEqual(reported_span);
+  });
+
   it("nothing recorded yet: no button and no ids (the empty case)", () => {
     const island = renderIsland(DeviceScorePad, props([], { decided: false }));
     expect(voidButtons(island.tree())).toHaveLength(0);
