@@ -54,7 +54,7 @@ export function streamPlayer({ fixtureId, endpoint, labels, live, waitUntil }: {
   waitUntil: string | null;
 }): ReactNode {
   return (
-    // The island draws its own rule and margin above itself for the match page's column; here it opens the card.
+    // The island draws its own rule and margin above itself for the match page's column; here the card has its own.
     <div key={fixtureId} data-testid="qm-stream-player" className="min-w-0 [&>section]:mt-0 [&>section]:border-t-0 [&>section]:pt-0">
       <PlayerBoundary failed={labels.unavailable}>
         {/* `activeUntil` also starts the player's read loop again as the wait begins and ends, so the replay plays as soon as the page knows

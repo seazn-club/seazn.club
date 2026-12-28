@@ -151,24 +151,24 @@ describe.skipIf(!HAS_DB)("what the link shows, from before the stream to the rep
     const watch = (await resolveWatchCode(qm.watchCode))!;
     const now = () => readWatchedStream(watch, deps);
     const about = async (fixtureId: string) => ({ fixtureId, ...(await namesOf(fixtureId)) });
-    expect(await now(), "shared before anything is streamed").toEqual({ step: "waiting", match: null, earlier: false });
+    expect(await now(), "shared before anything is streamed").toEqual({ step: "waiting", match: null, earlier: false, replays: [] });
 
     const goLive = async (fixtureId: string) => {
       await phoneScans((await showGuestStreamCode(qm, fixtureId)).text, { at: r.deps.now() });
       return (await startGuestStream(qm, fixtureId, deps)).sessionId;
     };
     const s1 = await goLive(m1);
-    expect(await now()).toEqual({ step: "starting", match: await about(m1), earlier: false });
+    expect(await now()).toEqual({ step: "starting", match: await about(m1), earlier: false, replays: [] });
     r.tick(4 * SEC);
-    expect(await now(), "this read alone finds the picture: nobody needs the quick match page open").toEqual({ step: "live", match: await about(m1), earlier: false });
+    expect(await now(), "this read alone finds the picture: nobody needs the quick match page open").toEqual({ step: "live", match: await about(m1), earlier: false, replays: [] });
     await stopGuestStream(qm, m1, s1, deps);
-    expect(await now()).toEqual({ step: "preparing", match: await about(m1), earlier: false });
+    expect(await now()).toEqual({ step: "preparing", match: await about(m1), earlier: false, replays: [] });
     await seedReplay(s1);
-    expect(await now()).toEqual({ step: "replay", match: await about(m1), earlier: false });
+    expect(await now()).toEqual({ step: "replay", match: await about(m1), earlier: false, replays: [await about(m1)] });
 
     await goLive(m2);
     r.tick(4 * SEC);
-    expect(await now(), "one link for all its streams").toEqual({ step: "live", match: await about(m2), earlier: false });
+    expect(await now(), "one link for all its streams").toEqual({ step: "live", match: await about(m2), earlier: false, replays: [await about(m1)] });
     expect((await namesOf(m1)), "PREMISE: two different matches").not.toEqual(await namesOf(m2));
   });
 
@@ -189,7 +189,7 @@ describe.skipIf(!HAS_DB)("what the link shows, from before the stream to the rep
     await stopGuestStream(qm, m1, s, deps);
     expect(await now()).toBe("preparing");
     r.tick(SEAZN_RECORDING_SHOWN_BY_MS);
-    expect(await readWatchedStream(qm, deps), "no recording came in its time").toEqual({ step: "over", match: null, earlier: false });
+    expect(await readWatchedStream(qm, deps), "no recording came in its time").toEqual({ step: "over", match: null, earlier: false, replays: [] });
 
     await goLive(m2);
     expect(await now()).toBe("starting");
@@ -214,7 +214,7 @@ describe.skipIf(!HAS_DB)("what the link shows, from before the stream to the rep
     await startGuestStream(a, m1, deps);
     r.tick(4 * SEC);
     expect(await readWatchedStream((await resolveWatchCode(a.watchCode))!, deps)).toMatchObject({ step: "live" });
-    expect(await readWatchedStream((await resolveWatchCode(b.watchCode))!, deps)).toEqual({ step: "waiting", match: null, earlier: false });
+    expect(await readWatchedStream((await resolveWatchCode(b.watchCode))!, deps)).toEqual({ step: "waiting", match: null, earlier: false, replays: [] });
   });
 
   it("drawing the page asks the video provider nothing, moves nothing along and writes nothing; many people asking at once ask it once", async () => {

@@ -64,7 +64,7 @@ const domainFactsOf = (f: AutoStopFacts): DomainStopFacts => ({
  *  the result" line can never promise a stop the tick will not make. False for a session gone.
  *  Task 24 (G-E): `rule` names which stop applies (domain `autoStopRule`): §7.3's own (`result`), or the Seazn arm (`seazn`) for a
  *  Seazn session §7.3 will not stop; null for neither. `delaySeconds` is the delay of that rule — §7.3's for this session
- *  (`autoStopDelaySeconds`: a court session's 30 s tail, else 180 s), or the Seazn arm's 15 min — and §7.3's when neither
+ *  (`autoStopDelaySeconds`: a court session's 30 s tail, else 180 s), or the Seazn arm's (`seaznStopDelayOf`) — and §7.3's when neither
  *  applies (as before); null with the session gone. */
 export async function autoStopOf(sessionId: string): Promise<{ applies: boolean; delaySeconds: number | null; rule: AutoStopRule | null }> {
   const f = await autoStopFactsOf(sql, sessionId);

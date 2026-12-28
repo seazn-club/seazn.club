@@ -101,8 +101,8 @@ only an iPhone cannot film. Watching works on any phone. The card says this befo
 
 ## 7. How it fits the system
 
-**Reused unchanged:** stream codes, phone pairing, the phone app's routes, session states, the Seazn player, the replay move,
-and the stop after the result.
+**Reused unchanged:** stream codes, phone pairing, the phone app's routes, session states, the Seazn player, and the replay
+move. The stop after the result is the same rule with a shorter time (1 minute).
 
 **Changed or new**
 
@@ -196,3 +196,11 @@ or paste it into `/admin/quick-matches`, which finds the quick match by the link
 
 **Outside.** Never indexed, not in the sitemap, `private, no-store`, `Referrer-Policy: strict-origin`, and the code is scrubbed from our
 telemetry like the home token. A chat app's preview is the same for every link: a title and the site's own picture, no names.
+
+## 13. Replays of several matches (owner, 2026-12-28)
+
+One quick match can have up to three streams, on different matches. The card and the video link show one button per match that has a
+replay, above the video, the newest first and playing. No buttons when there is only one such match, nor while a stream is on air or
+being set up. While a new replay is on its way, the earlier ones can be played. The parts of one match's replay stay the player's own
+"Part 1 / Part 2". On the card a button says the match's label; on the video link it says the two names, with a number where two
+matches have the same sides.

@@ -69,7 +69,7 @@ export async function lastConnectedSampleAt(exec: Tx | typeof sql, sessionId: st
 /** Which phone-lost end, if any, a session owes now. `fresh` = this tick's fresh read (undefined: W19 cannot judge).
  *  - C-1 (controller ruling): a session with no phone (`has_phone` false) is judged by none of the rules below.
  *  - m-5 (controller ruling): a PASSTHROUGH session live with no first ingest recorded is judged by the warming rule —
- *    expire warming_timeout at warming_at + WARMING_TIMEOUT_MINUTES (`warmingTimedOut`, evaluate's own clock). Composed
+ *    expire warming_timeout at warming_at + the organisation's warming limit (`warmingTimedOut`, evaluate's own clock). Composed
  *    is excluded by name: a composed session never records first ingest (only the passthrough poll writes it), so the
  *    rule would end every composed broadcast at its warming deadline — and the domain refuses that cell anyway.
  *  - ask 10 (§6.8.3) and W19 (§6.8.5): the domain's own predicates, with the tunable timings (§6.15).

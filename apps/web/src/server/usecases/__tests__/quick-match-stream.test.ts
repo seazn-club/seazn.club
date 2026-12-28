@@ -92,7 +92,7 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     const [m1, m2] = m as [string, string];
     await sql`update quick_matches set expires_at = ${new Date(r.deps.now().getTime() + HOUR)} where id = ${qm.id}`;
     expect(await readGuestStream(qm, m1, deps), "the empty case").toEqual({
-      available: true, left: 3, active: null, phone: NO_PHONE, videoFixtureId: null, replayComingFixtureId: null,
+      available: true, left: 3, active: null, phone: NO_PHONE, videoFixtureId: null, replays: [], replayComingFixtureId: null,
     });
 
     const shown = await showGuestStreamCode(qm, m1);
@@ -118,7 +118,7 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     expect(onAir).toEqual({
       available: true, left: 2,
       active: { fixtureId: m1, sessionId: started.sessionId, state: "live", endsAt: new Date(started_at!.getTime() + 60 * MIN).toISOString() },
-      phone: NO_PHONE, videoFixtureId: m1, replayComingFixtureId: null,
+      phone: NO_PHONE, videoFixtureId: m1, replays: [], replayComingFixtureId: null,
     });
     const playing = await guestFixtureVideo(qm, m1, r.deps.now());
     expect(playing.live?.src).toMatch(/^https:\/\/.+\.m3u8$/);
@@ -144,7 +144,7 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     const sessionId = await live(qm, m[0]!);
     const state = await readGuestStream(qm, m[0]!, deps);
     const keys = (o: object) => Object.keys(o).sort();
-    expect(keys(state)).toEqual(["active", "available", "left", "phone", "replayComingFixtureId", "videoFixtureId"]);
+    expect(keys(state)).toEqual(["active", "available", "left", "phone", "replayComingFixtureId", "replays", "videoFixtureId"]);
     expect(keys(state.active!)).toEqual(["endsAt", "fixtureId", "sessionId", "state"]);
     expect(keys(state.phone)).toEqual(["battery", "model", "standing"]);
     expect(state.active!.sessionId).toBe(sessionId);
@@ -175,7 +175,7 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     const asked = r.recorder.calls.length;
     expect(await storedGuestStream(qm, f, r.deps.now())).toEqual({
       available: true, left: 2, active: { fixtureId: f, sessionId, state: "warming", endsAt: null },
-      phone: { standing: "ready", model: "Pixel 8", battery: null }, videoFixtureId: null, replayComingFixtureId: null,
+      phone: { standing: "ready", model: "Pixel 8", battery: null }, videoFixtureId: null, replays: [], replayComingFixtureId: null,
     });
     expect(await streamRow(sessionId), "a page load moves nothing").toMatchObject({ state: "warming" });
     expect([provider.mock.calls.length, r.recorder.calls.length - asked]).toEqual([0, 0]);
@@ -219,6 +219,7 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     expect(await coming()).toEqual({ plays: m1, coming: m2 });
     await seedReplay(second);
     expect(await coming()).toEqual({ plays: m2, coming: null });
+    expect((await readGuestStream(qm, m1, deps)).replays, "both can be watched, the newest first").toEqual([m2, m1]);
   });
 
   it("a second stream of the same match has a replay of its own on the way, while the first one's still plays", async () => {

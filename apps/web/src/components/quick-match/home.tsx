@@ -359,13 +359,13 @@ export function upNextOf(home: QuickMatchHome): QuickMatchFixture | null {
   return home.finished ? null : home.next;
 }
 
-/** The words the camera card may need (quick match streaming, Task 3) for the matches named by `ids`. An id this page does not
- *  hold, or a match with a side still to come, has none: the card then names no match rather than a wrong one. */
-export function streamMatchWords(home: QuickMatchHome, copy: QuickMatchCopy, ids: readonly (string | null | undefined)[]): Record<string, StreamMatchWords> {
+/** The words the camera card may need (quick match streaming, Task 3) for every match with both sides known: a page left open
+ *  sees more of them streamed. A match with a side still to come has none: the card then names no match rather than a wrong one. */
+export function streamMatchWords(home: QuickMatchHome, copy: QuickMatchCopy): Record<string, StreamMatchWords> {
   const { t } = copy;
   const { matchNo, roundName } = matchNaming(home, t);
   return Object.fromEntries(home.fixtures.flatMap((f): [string, StreamMatchWords][] => {
-    if (!ids.includes(f.id) || f.isBye || f.home === null || f.away === null) return [];
+    if (f.isBye || f.home === null || f.away === null) return [];
     return [[f.id, {
       label: home.row.format === "knockout" || f.stage === "knockout" ? roundName(f) : t("quickMatch.stream.match", { n: matchNo.get(f.id)! }),
       home: f.home.name,

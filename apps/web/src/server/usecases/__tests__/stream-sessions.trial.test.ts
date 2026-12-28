@@ -103,7 +103,7 @@ afterAll(async () => {
   await client?.end();
 });
 
-/** The fake relay on its own clock. `connectAfterMs` past the ten warming minutes is a phone whose picture never arrives. */
+/** The fake relay on its own clock. `connectAfterMs` past the warming limit is a phone whose picture never arrives. */
 function relay(opts: { connectAfterMs?: number } = {}) {
   let now = Date.now();
   const ingest = new FakeIngest({ clock: () => now, connectAfterMs: opts.connectAfterMs ?? 3 * SEC });
@@ -402,7 +402,7 @@ describe.skipIf(!HAS_DB)("the free trial — three streams, one at a time", () =
     await streamOnce(r, m1);
     const dead = await goLive(noPicture, m2);
     expect(await trialUse(sql, qm.competitionId), "starting: it holds the last place").toEqual({ used: 3, active: { sessionId: dead, fixtureId: m2 } });
-    noPicture.tick(11 * MIN);   // past the ten warming minutes
+    noPicture.tick(11 * MIN);   // past the warming limit
     await tickSession(dead, noPicture.deps, "sweep");
     expect(await row(dead), "PREMISE: it failed without a picture").toMatchObject({ state: "failed", started_at: null });
     expect(await trialUse(sql, qm.competitionId), "the place is back").toEqual({ used: 2, active: null });

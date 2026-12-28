@@ -13,7 +13,7 @@ const M1 = "00000000-0000-4000-8000-000000000001";
 const SESSION = "00000000-0000-4000-9000-000000000001";
 const STATE: GuestStream = {
   available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null,
-  replayComingFixtureId: null,
+  replays: [], replayComingFixtureId: null,
 };
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -55,7 +55,7 @@ describe("the doors", () => {
 
   it("a watch link has one door, a GET of its own address; an answer that is not one is a fault, and a Retry-After holds for the next read", async () => {
     const WATCH = `/watch/${"A".repeat(22)}/stream`;
-    const WAITING: WatchedStream = { step: "waiting", match: null, earlier: false };
+    const WAITING: WatchedStream = { step: "waiting", match: null, earlier: false, replays: [] };
     const watch = watchDoor(WATCH);
     expect(Object.keys(watch).sort()).toEqual(["notBefore", "state"]);
     answer = () => json({ ok: true, data: WAITING });

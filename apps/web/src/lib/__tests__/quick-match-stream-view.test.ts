@@ -22,7 +22,7 @@ const stream = (over: Partial<GuestStream> = {}): GuestStream => ({
   active: null,
   phone: { standing: "none", model: null, battery: null },
   videoFixtureId: null,
-  replayComingFixtureId: null,
+  replays: [], replayComingFixtureId: null,
   ...over,
 });
 const on = (fixtureId: string, state: StreamSessionState = "live", endsAt: string | null = ENDS): GuestStream["active"] => ({

@@ -14,7 +14,7 @@ const ENDS = "2026-12-28T11:00:00.000Z";
 const CODE = "Ab3-_xYz0123456789QrSt";
 
 const stream = (over: Partial<GuestStream> = {}): GuestStream => ({
-  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null, replayComingFixtureId: null, ...over,
+  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null, replays: [], replayComingFixtureId: null, ...over,
 });
 const running = (state: "warming" | "live" | "ending", fixtureId = M1): GuestStream["active"] => ({
   fixtureId, sessionId: "00000000-0000-4000-9000-000000000001", state, endsAt: state === "warming" ? null : ENDS,
@@ -101,10 +101,10 @@ describe("what is a watch code", () => {
 });
 
 describe("the answer's shape, before the page draws from it", () => {
-  const GOOD: WatchedStream = { step: "live", match: { fixtureId: M1, home: "Ravi", away: null }, earlier: false };
+  const GOOD: WatchedStream = { step: "live", match: { fixtureId: M1, home: "Ravi", away: null }, earlier: false, replays: [] };
   it("takes the route's own answer and refuses anything else", () => {
     expect(isWatchedStream(GOOD)).toBe(true);
-    expect(isWatchedStream({ step: "waiting", match: null, earlier: false })).toBe(true);
+    expect(isWatchedStream({ step: "waiting", match: null, earlier: false, replays: [] })).toBe(true);
     let refused = 0;
     for (const bad of [
       null, [], "live", {}, { ...GOOD, step: "paused" }, { ...GOOD, earlier: undefined }, { step: "live", earlier: false }, { ...GOOD, match: M1 },

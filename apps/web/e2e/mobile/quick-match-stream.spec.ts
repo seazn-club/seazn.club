@@ -87,7 +87,7 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
 
     // ── On air, then the replay: what the card's next look answers, stood in for ──
     const over: GuestStream = {
-      available: true, left: QUICK_MATCH_STREAM_MAX - 1, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: fixtureId, replayComingFixtureId: null,
+      available: true, left: QUICK_MATCH_STREAM_MAX - 1, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: fixtureId, replays: [fixtureId], replayComingFixtureId: null,
     };
     const expiresAt = new Date(Date.now() + 3_000_000).toISOString();
     let state: GuestStream = { ...over, active: { fixtureId, sessionId: "00000000-0000-4000-9000-000000000001", state: "live", endsAt: expiresAt } };
@@ -96,11 +96,14 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     await page.route((u) => u.pathname === `${home}/stream`, (route) => route.fulfill({ json: { ok: true, data: state } }));
     await holds("live", { Stop: page.getByTestId("qm-stream-stop"), "Share video, on air": page.getByTestId("qm-stream-share") });
     video = { live: null, replay: [{ src: "https://playback.fake.invalid/part", expiresAt, partNo: 1, player: "embed" }], session: { state: "completed", wentLive: true } };
-    state = over;
-    await holds("replay", { "Share video, the replay": page.getByTestId("qm-stream-share"), "the close button, the replay": page.getByTestId("qm-stream-collapse") });
+    // Two matches have a replay: a button for each, above the video.
+    state = { ...over, replays: [fixtureId, "00000000-0000-4000-8000-000000000002"] };
+    const matchButtons = page.getByTestId("qm-stream-replays").getByRole("button");
+    await expect(matchButtons, "one button per match").toHaveCount(2, { timeout: WATCH_MS });
+    await holds("replay", { "the other match's replay": matchButtons.last(), "Share video, the replay": page.getByTestId("qm-stream-share"), "the close button, the replay": page.getByTestId("qm-stream-collapse") });
 
     // Every free stream is used and there is nothing to watch: the card learns it from the tap, as when somebody else with the link took the last.
-    state = { ...over, left: 0, videoFixtureId: null };
+    state = { ...over, left: 0, videoFixtureId: null, replays: [] };
     await page.getByTestId("qm-stream-open").click();
     await holds("used", { "Create your club": page.getByTestId("qm-stream-create"), "the close button, all used": page.getByTestId("qm-stream-collapse") });
     await expect(page.getByTestId("qm-stream-title"), "the used card itself, not one under a replay").toHaveText(uiCount("quickMatch.stream.used.title", QUICK_MATCH_STREAM_MAX));
@@ -124,7 +127,8 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     await expect(watch.getByRole("heading", { level: 1 })).toHaveText(ui("quickMatch.watch.waiting.title"), { timeout: NAV_MS });
     await watchHolds("waiting", { "the logo": logo });
 
-    const replay: WatchedStream = { step: "replay", match: { fixtureId, home: SIDES[0]!, away: SIDES[1]! }, earlier: false };
+    const replay: WatchedStream = { step: "replay", match: { fixtureId, home: SIDES[0]!, away: SIDES[1]! }, earlier: false,
+      replays: [{ fixtureId, home: SIDES[0]!, away: SIDES[1]! }, { fixtureId: "00000000-0000-4000-8000-000000000002", home: SIDES[1]!, away: SIDES[0]! }] };
     await watch.route((u) => u.pathname === `${path}/stream`, (route) => route.fulfill({ json: { ok: true, data: replay } }));
     const part = (partNo: number) => ({ src: "https://playback.fake.invalid/part", expiresAt: new Date(Date.now() + 3_600_000).toISOString(), partNo, player: "embed" });
     await watch.route((u) => u.pathname === `${path}/stream/${fixtureId}/video`, (route) => route.fulfill({ json: { ok: true, data: { live: null, replay: [part(1), part(2)], session: { state: "completed", wentLive: true } } } }));
@@ -132,7 +136,7 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     await expect(watch.getByRole("heading", { level: 1 }), "it turns by itself").toHaveText(`${SIDES[0]} v ${SIDES[1]}`, { timeout: WATCH_MS });
     const parts = watch.getByRole("tab");
     await expect(parts, "a replay in two parts").toHaveCount(2);
-    await watchHolds("a video under long names", { "Report this video": watch.getByTestId("qm-watch-report"), "a part of the replay": parts.first() });
+    await watchHolds("a video under long names", { "Report this video": watch.getByTestId("qm-watch-report"), "a part of the replay": parts.first(), "another match's replay": watch.getByTestId("qm-stream-replays").getByRole("button").last() });
     expect((await parts.first().boundingBox())!.x, "only the video touches the edge").toBeGreaterThanOrEqual(12);
     const [player, room] = [await watch.getByTestId("qm-stream-player").boundingBox(), projectViewport()!.width];
     expect(player!.width, "the video takes the whole width of a phone").toBeGreaterThanOrEqual(room < 640 ? room - 0.5 : room - 2 * 16 - 0.5);

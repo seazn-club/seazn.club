@@ -148,8 +148,8 @@ export function seaznStopVerdict(f: AutoStopFacts, now: Date, delaySeconds: numb
   return { due: failed.length === 0, failed };
 }
 
-/** Which rule will ever stop THIS session: §7.3's own (`result`) when it applies, on any destination — its delay is the shorter, so
- *  it stops first; else the Seazn arm (`seazn`) for a Seazn session it applies to; else none. The panel's live line names the rule
+/** Which rule will ever stop THIS session: §7.3's own (`result`) when it applies, on any destination — its delay is a club's shorter one, so
+ *  it stops first (a quick match never has it); else the Seazn arm (`seazn`) for a Seazn session it applies to; else none. The panel's live line names the rule
  *  and its delay, so it never promises a stop the tick will not make. */
 export type AutoStopRule = "result" | "seazn";
 export function autoStopRule(f: AutoStopFacts, isSeazn: boolean): AutoStopRule | null {

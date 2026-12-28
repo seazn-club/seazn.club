@@ -38,7 +38,8 @@ export const storedWatchedStream = async (qm: QuickMatchRef, now: Date): Promise
 
 async function watched(stream: GuestStream): Promise<WatchedStream> {
   const { step, fixtureId, earlier } = watchedStep(stream);
-  return { step, match: fixtureId === null ? null : await matchOf(fixtureId), earlier };
+  const [match, replays] = await Promise.all([fixtureId === null ? null : matchOf(fixtureId), Promise.all(stream.replays.map(matchOf))]);
+  return { step, match, earlier, replays };
 }
 
 /** `fixtureId` is one of the quick match's own: its stream state names no other. */

@@ -34,13 +34,14 @@ import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/co
 import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { QUICK_MATCH_STREAM_MAX } from "@/lib/quick-match-constants";
 import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedHere, streamDoors } from "@/lib/quick-match-stream-client";
-import { UNANSWERED_START_MS, WATCH_POLL_MS, foldMark, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
+import { UNANSWERED_START_MS, WATCH_POLL_MS, foldMark, replayChoices, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import { STREAM_POLL_MS } from "@/lib/stream-pair";
 import { whenQuiet } from "@/lib/when-quiet";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 import { FOCUS, GHOST } from "./ghost-button";
 import { quickMatchHeroButton } from "./score-form";
+import { replayPicker } from "./replay-picker";
 import { streamFrame } from "./stream-frame";
 import { streamPlayer, useReplayWait } from "./stream-player";
 import { QuickMatchStreamShare } from "./stream-share";
@@ -65,7 +66,7 @@ export interface QuickMatchStreamCardProps {
   initial: GuestStream;
   /** The match the page offers to score, or null. */
   upNext: string | null;
-  /** The words for the matches the card may name: the one up next, the one on air, the one with the video, the one whose replay is coming. */
+  /** The words for the matches the card may name. */
   matches: Readonly<Record<string, StreamMatchWords>>;
   /** How long one stream may last, in the viewer's words ("1 hour"). */
   duration: string;
@@ -130,12 +131,17 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   const [foldHere, setFoldHere] = useState<{ mark: string | null } | null>(null);
   const folded = streamCardFolded(step, stream, foldHere === null ? foldBefore : foldHere.mark);
 
+  /** The match whose replay this person chose. It stays while that replay can be chosen, whatever else comes. */
+  const [picked, setPicked] = useState<string | null>(null);
+
   const root = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const question = useRef<HTMLHeadingElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLButtonElement>(null);
   const folding = useRef(false);
+  /** This person closed the card here: when it opens again by itself, the focus its row held goes on to the card. */
+  const closedHere = useRef(false);
   const ownTap = useRef(false);
   /** What is being sent right now: `busy`, for a second tap that comes before the page is drawn again. */
   const sending = useRef({ start: false, stop: false });
@@ -213,7 +219,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     // Folded away again by itself, the card has no heading: its row takes the focus.
     const to = asking ? question.current : (title.current ?? row.current);
     const at = document.activeElement;
-    const move = control && to !== null && (at === null || at === document.body || root.current?.contains(at) === true);
+    const move = (control || closedHere.current) && to !== null && (at === null || at === document.body || root.current?.contains(at) === true);
     setToSay(move ? null : focusOn);
     // Their own tap brings the new step into view; a step that came by itself does not scroll the page.
     if (move) to.focus({ preventScroll: !own });
@@ -317,12 +323,16 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   const fold = (away: boolean) => {
     const mark = away ? foldMark(stream) : null;
     folding.current = true;
+    closedHere.current = away;
     setFoldHere({ mark });
     keepFold(quickMatchId, mark);
   };
 
   // ── what it says ──
-  const about = view.fixtureId === null ? undefined : matches[view.fixtureId];
+  const choices = replayChoices(step, view.fixtureId, stream.replays);
+  const shownId = picked !== null && choices.includes(picked) ? picked : view.fixtureId;
+  const other = shownId !== view.fixtureId;
+  const about = shownId === null ? undefined : matches[shownId];
   const onAir = active !== null && active.endsAt !== null;
   const playing = (step === "live" && onAir) || step === "preparing" || step === "replay" || (step === "used" && view.fixtureId !== null);
   const refusal = notice !== null && notice.step === step ? notice.refusal : step === "ready" && unanswered?.over ? "generic" : null;
@@ -580,14 +590,19 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
       };
     },
   };
-  const drawn = steps[step]();
-  const player = playing && view.fixtureId !== null
-    ? streamPlayer({ fixtureId: view.fixtureId, endpoint: base, labels: videoLabels, live: step === "live", waitUntil })
+  // Another match's replay, chosen while one is on its way, is a replay like any.
+  const drawn = steps[other && step === "preparing" ? "replay" : step]();
+  const player = playing && shownId !== null
+    ? streamPlayer({ fixtureId: shownId, endpoint: base, labels: videoLabels, live: step === "live", waitUntil: other ? null : waitUntil })
     : null;
   const part = (
     <>
       {/* First, so the X is the card's own top right corner, where the folded row has its arrow, and never on the video. */}
       <div className="min-w-0 px-1.5 pb-2.5 pt-1.5">{drawn.heading}</div>
+      {replayPicker({
+        choices: choices.map((id) => ({ fixtureId: id, label: matches[id]?.label ?? msg("quickMatch.stream.replay.untitled") })),
+        shown: shownId, label: msg("quickMatch.stream.replay.untitled"), onPick: setPicked, className: "px-1.5 pb-3 pt-0.5",
+      })}
       {player ?? drawn.picture}
       <div className={`min-w-0 px-1.5 ${playing || drawn.picture !== null ? "pt-2" : ""}`}>
         {drawn.body}

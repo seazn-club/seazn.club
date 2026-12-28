@@ -48,7 +48,7 @@ const DESKTOP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537
 const SEC = 1000;
 
 const stream = (over: Partial<GuestStream> = {}): GuestStream => ({
-  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null,
+  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null, replays: [],
   replayComingFixtureId: null, ...over,
 });
 const READY: GuestStream["phone"] = { standing: "ready", model: "Pixel 8", battery: 84 };
@@ -264,7 +264,7 @@ describe("setting up", () => {
     await pass(5 * SEC);
     expect(step(c)).toBe("ready");
     const words = said(c);
-    for (const line of ["Phone ready", "Pixel 8, battery 84%", "Go live when you are ready", "Step 2 of 2", "Uses 1 of your 3 free streams. Stops after 1 hour.", "Go live"]) {
+    for (const line of ["Phone ready", "Pixel 8, battery 84%", "Go live when you are ready", "Step 2 of 2", "Uses 1 of your 3 free streams. Stops a minute after the result, or after 1 hour.", "Go live"]) {
       expect(words, line).toContain(line);
     }
     expect(words).toContain("Anyone with this quick match link or the video link can watch.");
@@ -1475,6 +1475,23 @@ describe("folding the card away", () => {
     await pass(60 * SEC);
     expect([step(c), row(c), has(c, "the-player")], "the replay is there").toEqual(["replay", null, true]);
     c.unmount();
+  });
+
+  it("replays of two matches: the newest plays, and a button plays the other", async () => {
+    const c = mount({ initial: stream({ left: 1, videoFixtureId: M2, replays: [M2, M1] }) });
+    const pills = () => [...html(c).matchAll(/aria-pressed="(true|false)"[^>]*>([^<]+)</g)].map((m) => [m[2], m[1]]);
+    expect(pills()).toEqual([["Match 3", "true"], ["Match 2", "false"]]);
+    expect(said(c)).toContain("Match 3 replay");
+    const older = c.tree().find((el) => propsOf(el)["aria-pressed"] === false)!;
+    (propsOf(older).onClick as () => void)();
+    await settle();
+    expect(pills()).toEqual([["Match 3", "false"], ["Match 2", "true"]]);
+    expect(said(c)).toContain("Match 2 replay");
+    expect(player.props.at(-1)).toMatchObject({ fixtureId: M1 });
+    c.unmount();
+    const one = mount({ initial: stream({ left: 2, videoFixtureId: M1, replays: [M1] }) });
+    expect(has(one, "qm-stream-replays"), "one match: no buttons").toBe(false);
+    one.unmount();
   });
 
   it("the title and the close button stand above the video", () => {

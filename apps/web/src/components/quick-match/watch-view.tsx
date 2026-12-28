@@ -1,7 +1,7 @@
 "use client";
 // What the watch link shows, and how it keeps up (quick match streaming, the watch link; spec
 // docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md §12): the live video, or the newest replay, or that there is nothing yet.
-// Everyone here only watches, so there is nothing to press but "Report this video".
+// Everyone here only watches: there is nothing to press but "Report this video" and, with replays of several matches, which one to play.
 //
 //   - IT TURNS BY ITSELF. The link is often opened before the stream starts, so the open page keeps asking. How often is `watchPollMs`'s: less
 //     and less while nothing happens, as often as at first once somebody comes back to the tab. Never while the tab is hidden.
@@ -13,8 +13,10 @@ import type { SeaznVideoLabels } from "@/components/public-site/match-centre/sea
 import { documentVisibility } from "@/components/public-site/match-centre/seazn-video-poll";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { StreamDoorError, startStreamPoll, watchDoor } from "@/lib/quick-match-stream-client";
-import { WATCH_GONE, watchPollMs, type WatchStep, type WatchedStream } from "@/lib/quick-match-watch";
+import { WATCH_GONE, watchPollMs, type WatchStep, type WatchedMatch, type WatchedStream } from "@/lib/quick-match-watch";
+import { replayChoices } from "@/lib/quick-match-stream-view";
 import { FOCUS } from "./ghost-button";
+import { type ReplayChoice, replayPicker } from "./replay-picker";
 import { streamFrame } from "./stream-frame";
 import { streamPlayer, useReplayWait } from "./stream-player";
 import { watchGone } from "./watch-page";
@@ -37,6 +39,8 @@ export function QuickMatchWatch({ base, initial, reportHref, videoLabels }: Quic
   const [shown, setShown] = useState<WatchedStream | null>(initial);
   /** The status line is empty until something changes: nothing is read out over the page's own first words. */
   const [turned, setTurned] = useState(false);
+  /** The match whose replay this person chose. */
+  const [picked, setPicked] = useState<string | null>(null);
   const door = useMemo(() => watchDoor(base), [base]);
 
   const step = shown?.step ?? null;
@@ -71,25 +75,32 @@ export function QuickMatchWatch({ base, initial, reportHref, videoLabels }: Quic
     };
   }, [door, step, fixtureId]);
 
-  const line = shown === null ? msg("quickMatch.watch.gone.title") : lineOf(shown.step, msg);
-  const names = shown?.match?.home && shown.match.away ? `${shown.match.home} ${msg("quickMatch.home.versus")} ${shown.match.away}` : null;
+  const known = shown === null ? [] : [...(shown.match === null ? [] : [shown.match]), ...shown.replays];
+  const choices = shown === null ? [] : replayChoices(shown.step, fixtureId, shown.replays.map((m) => m.fixtureId));
+  const playing = picked !== null && choices.includes(picked) ? picked : fixtureId;
+  const other = playing !== fixtureId;
+  const namesOf = (m: WatchedMatch | undefined) => (m?.home && m.away ? `${m.home} ${msg("quickMatch.home.versus")} ${m.away}` : null);
+  const line = shown === null ? msg("quickMatch.watch.gone.title") : lineOf(other ? "replay" : shown.step, msg);
+  const names = namesOf(known.find((m) => m.fixtureId === playing));
   // With the names: a replay may give way to another match's. `left-4`: the page has no margin on a phone, and `sr-only` alone sits a pixel past its edge.
   const status = <p role="status" data-testid="qm-watch-status" className="sr-only left-4">{turned ? [line, names].filter(Boolean).join(". ") : ""}</p>;
   if (shown === null) return <>{status}{watchGone(line, msg("quickMatch.watch.gone.body"))}</>;
 
   const plays = PLAYS.has(shown.step) && fixtureId !== null;
-  const hint = shown.step === "preparing" ? msg(shown.earlier ? "quickMatch.stream.preparing.again" : "quickMatch.stream.preparing.body")
+  const hint = other ? null : shown.step === "preparing" ? msg(shown.earlier ? "quickMatch.stream.preparing.again" : "quickMatch.stream.preparing.body")
     : shown.step === "waiting" || shown.step === "starting" || shown.step === "over" ? msg(`quickMatch.watch.${shown.step}.body`)
     : null;
   // The page has one heading: the frame's own line, or under a video the names, or its line where there are none.
   const Names = plays ? "h1" : "p";
   const Line = plays && names === null ? "h1" : "p";
-  const player = plays
-    ? streamPlayer({ fixtureId, endpoint: base, labels: videoLabels, live: shown.step === "live", waitUntil })
+  const player = plays && playing !== null
+    ? streamPlayer({ fixtureId: playing, endpoint: base, labels: videoLabels, live: shown.step === "live", waitUntil: other ? null : waitUntil })
     : null;
+  const called = choices.map((id) => ({ fixtureId: id, label: namesOf(known.find((m) => m.fixtureId === id)) ?? msg("quickMatch.stream.replay.untitled") }));
   return (
     <div data-testid="qm-watch-view" data-step={shown.step}>
       {status}
+      {replayPicker({ choices: numbered(called), shown: playing, label: msg("quickMatch.stream.replay.untitled"), onPick: setPicked, className: "px-4 pb-3 pt-3 sm:px-0 sm:pt-0" })}
       {player ?? streamFrame(null, line, hint, { heading: true })}
       <div className="min-w-0 px-4 pt-4 empty:hidden sm:px-0">
         {plays ? (
@@ -114,6 +125,14 @@ export function QuickMatchWatch({ base, initial, reportHref, videoLabels }: Quic
       </div>
     </div>
   );
+}
+
+/** Two matches of the same sides are told apart by a number, the oldest first. */
+function numbered(choices: ReplayChoice[]): ReplayChoice[] {
+  return choices.map((c, i) => {
+    const same = choices.filter((o) => o.label === c.label).length;
+    return same < 2 ? c : { ...c, label: `${c.label} (${choices.slice(i).filter((o) => o.label === c.label).length})` };
+  });
 }
 
 function lineOf(step: WatchStep, msg: ReturnType<typeof useMsg>): string {

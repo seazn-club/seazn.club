@@ -10,8 +10,8 @@
 //   4. the match with something to play (`replay`), or `used` once no free stream is left;
 //   5. the offer to stream the next match, or nothing.
 //
-// FOLDED AWAY (`streamCardFolded`): a person may fold the card to one row in the steps where nothing is going on (4 and 5). Set-up, a stream
-// and the wait for its replay are always open, and so is a replay that was not there when they folded it.
+// FOLDED AWAY (`streamCardFolded`): a person may fold the card to one row in the steps where nothing is going on (4 and 5), and
+// while they wait for a replay (3), which opens the card again when it comes. Set-up and a stream are always open.
 import type { StreamSessionState } from "@/server/api-v1/schemas";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 
@@ -52,6 +52,14 @@ export function streamCardView({ stream, upNext, setupOpen }: {
   if (stream.available && stream.left === 0) return { step: "used", fixtureId: videoFixtureId, first: false, next };
   if (videoFixtureId !== null) return { step: "replay", fixtureId: videoFixtureId, first: false, next };
   return { step: next === null ? "hidden" : "idle", fixtureId: next, first: false, next };
+}
+
+const REPLAYS: ReadonlySet<string> = new Set(["preparing", "replay", "used"]);
+
+/** The matches whose replays may be chosen between, newest first: the one the step is about, then every other that plays. None while a
+ *  stream is being set up or is on air. */
+export function replayChoices(step: string, fixtureId: string | null, replays: readonly string[]): string[] {
+  return fixtureId === null || !REPLAYS.has(step) ? [] : [fixtureId, ...replays.filter((id) => id !== fixtureId)];
 }
 
 const FOLDS: ReadonlySet<StreamCardStep> = new Set(["idle", "preparing", "replay", "used"]);

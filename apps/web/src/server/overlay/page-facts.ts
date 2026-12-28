@@ -70,7 +70,7 @@ export async function publicOverlayPageFacts(fixtureId: string): Promise<Overlay
     ],
     realtime,
     venueTz,
-    stageName,
+    stageName: stageNameBeside(competition.name, stageName),
   };
 }
 
@@ -90,6 +90,9 @@ interface RelayRow {
   stage_name: string | null;
   realtime: boolean | null;
 }
+
+/** A quick match's one stage carries the competition's own name: the picture says it once, not twice. */
+const stageNameBeside = (competition: string, stage: string | null): string | null => (stage === competition ? null : stage);
 
 /** I4: a departed entrant's status, else undefined (an entrant in the field, or none read). */
 function departureOf(status: string | undefined): "withdrawn" | "disqualified" | undefined {
@@ -181,6 +184,6 @@ export async function relayOverlayPageFacts(fixtureId: string): Promise<OverlayP
     ],
     realtime: row.realtime === true,
     venueTz: await venueTzForDivision(row.division_id),
-    stageName: row.stage_name,
+    stageName: stageNameBeside(row.competition_name, row.stage_name),
   };
 }

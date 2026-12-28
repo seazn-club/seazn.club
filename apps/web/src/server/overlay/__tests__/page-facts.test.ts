@@ -272,3 +272,18 @@ describe.skipIf(!HAS_DB)("`OverlaySide.kind` — the entrant's kind, on both doo
     expect(checked).toBeGreaterThanOrEqual(6);
   });
 });
+
+describe.skipIf(!HAS_DB)("the stage's name beside the competition's, on both doors", () => {
+  it("a stage of its own name is there; one that repeats the competition's name (a quick match) is left out", async () => {
+    const r = await seedFixture("football", {});
+    const names = async () => {
+      const { pub, relay } = await bothDoors(r);
+      return [pub.stageName, relay.stageName];
+    };
+    await sql`update stages set name = 'Semi-finals' where id = (select stage_id from fixtures where id = ${r.fixtureId})`;
+    expect(await names()).toEqual(["Semi-finals", "Semi-finals"]);
+    const { relay } = await bothDoors(r);
+    await sql`update stages set name = ${relay.competition.name} where id = (select stage_id from fixtures where id = ${r.fixtureId})`;
+    expect(await names()).toEqual([null, null]);
+  }, 180_000);
+});

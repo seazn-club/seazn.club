@@ -35,7 +35,7 @@ const DICT_PREFIXES = [
 ] as const;
 
 /** Before the first read that works: the open page asks again within seconds, and shows what there is. */
-const NOT_READ_YET: WatchedStream = { step: "waiting", match: null, earlier: false };
+const NOT_READ_YET: WatchedStream = { step: "waiting", match: null, earlier: false, replays: [] };
 
 export async function generateMetadata(): Promise<Metadata> {
   const ui = await getDictionary(await resolveLocale(), "ui");
