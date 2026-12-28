@@ -7929,8 +7929,31 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     server.says = () => ({ kind: "rejected", code: "NON_MONOTONIC_TIME", message: "raw" });
     await vi.advanceTimersByTimeAsync(SECOND);
     expect([pad.current.lastRejection?.code, pad.current.queueDepth, server.posts.length]).toEqual(["NON_MONOTONIC_TIME", 0, 3]);
+    expect(pad.current.lastRejection?.earlier, "it is the last thing the scorer did, so nobody has to be told which").toBeUndefined();
     await vi.advanceTimersByTimeAsync(10 * MINUTE);
     expect(server.posts, "nothing is sent again").toHaveLength(3);
+  });
+
+  it("a refusal that comes when the scorer has gone on is about the earlier entry, and says so; the new one is recorded", async () => {
+    const server = contended(2);
+    const { pad } = await outrun(server);
+    const next = { by: "A", points: 2 };
+    server.says = () => ((server.says = null), { kind: "rejected", code: "NON_MONOTONIC_TIME", message: "raw" });
+    await pad.current.submit("generic.score", next);
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.ours(), pad.current.queueDepth]).toEqual([[next], 0]);
+    expect(pad.current.lastRejection).toMatchObject({ code: "NON_MONOTONIC_TIME", earlier: { type: "generic.score", payload: ENTRY } });
+  });
+
+  it("what only follows the refused entry goes with it, and does not make it the earlier one", async () => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    const [refused] = await queueStoreRegistry.get(dbName)!.list();
+    server.says = () => ({ kind: "rejected", code: "NON_MONOTONIC_TIME", message: "raw" });
+    await pad.current.submit("generic.score", { by: "A", points: 2 }, { dropWith: refused!.idempotencyKey });
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.ours(), pad.current.queueDepth, pad.current.lastRejection?.code]).toEqual([[], 0, "NON_MONOTONIC_TIME"]);
+    expect(pad.current.lastRejection?.earlier).toBeUndefined();
   });
 
   it("after an outage it is sent again as soon as after none", async () => {

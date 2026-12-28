@@ -7898,6 +7898,7 @@
   "scorepad.rejection.fallback": "That action couldn't be recorded.",
   "scorepad.rejection.doublePress": "Pressed twice. Counted once.",
   "scorepad.rejection.goalThere": "The goal was already recorded.",
+  "scorepad.rejection.earlier": "An earlier entry was not recorded ({entry}). {why}",
   "scorepad.rejection.dismiss": "Dismiss",
   "scorepad.refusal.invalid": "Not recorded — that action isn't valid here.",
   "scorepad.refusal.setScoreUnreachable": "Not recorded — that isn't a possible final score. Play to {target}, win by {winBy}, up to {cap}.",

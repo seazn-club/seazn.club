@@ -375,4 +375,28 @@ describe("refusalText — ALREADY_DECIDED names the control of the surface it is
     }
     expect(checked).toBe(4);
   });
+
+  // A refusal can come when the scorer is an entry further, and both can be a goal.
+  it.each([["en", en], ["es", es], ["fr", fr], ["nl", nl]] as const)("%s: a refused EARLIER entry is named as one, before the reason", (_locale, words) => {
+    const said = words as Record<string, string>;
+    const m = ((key: string, vars?: Record<string, string | number>) => interpolate(said[key]!, vars)) as MsgFn;
+    const rejection = { code: "NON_MONOTONIC_TIME", message: "raw" };
+    const why = said["engineError.NON_MONOTONIC_TIME"]!;
+    expect(refusalText(rejection, m)).toBe(why);
+    const setPieces = Object.keys(en).flatMap((key) => /^pad\.(\w+)\.setPiece\.(\w+)$/.exec(key) ?? []).length / 3;
+    const ENTRIES: [type: string, payload: object, word: string][] = [
+      ["football.goal", { by: "H" }, "event.football.goal"],
+      ["football.goal", { by: "H", ownGoal: true }, "eventCopy.ownGoal"],
+      ["hockey.set_piece", { by: "H", kind: "pc" }, "pad.hockey.setPiece.pc"],
+      ["hockey.set_piece", { by: "H", kind: "stroke" }, "pad.hockey.setPiece.stroke"],
+      ["icehockey.set_piece", { by: "H", kind: "ps" }, "pad.icehockey.setPiece.ps"],
+    ];
+    expect(ENTRIES.filter(([type]) => type.endsWith(".set_piece")), "every kind of set piece the pads have a word for").toHaveLength(setPieces);
+    for (const [type, payload, word] of ENTRIES) {
+      const text = refusalText({ ...rejection, earlier: { type, payload } }, m)!;
+      expect(text.endsWith(` ${why}`)).toBe(true);
+      expect(said[word]).toBeTruthy();
+      expect(text).toContain(`(${said[word]})`);
+    }
+  });
 });

@@ -12627,6 +12627,7 @@ export type DictionaryKey =
   | "scorepad.refusal.undoWicketNotLatest"
   | "scorepad.rejection.dismiss"
   | "scorepad.rejection.doublePress"
+  | "scorepad.rejection.earlier"
   | "scorepad.rejection.fallback"
   | "scorepad.rejection.goalThere"
   | "scorepad.skin.cricket.context.over"

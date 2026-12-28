@@ -450,7 +450,7 @@ describe("the goal waits on this phone", () => {
     await pad.settle();
     pad.server.theirs(GOAL, { by: "H", at: at("P1", 300) });
     await pad.online();
-    expect([pad.goals().length, pad.score(), pad.said()]).toEqual([1, "1–0", `${TOO_EARLY} ${ALREADY}`]);
+    expect([pad.goals().length, pad.score(), pad.said()]).toEqual([1, "1–0", `An earlier entry was not recorded (Penalty shot). ${TOO_EARLY} ${ALREADY}`]);
   });
 });
 

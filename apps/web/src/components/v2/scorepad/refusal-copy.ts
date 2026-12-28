@@ -33,6 +33,7 @@
 // purity gate (`__tests__/server-boundary.test.ts`). `__tests__/refusal-copy
 // .test.ts` pins the two lists against each other so a new server code cannot
 // arrive without copy.
+import { describeEvent } from "@/lib/event-copy";
 import type { MessageKey } from "@/lib/messages";
 import { engineErrorLabel, type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import { RECORDED_MEANWHILE } from "./pipeline";
@@ -112,8 +113,17 @@ export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: 
   if (!rejection) return null;
   const there = m("scorepad.rejection.goalThere");
   if (rejection.code === RECORDED_MEANWHILE) return there;
-  const why = whyRefused(rejection, m, surface, control);
+  const reason = whyRefused(rejection, m, surface, control);
+  const why = rejection.earlier === undefined ? reason : m("scorepad.rejection.earlier", { entry: entryName(rejection.earlier, m), why: reason });
   return rejection.goalThere === true ? `${why} ${there}` : why;
+}
+
+/** "Own goal", "Red card". The two kinds of a set piece have one type, and only the pad's own words keep them apart: "Penalty stroke". */
+function entryName({ type, payload }: NonNullable<RejectionInfo["earlier"]>, m: MsgFn): string {
+  const [sport, what] = type.split(".");
+  const kind = (payload as { kind?: unknown } | null)?.kind;
+  if (what === "set_piece" && typeof kind === "string") return m(`pad.${sport}.setPiece.${kind}` as MessageKey);
+  return describeEvent(type, payload, {}, m).label;
 }
 
 function whyRefused(rejection: RejectionInfo, m: MsgFn, surface: RefusalSurface, control: string | undefined): string {

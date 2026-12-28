@@ -522,6 +522,8 @@ export interface RejectionInfo {
   setRule?: SetScoreRule;
   /** An added goal was not sent either, because it was there already (`RECORDED_MEANWHILE`). Said after this one. */
   goalThere?: true;
+  /** The refused entry, when the scorer had already made another: without a name for it, the words read as if they were about that one. */
+  earlier?: { type: string; payload: unknown };
   /** Who said it. `"fold"`: this pad's OWN optimistic fold threw on a tap - a guess made from what this device happens to know, which the
    *  server may well contradict by recording that very tap. Absent: the server's word (a 422 on a write, or a write that can never be
    *  sent): that entry is not recorded. Only the second is evidence; see `isSticky`. */
@@ -2555,6 +2557,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
             ...(outcome.reason ? { reason: outcome.reason } : {}),
             ...(outcome.setRule ? { setRule: outcome.setRule } : {}),
+            ...(queuedAfter.some((entry) => entry.idempotencyKey !== next.idempotencyKey && !followers.includes(entry.idempotencyKey)) ? { earlier: { type: next.type, payload: next.payload } } : {}),
           });
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never
           // resent; said out loud (`lastRejection`); and the pad moves to the corrected rules so the scorer retakes it
