@@ -244,6 +244,9 @@ const WALKTHROUGH_SPECS: string[] = [
   // The organiser desks.
   "competition-desk-organiser.spec.ts",
   "settings-admin.spec.ts",
+  // W7b PR 2 — the players of a ladder run it themselves: challenge, accept, report and confirm on their own page, a dispute and a result
+  // nobody on the other side can answer in the organiser's queue, and the organiser accepting for a player with no account.
+  "ladder-player-selfserve.spec.ts",
   // Match Day PB2 — a billing-frozen competition run by hand: Match Day with no
   // Call, Undo or new stream; the match scored and finalized on the pad; a
   // viewer with no Needs you.

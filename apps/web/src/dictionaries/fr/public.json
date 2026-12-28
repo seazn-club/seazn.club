@@ -753,7 +753,7 @@
   "ladder.how.loseOrDraw": "En cas de défaite ou de match nul, personne ne bouge.",
   "ladder.how.rematch.one": "Vous pouvez rejouer contre le même adversaire après {count} jour.",
   "ladder.how.rematch.other": "Vous pouvez rejouer contre le même adversaire après {count} jours.",
-  "ladder.how.ask": "Pour organiser un défi, adressez-vous à l'organisateur.",
+  "ladder.how.ask": "Avec un compte, on lance un défi depuis sa propre page. Sinon, adressez-vous à l'organisateur.",
   "ladder.finished.title": "Cette échelle est terminée.",
   "ladder.finished.body": "Voici l'ordre final.",
   "ladder.empty.title": "Aucun défi pour le moment.",

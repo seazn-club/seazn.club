@@ -101,6 +101,7 @@ import { courtSubLines, scoreLevels } from "@/lib/score/levels";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { forfeitLedgerOf, forfeitSentence, forfeitTag, type ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
 import { onlineKnockoutKey } from "@/lib/extra-games";
+import { knownEvents } from "@/lib/ladder/reported-score";
 import { isIfNeededReset } from "@/lib/reset-row";
 import { byeSitter, byeWordKey } from "@/lib/bye-words";
 import { isStaleFixture, NOT_FINISHED_KEY } from "@/lib/live-staleness";
@@ -1379,8 +1380,9 @@ function buildInfoView(
 // -------------------------------------------------------------- the builder
 
 export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
-  const { fixture, sportKey, cfg, events, lineups, sides, venueTz, locale, now, hrefs, stage, moduleVersion, formatLabel } =
-    input;
+  const { fixture, sportKey, cfg, lineups, sides, venueTz, locale, now, hrefs, stage, moduleVersion, formatLabel } = input;
+  // The score of a match that stands as a player reported it, without what was made up to carry it. `fixture.summary` comes in without it too.
+  const events = fixture.reported_span ? knownEvents(sportKey, fixture.reported_span, input.events) : input.events;
   const personOf = makePersonOf(lineups);
   const lineupPair = toLineupPair(lineups, sides);
 
@@ -1423,7 +1425,9 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
     // rather than guessing a number.
     try {
       const parsedCfg = cricket.configSchema.parse(cfg);
-      card = deriveCricketScorecard({ events, cfg: parsedCfg, lineups: lineupPair });
+      card = deriveCricketScorecard({ events: input.events, cfg: parsedCfg, lineups: lineupPair });
+      // A made up toss says who batted first: the innings are folded with it, and it is shown nowhere.
+      if (events.length < input.events.length) card = { ...card, toss: null };
       cricketView = buildCricketView(card, sides, personOf, locale);
       // #240: nobody is at the crease in a stale match.
       if (isStaleFixture(fixture)) cricketView = { ...cricketView, live: null };
@@ -1465,7 +1469,7 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
     const statuses = input.entrantStatuses;
     const timelineResult = buildTimeline({
       sportKey,
-      events,
+      events: input.events,
       module: sportModule,
       cfg,
       lineups: lineupPair,
@@ -1475,7 +1479,10 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
       onlineKnockout: input.onlineKnockout,
       notReady: input.notReady,
     });
-    timelineLines = timelineResult.lines;
+    // Where events were made up, the report tells nothing to follow: not them, nor the start and the end they were written with. A note or an award
+    // the organiser added is no part of it.
+    const madeUp = events.length < input.events.length ? fixture.reported_span : null;
+    timelineLines = madeUp ? timelineResult.lines.filter(({ seq }) => seq < madeUp.from || seq > madeUp.to) : timelineResult.lines;
     derivedComplete = timelineResult.derivedComplete;
     const summary: ScoreSummary = {
       headline: fixture.summary?.headline ?? "",

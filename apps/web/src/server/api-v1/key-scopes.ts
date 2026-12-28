@@ -287,6 +287,9 @@ const RULES: RouteRule[] = [
   { method: "POST", path: "/stages/:id/ladder/place", scope: "manage", pin: "stage" },
   { method: "POST", path: "/stages/:id/ladder/away", scope: "manage", pin: "stage" },
   { method: "POST", path: "/stages/:id/ladder/challenges/:fixtureId/cancel", scope: "manage", pin: "stage" },
+  { method: "GET", path: "/stages/:id/ladder/queue", scope: "read", pin: "stage" },
+  { method: "POST", path: "/stages/:id/ladder/challenges/:fixtureId/accept", scope: "manage", pin: "stage" },
+  { method: "POST", path: "/stages/:id/ladder/challenges/:fixtureId/confirm", scope: "manage", pin: "stage" },
   { method: "POST", path: "/stages/:id/complete", scope: "manage", pin: "stage" },
   { method: "GET", path: "/stages/:id/court-tags", scope: "read", pin: "stage" },
   { method: "PUT", path: "/stages/:id/court-tags", scope: "manage", pin: "stage" },
@@ -562,6 +565,13 @@ export const NEVER_KEY_ROUTES: readonly string[] = [
   "PUT /me/player-profile",
   "PATCH /me/player-profile",
   "DELETE /me/player-profile",
+  // W7b PR 2: a player's own ladder. A challenge, a reported result and the answer to one are that person's word, never a key's.
+  "GET /me/ladder",
+  "POST /me/ladder/challenges",
+  "POST /me/ladder/challenges/:fixtureId/accept",
+  "POST /me/ladder/challenges/:fixtureId/report",
+  "POST /me/ladder/challenges/:fixtureId/confirm",
+  "POST /me/ladder/challenges/:fixtureId/dispute",
   "POST /fixtures/:id/checkin-link",
   // Official onboarding (PROMPT-57): the invite mints a login capability and
   // the officiating /me surface is session-personal — same rules as players.

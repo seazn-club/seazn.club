@@ -50,6 +50,8 @@
 //  - The detach notices are driven through the real `detachOrgFromGroup` on a paying group with no live Stripe subscription (so its
 //    quantity sync never reaches Stripe): the payer pushing another owner's org out (removed), and an org's own owner taking it out
 //    (left). Judged the same way.
+//  - The ladder's four are driven through the players' own steps and the hourly pass on a ladder whose division has a unique name (the positive
+//    pair). No request of theirs makes a first attempt, so every row waits, queued.
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
@@ -116,6 +118,8 @@ import { claimPerson, makeAssignment, makeClaimedOfficial, makeFixture, seedFoot
 import { putMyReport, submitMyReport } from "@/server/usecases/match-reports";
 import { refreshDiscipline } from "@/server/usecases/scoring";
 import { createManualSuspension, decideSuspension } from "@/server/usecases/discipline";
+import { disputeResult, sweepLadderDeadlines } from "@/server/usecases/ladder-selfserve";
+import { reportedChallenge, seedMailLadder, sendChallenge } from "@/server/usecases/__tests__/_ladder-mail-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -149,6 +153,11 @@ const SPEC_ACCOUNT_KINDS: readonly OutboxKind[] = [
   "renewal_action_required",
   // The payer's notice of a staff change of their extra organisation places.
   "extra_org_places_changed",
+  // The ladder's four (W7b PR 2): the players' accounts, then the organiser's.
+  "ladder_challenged",
+  "ladder_result_reported",
+  "ladder_result_disputed",
+  "ladder_deadline_near",
 ];
 
 beforeEach(() => stubOutboxEnv());
@@ -200,6 +209,11 @@ describe.skipIf(!HAS_DB)("an account kind's sealed body never names its recipien
     await sql`update divisions set name = ${divisionName} where id = ${ctx.divisionId}`;
     await claimPerson(ctx.personX, `akb-${randomUUID().slice(0, 8)}@test.local`);
     return { ctx, divisionName };
+  };
+  /** The rows of a ladder kind about a match, and the division its mails name. */
+  const ladderRows = async (kind: OutboxKind, fixtureId: string, divisionName: string) => {
+    const rows = await sql<{ id: string }[]>`select id from email_outbox where kind = ${kind} and ref_type = 'ladder_challenge' and ref_id = ${fixtureId}`;
+    return { rowIds: rows.map((x) => x.id), positive: literal(divisionName) };
   };
   /** A pattern that matches `text` literally. */
   const literal = (text: string): RegExp => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -442,6 +456,27 @@ describe.skipIf(!HAS_DB)("an account kind's sealed body never names its recipien
         select id from email_outbox where kind = 'extra_org_places_changed' and ref_type = 'extra_org_places' and ref_id = ${audit!.id}`;
       // The notice names the organisation the places were changed from.
       return { rowIds: rows.map((r) => r.id), positive: literal(g.orgName) };
+    },
+    ladder_challenged: async () => {
+      const r = await seedMailLadder();
+      return ladderRows("ladder_challenged", await sendChallenge(r, 4, 2), r.divisionName);
+    },
+    ladder_result_reported: async () => {
+      const r = await seedMailLadder();
+      return ladderRows("ladder_result_reported", await reportedChallenge(r), r.divisionName);
+    },
+    ladder_result_disputed: async () => {
+      const r = await seedMailLadder();
+      const fixtureId = await reportedChallenge(r);
+      await disputeResult(r.users[1]![0]!.id, fixtureId, null);
+      return ladderRows("ladder_result_disputed", fixtureId, r.divisionName);
+    },
+    ladder_deadline_near: async () => {
+      const r = await seedMailLadder();
+      const fixtureId = await sendChallenge(r, 4, 2);
+      await sql`update ladder_challenges set issued_at = now() - interval '2 days', reply_due_at = now() + interval '1 day' where fixture_id = ${fixtureId}`;
+      expect((await sweepLadderDeadlines({ onlyStages: [r.stageId] })).reminded, "premise: the real pass reminded the player").toBe(1);
+      return ladderRows("ladder_deadline_near", fixtureId, r.divisionName);
     },
   };
 

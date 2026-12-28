@@ -2,7 +2,7 @@ import "server-only";
 // Fixtures written outside bulk generation: ladder challenges and ad-hoc single
 // fixtures.
 
-import { withTenant } from "@/lib/db";
+import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { americanoAdhocRefusal } from "@/lib/americano-door";
 import { swissRefusal } from "../swiss-refusal";
@@ -35,9 +35,13 @@ export async function issueChallenge(
   auth: AuthCtx,
   stageId: string,
   input: { challenger_id: string; opponent_id: string },
+  /** `mayAsk` is what a player's own challenge is asked before the ladder's rules (ladder-selfserve/challenge.ts), under the same lock and in the
+   *  same transaction; it throws to refuse. An organiser is asked nothing more: their route has let them in. */
+  opts: { mayAsk?: (tx: Tx) => Promise<void> } = {},
 ): Promise<{ fixture_id: string; ladder_order: string[]; reply_due_at: string }> {
   const write = await withTenant(auth.orgId, async (tx) => {
     const { divisionId, competitionId } = await lockLadder(tx, stageId);
+    await opts.mayAsk?.(tx);
     const { challenger_id: challenger, opponent_id: defender } = input;
     // The ladder, its limits and its open challenges, read under the `division:` lock that a change of any of them takes too (the limits:
     // ladder-settings.ts, RB7-D21), and the one judge of who may challenge whom (ladder/book.ts), which the screens read as well. The first

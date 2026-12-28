@@ -6,7 +6,7 @@ import { routes } from "@/lib/routes";
 import type { MyPerson } from "@/server/usecases/me";
 
 /** Every tab, in the order the strip shows them. The values are the `?tab=` address, never translated. */
-export const ME_TABS = ["matches", "stats", "teams", "settings", "officiating"] as const;
+export const ME_TABS = ["matches", "ladders", "stats", "teams", "settings", "officiating"] as const;
 export type MeTab = (typeof ME_TABS)[number];
 
 type PersonRecord = Pick<MyPerson, "org_id" | "lane" | "hasPhotoFeature">;
@@ -15,9 +15,10 @@ export function meTabHref(tab: MeTab): string {
   return `${routes.me()}?tab=${tab}`;
 }
 
-/** Officiating is only for someone with an accepted official record; an invite still waiting sits above the tabs instead. */
-export function meTabsFor(isOfficial: boolean): MeTab[] {
-  return ME_TABS.filter((tab) => tab !== "officiating" || isOfficial);
+/** Officiating is only for someone with an accepted official record; an invite still waiting sits above the tabs instead. Ladders is only for
+ *  someone who is on one (W7b PR 2). */
+export function meTabsFor({ isOfficial, onLadder }: { isOfficial: boolean; onLadder: boolean }): MeTab[] {
+  return ME_TABS.filter((tab) => (tab !== "officiating" || isOfficial) && (tab !== "ladders" || onLadder));
 }
 
 /** One account can hold a player record and official records in the same club (V348). An official's record counts as a
@@ -31,8 +32,10 @@ export function onlyOfficiates(isOfficial: boolean, persons: readonly PersonReco
   return isOfficial && !persons.some(isPlayerRecord);
 }
 
-/** The tab that opens when the address names none. */
-export function defaultMeTab(isOfficial: boolean, persons: readonly PersonRecord[]): MeTab {
+/** The tab that opens when the address names none: Ladders while something there waits for the reader (`waiting`), since not answering a
+ *  challenge loses it. */
+export function defaultMeTab(isOfficial: boolean, persons: readonly PersonRecord[], waiting: number): MeTab {
+  if (waiting > 0) return "ladders";
   return onlyOfficiates(isOfficial, persons) ? "officiating" : "matches";
 }
 

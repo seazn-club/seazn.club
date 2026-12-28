@@ -15,6 +15,21 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
     ],
   },
   {
+    date: "2026-12-27",
+    title: "The players of a ladder report their own results, and the organiser has a queue",
+    lines: [
+      "New: GET /stages/{id}/ladder/queue is what a ladder waits on its organiser for: `disputed` (the two players do not agree on the reported result), `nobody_to_answer` (nobody on the other side had an account to be asked about it), `no_reply` (not accepted by `reply_due_at`, and no walkover, because the player challenged was not told in time) and `overdue` (accepted, and not played by `play_due_at`, or its reported result could not be recorded).",
+      "New: POST /stages/{id}/ladder/challenges/{fixtureId}/accept accepts a challenge for the player challenged. An API key needs the manage scope.",
+      "New: POST /stages/{id}/ladder/challenges/{fixtureId}/confirm records the result a player reported, disputed or not. 409 LADDER_NO_REPORT when none waits. An API key needs the manage scope.",
+      "New, for the signed-in player and not for an API key: GET /me/ladder, and POST /me/ladder/challenges, then /accept, /report, /confirm and /dispute on /me/ladder/challenges/{fixtureId}. A reported result scores nothing until it is confirmed.",
+      "New: a reported result that the other side neither confirms nor disputes counts by itself 48 hours after it was reported, if somebody on that side was asked about it (`report.counts_at` in GET /me/ladder).",
+      "New: a challenge not accepted by `reply_due_at` is a walkover to the challenger, given by an hourly job as a `core.forfeit` with the reason `walkover`, if the player challenged was told a day or more before. Otherwise the organiser decides: `no_reply` in the queue, `organiser_decides` in GET /me/ladder.",
+      "New: GET /fixtures/{id}/state carries `reported_span` for a match that stands as a player reported it: the first and the last seq of the reported events.",
+      "Changed: `reply_due_at` of a ladder challenge is the last moment of the day the reply is due, in the club's time zone. It used to be that many times 24 hours after the challenge was sent.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-24",
     title: "Ice hockey: a goal ends a penalty only when the side scored against is short-handed",
     lines: [

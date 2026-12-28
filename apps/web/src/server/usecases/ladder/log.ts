@@ -156,7 +156,7 @@ async function logMissedResults(tx: Tx, stageId: string): Promise<void> {
   const matches = await tx<{ id: string; challenger: string; defender: string; outcome: unknown; at: Date; logged: LadderOutcome | null; closed: boolean }[]>`
     select f.id, f.home_entrant_id as challenger, f.away_entrant_id as defender, f.outcome, confirmed.at,
            case when e.payload->'voided' = 'true'::jsonb then null else e.payload->>'outcome' end as logged,
-           coalesce(c.status = 'played', false) as closed
+           coalesce(c.status in ('played', 'walkover'), false) as closed
       from ladder_events s
       join fixtures f on f.stage_id = s.stage_id
       cross join lateral (
@@ -166,7 +166,7 @@ async function logMissedResults(tx: Tx, stageId: string): Promise<void> {
       left join ladder_challenges c on c.fixture_id = f.id
      where s.stage_id = ${stageId} and s.kind = 'start'
        and f.home_entrant_id is not null and f.away_entrant_id is not null
-       and (e.id is not null or c.status = 'played' or (f.outcome is not null and confirmed.at > s.confirmed_at))
+       and (e.id is not null or c.status in ('played', 'walkover') or (f.outcome is not null and confirmed.at > s.confirmed_at))
      order by confirmed.at, f.id`;
   for (const { id: fixtureId, challenger, defender, at, logged, closed, ...match } of matches) {
     if (match.outcome === null) {
@@ -230,7 +230,7 @@ async function takeResultBack(tx: Tx, fixtureId: string): Promise<void> {
   await tx`update ladder_events set payload = payload || '{"voided": true}'::jsonb where fixture_id = ${fixtureId}`;
   await tx`
     update ladder_challenges set status = case when accepted_at is null then 'open' else 'accepted' end, closed_at = null
-     where fixture_id = ${fixtureId} and status = 'played'`;
+     where fixture_id = ${fixtureId} and status in ('played', 'walkover')`;
 }
 
 export type LadderResultRecord = {

@@ -130,6 +130,11 @@ const SPEC_LEGEND: Record<string, [to: "account" | "literal" | "staff", transact
   // account and transactional (about the payer's own money, like the billing lifecycle mails); the unrecorded-raise staff alert.
   extra_org_places_changed: ["account", true],
   staff_billing_raise_unrecorded: ["staff", true],
+  // The ladder's four (W7b PR 2): to an account, transactional.
+  ladder_challenged: ["account", true],
+  ladder_result_reported: ["account", true],
+  ladder_result_disputed: ["account", true],
+  ladder_deadline_near: ["account", true],
 };
 
 /** A `db` that records the statements it is handed and answers like postgres.js does for an insert: a row list carrying the
@@ -195,8 +200,8 @@ describe("the kind facts guard (no database)", () => {
     // walk-fix F16 adds registration_promotion_skipped: 62. The billing lifecycle mails (2026-11-15) add seven: 69. The contact page
     // adds three: 72. Staff-set places add two: 74. Removing the self-serve purchase retires the extra-organisation
     // allowance alert (its one producer, the self-serve purchase, is gone): 73. Removing the credit of an Event Pass toward Pro
-    // retires the pass credit reversal alert: 72.
-    expect(checked, "every kind of the legend was compared").toBe(72);
+    // retires the pass credit reversal alert: 72. The ladder's four: 76.
+    expect(checked, "every kind of the legend was compared").toBe(76);
     // The other direction: the code declares no kind the legend does not.
     expect(Object.keys(OUTBOX_KIND_FACTS).sort()).toEqual(Object.keys(SPEC_LEGEND).sort());
   });

@@ -12,7 +12,7 @@
 // `/me#quick-matches` is the saved quick match's own link here. A fragment never reaches the server, so for an account whose
 // first tab is Officiating the section is hidden when the page arrives: the strip reads the fragment, opens Matches and
 // scrolls to it. Where Matches opens anyway the browser has already made that jump.
-import { useEffect, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "@/components/ui/console-link";
 import { ScrollActiveTabIntoView } from "@/components/ui/scroll-active-tab-into-view";
@@ -30,6 +30,12 @@ function subscribeToHash(onChange: () => void): () => void {
 const readHash = () => window.location.hash;
 const serverHash = () => "";
 
+/** How many things on a tab wait for the reader, and the words for it. */
+export interface MeTabBadge {
+  count: number;
+  label: string;
+}
+
 export function MeTabs({
   label,
   tabs,
@@ -38,13 +44,16 @@ export function MeTabs({
   /** The strip's accessible name. */
   label: string;
   /** The tabs this account has, in order, each with its panel. */
-  tabs: readonly { key: MeTab; label: string; panel: ReactNode }[];
+  tabs: readonly { key: MeTab; label: string; panel: ReactNode; badge?: MeTabBadge }[];
   /** The tab that opens when the address names none (`defaultMeTab`). */
   fallback: MeTab;
 }) {
   const params = useSearchParams();
   const hash = useSyncExternalStore(subscribeToHash, readHash, serverHash);
-  const at = { tab: params.get("tab"), lichess: params.get("lichess"), available: tabs.map((tab) => tab.key), fallback };
+  const available = tabs.map((tab) => tab.key);
+  // The first tab of this visit: what waited on Ladders is answered there, and the page read again after it would open on Matches.
+  const [first] = useState(fallback);
+  const at = { tab: params.get("tab"), lichess: params.get("lichess"), available, fallback: available.includes(first) ? first : fallback };
   const active = pickMeTab({ ...at, hash });
   const openedByHash = active !== pickMeTab({ ...at, hash: "" });
 
@@ -80,6 +89,15 @@ export function MeTabs({
               }`}
             >
               {tab.label}
+              {tab.badge !== undefined && tab.badge.count > 0 && (
+                // `relative` holds the hidden words inside the strip: without it they would widen the page.
+                <span data-testid={`me-tab-${tab.key}-count`} className="relative ml-1.5 inline-grid h-5 min-w-5 place-items-center rounded-full bg-purple-600 px-1 text-xs font-semibold leading-none text-white">
+                  <span aria-hidden="true" className="tabular-nums">
+                    {tab.badge.count}
+                  </span>
+                  <span className="sr-only">{tab.badge.label}</span>
+                </span>
+              )}
             </Link>
           ))}
         </ScrollActiveTabIntoView>

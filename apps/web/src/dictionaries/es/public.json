@@ -753,7 +753,7 @@
   "ladder.how.loseOrDraw": "Si pierdes o empatas, nadie se mueve.",
   "ladder.how.rematch.one": "Puedes volver a jugar contra el mismo rival después de {count} día.",
   "ladder.how.rematch.other": "Puedes volver a jugar contra el mismo rival después de {count} días.",
-  "ladder.how.ask": "Para organizar un reto, habla con el organizador.",
+  "ladder.how.ask": "Quien tiene cuenta lanza el reto desde su propia página. Si no tienes cuenta, habla con el organizador.",
   "ladder.finished.title": "Esta escalera ha terminado.",
   "ladder.finished.body": "Este es el orden final.",
   "ladder.empty.title": "Todavía no hay retos.",

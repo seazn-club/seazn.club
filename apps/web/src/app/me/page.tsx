@@ -19,9 +19,11 @@ import {
 } from "@/server/usecases/me";
 import { getMyOfficiating, listPendingOfficiatingClaims } from "@/server/usecases/me-officiating";
 import { myMarksAverage } from "@/server/usecases/official-marks";
+import { LAST_RESULT_WORDS } from "@/components/ladder/last-result";
+import { LaddersTab } from "@/components/me/ladders/ladders-tab";
 import { MatchesTab } from "@/components/me/matches-tab";
 import { MeHeader } from "@/components/me/me-header";
-import { MeTabs } from "@/components/me/me-tabs";
+import { MeTabs, type MeTabBadge } from "@/components/me/me-tabs";
 import { nextSteps } from "@/components/me/next-steps";
 import { defaultMeTab, meCounts, meTabsFor, onlyOfficiates, type MeTab } from "@/components/me/me-tabs-model";
 import { OfficiatingLane } from "@/components/me/officiating-lane";
@@ -33,6 +35,8 @@ import { SuspensionsLane } from "@/components/me/suspensions-lane";
 import { TeamsTab } from "@/components/me/teams-tab";
 import { getMyPlayerProfile } from "@/server/usecases/player-profile";
 import { listMyQuickMatches } from "@/server/usecases/quick-match-home";
+import { myLadders } from "@/server/usecases/ladder-selfserve";
+import { log } from "@/server/logger";
 import { lichessConfigured } from "@/lib/oauth";
 import { myLichessLink } from "@/server/usecases/me-lichess";
 import { LogoutButton } from "@/components/logout-button";
@@ -41,7 +45,8 @@ import { RunYourOwnCta } from "@/components/run-your-own-cta";
 import { ViewerTzProvider } from "@/components/client-time";
 import { resolveLocale } from "@/lib/resolve-locale";
 import type { ReactNode } from "react";
-import { getDictionary, t } from "@/lib/i18n";
+import { getDictionary, plural, t } from "@/lib/i18n";
+import { pickDictPrefixes } from "@/lib/i18n-subset";
 import { DictProvider } from "@/components/i18n/dict-provider";
 
 export default async function MePage({
@@ -55,9 +60,10 @@ export default async function MePage({
   if (!session) redirect(`/login?next=${encodeURIComponent(routes.me() + searchOf(await searchParams))}`);
   const user = session.user;
   const locale = await resolveLocale();
-  const [dict, ui] = await Promise.all([
+  const [dict, ui, publicDict] = await Promise.all([
     getDictionary(locale, "console"),
     getDictionary(locale, "ui"),
+    getDictionary(locale, "public"),
   ]);
   const [
     { upcoming, results, teams },
@@ -73,6 +79,7 @@ export default async function MePage({
     lichessCard,
     quickMatches,
     playerProfile,
+    { ladders, waiting },
   ] = await Promise.all([
       listMyFixtures(user.id),
       getMyOfficiating(user.id),
@@ -100,6 +107,11 @@ export default async function MePage({
       listMyQuickMatches(user.id, { links: !session.impersonated }),
       // Whether they may share a public profile, and whether its link is on.
       getMyPlayerProfile(user.id),
+      // The ladders they are on (W7b PR 2). One that cannot be read costs the page its tab, never the rest of it.
+      myLadders(user.id).catch((err: unknown) => {
+        log.error({ err }, "player home: the ladders could not be read; the page has no Ladders tab");
+        return { ladders: [], waiting: 0 };
+      }),
     ]);
   const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0] ?? null;
   const { claimed, lichess } = await searchParams;
@@ -111,7 +123,7 @@ export default async function MePage({
     needsReconsent: lichessCard.needsReconsent,
     configured: lichessConfigured(),
   };
-  const panels: Record<MeTab, { label: string; panel: ReactNode }> = {
+  const panels: Record<MeTab, { label: string; panel: ReactNode; badge?: MeTabBadge }> = {
     matches: {
       label: t(ui, "me.tab.matches"),
       panel: (
@@ -122,8 +134,14 @@ export default async function MePage({
           teamsCount={teams.length}
           quickMatches={quickMatches}
           steps={nextSteps({ orgs, activeOrgId, persons, lichess: lichessState, locale })}
+          ladderMatches={new Set(ladders.flatMap((l) => l.challenges.map((c) => c.fixture_id)))}
         />
       ),
+    },
+    ladders: {
+      label: t(ui, "me.tab.ladders"),
+      badge: { count: waiting, label: plural(ui, "me.tab.waiting", waiting, locale) },
+      panel: <LaddersTab ladders={ladders} publicWords={pickDictPrefixes(publicDict, LAST_RESULT_WORDS)} readOnly={session.impersonated} />,
     },
     stats: {
       label: t(ui, "me.tab.stats"),
@@ -229,8 +247,8 @@ export default async function MePage({
 
           <MeTabs
             label={t(ui, "me.eyebrow")}
-            tabs={meTabsFor(officiating.is_official).map((key) => ({ key, ...panels[key] }))}
-            fallback={defaultMeTab(officiating.is_official, persons)}
+            tabs={meTabsFor({ isOfficial: officiating.is_official, onLadder: ladders.length > 0 }).map((key) => ({ key, ...panels[key] }))}
+            fallback={defaultMeTab(officiating.is_official, persons, waiting)}
           />
         </ProfileShareProvider>
 

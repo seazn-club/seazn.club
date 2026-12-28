@@ -561,7 +561,7 @@ describe("W7b T6: what the screens read", () => {
       {
         fixture_id: open, status: "open", match_status: "scheduled", live_stale: false, reply_overdue: true,
         challenger: { entrant_id: id(r, 5), name: "P5", rung: 5 }, opponent: { entrant_id: id(r, 3), name: "P3", rung: 2 },
-        issued_at: expect.any(String), reply_due_at: expect.any(String),
+        issued_at: expect.any(String), reply_due_at: expect.any(String), play_due_at: null, reported_by_entrant_id: null,
       },
     ]);
     expect(view.left).toEqual([{ entrant_id: id(r, 2), name: "P2", status: "withdrawn", left_at: expect.any(String) }]);

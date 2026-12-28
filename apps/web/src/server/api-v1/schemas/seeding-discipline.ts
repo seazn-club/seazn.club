@@ -94,7 +94,7 @@ export const LadderChallenge = z.object({
 export const LadderChallengeReply = z.object({
   fixture_id: Uuid,
   ladder_order: z.array(z.string()).meta({ description: "The ladder as it stood when the challenge was sent: entrant ids, top rung first." }),
-  reply_due_at: z.string().meta({ description: "When the player challenged has to have replied (ISO 8601, UTC). Stored and shown; nothing acts on it yet." }),
+  reply_due_at: z.string().meta({ description: "The last moment of the day the reply is due, on the club's clock (ISO 8601, UTC). Not accepted by then, the challenger wins by walkover within the hour, if the player challenged was told of the challenge a day or more before. Otherwise the organiser decides (`no_reply` in the ladder's queue)." }),
 });
 
 /** `POST /stages/{id}/ladder/place` (W7b, RB7-D23, D25). */
@@ -115,7 +115,7 @@ export const LadderAwayReply = LadderAway.extend({
 /** `POST /stages/{id}/ladder/challenges/{fixtureId}/cancel` (W7b, RB7-D12). */
 export const LadderChallengeCancelled = z.object({ fixture_id: Uuid, status: z.literal("cancelled") });
 
-const LadderBlock = z.object({
+export const LadderBlock = z.object({
   code: z.string().meta({ description: "The code the write would refuse it with, e.g. LADDER_OPPONENT_AWAY." }),
   extra: z.record(z.string(), z.unknown()).nullable().meta({ description: "What goes with the code, as on the refusal: `max`, `range`, `until`, `days`." }),
   side: z.enum(["challenger", "opponent"]).nullable().meta({ description: "The player the reason is about, when it is one of the two." }),
@@ -160,6 +160,10 @@ export const OrganiserLadder = z.object({
       issued_at: z.string().nullable(),
       reply_due_at: z.string().nullable(),
       reply_overdue: z.boolean().meta({ description: "The reply date has passed and nobody has accepted, or begun to play." }),
+      play_due_at: z.string().nullable().meta({ description: "The last moment to play it, on the club's clock (ISO 8601, UTC); null until it is accepted." }),
+      reported_by_entrant_id: Uuid.nullable().meta({
+        description: "The side that reported a result the other side has not answered yet; null when none waits. A disputed one is on `GET /stages/{id}/ladder/queue`.",
+      }),
     }),
   ).meta({ description: "Every challenge with no result yet: the late replies first, then by the date a reply is due." }),
   left: z.array(z.object({ entrant_id: Uuid, name: z.string(), status: z.string(), left_at: z.string().nullable() })).meta({

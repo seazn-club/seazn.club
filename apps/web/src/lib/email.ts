@@ -99,9 +99,18 @@ import {
   type ContactRequestAckArgs,
   extraOrgPlacesChangedTemplate,
   type ExtraOrgPlacesChangedArgs,
+  ladderChallengedTemplate,
+  ladderResultReportedTemplate,
+  ladderResultDisputedTemplate,
+  ladderDeadlineNearTemplate,
+  type LadderChallengedArgs,
+  type LadderResultReportedArgs,
+  type LadderResultDisputedArgs,
+  type LadderDeadlineNearArgs,
 } from "@/lib/email-templates";
 import { paragraph, panel, renderEmail } from "@/lib/email-templates/compose";
 import { escapeHtml, money } from "@/lib/email-templates/shared";
+import { routes } from "@/lib/routes";
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
@@ -440,6 +449,37 @@ export async function reportSubmittedEmail(
 export async function suspensionServedEmail(args: Omit<SuspensionServedArgs, "meUrl">, locale: Locale): Promise<EmailContent> {
   const dict = await getDictionary(locale, "emails");
   return suspensionServedTemplate({ ...args, meUrl: `${appOrigin()}/me` }, dict);
+}
+
+// The four mails of a ladder challenge (W7b PR 2 Task 4), RENDERED and not sent. `noticeLadder` (usecases/ladder/notices.ts) queues each on the email
+// outbox under the kind of its name, transactional, in the transaction of what it tells, one per account and in that account's language. A player's
+// link is the Ladders tab of /me, the organiser's the ladder on their division page. Nothing sends them directly.
+
+const myLaddersUrl = () => `${appOrigin()}${meTabHref("ladders")}`;
+
+/** To whoever acts for the player challenged: who challenged them and the last day to accept. */
+export async function ladderChallengedEmail(args: LadderChallengedArgs, locale: Locale): Promise<EmailContent> {
+  return ladderChallengedTemplate({ ...args, url: myLaddersUrl() }, await getDictionary(locale, "emails"), locale);
+}
+
+/** To whoever acts for the side that did not report the result: what was reported, and when it counts by itself. */
+export async function ladderResultReportedEmail(args: LadderResultReportedArgs, locale: Locale): Promise<EmailContent> {
+  return ladderResultReportedTemplate({ ...args, url: myLaddersUrl() }, await getDictionary(locale, "emails"), locale);
+}
+
+/** To the club's owners and admins: a result the two sides do not agree on, deep-linked to the ladder. */
+export async function ladderResultDisputedEmail(
+  args: LadderResultDisputedArgs & { orgSlug: string; competitionSlug: string; divisionSlug: string },
+  locale: Locale,
+): Promise<EmailContent> {
+  const { orgSlug, competitionSlug, divisionSlug, ...rest } = args;
+  const url = `${appOrigin()}${routes.division(orgSlug, competitionSlug, divisionSlug, "fixtures")}`;
+  return ladderResultDisputedTemplate({ ...rest, url }, await getDictionary(locale, "emails"));
+}
+
+/** The one reminder before a reply is due, or before a match must be played. */
+export async function ladderDeadlineNearEmail(args: LadderDeadlineNearArgs, locale: Locale): Promise<EmailContent> {
+  return ladderDeadlineNearTemplate({ ...args, url: myLaddersUrl() }, await getDictionary(locale, "emails"), locale);
 }
 
 /** The one +24h funnel reminder (v3/07 §6), RENDERED and not sent. The funnel's cron sweep (`api/funnel/remind`) queues what this

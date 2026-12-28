@@ -108,6 +108,7 @@ import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { jointWinnersOffered } from "@/lib/joint-winners";
 import { HeldNote, NeedsDecisionBlock, finalizeVisible, heldCause, inTableStage, needsDecision, type SettleResult } from "@/components/v2/needs-decision";
 import { storedTimeCall } from "@/lib/folded-facts";
+import { knownEvents, standsAsReported, type ReportedSpan } from "@/lib/ladder/reported-score";
 import { TimeCallControl } from "@/components/v2/time-call-control";
 import { timeCallOffer } from "@/lib/time-call-offer";
 import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
@@ -395,6 +396,8 @@ export interface LiveState {
   /** Fix round 4 (item 7): who plays the match now. On a re-read only: the page's own load hands the sides themselves. */
   home_entrant_id?: string | null;
   away_entrant_id?: string | null;
+  /** The reported events of a match that stands as a player reported it (`reportedSpanSql`); absent for every other. */
+  reported_span?: ReportedSpan;
 }
 
 export interface EventIn {
@@ -1892,7 +1895,11 @@ export function FixtureConsole({
       : e.recorded_by
         ? (recorderNames[e.recorded_by] ?? official)
         : null;
-  const activityRows: ActivityEvent[] = events.map((e) => ({
+  // What was made up to carry a player's reported score is not listed. Once an entry is taken back or added, the match is the organiser's and all of
+  // it shows.
+  const span = live.reported_span;
+  const knownRows = span && standsAsReported(span, events) ? knownEvents(sport.key, span, events) : events;
+  const activityRows: ActivityEvent[] = knownRows.map((e) => ({
     id: e.id,
     seq: e.seq,
     type: e.type,
@@ -2577,6 +2584,7 @@ export function FixtureConsole({
         footer={
           (audit || lastVoidable) && (
             <div className="flex flex-wrap items-center justify-between gap-2">
+              {knownRows.length < events.length && <p className="w-full text-sm text-slate-600">{msg("score.reportedOnly")}</p>}
               {/* Ruling R7-5 keeps this control and renames it for what it
                   actually does: unlike the pad's take-back it can NEVER
                   cancel before send — it always writes a permanent

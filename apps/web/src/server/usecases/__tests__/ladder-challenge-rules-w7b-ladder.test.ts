@@ -254,12 +254,19 @@ describe("W7b T5: the challenge of a match whose result comes late", () => {
   });
 });
 
+/** The whole calendar days a reply has, in UTC (the rig's club has no zone of its own), and only when the deadline is the last moment of its day. */
+const replyDays = ({ issued_at, reply_due_at }: ChallengeRow): number => {
+  const [from, to] = [issued_at.toISOString(), reply_due_at.toISOString()];
+  expect(to.slice(11), "the end of a day").toBe("23:59:59.999Z");
+  return (Date.parse(to.slice(0, 10)) - Date.parse(from.slice(0, 10))) / DAY_MS;
+};
+
 describe("W7b T5: the challenge that is written", () => {
   it.skipIf(!HAS_DB)("RB7-D16, RB7-D17: a reply is due 3 days after it was sent, and no play date is set until it is accepted", async () => {
     const r = await ladder();
     const sent = await issue(r, 5, 2);
     const row = (await rowOf(sent.fixture_id))!;
-    expect(row.reply_due_at.getTime() - row.issued_at.getTime()).toBe(3 * DAY_MS);
+    expect(replyDays(row), "to the end of the third day (owner, 2026-12-27)").toBe(3);
     expect(sent.reply_due_at, "the answer says the same date").toBe(row.reply_due_at.toISOString());
     expect(row).toMatchObject({ status: "open", accepted_at: null, play_due_at: null, closed_at: null, challenger_rung_at_issue: 5, defender_rung_at_issue: 2 });
   });
@@ -267,7 +274,7 @@ describe("W7b T5: the challenge that is written", () => {
   it.skipIf(!HAS_DB)("RB7-D16: the organiser can set another reply deadline", async () => {
     const r = await ladder({ replyDays: 10 });
     const row = (await rowOf((await issue(r, 5, 2)).fixture_id))!;
-    expect(row.reply_due_at.getTime() - row.issued_at.getTime()).toBe(10 * DAY_MS);
+    expect(replyDays(row)).toBe(10);
   });
 
   it.skipIf(!HAS_DB)("RB7-D14: the rungs it stores are live ones, so a player who left is not counted", async () => {
@@ -384,7 +391,7 @@ describe("W7b T5: the limits are the organiser's until the first challenge", () 
       if (changed.status === "rejected") expect(changed.reason).toMatchObject({ status: 409, code: "LADDER_SETTINGS_LOCKED" });
 
       const [row] = await sql<{ days: number }[]>`
-        select round(extract(epoch from reply_due_at - issued_at) / 86400)::int as days from ladder_challenges where stage_id = ${r.stageId}`;
+        select (reply_due_at at time zone 'UTC')::date - (issued_at at time zone 'UTC')::date as days from ladder_challenges where stage_id = ${r.stageId}`;
       const stored = (await storedConfig(r)).replyDays ?? 3; // never set: the rulebook's 3
       expect(row!.days, `round ${checked + 1}: the deadline is the stored one`).toBe(stored);
       expect(stored, "a change that was answered is stored").toBe(changed.status === "fulfilled" ? 20 : 3);

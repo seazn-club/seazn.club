@@ -71,7 +71,7 @@ describe("RB7-D27: the public ladder in play", () => {
     expect(html).toContain('data-testid="ladder-line"');
     expect(text).toContain(
       "How this ladder works.| Challenge anyone up to 3 rungs above you. Win and you take their rung; they and everyone between drop one. " +
-        "Lose and nobody moves. You can play the same opponent again after 7 days. To set up a challenge, ask the organiser.",
+        "Lose and nobody moves. You can play the same opponent again after 7 days. Players with an account challenge from their own page. Otherwise, ask the organiser.",
     );
   });
 
@@ -102,7 +102,7 @@ describe("RB7-D27: the public ladder in play", () => {
   it("builds the rules line from the ladder's own settings, and names a draw only where one can happen", async () => {
     const { text } = await view(ladder({ settings: { ...SETTINGS, challengeRange: 1, rematchCooldownDays: 0 }, draws: true }));
     expect(text).toContain(
-      "Challenge whoever is on the rung above you. Win and you take their rung; they drop one. Lose or draw and nobody moves. To set up a challenge, ask the organiser.",
+      "Challenge whoever is on the rung above you. Win and you take their rung; they drop one. Lose or draw and nobody moves. Players with an account challenge from their own page. Otherwise, ask the organiser.",
     );
   });
 

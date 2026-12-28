@@ -293,3 +293,10 @@ export const ARBITER_JOIN_LIMIT: RateLimitConfig = { max: 12, windowSeconds: 60 
  * for in a minute. Fail-open, like the public reads.
  */
 export const PROFILE_PICTURE_LIMIT: RateLimitConfig = { max: 120, windowSeconds: 60 };
+
+/**
+ * A player reporting the final score of their ladder match (`/me/ladder/challenges/{id}/report`), per account. Every report plays the whole match
+ * through the scoring path and takes it back, under the division's lock, and a refused one may be sent again. Ten a minute is more than a person
+ * corrects. Per account and not per match, so nobody can use up their opponent's. Fail-open, like the scoring door's own limit.
+ */
+export const LADDER_REPORT_LIMIT: RateLimitConfig = { max: 10, windowSeconds: 60 };

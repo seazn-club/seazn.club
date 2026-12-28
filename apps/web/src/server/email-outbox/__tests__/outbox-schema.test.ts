@@ -57,7 +57,8 @@ const SPEC_STATUSES = [
 // of a staff change of extra-organisation places, and the staff alert for a raise Stripe may have billed for a change that did not
 // commit), both in `V575__contact_requests_and_extra_org_places.sql`, which restates V524's list less wave 5's
 // `staff_extra_org_allowance` (retired from the code, its one producer, the self-serve purchase of extra
-// organisation places, being gone) plus those five, and is therefore the LAST definer of the CHECK. Less wave 5's
+// organisation places, being gone) plus those five, then the ladder's four (W7b PR 2) in `V609__w7b_ladder_mails.sql`, which restates
+// V575's list plus four and is therefore the LAST definer of the CHECK. Less wave 5's
 // `staff_pass_credit_reversal_incomplete`, retired from the code with its one producer (the credit of an Event Pass toward Pro,
 // plan-limits Task C5) while the CHECK still names it (RETIRING_KINDS below). The vocabulary test compares constants.ts with this
 // list, and the live-CHECK read compares the database's constraint with it plus RETIRING_KINDS.
@@ -101,9 +102,14 @@ const SPEC_KINDS = [
   // Staff-set places (2026-11-23), then the staff alert added after them.
   "extra_org_places_changed",
   "staff_billing_raise_unrecorded",
+  // The ladder's four (V609, W7b PR 2): what a challenge owes its two sides, then the organiser.
+  "ladder_challenged",
+  "ladder_result_reported",
+  "ladder_result_disputed",
+  "ladder_deadline_near",
 ];
 
-// Kinds the code no longer writes that V575's CHECK still names. A row of one may still be queued by the app version that runs
+// Kinds the code no longer writes that the CHECK still names. A row of one may still be queued by the app version that runs
 // during a deploy, so the constraint keeps it until a later delta deletes such rows and tightens the CHECK; that delta empties
 // this list.
 const RETIRING_KINDS = ["staff_pass_credit_reversal_incomplete"];
@@ -114,7 +120,7 @@ describe("email outbox vocabularies (constants.ts)", () => {
     expect([...OUTBOX_STATUSES]).toEqual(SPEC_STATUSES);
   });
 
-  it("the kinds are the spec's fifty-one, in the spec's wave order, then sponsor deals' sponsor_deal_paid, then the registration lifecycle kinds, then the quick match design's two, then walk-fix F16's one, then the seven billing lifecycle kinds, then the contact page's three, then the staff-set places' two, less the one Task 7 retired and the one plan-limits C5 retired: seventy-two", () => {
+  it("the kinds are the spec's fifty-one, in the spec's wave order, then sponsor deals' sponsor_deal_paid, then the registration lifecycle kinds, then the quick match design's two, then walk-fix F16's one, then the seven billing lifecycle kinds, then the contact page's three, then the staff-set places' two, less the one Task 7 retired and the one plan-limits C5 retired, then the ladder's four: seventy-six", () => {
     // The spec's Counts: "wave 1 has 5 kinds, wave 2 has 10, wave 3 has 8, wave 4 has 9 and wave 5 has 17, which makes 49. With
     // `magic_link` and `chess_invite` that is 51." Sponsor deals Task 23 (D13) adds one: 52. The registrant lifecycle kinds (polish
     // waves P2 and P5) add seven: 59. The quick match design adds its link mail and its reminder (§7.6, C2): 61. Registration
@@ -122,7 +128,8 @@ describe("email outbox vocabularies (constants.ts)", () => {
     // (2026-11-22) adds contact_request, contact_request_ack and staff_contact_request_unqueued: 72. Staff-set places
     // (2026-11-23) add extra_org_places_changed and staff_billing_raise_unrecorded: 74. Removing the self-serve purchase retires
     // staff_extra_org_allowance: 73. Removing the credit of an Event Pass toward Pro retires staff_pass_credit_reversal_incomplete: 72.
-    expect(SPEC_KINDS.length).toBe(72);
+    // The ladder's four (V609): 76.
+    expect(SPEC_KINDS.length).toBe(76);
     expect([...OUTBOX_KINDS]).toEqual(SPEC_KINDS);
   });
 
@@ -319,11 +326,11 @@ describe.skipIf(!HAS_DB)("email_outbox (V470)", () => {
     }
     expect(retiring).toBe(RETIRING_KINDS.length);
     expect(kinds).toEqual([...OUTBOX_KINDS, ...RETIRING_KINDS].sort());
-    // And the database's list is the typed seventy-three (V575: the spec's fifty-one less the retired allowance alert, sponsor_deal_paid,
+    // And the database's list is the typed seventy-seven (V609: the spec's fifty-one less the retired allowance alert, sponsor_deal_paid,
     // the seven registrant lifecycle kinds, the quick match design's two, walk-fix F16's one, the seven billing lifecycle kinds, the
-    // contact page's three, then the staff-set places' two), read against the typed list, not only against constants.ts.
+    // contact page's three, the staff-set places' two, then the ladder's four), read against the typed list, not only against constants.ts.
     expect(kinds).toEqual([...SPEC_KINDS, ...RETIRING_KINDS].sort());
-    expect(kinds.length).toBe(73);
+    expect(kinds.length).toBe(77);
   });
 
   // ---- the credential and the lease ------------------------------------------------------------------------------

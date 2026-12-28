@@ -51,7 +51,7 @@ export type KindHook = {
  *  fix round 1): when it ends badly the request would never be read, so its hook queues the staff alert for the request, and the
  *  worker re-drives one that was never written (contact-outbox-hook.ts). Nor have the staff-set places' two: a staff change
  *  of extra-organisation places is recorded by its audit row whatever became of the payer's notice, and the unrecorded-raise alert
- *  is itself the last word on its incident. */
+ *  is itself the last word on its incident. Nor have the ladder's four: a challenge's dates run on the challenge, not on its mail. */
 export const KIND_HOOKS: Record<OutboxKind, KindHook> = {
   magic_link: {},
   chess_invite: { onEndedBadly: chessInviteEndedBadly, findUnapplied: findUnappliedChessEndings },
@@ -128,6 +128,10 @@ export const KIND_HOOKS: Record<OutboxKind, KindHook> = {
   staff_contact_request_unqueued: {},
   extra_org_places_changed: {},
   staff_billing_raise_unrecorded: {},
+  ladder_challenged: {},
+  ladder_result_reported: {},
+  ladder_result_disputed: {},
+  ladder_deadline_near: {},
 };
 
 /** Does this kind have a hook to run for a row that ended badly? (A kind with none is not "skipped" when a tick runs out of

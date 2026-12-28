@@ -190,6 +190,9 @@
 //   - staff_billing_raise_unrecorded: the real `reportUnrecordedRaise` (its two sites, the attach's and
 //     the staff change's failure paths, are driven to a row by billing-group-charged-attach.test.ts and extra-org-addon.test.ts), for
 //     a group id minted for the run.
+//   - the ladder's four: the players' real steps on one running ladder. `challengeAsPlayer` and `reportResult` mail the player challenged (account
+//     `es`), `disputeResult` the club's owner (`fr`), and the hourly pass (`sweepLadderDeadlines`, scoped to this ladder) the player of a second
+//     challenge whose last day to reply is tomorrow (`nl`). Each row is queued in its write's own transaction, and the worker makes the first attempt.
 //
 // Each kind task (T8-T12) added its scenario and deleted its entry from NOT_YET_MOVED (in _kind-senders.ts, with its `send*` in
 // SENDER_ALLOWLIST and its KIND_DIRECT_SENDER entry); T12 emptied the list. Wave 2's T1 registered its ten kinds before their producers
@@ -389,6 +392,8 @@ import {
   type KindScenario,
   type LiteralKindScenario,
 } from "./_kind-harness";
+import { disputeResult, sweepLadderDeadlines } from "@/server/usecases/ladder-selfserve";
+import { acceptAndReport, seedMailLadder, sendChallenge } from "@/server/usecases/__tests__/_ladder-mail-rig";
 import { allowlistLengthFor, KIND_DIRECT_SENDER, NOT_YET_MOVED, SENDER_ALLOWLIST } from "./_kind-senders";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -491,6 +496,11 @@ const SPEC_KINDS = [
   // raise whose result could not be recorded.
   "extra_org_places_changed",
   "staff_billing_raise_unrecorded",
+  // The ladder's four (W7b PR 2, RB7-D8 to D11, D16, D17): what a challenge owes its two sides, then the organiser.
+  "ladder_challenged",
+  "ladder_result_reported",
+  "ladder_result_disputed",
+  "ladder_deadline_near",
 ] as const satisfies readonly OutboxKind[];
 
 /** The legend: [to, transactional]. A = an account, resolved at send; L = a literal address; S = the staff address. T = transactional. */
@@ -580,6 +590,11 @@ const SPEC_FACTS: KindFacts = {
   // The payer's notice of a staff change of places is an account's and T (about their own bill, the billing lifecycle mails' flag); the alert is S, T.
   extra_org_places_changed: ["account", true],
   staff_billing_raise_unrecorded: ["staff", true],
+  // The ladder's four: to an account (a player's, or an organiser's), transactional: an unread challenge is lost by not turning up.
+  ladder_challenged: ["account", true],
+  ladder_result_reported: ["account", true],
+  ladder_result_disputed: ["account", true],
+  ladder_deadline_near: ["account", true],
 };
 
 /** What the real producers create beyond the rows the hand-made scenarios name: the seeded round's people and organisation. (The
@@ -656,17 +671,17 @@ afterEach(() => {
 });
 
 describe("the spec's lists (no database)", () => {
-  it("the spec lists fifty-one kinds, sponsor deals adds one, the registrant lifecycle seven more (59), the quick match design two more (61), walk-fix F16 one (62), the billing lifecycle mails seven (69), the contact page three (72), staff-set places two (74), less the allowance alert retired with the self-serve purchase (73) and the pass credit reversal alert retired with the credit of a pass toward Pro (72), and the code's registry is exactly them, in that order", () => {
+  it("the spec lists fifty-one kinds, sponsor deals adds one, the registrant lifecycle seven more (59), the quick match design two more (61), walk-fix F16 one (62), the billing lifecycle mails seven (69), the contact page three (72), staff-set places two (74), less the allowance alert retired with the self-serve purchase (73) and the pass credit reversal alert retired with the credit of a pass toward Pro (72), the ladder's four (76), and the code's registry is exactly them, in that order", () => {
     expect([...OUTBOX_KINDS]).toEqual([...SPEC_KINDS]);
     // The spec's Counts: "With `magic_link` and `chess_invite` that is 51." Sponsor deals Task 23 adds sponsor_deal_paid: 52; the seven
     // registrant lifecycle kinds (P2's five, P5's two): 59. Then the quick match design's two (§7.6, C2): 61; walk-fix F16's
     // registration_promotion_skipped: 62; the seven billing lifecycle mails (2026-11-15): 69; the contact page's three: 72;
     // staff-set extra-organisation places' two (V575): 74. The allowance alert was retired: 73. The pass credit reversal alert was
-    // retired: 72.
-    expect(SPEC_KINDS).toHaveLength(72);
+    // retired: 72. The ladder's four: 76.
+    expect(SPEC_KINDS).toHaveLength(76);
   });
 
-  it("the legend has 32 literal kinds (the contact page's two the last), TWENTY-FOUR account kinds (sponsor deals' sponsor_deal_paid the sixteenth, then the seven billing lifecycle mails, then the staff-set places notice) and SIXTEEN staff kinds; FORTY-ONE are transactional", () => {
+  it("the legend has 32 literal kinds (the contact page's two the last), TWENTY-EIGHT account kinds (sponsor deals' sponsor_deal_paid the sixteenth, then the seven billing lifecycle mails, then the staff-set places notice, then the ladder's four) and SIXTEEN staff kinds; FORTY-FIVE are transactional", () => {
     const by = (to: string): string[] => SPEC_KINDS.filter((k) => SPEC_FACTS[k][0] === to);
     expect(by("literal")).toEqual([
       "magic_link",
@@ -737,6 +752,11 @@ describe("the spec's lists (no database)", () => {
       "renewal_action_required",
       // The payer's notice of a staff change of their extra organisation places.
       "extra_org_places_changed",
+      // The ladder's four: the players', then the organiser's.
+      "ladder_challenged",
+      "ladder_result_reported",
+      "ladder_result_disputed",
+      "ladder_deadline_near",
     ]);
     expect(by("staff"), "wave 5's staff alerts (fourteen: two were retired), in the table's row order, then the contact page's one, then the staff-set places'").toEqual([
       "staff_registration_refund_failed",
@@ -806,14 +826,19 @@ describe("the spec's lists (no database)", () => {
       // Staff-set places: both.
       "extra_org_places_changed",
       "staff_billing_raise_unrecorded",
+      // The ladder's: all four.
+      "ladder_challenged",
+      "ladder_result_reported",
+      "ladder_result_disputed",
+      "ladder_deadline_near",
     ]);
     // The spec's legend: "The 19 N kinds are the senders that pass no `transactional: true` today", so 51 - 19 = 32 are T. Sponsor deals'
     // sponsor_deal_paid is N, and so is each of the 8 registration lifecycle kinds (P2's five, P5's two, F16's one): 19 + 1 + 8 = 28 N, so
     // 60 - 28 = 32 are T still; the quick match design's two are N too (controller ruling 2026-11-08): 62 - 30 = 32. The seven billing
     // lifecycle mails are T: 69 - 30 = 39. The contact page's inbox mail and staff alert are T, its acknowledgement N: 72 - 31 = 41. The staff-set places'
     // two are T: 74 - 31 = 43. The allowance alert, a T, was retired: 73 - 31 = 42. The pass credit reversal alert, a T, was
-    // retired: 72 - 31 = 41.
-    expect(SPEC_KINDS.filter((k) => SPEC_FACTS[k][1])).toHaveLength(41);
+    // retired: 72 - 31 = 41. The ladder's four are T: 76 - 31 = 45.
+    expect(SPEC_KINDS.filter((k) => SPEC_FACTS[k][1])).toHaveLength(45);
   });
 
   it("the not-yet-moved list names only spec kinds, once each, in the registry's order, none of waves 1 to 4, and leaves at least one kind to sweep", () => {
@@ -2680,6 +2705,46 @@ async function suspensionServedScenario(): Promise<KindScenario> {
   };
 }
 
+/** One running ladder, its steps taken in the kinds' order: rung 4 challenges rung 2 and reports, rung 2 disputes it, and a second challenge (rung 3
+ *  to rung 1) is a day from its reply date when the hourly pass comes. */
+async function ladderScenarios() {
+  const r = await seedMailLadder();
+  made.orgIds.push(r.auth.orgId);
+  made.userIds.push(r.auth.userId!, ...r.users.flat().map((u) => u.id));
+  const [challenged, owner, reminded] = [address(), address(), address()];
+  await sql`update users set email = ${challenged}, locale = 'es' where id = ${r.users[1]![0]!.id}`;
+  await sql`update users set email = ${owner}, locale = 'fr' where id = ${r.auth.userId}`;
+  await sql`update users set email = ${reminded}, locale = 'nl' where id = ${r.users[0]![0]!.id}`;
+  const pair = { challenger: "Dee Four", opponent: "Ben Two" };
+  let fixtureId = "";
+  return {
+    ladder_challenged: {
+      locale: "es", subjectKey: "ladderChallenged.subject", subjectVars: { challenger: "Dee Four" }, recipient: challenged, firstAttempt: "worker",
+      run: async () => {
+        fixtureId = await sendChallenge(r, 4, 2);
+      },
+    },
+    ladder_result_reported: {
+      locale: "es", subjectKey: "ladderResultReported.subject", subjectVars: pair, recipient: challenged, firstAttempt: "worker",
+      run: () => acceptAndReport(r, fixtureId),
+    },
+    ladder_result_disputed: {
+      locale: "fr", subjectKey: "ladderResultDisputed.subject", subjectVars: pair, recipient: owner, firstAttempt: "worker",
+      run: async () => {
+        await disputeResult(r.users[1]![0]!.id, fixtureId, null);
+      },
+    },
+    ladder_deadline_near: {
+      locale: "nl", subjectKey: "ladderDeadlineNear.reply.subject", subjectVars: { challenger: "Cal Three" }, recipient: reminded, firstAttempt: "worker",
+      run: async () => {
+        const second = await sendChallenge(r, 3, 1);
+        await sql`update ladder_challenges set issued_at = now() - interval '2 days', reply_due_at = now() + interval '1 day' where fixture_id = ${second}`;
+        expect((await sweepLadderDeadlines({ onlyStages: [r.stageId] })).reminded, "premise: the real pass reminded the player").toBe(1);
+      },
+    },
+  } satisfies Partial<Record<OutboxKind, KindScenario>>;
+}
+
 /** A claimed official submits their draft report on a decided fixture. The organisation's one owner (its only owner or admin) has an `fr`
  *  account at a RUN address; the notice is queued to that account in the submit's transaction, and the request makes the first attempt. */
 async function matchReportSubmittedScenario(): Promise<KindScenario> {
@@ -3027,6 +3092,7 @@ describe.skipIf(!HAS_DB)("every outbox kind is swept through its real producer (
     const renewalPaid = await renewalPaidScenario();
     const subscriptionChanged = await subscriptionChangedScenario();
     const renewalActionRequired = await renewalActionRequiredScenario();
+    const ladderMails = await ladderScenarios();
     const placesChanged = await extraOrgPlacesChangedScenario();
     expect(dictionarySubject("es", placesChanged.subjectKey, {})).not.toBe(dictionarySubject("en", placesChanged.subjectKey, {}));
 
@@ -3104,6 +3170,7 @@ describe.skipIf(!HAS_DB)("every outbox kind is swept through its real producer (
         staff_contact_request_unqueued: contactRequestUnqueuedScenario(),
         extra_org_places_changed: placesChanged,
         staff_billing_raise_unrecorded: billingRaiseUnrecordedScenario(),
+        ...ladderMails,
       },
       { notYetMoved: NOT_YET_MOVED, specFacts: SPEC_FACTS },
     );
@@ -3113,8 +3180,8 @@ describe.skipIf(!HAS_DB)("every outbox kind is swept through its real producer (
     // deals Task 23's sponsor_deal_paid makes 52, the seven registrant lifecycle kinds 59, the quick match design's two (§7.6, C2) 61,
     // walk-fix F16's registration_promotion_skipped 62, the seven billing lifecycle mails 69, the contact page's three 72, and staff-set
     // extra organisation places' two 74; less the allowance alert retired with the self-serve purchase: 73; less the pass credit
-    // reversal alert retired with the credit of a pass toward Pro: 72.
-    expect(out.checked, "anti-vacuity: every kind the spec lists was swept").toBe(72);
+    // reversal alert retired with the credit of a pass toward Pro: 72; the ladder's four: 76.
+    expect(out.checked, "anti-vacuity: every kind the spec lists was swept").toBe(76);
     expect(out.checked).toBeGreaterThan(0);
     expect(out.kinds, "and they are exactly the spec's moved kinds, in the spec's order").toEqual(moved);
   }, 60_000);

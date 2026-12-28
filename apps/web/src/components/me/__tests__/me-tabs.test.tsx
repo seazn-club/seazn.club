@@ -139,6 +139,31 @@ describe("/me tabs: tapping", () => {
   });
 });
 
+describe("/me tabs: the page read again", () => {
+  const ladders = (count: number) => [
+    ...TABS.slice(0, 1),
+    { key: "ladders" as const, label: "Ladders", panel: "ladders panel", badge: { count, label: `${count} waiting` } },
+    ...TABS.slice(1),
+  ];
+
+  it("the tab that opened because something waited stays open once it is answered, and its count goes", () => {
+    const me = mount("ladders", ladders(1));
+    const counts = () => me.island.tree().filter((e) => propsOf(e)["data-testid"] === "me-tab-ladders-count").length;
+    expect(me.open()).toEqual(["me-panel-ladders"]);
+    expect(counts()).toBe(1);
+    // Answered: the page is read again, and with nothing waiting an account's first tab is Matches.
+    me.island.rerender({ label: "Player home", tabs: ladders(0), fallback: "matches" });
+    expect(me.open()).toEqual(["me-panel-ladders"]);
+    expect(counts()).toBe(0);
+  });
+
+  it("a tab the account has no more gives way to its first one", () => {
+    const me = mount("ladders", ladders(1));
+    me.island.rerender({ label: "Player home", tabs: TABS, fallback: "matches" });
+    expect(me.open()).toEqual(["me-panel-matches"]);
+  });
+});
+
 describe("/me#quick-matches", () => {
   it("opens Matches and scrolls to the section for an account whose own first tab is Officiating", () => {
     goTo("/me#quick-matches");

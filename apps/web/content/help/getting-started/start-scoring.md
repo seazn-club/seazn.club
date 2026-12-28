@@ -53,6 +53,7 @@ A finalized match shows no **Void** buttons and no pad. [Fixing a mistake](/help
 - **Owners and admins** see the pad and **Start match**. A **Viewer** sees the match page and its **Activity**, with no pad and no **Start match**.
 - **Officials** who accepted an assignment score their own matches. See [officials who score](/help/scoring/scorer-role).
 - **A device link** lets a phone score one match with no account. See [device links](/help/scoring/device-links).
+- **Players on a ladder** report the final score of their own match, and the other side confirms it. See [run a ladder](/help/divisions/ladder#what-players-do-themselves).
 
 Under **Activity**, **Signed match record — paid plan** says downloading the signed match record needs a paid plan or an Event Pass for the competition.
 

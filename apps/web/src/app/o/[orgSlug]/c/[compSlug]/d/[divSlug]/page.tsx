@@ -28,6 +28,7 @@ import { getSwissCutDrift } from "@/server/usecases/swiss-cut-drift";
 import { listCrossPoolDraws, listKnockoutWaiting, listResetLockedStageIds, listStageDrawSeeds, listStartedKnockoutStageIds, listThirdPlaceDropped } from "@/server/usecases/knockout-desk";
 import { listTableWaiting, readTableLatePools } from "@/server/usecases/table-desk";
 import { organiserLadder, type OrganiserLadder } from "@/server/usecases/ladder";
+import { ladderQueue, type LadderQueueItem } from "@/server/usecases/ladder-selfserve";
 import { canEndLevel } from "@/server/public-site/ladder";
 import { readAmericanoLateJoin } from "@/server/usecases/americano-roster";
 import { swissCutDriftStageIds } from "@/lib/swiss-cut-drift";
@@ -560,6 +561,17 @@ async function DivisionBody({
         return null;
       });
       ladders.set(stageId, ladder);
+    }
+  }
+  // W7b PR 2: what each of them waits on the organiser for, on the panel only. One that cannot be read says so there.
+  const ladderQueues = new Map<string, LadderQueueItem[] | null>();
+  if (tab === "fixtures") {
+    for (const stageId of ladders.keys()) {
+      const queue = await ladderQueue(auth, stageId).catch((err: unknown) => {
+        log.error({ divisionId: id, stageId, err }, "ladder: the queue could not be read; its panel says so");
+        return null;
+      });
+      ladderQueues.set(stageId, queue && queue.items);
     }
   }
   const ladderMatchHref = Object.fromEntries(
@@ -1106,6 +1118,7 @@ async function DivisionBody({
                   stageId={st.id}
                   stageName={st.name}
                   view={ladders.get(st.id) ?? null}
+                  queue={ladderQueues.get(st.id) ?? null}
                   matchHref={ladderMatchHref}
                   publicWords={pickDictPrefixes(fixturesPublicDict ?? {}, ["ladder.how."])}
                   draws={canEndLevel({ kind: st.kind, rules: st.config.rules, config: division.config, sport_key: division.sport_key, module_version: division.module_version })}

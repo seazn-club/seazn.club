@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { meEmptyState } from "@/app/me/me-empty-state";
 import { Zoned } from "@/components/client-time";
 import { groupUpcoming, publicMatchPage, UNDATED_ON_PHONE } from "@/components/me/matches-model";
+import { meTabHref } from "@/components/me/me-tabs-model";
 import { NextSteps, type NextStep } from "@/components/me/next-steps";
 import { RsvpControl } from "@/components/me/rsvp-control";
 import { UndatedList } from "@/components/me/undated-list";
@@ -20,6 +21,7 @@ import type { MyFixture, MyResult } from "@/server/usecases/me";
 /** W2a: a knockout match that ended level, held until the organiser settles it. */
 const HELD_STATUS = "needs_decision";
 const HEADING = "mb-2 text-xs font-medium uppercase tracking-wide text-slate-400";
+const NO_MATCHES: ReadonlySet<string> = new Set();
 
 export function MatchesTab({
   ui,
@@ -28,6 +30,7 @@ export function MatchesTab({
   teamsCount,
   quickMatches,
   steps,
+  ladderMatches = NO_MATCHES,
 }: {
   ui: Dict;
   upcoming: readonly MyFixture[];
@@ -37,6 +40,8 @@ export function MatchesTab({
   quickMatches: readonly MyQuickMatchItem[];
   /** What this account can do while it has no match. */
   steps: readonly NextStep[];
+  /** The matches of the player's open ladder challenges, by id. Theirs is dealt with on the Ladders tab, so that is where the row goes. */
+  ladderMatches?: ReadonlySet<string>;
 }) {
   const { next, later, undated } = groupUpcoming(upcoming, results);
   const empty = meEmptyState(upcoming.length, results.length, teamsCount);
@@ -146,7 +151,7 @@ export function MatchesTab({
         <section data-testid="me-undated" className="mb-8">
           <h2 className={HEADING}>{t(ui, "me.undated.title", { count: undated.length })}</h2>
           <UndatedList
-            rows={undated.map((f) => ({ key: `${f.id}:${f.person_id}`, row: <UndatedRow f={f} ui={ui} /> }))}
+            rows={undated.map((f) => ({ key: `${f.id}:${f.person_id}`, row: <UndatedRow f={f} href={ladderMatches.has(f.id) ? meTabHref("ladders") : publicHref(f)} ui={ui} /> }))}
             moreLabel={t(ui, "me.undated.more", { count: undated.length - UNDATED_ON_PHONE })}
             lessLabel={t(ui, "me.undated.less")}
           />
@@ -216,9 +221,8 @@ function MatchTime({ f, ui }: { f: MyFixture; ui: Dict }) {
 }
 
 /** One match waiting for a date: the other side leads, because a phone cuts the line and the player knows their own name. Their
- *  side is named only when it plays under another one (a team, a pair). The row is the link to the match page where there is one. */
-function UndatedRow({ f, ui }: { f: MyFixture; ui: Dict }) {
-  const href = publicHref(f);
+ *  side is named only when it plays under another one (a team, a pair). The row is the link to `href` where there is one. */
+function UndatedRow({ f, href, ui }: { f: MyFixture; href: string | null; ui: Dict }) {
   const side = f.entrant_name !== null && f.entrant_name !== f.person_name ? `${f.entrant_name} · ` : "";
   const line = (
     <>

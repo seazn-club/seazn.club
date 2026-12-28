@@ -61,6 +61,7 @@ vi.mock("@/server/usecases/me-officiating", () => ({
   listPendingOfficiatingClaims: async () => [],
 }));
 vi.mock("@/server/usecases/official-marks", () => ({ myMarksAverage: async () => null }));
+vi.mock("@/server/usecases/ladder-selfserve", () => ({ myLadders: async () => ({ ladders: [], waiting: 0 }) }));
 vi.mock("@/server/usecases/player-profile", () => ({
   getMyPlayerProfile: async () => ({ blocked: "no_player_record", needs_dob: false, on: false, slug: null, name: null, suggested_name: null }),
 }));

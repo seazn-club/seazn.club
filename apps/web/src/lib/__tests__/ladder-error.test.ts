@@ -6,6 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { ladderErrorMessage, LADDER_ERROR_CODES, type LadderErrorCode } from "@/lib/ladder-error";
 import { LOCALES } from "@/lib/i18n-constants";
+import type { FinalScoreRefusal } from "@/lib/ladder/final-score";
+import { SELF_SERVE_REFUSALS } from "@/lib/ladder/self-serve";
 
 describe("ladderErrorMessage — mechanics", () => {
   it("an unknown/non-LADDER code falls back to the caller-supplied fallback verbatim", () => {
@@ -125,5 +127,49 @@ describe("ladderErrorMessage — real dictionaries, all 4 locales, every code", 
       const all = LOCALES.map((l) => ladderErrorMessage(l, code, EXTRA, "x"));
       expect(new Set(all).size, `${code} is not translated in all four locales`).toBe(LOCALES.length);
     }
+  });
+});
+
+describe("W7b PR 2: a player's own steps - every refusal in words, all 4 locales", () => {
+  // Written out, so a reason the form can give and nobody has worded is a type error here.
+  const REASONS: Record<FinalScoreRefusal, true> = {
+    not_offered: true,
+    wrong_shape: true,
+    unfinished: true,
+    too_many: true,
+    impossible_score: true,
+    level_not_allowed: true,
+    tiebreak_needed: true,
+    shootout_needed: true,
+    toss_differs: true,
+  };
+  const inWords = (code: string, extra?: { reason: string; at: number | null }) => LOCALES.map((l) => ladderErrorMessage(l, code, extra, "SERVER ENGLISH"));
+
+  it("each code has its own sentence in each language", () => {
+    let checked = 0;
+    for (const code of Object.keys(SELF_SERVE_REFUSALS)) {
+      const said = inWords(code);
+      expect(new Set(said).size, code).toBe(LOCALES.length);
+      for (const words of said) {
+        expect(words, code).not.toBe("SERVER ENGLISH");
+        expect(words.startsWith("ladder."), `${code} has no words`).toBe(false);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(14 * LOCALES.length);
+  });
+
+  it("a refused score says why; a reason it has no words for says the score is not a finished one", () => {
+    const plain = inWords("LADDER_SCORE_INVALID");
+    const said = Object.keys(REASONS).map((reason) => inWords("LADDER_SCORE_INVALID", { reason, at: 2 }));
+    for (const [i, words] of said.entries()) {
+      expect(new Set(words).size, Object.keys(REASONS)[i]).toBe(LOCALES.length);
+      for (const w of words) expect(w.startsWith("ladder.")).toBe(false);
+    }
+    // An answer of the wrong shape is no player's to mend: it reads as the general sentence. Every other reason has its own.
+    expect(new Set(said.map(([en]) => en)).size).toBe(Object.keys(REASONS).length);
+    expect(inWords("LADDER_SCORE_INVALID", { reason: "wrong_shape", at: null })).toEqual(plain);
+    expect(inWords("LADDER_SCORE_INVALID", { reason: "LINEUP_MISSING", at: null })).toEqual(plain);
+    expect(inWords("LADDER_TOSS_DIFFERS", { reason: "toss_differs", at: null })).toEqual(inWords("LADDER_SCORE_INVALID", { reason: "toss_differs", at: null }));
   });
 });

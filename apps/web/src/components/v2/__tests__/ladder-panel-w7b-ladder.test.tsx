@@ -20,13 +20,16 @@ import publicWords from "@/dictionaries/en/public.json";
 import { ApiV1Error } from "@/lib/client-v1";
 import { messages } from "@/lib/messages";
 import type { OrganiserLadder } from "@/server/usecases/ladder";
+import type { LadderQueueItem } from "@/server/usecases/ladder-selfserve";
 import { LadderConsole, LadderPanel, type LadderPanelProps } from "../ladder-panel";
 import { ChallengeForm } from "../ladder/challenge-form";
+import { DecisionQueue } from "../ladder/decision-queue";
 import { MoveDialog } from "../ladder/move-dialog";
+import { OpenChallenges } from "../ladder/open-challenges";
 import { SettingsCard } from "../ladder/settings-card";
-import { ladder, words } from "./_ladder-fixture";
+import { ladder, queueItem, words } from "./_ladder-fixture";
 
-const PROPS = { stageId: "s1", matchHref: { f1: "/o/club/f/1", f2: "/o/club/f/2" }, publicWords, draws: true, tz: "Europe/London", canEdit: true, viewerPlan: "community", locale: "en" } as const;
+const PROPS = { stageId: "s1", queue: [] as LadderQueueItem[], matchHref: { f1: "/o/club/f/1", f2: "/o/club/f/2" }, publicWords, draws: true, tz: "Europe/London", canEdit: true, viewerPlan: "community", locale: "en" } as const;
 const panel = (view: OrganiserLadder | null, over: Partial<LadderPanelProps> = {}) => renderToStaticMarkup(<LadderPanel {...PROPS} stageName="Club ladder" view={view} {...over} />);
 const speech = { msg: (key: string, vars: Record<string, string | number> = {}) => (messages as Record<string, string>)[key]!.replace(/\{(\w+)\}/g, (_, v: string) => String(vars[v])), locale: "en", tz: "Europe/London" } as const;
 
@@ -66,10 +69,17 @@ describe("the panel, read", () => {
     const html = panel(ladder());
     const cards = [...html.matchAll(/<li data-testid="ladder-challenge"[^>]*>(.*?)<\/li>/g)].map((m) => words(m[1]!).trim());
     expect(cards).toEqual([
-      "Past reply date Reply was due 23 Dec 2 Kai 5 Tom challenger Enter score Cancel challenge",
-      "Open Reply by 26 Dec 1 Mia 4 Zed challenger Enter score Cancel challenge",
+      "Past reply date Reply was due 23 Dec 2 Kai 5 Tom challenger Enter score Accept for them Cancel challenge",
+      "Open Reply by 26 Dec 1 Mia 4 Zed challenger Enter score Accept for them Cancel challenge",
     ]);
     expect(html).toContain('href="/o/club/f/1"');
+  });
+
+  it("an accepted challenge says by when to play, and a reported result says who has not answered it", () => {
+    const [tom, zed] = ladder().challenges.map((c) => ({ ...c, status: "accepted" as const, reply_overdue: false, play_due_at: "2026-12-30T23:59:59.999Z" }));
+    const html = words(panel(ladder({ challenges: [tom!, { ...zed!, reported_by_entrant_id: "zed" }] })));
+    expect(html).toContain("Accepted Play by 30 Dec 2 Kai 5 Tom challenger Enter score Cancel challenge");
+    expect(html).toContain("Result reported 1 Mia 4 Zed challenger Zed reported a result. Mia has not answered it yet. Enter score Cancel challenge");
   });
 
   it("a match left open for a day is not being played, and a date in another year says so", () => {
@@ -128,6 +138,57 @@ describe("the panel, read", () => {
   it("says so when it could not be read, and when nobody is on it", () => {
     expect(words(panel(null))).toContain("The ladder could not be loaded.");
     expect(words(panel(ladder({ rungs: [], challenges: [], left: [] })))).toContain("Nobody is on this ladder yet.");
+  });
+});
+
+describe("what waits for the organiser's decision", () => {
+  const cards = (html: string) => [...html.matchAll(/<li data-testid="ladder-queue-item"[^>]*>(.*?)<\/li>/g)].map((m) => words(m[1]!).trim());
+  // Tom challenged Kai, Zed challenged Mia; both are accepted.
+  const view = (over: Partial<OrganiserLadder> = {}) => ladder({ challenges: ladder().challenges.map((c) => ({ ...c, status: "accepted" as const, reply_overdue: false })), ...over });
+  const late = queueItem({ fixture_id: "f2", reason: "overdue", challenger: { entrant_id: "zed", name: "Zed" }, opponent: { entrant_id: "mia", name: "Mia" }, play_due_at: "2026-12-24T23:59:59.999Z", report: null });
+
+  it("nothing waits: no queue, and an accepted challenge stands among the open ones", () => {
+    const html = panel(view());
+    expect(html).not.toContain('data-testid="ladder-queue"');
+    expect(words(html)).toContain("Accepted 2 Kai 5 Tom challenger Enter score Cancel challenge");
+  });
+
+  it("a disputed result, one nobody can answer and a match nobody played: each says why, what confirming does, and what can be done", () => {
+    const nobody = queueItem({ reason: "nobody_to_answer", report: { ...queueItem().report!, disputed_at: null, dispute_note: null, winner_entrant_id: "kai", score: { kind: "winner", winner: "away" } } });
+    const html = panel(view(), { queue: [queueItem(), late] });
+    expect(cards(html)).toEqual([
+      "Disputed result Reported on 24 Dec 2 Kai 5 Tom challenger Tom reported this result. Kai says it is wrong. Kai 1 Tom 3 Tom won and takes rung 2. Note from Kai: It was 2-2 when we stopped. Confirm this result Enter a different result Cancel challenge",
+      "Not played in time Play date was 24 Dec 1 Mia 4 Zed challenger Accepted, but there is no result. Enter the score on the match page, or cancel the challenge. Enter score Cancel challenge",
+    ]);
+    expect(html).toContain('href="/o/club/f/1"');
+    expect(words(html), "not twice on the page").not.toContain("Accepted 2 Kai");
+    expect(words(html)).toContain("Needs your decision 2");
+    expect(cards(panel(view(), { queue: [nobody] }))).toEqual([
+      "Nobody can confirm it Reported on 24 Dec 2 Kai 5 Tom challenger Tom reported this result. Kai has no account to answer it, so you decide. Kai won, so nobody moves. Confirm this result Enter a different result Cancel challenge",
+    ]);
+  });
+
+  it("a challenge nobody accepted in time can be accepted for them, and a result that did not count by itself can be confirmed", () => {
+    // Kai's reply was due, and the walkover is not the clock's to write.
+    const silent = queueItem({ reason: "no_reply", play_due_at: null, report: null });
+    const stuck = queueItem({ reason: "overdue", report: { ...queueItem().report!, disputed_at: null, dispute_note: null } });
+    expect(cards(panel(ladder(), { queue: [silent] }))).toEqual([
+      "No reply Reply was due 23 Dec 2 Kai 5 Tom challenger Kai did not accept in time, but does not lose by walkover automatically. Accept for them, enter the score, or cancel the challenge. Enter score Accept for them Cancel challenge",
+    ]);
+    expect(cards(panel(view(), { queue: [stuck] }))).toEqual([
+      "Result not recorded Reported on 24 Dec 2 Kai 5 Tom challenger Tom reported this result. It should count by now, but it could not be recorded. Confirm it, or enter a different result. Kai 1 Tom 3 Tom won and takes rung 2. Confirm this result Enter a different result Cancel challenge",
+    ]);
+  });
+
+  it("someone who may only look reads it, and a locked schedule leaves the results", () => {
+    expect(cards(panel(view(), { queue: [queueItem()], canEdit: false }))[0]).toMatch(/stopped\. Open match$/);
+    expect(cards(panel(view({ schedule_locked: true }), { queue: [queueItem()] }))[0]).toMatch(/Confirm this result Enter a different result$/);
+  });
+
+  it("a queue that cannot be read says so, and the ladder stands", () => {
+    const html = words(panel(view(), { queue: null }));
+    expect(html).toContain("What waits for your decision could not be loaded.");
+    expect(html).toContain("Accepted 2 Kai 5 Tom challenger");
   });
 });
 
@@ -240,6 +301,41 @@ describe("the panel, pressed", () => {
     ]);
   });
 
+  it("confirms a reported result as it was sent, and cancels one from the queue after asking", async () => {
+    const island = renderIsland(LadderConsole, { ...PROPS, queue: [queueItem()], view: ladder() });
+    const queue = propsOf(island.tree().find((e) => e.type === DecisionQueue)!) as unknown as Parameters<typeof DecisionQueue>[0];
+    queue.onConfirm!(queue.items[0]!);
+    await settle();
+    queue.onCancel!(queue.items[0]!);
+    await settle();
+    expect(confirm.mock.calls.map(([{ body }]) => body)).toEqual(["Tom against Kai. Their match is cancelled with no result, and nobody moves."]);
+    expect(sent()).toEqual(["POST /api/v1/stages/s1/ladder/challenges/f1/confirm null", "POST /api/v1/stages/s1/ladder/challenges/f1/cancel null"]);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("accepts for the player challenged, after asking", async () => {
+    const { element } = open();
+    const accept = () => (element(OpenChallenges).onAccept as (c: unknown) => void)(ladder().challenges[0]);
+    confirm.mockResolvedValueOnce(false);
+    accept();
+    await settle();
+    expect(sent(), "not without a yes").toEqual([]);
+    accept();
+    await settle();
+    expect(confirm.mock.calls[1]![0]).toMatchObject({ title: "Accept for Kai?", body: "Do this once you know that they will play. After that there are 14 days to play the match." });
+    expect(sent()).toEqual(["POST /api/v1/stages/s1/ladder/challenges/f1/accept null"]);
+  });
+
+  it("accepts from the queue as from the open challenges", async () => {
+    const silent = queueItem({ reason: "no_reply", play_due_at: null, report: null });
+    const island = renderIsland(LadderConsole, { ...PROPS, queue: [silent], view: ladder() });
+    const queue = propsOf(island.tree().find((e) => e.type === DecisionQueue)!) as unknown as Parameters<typeof DecisionQueue>[0];
+    queue.onAccept!(queue.items[0]!);
+    await settle();
+    expect(confirm.mock.calls[0]![0]).toMatchObject({ title: "Accept for Kai?" });
+    expect(sent()).toEqual(["POST /api/v1/stages/s1/ladder/challenges/f1/accept null"]);
+  });
+
   it("moves a newcomer to the rung picked, and closes", async () => {
     const { island, element, menu } = open();
     await menu("lou").find((i) => i.id === "move")!.onSelect();
@@ -312,12 +408,12 @@ describe("the settings card", () => {
     expect(words(open)).toContain("You can change these until the first challenge. After that they are locked.");
     expect((open.match(/<input/g) ?? []).length).toBe(6);
     expect(words(open)).toContain(
-      "How the public page says it Challenge anyone up to 3 rungs above you. Win and you take their rung; they and everyone between drop one. Lose or draw and nobody moves. You can play the same opponent again after 7 days. To set up a challenge, ask the organiser.",
+      "How the public page says it Challenge anyone up to 3 rungs above you. Win and you take their rung; they and everyone between drop one. Lose or draw and nobody moves. You can play the same opponent again after 7 days. Players with an account challenge from their own page. Otherwise, ask the organiser.",
     );
     expect(words(renderToStaticMarkup(<SettingsCard {...card(false)} draws={false} />))).toContain("Lose and nobody moves.");
     const locked = renderToStaticMarkup(<SettingsCard {...card(true)} />);
     expect(words(locked)).toContain("Locked since the first challenge, so the rules stay the same for everyone.");
-    expect(words(locked)).toContain("Days to reply Shown as a date on each challenge. Nothing is automatic. 3");
+    expect(words(locked)).toContain("Days to reply Anyone with an account who has not accepted by then loses by walkover. 3");
     expect(locked).not.toMatch(/<(input|button)/);
   });
 

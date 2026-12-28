@@ -40,6 +40,8 @@ import { formatLineOf } from "@/server/engine-db/rules-version";
 import { refoldMatchState } from "@/server/engine-db/rebuild";
 import { lineupRowsOf, lineupSaveRefusal, sameLineupRows, type LineupSaveRefusal } from "@/lib/lineup-late-save";
 import { notifyLineupSaved } from "./lineup-notify";
+import { reportedSpanSql } from "./ladder/reported-span";
+import type { ReportedSpan } from "@/lib/ladder/reported-score";
 
 /** Doc 13 §7: a device link reads its fixture's scoring surface ONLY — state, events and, since W2c Task 15, the
  *  rules its pad reloads after a correction (`GET /fixtures/{id}/rules`, `getFixtureRules`) — every other fixture
@@ -1070,6 +1072,8 @@ export interface FixtureStateOut {
   /** Fix round 4 (item 7): who plays it now, so an open scoring screen sees that its players moved. */
   home_entrant_id: string | null;
   away_entrant_id: string | null;
+  /** The reported events of a ladder match that stands as a player reported it (`reportedSpanSql`); absent on every other. */
+  reported_span?: ReportedSpan;
 }
 
 /** The `/state` ETag: a digest of the body the route serves (scorer sheets,
@@ -1088,9 +1092,9 @@ export function fixtureStateEtag(state: FixtureStateOut): string {
 export async function getFixtureState(auth: AuthCtx, fixtureId: string): Promise<FixtureStateOut> {
   return withTenant(auth.orgId, async (tx) => {
     const [row] = await tx<
-      { status: string; outcome: unknown; last_seq: number | null; state: unknown; summary: unknown; home_entrant_id: string | null; away_entrant_id: string | null }[]
+      { status: string; outcome: unknown; last_seq: number | null; state: unknown; summary: unknown; home_entrant_id: string | null; away_entrant_id: string | null; reported_span: ReportedSpan | null }[]
     >`
-      select f.status, f.outcome, m.last_seq, m.state, m.summary, f.home_entrant_id, f.away_entrant_id
+      select f.status, f.outcome, m.last_seq, m.state, m.summary, f.home_entrant_id, f.away_entrant_id, ${reportedSpanSql(tx, "f")} as reported_span
       from fixtures f left join match_states m on m.fixture_id = f.id
       where f.id = ${fixtureId}`;
     if (!row) throw new HttpError(404, "fixture not found");
@@ -1105,6 +1109,7 @@ export async function getFixtureState(auth: AuthCtx, fixtureId: string): Promise
       outcome: row.outcome,
       home_entrant_id: row.home_entrant_id,
       away_entrant_id: row.away_entrant_id,
+      ...(row.reported_span && { reported_span: row.reported_span }),
     };
   });
 }

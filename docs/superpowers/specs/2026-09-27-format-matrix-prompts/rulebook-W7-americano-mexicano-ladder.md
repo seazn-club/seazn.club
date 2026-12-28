@@ -300,4 +300,4 @@
 | RB7-D25 with D23 | A returning player can be placed until their next match after returning |
 | RB7-D14 | An Away player keeps their rung and still counts as one of the rungs in reach. Only players who have left are skipped |
 
-**Left to PR 2:** the reply and play deadlines (RB7-D16, D17) are stored, and only the reply date is shown; nothing acts on either. Players' own actions (RB7-D7 to D11) are PR 2 too. Until then the organiser does every step (RB7-D12).
+**Done in PR 2:** an hourly job acts on the reply date (RB7-D16): a challenge not accepted by then is a walkover to the challenger, if the player challenged was told of it a day or more before. Otherwise it waits in the organiser's queue. A match not played by its date goes to that queue too (RB7-D17), and nothing is written for it. Players' own actions (RB7-D7 to D11) are in PR 2, and a reported result nobody answers counts after 48 hours (RB7-D10) if somebody on the other side was asked. The organiser can still do every step (RB7-D12).

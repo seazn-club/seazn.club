@@ -24,7 +24,9 @@ import es from "@/dictionaries/es/errors.json";
 import fr from "@/dictionaries/fr/errors.json";
 import nl from "@/dictionaries/nl/errors.json";
 import { DEFAULT_LOCALE, type Dict, type Locale } from "@/lib/i18n-constants";
-import { t } from "@/lib/i18n-runtime";
+import { t, type TKey } from "@/lib/i18n-runtime";
+import type { FinalScoreRefusal } from "@/lib/ladder/final-score";
+import { SELF_SERVE_REFUSALS, type SelfServeRefusalCode } from "@/lib/ladder/self-serve";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 
 const BY_LOCALE: Record<Locale, Dict> = { en, es, fr, nl };
@@ -62,14 +64,39 @@ function isLadderErrorCode(code: string): code is LadderErrorCode {
   return (LADDER_ERROR_CODES as readonly string[]).includes(code);
 }
 
+/** What the server refuses on a challenge after it is sent: the player's own
+ *  steps, and the organiser's accept and confirm for them. That list is
+ *  lib/ladder/self-serve.ts's; its words are here with the others. */
+const isSelfServeCode = (code: string): code is SelfServeRefusalCode => Object.hasOwn(SELF_SERVE_REFUSALS, code);
+
+/** Why a typed score was refused. Null: the general sentence says it. */
+const SCORE_WORDS = {
+  not_offered: "ladder.score.not_offered",
+  wrong_shape: null,
+  unfinished: "ladder.score.unfinished",
+  too_many: "ladder.score.too_many",
+  impossible_score: "ladder.score.impossible_score",
+  level_not_allowed: "ladder.score.level_not_allowed",
+  tiebreak_needed: "ladder.score.tiebreak_needed",
+  shootout_needed: "ladder.score.shootout_needed",
+  toss_differs: "ladder.LADDER_TOSS_DIFFERS",
+} as const satisfies Record<FinalScoreRefusal, TKey | null>;
+
+/** The reason a refused score rides along with, in words. The scoring door
+ *  has reasons of its own, which are no player's to mend: null for those. */
+const scoreWords = (reason: unknown): TKey | null =>
+  typeof reason === "string" && Object.hasOwn(SCORE_WORDS, reason) ? SCORE_WORDS[reason as FinalScoreRefusal] : null;
+
 /** What a refusal that names something rides along with: the reach, a limit,
- *  or the instant a cooldown ends. Optional and `unknown` because it arrives
- *  off the wire: a payload that cannot fill its sentence must fall back to
- *  the server's English one rather than render "at most undefined places". */
+ *  the instant a cooldown ends, or why a score was refused. Optional and
+ *  `unknown` because it arrives off the wire: a payload that cannot fill its
+ *  sentence must fall back to the server's English one rather than render "at
+ *  most undefined places". */
 export interface LadderErrorExtra {
   range?: unknown;
   max?: unknown;
   until?: unknown;
+  reason?: unknown;
 }
 
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -96,7 +123,7 @@ function varsOf(code: LadderErrorCode, extra: LadderErrorExtra | undefined, loca
 
 /**
  * `ApiV1Error` (code, extra) -> localized organiser copy, or `fallback`
- * verbatim for any code outside the list above — never a raw wire code shown
+ * verbatim for any code outside the two lists above — never a raw wire code shown
  * to an organiser, and never a guess at copy this pass did not author.
  *
  * One that names a number or a date degrades to `fallback` when the payload
@@ -110,8 +137,9 @@ export function ladderErrorMessage(
   extra: LadderErrorExtra | undefined,
   fallback: string,
 ): string {
-  if (!isLadderErrorCode(code)) return fallback;
   const dict = BY_LOCALE[locale] ?? BY_LOCALE[DEFAULT_LOCALE];
+  if (isSelfServeCode(code)) return t(dict, (code === "LADDER_SCORE_INVALID" && scoreWords(extra?.reason)) || `ladder.${code}`);
+  if (!isLadderErrorCode(code)) return fallback;
   const vars = varsOf(code, extra, locale);
   return vars === null ? fallback : t(dict, `ladder.${code}`, vars);
 }

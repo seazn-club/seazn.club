@@ -30,6 +30,7 @@ import { toLocale, type Locale } from "@/lib/i18n-constants";
 import { msgFor } from "@/lib/messages-i18n";
 import type { MessageKey } from "@/lib/messages";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
+import type postgres from "postgres";
 import type { z } from "zod";
 import type { StageKind } from "@/server/api-v1/schemas";
 import { anyOptedOut, isEntrantNameMasked, isPersonNameMasked, maskDisplayName, resolvePersonDisplayName } from "@/lib/name-display";
@@ -48,6 +49,8 @@ import type { PublicExternalPlay } from "@/server/external-play/public-view";
 import { routes } from "@/lib/routes";
 import { inStageThenPoolOrder } from "@/lib/pool-order";
 import { isStoredVoidLine } from "@/lib/bye-line";
+import { knownSummary, type ReportedSpan } from "@/lib/ladder/reported-score";
+import { reportedSpanSql } from "@/server/usecases/ladder/reported-span";
 
 /**
  * `{count}`-pluralized org-default-locale copy — the `public-site/data.ts`
@@ -335,6 +338,9 @@ export interface PublicFixture {
     detail?: unknown;
   } | null;
   last_seq: number | null;
+  /** The reported events of a match that stands as a player reported it (`reportedSpanSql`), null for every other. Only what the match
+   *  centre is built from carries it; `summary` is then the known part of it (`knownSummary`). */
+  reported_span?: ReportedSpan | null;
   /** F1 (2026-08-17): the engine's bracket-position role, exposed on
    *  public_fixtures_v by V369. `lane` is null for single-lane brackets and
    *  non-bracket stages. postgres.js's `sql<T>` generic is an assertion,
@@ -838,6 +844,9 @@ async function findPublicDivision(
  * so a caller building a `PublicEntrant` (this file's own two below) can
  * expose it for `buildPublicDivisionSlides`'s OWN independent masking pass
  * (fix #2) to also see a real signal via the `{...data}` spread.
+ *
+ * `q`: a caller inside a transaction passes it, so the names are read on the
+ * connection it already holds (#996).
  */
 export async function maskPublicEntrantNames<
   T extends {
@@ -852,7 +861,11 @@ export async function maskPublicEntrantNames<
       position?: string | null;
     }[];
   },
->(entrants: T[], division: { youth?: boolean; player_name_display?: string | null }): Promise<(T & { opted_out: boolean })[]> {
+>(
+  entrants: T[],
+  division: { youth?: boolean; player_name_display?: string | null },
+  q: postgres.Sql | postgres.TransactionSql = sql,
+): Promise<(T & { opted_out: boolean })[]> {
   const nonTeamIds = entrants.filter((e) => e.kind !== "team").map((e) => e.id);
   const consentRows =
     nonTeamIds.length > 0
@@ -860,11 +873,11 @@ export async function maskPublicEntrantNames<
         // added for consistency with the fresh-members query below (item 5's
         // own fix) — a tombstoned/merged duplicate's stale consent must not
         // count toward `anyOptedOut`.
-        await sql<{ entrant_id: string; consent: { public_name?: boolean } | null }[]>`
+        await q<{ entrant_id: string; consent: { public_name?: boolean } | null }[]>`
           select em.entrant_id, p.consent
           from entrant_members em
           join persons p on p.id = em.person_id
-          where em.entrant_id in ${sql(nonTeamIds)} and p.merged_into is null`
+          where em.entrant_id in ${q(nonTeamIds)} and p.merged_into is null`
       : [];
   const consentsByEntrant = new Map<string, ({ public_name?: boolean } | null)[]>();
   for (const r of consentRows) {
@@ -891,13 +904,13 @@ export async function maskPublicEntrantNames<
   const entrantIdsWithMembers = entrants.filter((e) => (e.members?.length ?? 0) > 0).map((e) => e.id);
   const memberRowsByEntrant = new Map<string, { full_name: string; consent: { public_name?: boolean } | null }[]>();
   if (entrantIdsWithMembers.length > 0) {
-    const rows = await sql<
+    const rows = await q<
       { entrant_id: string; full_name: string; consent: { public_name?: boolean } | null }[]
     >`
       select em.entrant_id, p.full_name, p.consent
       from entrant_members em
       join persons p on p.id = em.person_id
-      where em.entrant_id in ${sql(entrantIdsWithMembers)} and p.merged_into is null
+      where em.entrant_id in ${q(entrantIdsWithMembers)} and p.merged_into is null
       order by em.entrant_id, em.squad_number nulls last, p.full_name`;
     for (const r of rows) {
       const list = memberRowsByEntrant.get(r.entrant_id) ?? [];
@@ -1270,7 +1283,7 @@ export async function getPublicFixture(
   // fixture's id and 404 its own page for a REVALIDATE_FAST window.
   const detail = await cachedIfFound(
     async () => {
-      const [fixtureRow] = await sql<PublicFixture[]>`
+      const [read] = await sql<PublicFixture[]>`
         select v.id, v.division_id, v.stage_id, v.pool_id, v.round_no, v.seq_in_round,
                v.home_entrant_id, v.away_entrant_id, v.home_slot_label, v.away_slot_label,
                v.scheduled_at, v.venue, v.court_label,
@@ -1288,7 +1301,8 @@ export async function getPublicFixture(
                -- W6 T11 fix round 1 (I1): the key that tells the grand-final reset (isIfNeededReset reads it off this row to put "If needed" on the
                -- match page). Not a column of the view, so it rides the same fenced probe - without it the marker reads undefined here and the page
                -- keeps its "Scheduled" chip while every other surface says "If needed".
-               e.ext_key
+               e.ext_key,
+               ${reportedSpanSql(sql, "v")} as reported_span
         from public_fixtures_v v
         left join lateral (
           select x.winner_to_fixture, x.winner_to_slot, x.loser_to_fixture, x.loser_to_slot, x.ext_key
@@ -1296,7 +1310,10 @@ export async function getPublicFixture(
           offset 0
         ) e on true
         where v.id = ${fixtureId} and v.division_id = ${division.id} limit 1`;
-      if (!fixtureRow) return null;
+      if (!read) return null;
+      // The span feeds the match centre alone, and is no part of the page's fixture, as it is none of the poll's (`publicFixture`).
+      const { reported_span, ...fixtureRow } = read;
+      if (reported_span) fixtureRow.summary = knownSummary(division.sport_key, fixtureRow.summary);
       // W6 Task 14c (owner option C): a stored VOID line (a double elimination's draw-dead line) is no match and has no public page - the same "not found" any
       // unknown fixture gets, so the page, its metadata and the overlay all answer it. Nothing public links to it; this is the direct URL.
       if (isStoredVoidLine(fixtureRow)) return null;
@@ -1369,7 +1386,7 @@ export async function getPublicFixture(
       ]);
       const locale = toLocale(shell.org.default_locale);
       const basePath = routes.publicHub(shell.org.slug, shell.competition.slug, division.slug);
-      const matchCentre = await loadMatchCentre(sql, fixture, {
+      const matchCentre = await loadMatchCentre(sql, { ...fixture, reported_span }, {
         orgTz: tzRow?.org_tz ?? null,
         division: {
           sportKey: division.sport_key,

@@ -22,11 +22,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
 import { FixtureConsole } from "@/components/v2/fixture-console";
+import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { apiV1 } from "@/lib/client-v1";
 import type { EventIn, LiveState, SideInfo, SportInfo } from "@/components/v2/fixture-console";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
 }));
+
+vi.mock("@/lib/client-v1", async (orig) => ({ ...(await orig<typeof import("@/lib/client-v1")>()), apiV1: vi.fn() }));
 
 const football = builtinModules.find((m) => m.key === "football")!;
 const CFG = football.configSchema.parse(
@@ -78,11 +82,14 @@ const ENVELOPES: readonly EventEnvelope[] = ROWS.map((r) => ({
   recordedBy: r.recorded_by ?? null,
 }));
 
-function consoleHtml(over: {
+interface Over {
   status?: string;
   outcome?: unknown;
   audit?: { verified: boolean; tamperedSeq: number | null; entitled: boolean } | null;
-} = {}): string {
+  reportedSpan?: { from: number; to: number };
+}
+
+function consoleElement(over: Over = {}) {
   const status = over.status ?? "in_play";
   const live: LiveState = {
     status,
@@ -90,8 +97,9 @@ function consoleHtml(over: {
     summary: { headline: "1 — 0" },
     state: {},
     outcome: over.outcome ?? null,
+    ...(over.reportedSpan && { reported_span: over.reportedSpan }),
   };
-  return renderToStaticMarkup(
+  return (
     <FixtureConsole
       fixture={{
         id: "f1",
@@ -120,9 +128,10 @@ function consoleHtml(over: {
         identity: { recordedBy: "user-1", deviceLinkId: null },
       }}
       viewerPlan="community"
-    />,
+    />
   );
 }
+const consoleHtml = (over?: Over): string => renderToStaticMarkup(consoleElement(over));
 
 function count(html: string, needle: string): number {
   return html.split(needle).length - 1;
@@ -159,6 +168,35 @@ describe("the console renders ONE ledger (D-4)", () => {
       consoleHtml({ audit: null }),
       "a fixture with nothing to audit renders no strip",
     ).not.toContain('data-testid="audit-strip"');
+  });
+
+  it("lists no made up entry of a result a player reported, and still offers to take the last one back", () => {
+    const outcome = { kind: "win", winner: "e-home", loser: "e-away" };
+    const entries = (html: string) => count(html, 'data-role="v3-activity-seq"');
+    const line = "A player reported this result, so only the final score is known.";
+
+    const reported = consoleHtml({ status: "decided", outcome, reportedSpan: { from: 1, to: 2 } });
+    expect(entries(reported), "the start stays, the goal goes").toBe(1);
+    expect(reported).toContain(line);
+    expect(reported).toContain("Void last entry");
+
+    const own = consoleHtml({ status: "decided", outcome });
+    expect(entries(own)).toBe(2);
+    expect(own).not.toContain(line);
+  });
+
+  it("nor once the other player confirms it while the page is open: the match is read again, without a reload", async () => {
+    // The page as it stood: the match has only been started. The pad's own signal makes the console read it again.
+    const { props } = consoleElement();
+    const island = renderIsland(FixtureConsole, { ...props, initialState: { ...props.initialState, last_seq: 1, summary: null }, initialEvents: ROWS.slice(0, 1) });
+    const outcome = { kind: "win", winner: "e-home", loser: "e-away" };
+    vi.mocked(apiV1).mockImplementation(async (url: string) =>
+      url.includes("/events?") ? ROWS : { status: "decided", last_seq: 2, summary: { headline: "1 — 0" }, state: {}, outcome, reported_span: { from: 1, to: 2 } },
+    );
+    const find = (prop: string) => propsOf(island.tree().find((e) => typeof e.type === "function" && prop in propsOf(e))!);
+    (find("onEvents").onEvents as (events: readonly EventEnvelope[]) => void)([]);
+    await vi.waitFor(() => expect(JSON.stringify(find("onVoidBack").footer)).toContain("only the final score is known"));
+    expect((find("onVoidBack").events as { type: string }[]).map((e) => e.type), "the start stays, the goal goes").toEqual(["core.start"]);
   });
 
   // R7/C review fix #2 — the DISCRIMINATING half of the device link's own

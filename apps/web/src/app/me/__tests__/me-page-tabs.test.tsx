@@ -11,6 +11,7 @@ import en from "@/dictionaries/en/ui.json";
 import es from "@/dictionaries/es/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
+import { challenge, ME, myLadder } from "@/components/me/__tests__/_my-ladder-fixture";
 
 type Query = { tab?: string; lichess?: string; claimed?: string };
 const h = vi.hoisted(() => ({
@@ -27,6 +28,9 @@ const h = vi.hoisted(() => ({
   quickMatches: [] as unknown[],
   profile: {} as Record<string, unknown>,
   impersonated: false,
+  /** What `myLadders` answers; null when it throws. */
+  ladders: null as { ladders: unknown[]; waiting: number } | null,
+  logged: vi.fn(),
 }));
 const NO_PROFILE = { blocked: "no_player_record", needs_dob: false, on: false, slug: null, name: null, suggested_name: null };
 
@@ -61,6 +65,13 @@ vi.mock("@/server/usecases/me-officiating", () => ({
   listPendingOfficiatingClaims: async () => h.claims,
 }));
 vi.mock("@/server/usecases/official-marks", () => ({ myMarksAverage: async () => null }));
+vi.mock("@/server/usecases/ladder-selfserve", () => ({
+  myLadders: async () => {
+    if (h.ladders === null) throw new Error("a ladder could not be read");
+    return h.ladders;
+  },
+}));
+vi.mock("@/server/logger", () => ({ log: { error: h.logged, warn: vi.fn(), info: vi.fn() } }));
 vi.mock("@/server/usecases/player-profile", () => ({ getMyPlayerProfile: async () => h.profile }));
 vi.mock("@/server/usecases/quick-match-home", () => ({ listMyQuickMatches: async () => h.quickMatches }));
 vi.mock("@/server/usecases/me-lichess", () => ({
@@ -138,6 +149,8 @@ beforeEach(() => {
   h.quickMatches = [];
   h.profile = NO_PROFILE;
   h.impersonated = false;
+  h.ladders = { ladders: [], waiting: 0 };
+  h.logged.mockClear();
 });
 
 describe("/me: sharing the profile", () => {
@@ -190,6 +203,47 @@ describe("/me: the tab the address opens", () => {
 
   it("an unknown tab, and Officiating for someone who is no official, open Matches", async () => {
     for (const tab of ["nope", "", "officiating"]) expect(openPanels(await render({ tab })), tab).toEqual(["matches"]);
+  });
+});
+
+describe("/me: Ladders", () => {
+  it("someone on a ladder gets the tab, after Matches; with nothing waiting the page opens on Matches", async () => {
+    h.ladders = { ladders: [myLadder()], waiting: 0 };
+    const p = await render();
+    expect(p.tabs).toEqual(["Matches", "Ladders", "Stats", "Teams", "Settings"]);
+    expect(openPanels(p)).toEqual(["matches"]);
+    expect(words(p.panels.ladders!.html)).toContain("Doubles Ladder");
+  });
+
+  it("a challenge to answer: the tab says how many wait, and the page opens on it", async () => {
+    h.ladders = { ladders: [myLadder({ challenges: [challenge("Fraser & Sato", ME)] })], waiting: 1 };
+    const p = await render();
+    expect(p.tabs[1]).toBe("Ladders 1 1 waiting for your answer");
+    expect(openPanels(p)).toEqual(["ladders"]);
+    // Another tab named in the address still wins.
+    expect(openPanels(await render({ tab: "stats" }))).toEqual(["stats"]);
+  });
+
+  it("a match of a ladder challenge, still without a date, leads from Matches to the Ladders tab; any other to its page", async () => {
+    const undated = (id: string, opponent_name: string) => ({
+      id, person_id: "p1", entrant_name: ME, person_name: "Nadia Petrov", opponent_name, status: "scheduled", scheduled_at: null, venue_tz: "UTC",
+      venue_name: null, court_name: null, availability: null, checked_in_at: null, org_name: "Harbour Vale", org_slug: "hv", competition_name: "Winter",
+      competition_slug: "winter", division_name: "Doubles", division_slug: "doubles", competition_visibility: "public", live_stale: false,
+    });
+    const sent = challenge(ME, "Khan & Ellis", { fixture_id: "f-ladder" });
+    h.ladders = { ladders: [myLadder({ challenges: [sent] })], waiting: 0 };
+    h.fixtures = { upcoming: [undated("f-ladder", "Khan & Ellis"), undated("f-league", "Mill Street")], results: [], teams: [] };
+    const rows = [...(await render()).panels.matches!.html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], words(m[2]!)] as const);
+    expect(rows.find(([, w]) => w.includes("Khan & Ellis"))?.[0]).toBe("/me?tab=ladders");
+    expect(rows.find(([, w]) => w.includes("Mill Street"))?.[0]).toContain("f-league");
+  });
+
+  it("ladders that cannot be read cost the page the tab and nothing else, and are logged", async () => {
+    h.ladders = null;
+    const p = await render({ tab: "ladders" });
+    expect(p.tabs).toEqual(["Matches", "Stats", "Teams", "Settings"]);
+    expect(openPanels(p)).toEqual(["matches"]);
+    expect(h.logged).toHaveBeenCalledTimes(1);
   });
 });
 

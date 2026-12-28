@@ -753,7 +753,7 @@
   "ladder.how.loseOrDraw": "Verlies je of speel je gelijk, dan verschuift er niemand.",
   "ladder.how.rematch.one": "Na {count} dag kun je opnieuw tegen dezelfde tegenstander spelen.",
   "ladder.how.rematch.other": "Na {count} dagen kun je opnieuw tegen dezelfde tegenstander spelen.",
-  "ladder.how.ask": "Wil je een uitdaging regelen? Vraag het de organisator.",
+  "ladder.how.ask": "Wie een account heeft, daagt uit vanaf de eigen pagina. Heb je geen account? Vraag het de organisator.",
   "ladder.finished.title": "Deze ladder is afgerond.",
   "ladder.finished.body": "Dit is de eindstand.",
   "ladder.empty.title": "Nog geen uitdagingen.",

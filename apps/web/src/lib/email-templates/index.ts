@@ -114,6 +114,16 @@ export { suspensionConfirmedTemplate, type SuspensionConfirmedArgs } from "./sus
 export { suspensionServedTemplate, type SuspensionServedArgs } from "./suspension-served";
 export { reportSubmittedTemplate, incidentsPhrase, type ReportSubmittedArgs } from "./report-submitted";
 export {
+  ladderChallengedTemplate,
+  ladderResultReportedTemplate,
+  ladderResultDisputedTemplate,
+  ladderDeadlineNearTemplate,
+  type LadderChallengedArgs,
+  type LadderResultReportedArgs,
+  type LadderResultDisputedArgs,
+  type LadderDeadlineNearArgs,
+} from "./ladder";
+export {
   externalPlayInviteTemplate,
   type ExternalPlayInviteArgs,
 } from "./external-play-invite";

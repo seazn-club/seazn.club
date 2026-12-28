@@ -3,7 +3,8 @@
 // can all read them without a cycle.
 //
 // The same two lists are typed again as CHECK constraints: the statuses in db/migration/deltas/V470__email_outbox.sql, the kinds
-// (as last redefined) in `V575__contact_requests_and_extra_org_places.sql`, which restates V524's list: V524's sixty-nine (V520's sixty-two — polish wave P5's V514 list, V511's
+// (as last redefined) in `V609__w7b_ladder_mails.sql`, which restates V575's seventy-three and adds the ladder's four: seventy-seven. V575
+// restated V524's list: V524's sixty-nine (V520's sixty-two — polish wave P5's V514 list, V511's
 // registration lifecycle list, the sponsor deals delta's V503 list plus five, plus two more; that is 59 — then the quick match's two,
 // then walk-fix F16's one — and the seven billing lifecycle kinds), less wave 5's `staff_extra_org_allowance` (retired from the code: its one producer was the customer's self-serve purchase of extra organisation places, which was removed):
 // sixty-eight; then the contact page's three and the staff-set places' two: seventy-three. They are two copies of one fact, so
@@ -105,6 +106,11 @@ export const OUTBOX_KINDS = [
   // or may have applied, for a change that did not commit and could not be put back.
   "extra_org_places_changed",
   "staff_billing_raise_unrecorded",
+  // Born on the outbox (V609, W7b PR 2 Task 4): what a ladder challenge owes its two sides, then the organiser (usecases/ladder/notices.ts).
+  "ladder_challenged",
+  "ladder_result_reported",
+  "ladder_result_disputed",
+  "ladder_deadline_near",
 ] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 
@@ -207,6 +213,11 @@ export const OUTBOX_KIND_FACTS: Readonly<Record<OutboxKind, { to: "account" | "l
   // every staff alert's S, T.
   extra_org_places_changed: { to: "account", transactional: true },
   staff_billing_raise_unrecorded: { to: "staff", transactional: true },
+  // The ladder's four: to an account, transactional. A challenge nobody hears of is lost by not turning up, so the suppression list does not hold one.
+  ladder_challenged: { to: "account", transactional: true },
+  ladder_result_reported: { to: "account", transactional: true },
+  ladder_result_disputed: { to: "account", transactional: true },
+  ladder_deadline_near: { to: "account", transactional: true },
 };
 
 /** Mail ABOUT an account that is addressed to a literal address (phase-3 D5, wave 3): its verification and its email change. These kinds

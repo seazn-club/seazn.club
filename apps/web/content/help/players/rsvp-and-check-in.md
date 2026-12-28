@@ -1,8 +1,8 @@
 ---
 title: RSVP and check in
-description: Find your way round your player home, answer In, Maybe or Out, check in at the venue by QR, and see both on the lineup as an organiser.
+description: Find your way round your player home, answer In, Maybe or Out, play on a ladder, and check in at the venue by QR. For organisers, both on the lineup.
 order: 3
-related: players/claim-your-profile, players/player-stats-and-photo, players/share-your-profile, scheduling/match-day
+related: players/claim-your-profile, players/player-stats-and-photo, players/share-your-profile, divisions/ladder, scheduling/match-day
 ---
 
 Once a player has [claimed a profile](/help/players/claim-your-profile), their player home lists their matches. The player answers whether they can play. The organiser sees the answer next to each name on the lineup. At the venue, a player scans a QR code to show they have arrived. This page covers both sides.
@@ -18,21 +18,59 @@ At the top are your photo or initials, your name, and what you have played, for 
 The tabs are:
 
 - **Matches**: what you play next, and your latest results.
+- **Ladders**: only if you are on a [ladder](/help/divisions/ladder). Your rung, your challenges and who you can challenge. See [the Ladders tab](#the-ladders-tab).
 - **Stats**: your numbers in each sport. See [your stats, photo and privacy](/help/players/player-stats-and-photo).
 - **Teams**: what you play in, club by club.
 - **Settings**: your public profile, what each club shows about you, your photo, and your Lichess account.
 - **Officiating**: only for officials. See [what an official sees](/help/scheduling/officials-my-assignments).
 
-It opens on **Matches**. If you officiate and do not play, it opens on **Officiating**.
+It opens on **Matches**. If you officiate and do not play, it opens on **Officiating**. While a challenge or a result on a ladder waits for your answer, it opens on **Ladders**, and the tab shows how many wait.
 
 ### The Matches tab
 
 - **Next match** is the next match with a date: the date and time, the two sides, the competition, the division, and a **Match page** link. Later matches with a date sit under **Coming up**. A match that is being played stays in these lists. It has no answer buttons, and if it never had a date it reads **Started**. A match nobody has scored for a day moves to the end of **Coming up**.
 - **In**, **Maybe** and **Out** sit under each match that has a date, until it starts. Tap one to answer. A note box, **Add a note for the organiser (optional)**, lets you explain. Your answer and note save when you tap and when you leave the box. Tap a different answer later to change it. The note stays.
-- **Waiting for a date** lists matches that have no date yet and have not started, with how many there are. You answer once a match has a date. If a match you answered loses its date, your answer is kept and shows again when it has a new one. On a phone the list shows the first three. Tap **Show 2 more**, or whatever number is left, for the rest.
+- **Waiting for a date** lists matches that have no date yet and have not started, with how many there are. You answer once a match has a date. If a match you answered loses its date, your answer is kept and shows again when it has a new one. On a phone the list shows the first three. Tap **Show 2 more**, or whatever number is left, for the rest. A match from a ladder challenge is in this list too. If you have the **Ladders** tab, tapping the match opens it.
 - **Recent results** lists your ten latest results, the newest first, each with its score from the moment it is in. A match that was called off is listed too, marked **Aband.** A knockout match that ended level reads **Needs a decision** until your organiser settles it. Results have no answer buttons.
 
 If there is nothing to lead with yet, the page reads **Your next match shows here once it has a date.** in place of the **Next match** card.
+
+### The Ladders tab
+
+On a ladder you climb by challenging somebody above you. If you win, you take their rung. If you do not, nobody moves. The tab has a card for each ladder you play on, at every club. It shows your rung, your open challenges, and the players around you. Tap **See the whole ladder** for everybody.
+
+You are here if you are entered on your own, if you play in a pair, or if you are the captain of a team. In a pair, either of you can do each step for your side. If you are in a team and not its captain, the ladder is not in this tab.
+
+**To challenge somebody**
+
+1. Tap **Challenge** beside a player. If somebody within reach has no button, the reason is under their name or above the list.
+2. Read what happens if you win, if you do not win, and if they do not accept.
+3. Tap **Send challenge**. You cannot take it back. If you have to, ask the organiser to cancel it.
+
+You can challenge once the organiser has started the division.
+
+**When somebody challenges you**
+
+You get an email, and the card says who challenges you and the last day to accept. Tap **Accept**. There is no button to decline. **If you do not accept in time, the other player wins by walkover and takes your rung.** If you cannot play, tell the organiser before that day. They can mark you as away or cancel the challenge.
+
+**Play, then report the result**
+
+Once a challenge is accepted, the card says by which day to play. That is 14 days, unless the organiser chose another number. Agree a day between you.
+
+After the match, one of you taps **Report the result**, types the final score and taps **Send result**. The other gets an email and sees **Is this score right?**
+
+- **Yes, confirm**: the result counts, and the ladder changes at once.
+- **No, it is wrong**: write the right score in the note and tap **Send to the organiser**. The organiser decides, and nobody moves until then.
+- **No answer**: the result counts by itself after 48 hours. The card says when.
+
+If the other side has no account, nobody there can answer. The card says so, and the organiser confirms the result.
+
+Some results only the organiser can enter, such as a no-show, an injury or two-innings cricket. See [what a report asks for](/help/divisions/ladder#what-a-report-asks-for).
+
+If a play date passes with no result, nobody loses. You can still play and report it, or the organiser decides.
+
+> **Example**
+> **Lena Fox** is on rung 3 and challenges **Kwame Asante** on rung 2. He taps **Accept** the next day. They play, and Lena reports 21–15, 21–18. Kwame taps **Yes, confirm**. Lena takes rung 2, and Kwame drops to rung 3.
 
 ### The Teams tab
 

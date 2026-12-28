@@ -27,6 +27,8 @@ import { DEFAULT_LOCALE } from "@/lib/i18n-constants";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { msgFor } from "@/lib/messages-i18n";
 import { playerLinkId } from "@/lib/name-display";
+import { isMadeUp } from "@/lib/ladder/reported-score";
+import { reportedSpanSql } from "./ladder/reported-span";
 
 type Tx = postgres.TransactionSql;
 
@@ -108,7 +110,9 @@ export async function tryLockPlayerStats(tx: Tx, divisionId: string): Promise<bo
  *  score events: the division's sport, module and config; each SETTLED fixture
  *  (no longer in play: decided, finalized, forfeited, abandoned or cancelled)
  *  with events: its stage, entrants, frozen config, stage config and lineups;
- *  the roster; the org's merge tombstones. `player_stat_folds`
+ *  the roster; the org's merge tombstones; the ladder matches that stand as a
+ *  player reported them (null, so no part of the md5, where there are none).
+ *  `player_stat_folds`
  *  stores it beside the ledger the fold read (V409), and
  *  `playerStatsCoverage` compares both against the database as it stands.
  *  Settled fixtures only: a match in play reaches the snapshot at its next
@@ -163,7 +167,9 @@ export async function playerStatsInputsMd5(
           and not (f.status = any(${IN_PLAY_FIXTURE_STATUSES as string[]}))
           and exists (select 1 from score_events se where se.fixture_id = f.id)),
       (select string_agg(p.id::text || '>' || p.merged_into::text, ',' order by p.id)
-         from persons p where p.merged_into is not null and p.org_id = current_org_id())
+         from persons p where p.merged_into is not null and p.org_id = current_org_id()),
+      (select 'reported:' || string_agg(f.id::text, ',' order by f.id)
+         from fixtures f where f.division_id = ${divisionId} and ${reportedSpanSql(tx, "f")} is not null)
     )) as md5`;
   return row!.md5;
 }
@@ -443,10 +449,12 @@ async function foldDivision(
       rules_override: unknown;
       home_entrant_id: string | null;
       away_entrant_id: string | null;
+      reported: boolean;
     }[]
   >`
-    select id, stage_id, config_snapshot, rules_override, home_entrant_id, away_entrant_id
-    from fixtures where division_id = ${divisionId}`;
+    select f.id, f.stage_id, f.config_snapshot, f.rules_override, f.home_entrant_id, f.away_entrant_id,
+           ${reportedSpanSql(tx, "f")} is not null as reported
+    from fixtures f where f.division_id = ${divisionId}`;
   const stageIds = [...new Set(fixtureInfoRows.map((r) => r.stage_id))];
   // W2a: the kind beside the config — a bracket stage adds the sport's deciders (fixture-cfg.ts).
   const stageById = new Map(
@@ -459,6 +467,10 @@ async function foldDivision(
   );
   const fixtureInfoById = new Map(fixtureInfoRows.map((r) => [r.id, r]));
   const sportModule = resolveModule(division.sport_key, division.module_version);
+
+  // A score a player reported stands on events made up to carry it (a carrom game's boards). The match and who won it are known, so the fold below
+  // still reads the whole ledger; what happened on a board is not, so no figure is counted from one.
+  const reportedModel = { ...model, metrics: model.metrics.filter((m) => !isMadeUp(division.sport_key, m.from)) };
 
   const perFixtureResults = [...byFixture.entries()].map(([fixtureId, ledger]) => {
     const info = fixtureInfoById.get(fixtureId);
@@ -474,7 +486,7 @@ async function foldDivision(
       entrantMembers,
       cfg,
     );
-    return aggregatePlayerStatsWithDiagnostics(ledger, model, lineupsByFixture.get(fixtureId), ctx);
+    return aggregatePlayerStatsWithDiagnostics(ledger, info?.reported ? reportedModel : model, lineupsByFixture.get(fixtureId), ctx);
   });
   const perFixture = perFixtureResults.map((r) => r.rows);
   // #404: a merged person's id still appears in every historical score event,

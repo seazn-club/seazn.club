@@ -3,6 +3,7 @@
 // had no match yet, and Lou came after the start.
 import { ladderSettingsOf } from "@/lib/ladder/settings";
 import type { LadderBlock, OrganiserLadder } from "@/server/usecases/ladder";
+import type { LadderQueueItem } from "@/server/usecases/ladder-selfserve";
 
 type Rung = OrganiserLadder["rungs"][number];
 const NAMES = ["Mia", "Kai", "Ana", "Zed", "Tom", "Bea", "Lou"];
@@ -44,10 +45,32 @@ export const ladder = (over: Partial<OrganiserLadder> = {}): OrganiserLadder => 
     rung("Lou", { newcomer: true, place_blocked: null, reach: [free("Bea"), free("Tom"), free("Zed")] }),
   ],
   challenges: [
-    { fixture_id: "f1", challenger: seat("Tom"), opponent: seat("Kai"), status: "open", match_status: "scheduled", live_stale: false, issued_at: "2026-12-20T10:00:00.000Z", reply_due_at: "2026-12-23T10:00:00.000Z", reply_overdue: true },
-    { fixture_id: "f2", challenger: seat("Zed"), opponent: seat("Mia"), status: "open", match_status: "scheduled", live_stale: false, issued_at: "2026-12-23T10:00:00.000Z", reply_due_at: "2026-12-26T10:00:00.000Z", reply_overdue: false },
+    { fixture_id: "f1", challenger: seat("Tom"), opponent: seat("Kai"), status: "open", match_status: "scheduled", live_stale: false, issued_at: "2026-12-20T10:00:00.000Z", reply_due_at: "2026-12-23T10:00:00.000Z", reply_overdue: true, play_due_at: null, reported_by_entrant_id: null },
+    { fixture_id: "f2", challenger: seat("Zed"), opponent: seat("Mia"), status: "open", match_status: "scheduled", live_stale: false, issued_at: "2026-12-23T10:00:00.000Z", reply_due_at: "2026-12-26T10:00:00.000Z", reply_overdue: false, play_due_at: null, reported_by_entrant_id: null },
   ],
   left: [{ entrant_id: "gil", name: "Gil", status: "withdrawn", left_at: "2026-12-15T12:00:00.000Z" }],
+  ...over,
+});
+
+/** Tom (5) has beaten Kai (2) and reported it; Kai says that is wrong, with a note. */
+export const queueItem = (over: Partial<LadderQueueItem> = {}): LadderQueueItem => ({
+  fixture_id: "f1",
+  reason: "disputed",
+  fixture_no: 12,
+  challenger: { entrant_id: "tom", name: "Tom" },
+  opponent: { entrant_id: "kai", name: "Kai" },
+  reply_due_at: "2026-12-23T23:59:59.999Z",
+  play_due_at: "2026-12-30T23:59:59.999Z",
+  report: {
+    by_entrant_id: "tom",
+    at: "2026-12-24T18:00:00.000Z",
+    score: { kind: "totals", home: 3, away: 1 },
+    headline: "3 — 1",
+    winner_entrant_id: "tom",
+    counts_at: null,
+    disputed_at: "2026-12-24T20:00:00.000Z",
+    dispute_note: "It was 2-2 when we stopped.",
+  },
   ...over,
 });
 

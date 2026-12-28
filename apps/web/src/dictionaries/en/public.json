@@ -753,7 +753,7 @@
   "ladder.how.loseOrDraw": "Lose or draw and nobody moves.",
   "ladder.how.rematch.one": "You can play the same opponent again after {count} day.",
   "ladder.how.rematch.other": "You can play the same opponent again after {count} days.",
-  "ladder.how.ask": "To set up a challenge, ask the organiser.",
+  "ladder.how.ask": "Players with an account challenge from their own page. Otherwise, ask the organiser.",
   "ladder.finished.title": "This ladder is finished.",
   "ladder.finished.body": "This is the final order.",
   "ladder.empty.title": "No challenges yet.",
