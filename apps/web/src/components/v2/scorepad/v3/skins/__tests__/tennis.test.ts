@@ -1694,10 +1694,16 @@ describe("tennisDetail", () => {
     personNames: NAMES,
   });
 
-  it("point: shot kind + server name", () => {
-    expect(tennisDetail(ctx({ eventType: "tennis.point", payload: { server: "H", meta: { kind: "ace" } } }))).toBe(
-      `${t("kind.ace")} · ${NAMES.H}`,
-    );
+  // Owner, 2026-12-28: the row is about who won the point, as the phone's last line is, and not about who served it.
+  it.each([
+    ["the player, on the other's serve", { by: "A", server: "H", scorer: "A" }, NAMES.A],
+    ["how it was won, and by whom", { by: "H", server: "H", scorer: "H", meta: { kind: "ace" } }, `${t("kind.ace")} · ${NAMES.H}`],
+    ["the one of a pair who won it", { by: "A", server: "H-first", scorer: "A-second", meta: { kind: "winner" } }, `${t("kind.winner")} · ${NAMES["A-second"]}`],
+    ["a pair of whom nobody is named: the side", { by: "A", server: "H-first" }, t("scorepad.attribution.away")],
+    // The one point that is told of who lost it: "Double fault" beside the winner's name would say that she served it.
+    ["a double fault: who served it", { by: "A", server: "H", scorer: "A", meta: { kind: "double_fault" } }, `${t("kind.double_fault")} · ${NAMES.H}`],
+  ])("point: %s", (_, payload, says) => {
+    expect(tennisDetail({ ...ctx({ eventType: "tennis.point", payload }), state: state() })).toBe(says);
   });
 
   it("point: undefined when there is nothing to add", () => {

@@ -22,6 +22,7 @@ import {
   INTERRUPTION_TYPE,
   onFieldPlayers,
   POINT_TYPE,
+  pointAbout,
   resolvePhase,
   SANCTION_TYPE,
   sanctionSheetKey,
@@ -258,12 +259,12 @@ export function tennisFollowUp(eventType: string, view: PadHostView, payload: Re
   };
 }
 
-/** How a point was won and by whom, or what it ended and for whom. A double fault is told of the one who served it, who lost the point. */
+/** How a point was won and by whom, or what it ended and for whom. */
 function pointSays(view: PadHostView, state: State, side: Side, payload: Payload, t: TFn): [what: string, who: string] {
   const kind = kindOf(payload);
   if (kind !== undefined) {
-    const fault = kind === ENGINE_NAMES.kinds.doubleFault;
-    return [vocabText("kind", kind, t) ?? t("pad.tennis.action.point"), whoOf(view, fault ? other(side) : side, fault ? payload.server : payload.scorer, t)];
+    const about = pointAbout(side, payload);
+    return [vocabText("kind", kind, t) ?? t("pad.tennis.action.point"), whoOf(view, about.side, about.person, t)];
   }
   const name = sideNameOf(view.entrantNames, side, t);
   if ((state.outcome ?? null) !== null) return [t("pad.tennis.phone.last.match"), name];

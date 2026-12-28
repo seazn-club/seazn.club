@@ -1179,6 +1179,13 @@ function join(parts: (string | undefined)[]): string | undefined {
   return kept.length > 0 ? kept.join(" · ") : undefined;
 }
 
+/** Who a point is told of, on the phone's last line and in Activity: the side that won it, and its player where the entry names one. Only a double
+ *  fault is told of the one who served it, who lost the point. */
+export function pointAbout(side: Side, payload: Readonly<Record<string, unknown>>): { side: Side; person: unknown } {
+  if (!isRecord(payload.meta) || payload.meta.kind !== "double_fault") return { side, person: payload.scorer };
+  return { side: side === "home" ? "away" : "home", person: payload.server };
+}
+
 export function tennisDetail(ctx: ActivityDetailContext): string | undefined {
   const { t, eventType, payload, personNames } = ctx;
   const named = (id: unknown): string | undefined =>
@@ -1188,7 +1195,10 @@ export function tennisDetail(ctx: ActivityDetailContext): string | undefined {
   switch (eventType) {
     case POINT_TYPE: {
       const meta = isRecord(payload.meta) ? payload.meta : undefined;
-      return join([vocabText("kind", meta?.kind, t), named(payload.server)]);
+      const winner = sideOfEntrant(asState(ctx.state), payload.by);
+      const about = winner === null ? null : pointAbout(winner, payload);
+      const player = typeof about?.person === "string" ? personNames?.[about.person] : undefined;
+      return join([vocabText("kind", meta?.kind, t), player ?? (about === null ? undefined : t(SIDE_LABEL[about.side]))]);
     }
     case SET_SUMMARY_TYPE: {
       const home = payload.home;
