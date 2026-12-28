@@ -25,6 +25,11 @@ export class StreamDoorError extends Error {
     super(`quick match stream door answered ${status}${code === null ? "" : ` ${code}`}`);
     this.name = "StreamDoorError";
   }
+
+  /** The quick match's own answer never came: nothing did, or a proxy's instead of it. The server may have done what was asked. */
+  get unanswered(): boolean {
+    return this.code === null && (this.status === 0 || this.status >= 500);
+  }
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
@@ -108,19 +113,20 @@ export function streamDoors(base: string) {
   };
 }
 
-/** Where this tab keeps the id of the stream started in it. The id alone: the token is a scoring credential, and is not kept. */
+/** Where this tab keeps the id of the stream started in it, or of its match while a Go live has had no answer. An id alone: the token is a
+ *  scoring credential, and is not kept. */
 const STARTED_KEY = "seazn.quick-match.stream";
 
 /** This tab started that stream. Going to Score and back is a new page, and the person filming still runs their stream on it. */
-export function keepStartedStream(sessionId: string): void {
+export function keepStartedStream(id: string): void {
   try {
-    sessionStorage.setItem(STARTED_KEY, sessionId);
+    sessionStorage.setItem(STARTED_KEY, id);
   } catch {
     // A browser that keeps nothing forgets it: the card then treats them as one more viewer until they touch a control.
   }
 }
 
-/** The stream this tab started last, or null. */
+/** The stream this tab started last, or its match (see `STARTED_KEY`), or null. */
 export function startedStream(): string | null {
   try {
     return sessionStorage.getItem(STARTED_KEY);

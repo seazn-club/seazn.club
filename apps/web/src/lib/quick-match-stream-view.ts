@@ -55,26 +55,54 @@ export function streamCardView({ stream, upNext, setupOpen }: {
 export interface StreamCardState {
   stream: GuestStream;
   setupOpen: boolean;
+  /** This person's Go live that got no answer. That is not a no: the server may still be starting the stream. Null when there is none, and
+   *  once it is known. */
+  unanswered: {
+    fixtureId: string;
+    /** A read asked at this time or later (ms) that shows no stream means it did not start. */
+    until: number;
+    /** One did, and the set-up says so. */
+    over: boolean;
+  } | null;
+  /** The stream such a start made after all, as a read found it: this person's own. */
+  found: string | null;
 }
 
+/** How long after an unanswered Go live its stream may still turn up. A guess, not a limit: the server sets none on a start. */
+export const UNANSWERED_START_MS = 60_000;
+
 export type StreamCardEvent =
-  | { type: "read"; stream: GuestStream }
+  /** `askedAt`: when the read was sent, not when it was answered. */
+  | { type: "read"; stream: GuestStream; askedAt: number }
   | { type: "setup"; open: boolean }
   /** This person's Go live was answered yes. The card is live from then on; the read that follows only fills it in. */
-  | { type: "started"; fixtureId: string; sessionId: string };
+  | { type: "started"; fixtureId: string; sessionId: string }
+  /** It was not answered at all. */
+  | { type: "unanswered"; fixtureId: string; until: number };
 
 export function streamCardReducer(was: StreamCardState, event: StreamCardEvent): StreamCardState {
-  if (event.type === "setup") return { ...was, setupOpen: event.open };
+  const { unanswered } = was;
+  if (event.type === "setup") return { ...was, setupOpen: event.open, unanswered: unanswered?.over ? null : unanswered };
+  if (event.type === "unanswered") return { ...was, unanswered: { fixtureId: event.fixtureId, until: event.until, over: false } };
   if (event.type === "started") {
     const { fixtureId, sessionId } = event;
     return {
       // As the server counts it: a stream that is starting holds its place (`GuestStream.left`).
       stream: { ...was.stream, left: Math.max(0, was.stream.left - 1), active: { fixtureId, sessionId, state: "requested", endsAt: null } },
       setupOpen: false,
+      unanswered: null,
+      found: was.found,
     };
   }
   // A running stream is what set-up was for, or what stands in its way: its end offers the button again, not the set-up.
-  return { stream: event.stream, setupOpen: was.setupOpen && event.stream.active === null };
+  const { active } = event.stream;
+  const setupOpen = was.setupOpen && active === null;
+  if (unanswered === null) return { ...was, stream: event.stream, setupOpen };
+  if (active !== null) {
+    return { stream: event.stream, setupOpen, unanswered: null, found: active.fixtureId === unanswered.fixtureId ? active.sessionId : was.found };
+  }
+  if (event.askedAt < unanswered.until) return { ...was, stream: event.stream, setupOpen };
+  return { ...was, stream: event.stream, setupOpen, unanswered: setupOpen ? { ...unanswered, over: true } : null };
 }
 
 /** What a refused tap is told, or null when the card already says it. */

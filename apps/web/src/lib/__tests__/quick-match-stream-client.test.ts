@@ -156,6 +156,26 @@ describe("the doors", () => {
     }
     expect(bad).toHaveLength(8);
   });
+
+  it("no answer, or a proxy's instead of the server's, is not a no (counted)", async () => {
+    const doors = streamDoors(BASE);
+    const page = (status: number) => new Response("<html>bad gateway</html>", { status });
+    const rows: [string, () => Response, boolean][] = [
+      ["nothing came back", () => { throw new TypeError("Failed to fetch"); }, true],
+      ["a proxy gave up on the server", () => page(502), true],
+      ["a proxy waited too long for it", () => page(504), true],
+      ["a yes that names no stream", () => json({ ok: true, data: {} }, 201), true],
+      ["the server's own refusal", () => json({ ok: false, code: "courts_at_once" }, 409), false],
+      ["the server's own failure", () => json({ ok: false, code: "stream_unavailable" }, 503), false],
+      ["too many taps", () => json({ ok: false }, 429, { "retry-after": "5" }), false],
+      ["not this quick match's", () => json({ ok: false }, 404), false],
+    ];
+    for (const [what, reply, unanswered] of rows) {
+      answer = reply;
+      expect(await failure(doors.start(M1)), what).toMatchObject({ unanswered });
+    }
+    expect(rows).toHaveLength(8);
+  });
 });
 
 describe("asking for the state", () => {

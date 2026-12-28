@@ -106,14 +106,14 @@ describe("the camera card's step", () => {
 });
 
 describe("what the page remembers between two reads", () => {
-  const start = (over: Partial<GuestStream> = {}): StreamCardState => ({ stream: stream(over), setupOpen: false });
-  const read = (was: StreamCardState, over: Partial<GuestStream>) => streamCardReducer(was, { type: "read", stream: stream(over) });
+  const start = (over: Partial<GuestStream> = {}): StreamCardState => ({ stream: stream(over), setupOpen: false, unanswered: null, found: null });
+  const read = (was: StreamCardState, over: Partial<GuestStream>, askedAt = 0) => streamCardReducer(was, { type: "read", stream: stream(over), askedAt });
 
   it("a stream this person has just started is on at once, before any read: on its way up, its place taken, set-up closed", () => {
     const ready = streamCardReducer(start({ phone: READY, videoFixtureId: M3 }), { type: "setup", open: true });
     const started = streamCardReducer(ready, { type: "started", fixtureId: M1, sessionId: SESSION });
     expect(started).toEqual({
-      stream: stream({ left: 2, active: on(M1, "requested", null), phone: READY, videoFixtureId: M3 }), setupOpen: false,
+      stream: stream({ left: 2, active: on(M1, "requested", null), phone: READY, videoFixtureId: M3 }), setupOpen: false, unanswered: null, found: null,
     });
     expect(streamCardView({ ...started, upNext: M1 })).toEqual({ step: "live", fixtureId: M1, first: true, next: null });
     expect(streamCardReducer(start({ left: 0 }), { type: "started", fixtureId: M1, sessionId: SESSION }).stream.left, "never below none").toBe(0);
@@ -127,6 +127,41 @@ describe("what the page remembers between two reads", () => {
     const running = read(open, { left: 2, active: on(M1) });
     expect(running.setupOpen).toBe(false);
     expect(read(running, { left: 2 }).setupOpen).toBe(false);
+  });
+
+  // Fix round 2, N1: a Go live with no answer is neither a yes nor a no until a read says which.
+  describe("a Go live that got no answer", () => {
+    const setup = streamCardReducer(start({ phone: READY }), { type: "setup", open: true });
+    const asked = streamCardReducer(setup, { type: "unanswered", fixtureId: M1, until: 1_000 });
+    const waiting = { fixtureId: M1, until: 1_000, over: false };
+
+    it("stays unknown while reads show nothing, through Cancel too, until one asked at its time or later", () => {
+      expect(asked).toEqual({ ...setup, unanswered: waiting });
+      expect(read(asked, { phone: READY }, 999).unanswered).toEqual(waiting);
+      const cancelled = streamCardReducer(asked, { type: "setup", open: false });
+      expect(cancelled).toMatchObject({ setupOpen: false, unanswered: waiting });
+      expect(read(cancelled, {}, 999).unanswered).toEqual(waiting);
+      expect(streamCardReducer(cancelled, { type: "setup", open: true }).unanswered, "set up again").toEqual(waiting);
+      expect(read(asked, { phone: READY }, 1_000).unanswered, "it did not start, and the set-up says so").toEqual({ ...waiting, over: true });
+      expect(read(cancelled, {}, 1_000).unanswered, "cancelled: nobody is waiting for the word").toBeNull();
+    });
+
+    it("the stream a read finds on that match is theirs, also after the set-up said it did not start; another match's is not", () => {
+      const over = read(asked, { phone: READY }, 1_000);
+      const froms = [asked, streamCardReducer(asked, { type: "setup", open: false }), over];
+      for (const was of froms) {
+        expect(read(was, { left: 2, active: on(M1, "warming", null) }, 2_000)).toMatchObject({ unanswered: null, found: SESSION, setupOpen: false });
+        expect(read(was, { left: 2, active: on(M2) }, 2_000)).toMatchObject({ unanswered: null, found: null });
+      }
+      expect(froms).toHaveLength(3);
+      expect(read(setup, { left: 2, active: on(M1) }).found, "nobody here asked for this one").toBeNull();
+    });
+
+    it("the word goes with the set-up, and an answered start settles it", () => {
+      const over = read(asked, { phone: READY }, 1_000);
+      for (const open of [false, true]) expect(streamCardReducer(over, { type: "setup", open }).unanswered).toBeNull();
+      expect(streamCardReducer(asked, { type: "started", fixtureId: M1, sessionId: SESSION }).unanswered).toBeNull();
+    });
   });
 });
 

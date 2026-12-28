@@ -31,7 +31,7 @@ import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/co
 import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { QUICK_MATCH_STREAM_MAX } from "@/lib/quick-match-constants";
 import { StreamDoorError, keepStartedStream, startStreamPoll, startedStream, streamDoors } from "@/lib/quick-match-stream-client";
-import { streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
+import { UNANSWERED_START_MS, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import { STREAM_POLL_MS } from "@/lib/stream-pair";
 import { whenQuiet } from "@/lib/when-quiet";
@@ -109,8 +109,8 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const canOpenApp = useOpenInAppGate();
   const titleId = useId();
 
-  const [state, dispatch] = useReducer(streamCardReducer, { stream: initial, setupOpen: false });
-  const { stream, setupOpen } = state;
+  const [state, dispatch] = useReducer(streamCardReducer, { stream: initial, setupOpen: false, unanswered: null, found: null });
+  const { stream, setupOpen, unanswered, found } = state;
   const { active, phone } = stream;
   const view = streamCardView({ stream, upNext, setupOpen });
   const { step } = view;
@@ -121,7 +121,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const [touched, setTouched] = useState(false);
   // Read after the first paint, which is the server's: it knows nothing of this tab.
   const startedHere = useSyncExternalStore(noSubscribe, startedStream, () => null);
-  const control = touched || (active !== null && active.sessionId === startedHere);
+  const control = touched || (active !== null && (active.sessionId === startedHere || active.fixtureId === startedHere));
   const [busy, setBusy] = useState({ start: false, stop: false });
   const [code, setCode] = useState<Code | null>(null);
   const [codeTry, setCodeTry] = useState(0);
@@ -136,16 +136,18 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const ownTap = useRef(false);
   /** What is being sent right now: `busy`, for a second tap that comes before the page is drawn again. */
   const sending = useRef({ start: false, stop: false });
-  const reads = useRef({ asked: 0, shown: 0 });
+  const reads = useRef<{ asked: number; shown: number; /** The last stream a read showed. */ stream: string | null }>({ asked: 0, shown: 0, stream: null });
   const doors = useMemo(() => streamDoors(base), [base]);
 
   /** Read the state and show it, unless a read asked later has already been shown. `move`: the card goes to its place at once. */
   const read = useCallback(async (fixtureId: string | null, { signal, move = false }: { signal?: AbortSignal; move?: boolean } = {}) => {
     const mine = ++reads.current.asked;
+    const askedAt = Date.now();
     const next = await doors.state(fixtureId, signal);
     if (mine > reads.current.shown) {
       reads.current.shown = mine;
-      dispatch({ type: "read", stream: next });
+      reads.current.stream = next.active?.sessionId ?? reads.current.stream;
+      dispatch({ type: "read", stream: next, askedAt });
       if (move) setFirst(streamCardView({ stream: next, upNext: null, setupOpen: false }).first);
     }
     return next;
@@ -154,11 +156,16 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   // ── the read loop ──
   const settingUp = step === "setup" || step === "ready" ? view.fixtureId : null;
   const waiting = active !== null || stream.replayComingFixtureId !== null;
-  const everyMs = settingUp !== null || (control && active !== null) ? STREAM_POLL_MS : waiting ? WATCH_POLL_MS : null;
+  const starting = unanswered !== null && !unanswered.over;   // asked about after Cancel too: that start can still go through
+  const everyMs = settingUp !== null || starting || (control && active !== null) ? STREAM_POLL_MS : waiting ? WATCH_POLL_MS : null;
   useEffect(() => {
     if (everyMs === null) return;
     return startStreamPoll({ everyMs, read: async (signal) => void (await read(settingUp, { signal })), notBefore: doors.notBefore });
   }, [everyMs, settingUp, read, doors]);
+
+  useEffect(() => {
+    if (found !== null) keepStartedStream(found);
+  }, [found]);
 
   // ── the code to scan ──
   // Asked for where it is drawn, and once: a code asked for spends one of the taps that Go live needs.
@@ -247,18 +254,22 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     const fixtureId = view.fixtureId!;
     return send("start", () => doors.start(fixtureId), async (answer) => {
       if (typeof answer === "string") {
-        // What was asked before this answer knew nothing of the stream.
-        reads.current.shown = reads.current.asked;
         keepStartedStream(answer);
-        dispatch({ type: "started", fixtureId, sessionId: answer });
-        setFirst(true);
+        // A slow yes can come after the loop has shown this stream, or even its end: the card then knows more than the answer.
+        if (answer !== reads.current.stream) {
+          reads.current.shown = reads.current.asked;   // what was asked before this answer knew nothing of the stream
+          dispatch({ type: "started", fixtureId, sessionId: answer });
+          setFirst(true);
+        }
         await readAfter(fixtureId);
         return;
       }
+      if (answer.unanswered) {
+        dispatch({ type: "unanswered", fixtureId, until: Date.now() + UNANSWERED_START_MS });
+        keepStartedStream(fixtureId);   // by its match, until a read finds its id
+      }
       const after = await readAfter(fixtureId);
-      // No answer is not a no: the stream that is on this match now is the one they asked for.
-      if (answer.status === 0 && after?.active?.fixtureId === fixtureId) keepStartedStream(after.active.sessionId);
-      refuse(streamRefusal(answer.code, after, fixtureId), after);
+      if (!answer.unanswered || after?.active) refuse(streamRefusal(answer.code, after, fixtureId), after);
     });
   };
   const askToStop = (ask: boolean) => {
@@ -282,11 +293,13 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const about = view.fixtureId === null ? undefined : matches[view.fixtureId];
   const onAir = active !== null && active.endsAt !== null;
   const playing = (step === "live" && onAir) || step === "preparing" || step === "replay" || (step === "used" && view.fixtureId !== null);
-  const refusal = notice !== null && notice.step === step ? notice.refusal : null;
+  const refusal = notice !== null && notice.step === step ? notice.refusal : settingUp !== null && unanswered?.over ? "generic" : null;
   const phoneSilent = phone.standing === "silent" && (step === "setup" || (step === "live" && control));
   const shownCode = code !== null && code.fixtureId === settingUp ? code : null;
   const appHref = shownCode?.loaded && canOpenApp ? streamAppLink(clientOrigin() ?? "", shownCode.loaded.text) : null;
   const left = stream.available && stream.left > 0 ? msgPlural("quickMatch.stream.left", stream.left) : null;
+  const notKnownYet = step === "ready" && starting && refusal === null;
+  const readyTitle = msg(notKnownYet ? "quickMatch.stream.live.starting" : "quickMatch.stream.ready.title");
   const usedTitle = msgPlural("quickMatch.stream.used.title", QUICK_MATCH_STREAM_MAX);
   const stepOf = (n: number) => msg("quickMatch.stream.step", { n, total: STEPS });
   const replayTitle = about === undefined ? msg("quickMatch.stream.replay.untitled") : msg("quickMatch.stream.replay.title", { match: about.label });
@@ -328,7 +341,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   /** The line for a tap that did not do what it says, once, whether the server or the phone's own state says it. */
   const alertText = refusal !== null ? msg(`quickMatch.stream.refused.${refusal}`)
     : phoneSilent ? msg("quickMatch.stream.refused.phoneSilent")
-    : stopping?.failed && stopping.sessionId === active?.sessionId ? msg("quickMatch.stream.stopFailed")
+    : step === "live" && stopping?.failed && stopping.sessionId === active?.sessionId ? msg("quickMatch.stream.stopFailed")
     : null;
 
   // Plain functions, not components, as home.tsx's parts are: the card's own tree holds what it draws.
@@ -400,12 +413,12 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
       ),
     }),
     ready: () => ({
-      title: msg("quickMatch.stream.ready.title"),
+      title: readyTitle,
       picture: picture(about, msg("quickMatch.stream.ready.phone"),
         phone.model === null ? null : phone.battery === null ? phone.model : msg("quickMatch.stream.ready.battery", { model: phone.model, battery: phone.battery })),
       body: (
         <>
-          {heading(msg("quickMatch.stream.ready.title"), stepOf(2))}
+          {heading(readyTitle, stepOf(2))}
           {body(msgPlural("quickMatch.stream.uses", QUICK_MATCH_STREAM_MAX, { n: 1, duration }))}
           <button type="button" data-testid="qm-stream-go" aria-disabled={busy.start || undefined} onClick={() => void goLive()} className={`${quickMatchHeroButton("lime")} mt-3`}>
             {msg("quickMatch.stream.goLive")}
@@ -513,7 +526,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
       aria-labelledby={titleId}
       className={`@container relative min-w-0 rounded-2xl border border-[#3b2a6e] bg-night-2 p-2.5 pb-4 ${first ? "order-2" : "order-4"}`}
     >
-      <p role="status" className="sr-only">{toSay === focusOn ? drawn.title : ""}</p>
+      <p role="status" className="sr-only">{toSay === focusOn || notKnownYet ? drawn.title : ""}</p>
       {playing && view.fixtureId !== null ? (
         // The island draws its own rule and margin above itself for the match page's column; here it opens the card.
         <div key={view.fixtureId} data-testid="qm-stream-player" className="min-w-0 [&>section]:mt-0 [&>section]:border-t-0 [&>section]:pt-0">

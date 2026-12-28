@@ -500,19 +500,208 @@ describe("going live, watching, stopping", () => {
     c.unmount();
   });
 
-  it("a Go live that is never answered says so and can be tapped again; if it did start, the card is live and says nothing", async () => {
+  // Fix round 2, N1. The server may still start a stream whose Go live got no answer here, so the page asks until it knows.
+  describe("a Go live with no answer", () => {
+    const NO = "The stream did not start. Try again.";
+    const LINE = "Your phone stopped answering. Open the app on it again.";
+    const warming = stream({ left: 2, active: onAir(M1, "warming"), phone: READY });
+    /** Go live, and fifteen seconds of nothing. */
+    async function unanswered() {
+      server.state = stream({ phone: READY });
+      const c = await open({ initial: server.state });
+      slow = (door) => (door.endsWith("/start") ? Infinity : 0);
+      await tap(c, "qm-stream-go");
+      await pass(15 * SEC);
+      return c;
+    }
+
+    it("is not told as a no: the card says it is starting, and turns live when the stream shows up", async () => {
+      const c = await unanswered();
+      expect(step(c)).toBe("ready");
+      expect(said(c)).toContain("Starting the stream");
+      expect(announced(c)).toBe("Starting the stream");
+      expect(has(c, "qm-stream-alert")).toBe(false);
+      await pass(30 * SEC);
+      expect(has(c, "qm-stream-alert"), "still not known").toBe(false);
+      server.state = warming;
+      await pass(5 * SEC);
+      expect(step(c)).toBe("live");
+      expect(has(c, "qm-stream-stop")).toBe(true);
+      expect(has(c, "qm-stream-alert")).toBe(false);
+      expect([...kept.values()], "theirs after Score too").toEqual([SESSION]);
+      c.unmount();
+    });
+
+    it("then Cancel, then the stream shows up: the card is live with Stop, and this person runs it", async () => {
+      const c = await unanswered();
+      await tap(c, "qm-stream-cancel");
+      expect(step(c)).toBe("idle");
+      sent = [];
+      await pass(20 * SEC);
+      expect(states(), "still asking, at the organiser's pace").toHaveLength(4);
+      expect(step(c)).toBe("idle");
+      server.state = { ...warming, phone: SILENT };
+      await pass(5 * SEC);
+      expect(step(c)).toBe("live");
+      expect(said(c), "in control").toContain(LINE);
+      expect([...kept.values()]).toEqual([SESSION]);
+      server.after = () => void (server.state = stream());
+      await tap(c, "qm-stream-stop");
+      await tap(c, "qm-stream-stop-yes");
+      expect(sent.at(-2)).toEqual({ method: "POST", door: `/${M1}/stop`, body: { sessionId: SESSION } });
+      expect(step(c)).toBe("idle");
+      c.unmount();
+    });
+
+    it("then nothing, ever: only after a minute is it said that it did not start, and Go live is there; cancelled, the page stops asking", async () => {
+      const c = await unanswered();
+      await pass(55 * SEC);
+      expect(has(c, "qm-stream-alert")).toBe(false);
+      await pass(5 * SEC);
+      expect(said(c)).toContain(NO);
+      expect(said(c)).toContain("Go live when you are ready");
+      expect(said(c)).not.toContain("Starting the stream");
+      await tap(c, "qm-stream-cancel");
+      expect(has(c, "qm-stream-alert")).toBe(false);
+      sent = [];
+      await pass(60 * SEC);
+      expect(sent).toEqual([]);
+      c.unmount();
+
+      const gone = await unanswered();
+      await tap(gone, "qm-stream-cancel");
+      await pass(60 * SEC);
+      sent = [];
+      await pass(60 * SEC);
+      expect(sent, "cancelled first: it asked for its minute and no more").toEqual([]);
+      expect([step(gone), has(gone, "qm-stream-alert")]).toEqual(["idle", false]);
+      gone.unmount();
+
+      const none = await unanswered();
+      await pass(60 * SEC);
+      expect(said(none)).toContain(NO);
+      server.state = stream({ left: 0, phone: READY });
+      await pass(5 * SEC);
+      expect([step(none), has(none, "qm-stream-alert")], "no stream left: nothing to try again").toEqual(["used", false]);
+      none.unmount();
+    });
+
+    it("while the network is out altogether nothing is known, so nothing is said, however long", async () => {
+      server.state = stream({ phone: READY });
+      const c = await open({ initial: server.state });
+      slow = () => Infinity;
+      await tap(c, "qm-stream-go");
+      await pass(180 * SEC);
+      expect(said(c)).toContain("Starting the stream");
+      expect(has(c, "qm-stream-alert")).toBe(false);
+      slow = () => 0;
+      server.state = warming;
+      await pass(20 * SEC);
+      expect(step(c)).toBe("live");
+      expect([...kept.values()]).toEqual([SESSION]);
+      c.unmount();
+    });
+
+    it("a second Go live tap: answered yes, or told the first one is already on; a refusal is said, and the first is still waited for", async () => {
+      const yes = await unanswered();
+      slow = () => 0;
+      server.after = () => void (server.state = warming);
+      await tap(yes, "qm-stream-go");
+      expect([step(yes), has(yes, "qm-stream-alert")]).toEqual(["live", false]);
+      yes.unmount();
+
+      kept.clear();
+      const already = await unanswered();
+      slow = () => 0;
+      server.start = [409, "active_session"];
+      server.state = warming;
+      await tap(already, "qm-stream-go");
+      expect([step(already), has(already, "qm-stream-alert")]).toEqual(["live", false]);
+      expect([...kept.values()], "the first one's stream").toEqual([SESSION]);
+      already.unmount();
+
+      kept.clear();
+      const full = await unanswered();
+      slow = () => 0;
+      server.start = [409, "courts_at_once"];
+      await tap(full, "qm-stream-go");
+      expect(said(full)).toContain("All free trial streams are in use. Try again in a few minutes.");
+      expect(said(full), "not both").not.toContain("Starting the stream");
+      server.state = warming;
+      await pass(5 * SEC);
+      expect(step(full)).toBe("live");
+      expect([...kept.values()]).toEqual([SESSION]);
+      expect(sent.filter((r) => r.door.endsWith("/start")), "two taps each").toHaveLength(6);
+      full.unmount();
+    });
+
+    it("then Score, before the stream shows up: back on the page they still run it", async () => {
+      (await unanswered()).unmount();
+      expect(JSON.stringify([...kept])).not.toMatch(/qm_|tok_/);
+      const c = mount({ initial: { ...warming, phone: SILENT } });
+      expect(said(c)).toContain(LINE);
+      c.unmount();
+      const other = mount({ initial: { ...warming, active: onAir(M2), phone: SILENT } });
+      expect(said(other), "another match's stream is not theirs").not.toContain(LINE);
+      other.unmount();
+    });
+
+    it("another match's stream is on instead: said at once", async () => {
+      server.state = stream({ phone: READY });
+      const c = await open({ initial: server.state });
+      slow = (door) => (door.endsWith("/start") ? Infinity : 0);
+      await tap(c, "qm-stream-go");
+      await pass(14 * SEC);
+      server.state = stream({ left: 2, active: onAir(M2), videoFixtureId: M2 });
+      slow = () => 0;
+      await pass(1 * SEC);
+      expect(step(c)).toBe("live");
+      expect(said(c)).toContain("Another match in this quick match is streaming. Stop it first.");
+      c.unmount();
+    });
+  });
+
+  // Fix round 2, N2: the loop can be faster than the answer to Go live.
+  it("a late yes takes nothing back: the stream is already on air, or already stopped", async () => {
     server.state = stream({ phone: READY });
-    slow = (door) => (door.endsWith("/start") ? Infinity : 0);
-    const c = await open();
-    await tap(c, "qm-stream-go");
-    await pass(15 * SEC);
-    expect(step(c)).toBe("ready");
-    expect(said(c)).toContain("The stream did not start. Try again.");
-    await tap(c, "qm-stream-go");
-    server.state = stream({ left: 2, active: onAir(M1, "warming"), phone: READY });
-    await pass(15 * SEC);
-    expect(doorsTapped().filter((d) => d.endsWith("/start"))).toHaveLength(2);
-    expect(step(c)).toBe("live");
+    slow = (door) => (door.endsWith("/start") ? 12 * SEC : 0);
+    const live = await open({ initial: server.state });
+    await tap(live, "qm-stream-go");
+    server.state = stream({ left: 2, active: onAir(), phone: READY, videoFixtureId: M1 });
+    await pass(5 * SEC);
+    expect([step(live), has(live, "the-player")], "PREMISE: the loop found it").toEqual(["live", true]);
+    slow = () => Infinity;   // the read after the answer hangs
+    await pass(7 * SEC);
+    expect(said(live)).toContain("Live now");
+    expect(said(live)).toContain("2 free streams left");
+    expect(has(live, "the-player")).toBe(true);
+    live.unmount();
+
+    server.state = stream({ phone: READY });
+    slow = (door) => (door.endsWith("/start") ? 12 * SEC : 0);
+    const over = await open({ initial: server.state });
+    await tap(over, "qm-stream-go");
+    server.state = stream({ left: 2, active: onAir(), phone: READY, videoFixtureId: M1 });
+    await pass(5 * SEC);
+    await tap(over, "qm-stream-stop");
+    server.after = () => void (server.state = stream({ left: 2, replayComingFixtureId: M1 }));
+    await tap(over, "qm-stream-stop-yes");
+    expect(step(over), "PREMISE").toBe("preparing");
+    slow = () => Infinity;
+    await pass(7 * SEC);
+    expect([step(over), first(over)]).toEqual(["preparing", false]);
+    over.unmount();
+  });
+
+  // N4.
+  it("a Stop that failed is said beside the Stop button, never beside a replay on its way", async () => {
+    server.state = stream({ left: 2, active: onAir(), videoFixtureId: M1 });
+    server.stop = [503, "stream_unavailable"];
+    const c = mount({ initial: server.state });
+    server.state = stream({ left: 2, active: onAir(M1, "ending") });
+    await tap(c, "qm-stream-stop");
+    await tap(c, "qm-stream-stop-yes");
+    expect(step(c)).toBe("preparing");
     expect(has(c, "qm-stream-alert")).toBe(false);
     c.unmount();
   });
@@ -687,7 +876,7 @@ describe("going live, watching, stopping", () => {
       server.state = stream({ left: 2, active: onAir(M2), videoFixtureId: M2 });
       await pass(15 * SEC);
       expect(step(lost)).toBe("live");
-      expect(kept.size).toBe(0);
+      expect([...kept.values()], "the match they asked for, not the stream of the other").toEqual([M1]);
       lost.unmount();
     });
   });
