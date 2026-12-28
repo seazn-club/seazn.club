@@ -190,14 +190,41 @@ describe("a whole match", () => {
     await pass(400);
   };
 
-  it("start, goal, card, corner, quarter, break, More, shoot-out and result, with an Undo after each", async () => {
+  const open = async (pad: Pad, key: string, title: string) => {
+    await pad.key(key);
+    await pass(400);
+    expect(pad.sheet()).toBe(title);
+  };
+
+  // What the server has after each of the parts. Every quarter's clock ran for as long as the server took over its Start.
+  const at = (period: string, elapsed = (HOLD_MS * 2) / 1_000) => ({ period, elapsed });
+  const clocks = (period: string): Spec[] => [["hockey.clock", { running: true, at: at(period, 0) }], ["hockey.clock", { running: false, at: at(period) }]];
+  const whistle = (from: string, to: string): Spec => ["hockey.period.advance", { to, at: at(from) }];
+  const FIRST_QUARTER: Spec[] = [
+    ...clocks("Q1"),
+    ["hockey.goal", { by: "H", kind: "fg", person: no("home", 7), at: at("Q1") }],
+    ["hockey.suspension.start", { by: "A", class: "green", person: no("away", 5), at: at("Q1") }],
+    ["hockey.set_piece", { by: "H", kind: "pc", at: at("Q1") }],
+    ["hockey.goal", { by: "A", kind: "pc", at: at("Q1") }],
+  ];
+  const BREAKS: Spec[][] = [
+    // In the break nobody has started a clock, so the shot has no time.
+    [whistle("Q1", "Q2"), ["hockey.shot", { by: "A", outcome: "saved", person: no("away", 3) }], ...clocks("Q2")],
+    [whistle("Q2", "Q3"), ...clocks("Q3")],
+    [whistle("Q3", "Q4"), ...clocks("Q4")],
+  ];
+  const THE_END: Spec[] = [whistle("Q4", "FT"), ...[true, false, true, false, true, false].map((scored, i): Spec => ["hockey.shootout.attempt", { by: i % 2 === 0 ? "H" : "A", scored }])];
+  /** One part of the match, from where the part before it ended: its steps, and then what the server has. */
+  const part = async (before: readonly Spec[], count: number, ledger: readonly Spec[], play: (pad: Pad) => Promise<void>) => {
     steps.length = 0;
-    const pad = await mount();
-    const open = async (key: string, title: string) => {
-      await pad.key(key);
-      await pass(400);
-      expect(pad.sheet()).toBe(title);
-    };
+    const pad = await mount({ opened: [["core.start"], ...before] });
+    await play(pad);
+    expect(pad.server.standing()).toEqual(ledger.map(([type, payload]) => ({ type, payload })));
+    expect(steps, "steps taken, each with two Undos").toHaveLength(count);
+  };
+
+  // One match in five parts, each opened on what the part before it left: in one go it is too long for the time a test has on a busy machine.
+  it("the first quarter: start, goal, card, corner and a goal against, with an Undo after each", () => part([], 1 + 4, FIRST_QUARTER, async (pad) => {
     expect(look(pad)).toMatchObject({ clock: ["0:00", "1st quarter"], scores: ["0", "0"], keys: ["clock", "goal-home", "card-home", "corner-home", "goal-away", "card-away", "corner-away", "undo (off)", "period-end (off)", "more"] });
 
     await step(pad, "the clock", () => pad.key("clock"), () => expect(keyIn(pad.html(), "clock").text).toBe("Pause"));
@@ -211,7 +238,7 @@ describe("a whole match", () => {
       pad,
       "a goal",
       async () => {
-        await open("goal-home", "Goal, Westbrook");
+        await open(pad, "goal-home", "Goal, Westbrook");
         await choose(pad, "data-choice-option-id", "fg");
         expect([pad.sheet(), pad.scores()], "it counts, and waits for its scorer").toEqual(["Who scored?", ["1", "0"]]);
         await choose(pad, "data-answer", "player-6");
@@ -222,7 +249,7 @@ describe("a whole match", () => {
       pad,
       "a card",
       async () => {
-        await open("card-away", "Card, Eastfield");
+        await open(pad, "card-away", "Card, Eastfield");
         await choose(pad, "data-choice-option-id", "green");
         await choose(pad, "data-candidate-id", no("away", 5));
         expect([pad.sheet(), pad.offNow()], "he is off, and it waits for what it was for").toEqual(["What for?", ["", "#5 2:00"]]);
@@ -235,31 +262,36 @@ describe("a whole match", () => {
       pad,
       "a goal against, which levels it",
       async () => {
-        await open("goal-away", "Goal, Eastfield");
+        await open(pad, "goal-away", "Goal, Eastfield");
         await choose(pad, "data-choice-option-id", "pc");
         await choose(pad, "data-role", "phone-follow-up-skip");
       },
       () => expect(pad.scores()).toEqual(["1", "1"]),
     );
+  }));
 
-    const BREAKS = [["Quarter-time", "Next: 2nd quarter"], ["Half-time", "Next: 3rd quarter"], ["Three-quarter-time", "Next: 4th quarter"]];
-    const QUARTERS = ["1st quarter", "2nd quarter", "3rd quarter", "4th quarter"];
-    for (const [at, words] of BREAKS.entries()) {
+  const QUARTERS = ["1st quarter", "2nd quarter", "3rd quarter", "4th quarter"];
+  it.each([
+    [1, ["Quarter-time", "Next: 2nd quarter"]],
+    [2, ["Half-time", "Next: 3rd quarter"]],
+    [3, ["Three-quarter-time", "Next: 4th quarter"]],
+  ])("break %i: the end of a quarter, a shot from More in the first one, and the next start, with an Undo after each", (at, words) =>
+    part([...FIRST_QUARTER, ...BREAKS.slice(0, at - 1).flat()], at === 1 ? 3 : 2, BREAKS[at - 1]!, async (pad) => {
       await step(
         pad,
-        `the end of Q${at + 1}`,
+        `the end of Q${at}`,
         async () => {
-          await open("period-end", `End Q${at + 1}`);
+          await open(pad, "period-end", `End Q${at}`);
           await choose(pad, "data-choice-option-id", "end");
         },
         () => expect(look(pad).clock).toEqual(words),
       );
-      if (at === 0) {
+      if (at === 1) {
         await step(
           pad,
           "a shot, from More in the break",
           async () => {
-            await open("more", "More actions");
+            await open(pad, "more", "More actions");
             await choose(pad, "data-more", "shot-away");
             expect(pad.sheet()).toBe("Shot / Eastfield");
             await choose(pad, "data-choice-option-id", "saved");
@@ -268,17 +300,18 @@ describe("a whole match", () => {
           () => expect(pad.said()).toBe("Shot recorded — Eastfield · Saved · #3 Dahl"),
         );
       }
-      expect(keyIn(pad.html(), "clock").text).toBe(`Start the ${QUARTERS[at + 1]}`);
-      await step(pad, `the start of Q${at + 2}`, () => pad.key("clock"), () => expect([look(pad).clock[1], keyIn(pad.html(), "clock").text]).toEqual([QUARTERS[at + 1], "Pause"]));
+      expect(keyIn(pad.html(), "clock").text).toBe(`Start the ${QUARTERS[at]}`);
+      await step(pad, `the start of Q${at + 1}`, () => pad.key("clock"), () => expect([look(pad).clock[1], keyIn(pad.html(), "clock").text]).toEqual([QUARTERS[at], "Pause"]));
       await pad.key("clock");
       await pass(HOLD_MS);
-    }
+    }));
 
+  it("the end of play, the shoot-out and the result, with an Undo after each", () => part([...FIRST_QUARTER, ...BREAKS.flat()], 1 + 6, THE_END, async (pad) => {
     await step(
       pad,
       "the end of play",
       async () => {
-        await open("period-end", "Full time");
+        await open(pad, "period-end", "Full time");
         await choose(pad, "data-choice-option-id", "end");
       },
       () => expect([one(pad.html(), "id", "phone-kicks-ask").text, pad.has("data-key", "first-home")]).toEqual(["Which team goes first?", true]),
@@ -299,30 +332,52 @@ describe("a whole match", () => {
       );
     }
     await step(pad, "the last attempt, and the result", async () => (await pad.key("missed"), pass(400)), () => expect(look(pad).result).toEqual(["Westbrook won 3–0 in the shootout"]));
+  }));
+});
 
-    const entry = (type: string, payload: Payload) => ({ type: `hockey.${type}`, payload });
-    // Each quarter's clock ran for as long as the server took over its Start.
-    const at = (period: string, elapsed = (HOLD_MS * 2) / 1_000) => ({ period, elapsed });
-    const clocks = (period: string) => [entry("clock", { running: true, at: at(period, 0) }), entry("clock", { running: false, at: at(period) })];
-    const whistle = (from: string, to: string) => entry("period.advance", { to, at: at(from) });
-    expect(pad.server.standing()).toEqual([
-      ...clocks("Q1"),
-      entry("goal", { by: "H", kind: "fg", person: no("home", 7), at: at("Q1") }),
-      entry("suspension.start", { by: "A", class: "green", person: no("away", 5), at: at("Q1") }),
-      entry("set_piece", { by: "H", kind: "pc", at: at("Q1") }),
-      entry("goal", { by: "A", kind: "pc", at: at("Q1") }),
-      whistle("Q1", "Q2"),
-      // In the break nobody has started a clock, so it has no time.
-      entry("shot", { by: "A", outcome: "saved", person: no("away", 3) }),
-      ...clocks("Q2"),
-      whistle("Q2", "Q3"),
-      ...clocks("Q3"),
-      whistle("Q3", "Q4"),
-      ...clocks("Q4"),
-      whistle("Q4", "FT"),
-      ...[true, false, true, false, true, false].map((scored, i) => entry("shootout.attempt", { by: i % 2 === 0 ? "H" : "A", scored })),
-    ]);
-    expect(steps, "steps taken, each with two Undos").toHaveLength(1 + 4 + 3 + 1 + 3 + 1 + 6);
+describe("an entry field hockey asks nothing about", () => {
+  /** A team without a line-up has nobody to name. The other team has its players, so the wide pad's panel would have something to offer. */
+  const NOBODY = { ...TEAMS, home: { ...TEAMS.home, slots: [] } };
+  const SHOOTOUT: Spec[] = [["core.start"], ...["Q2", "Q3", "Q4", "FT"].map((to): Spec => ["hockey.period.advance", { to }])];
+  const AT_65 = { at: { period: "Q1", elapsed: 65 } };
+
+  it.each<[string, Partial<Match>, (pad: Pad) => Promise<void>, { type: string; payload: Payload }]>([
+    ["a corner", {}, (pad) => pad.key("corner-home"), { type: "hockey.set_piece", payload: { by: "H", kind: "pc", ...AT_65 } }],
+    [
+      "a stroke of a team without a line-up",
+      { lineups: NOBODY },
+      async (pad) => {
+        for (const [attribute, value] of [["data-key", "more"], ["data-more", "stroke-home"], ["data-choice-option-id", "saved"]] as const) {
+          await pad.tap(attribute, value);
+          if (value !== "saved") await pass(400);
+        }
+      },
+      { type: "hockey.set_piece", payload: { by: "H", kind: "stroke", outcome: "saved", ...AT_65 } },
+    ],
+    [
+      "an attempt of a team without a line-up",
+      { lineups: NOBODY, opened: SHOOTOUT },
+      async (pad) => {
+        await pad.key("first-home");
+        await pass(400);
+        await pad.key("missed");
+      },
+      { type: "hockey.shootout.attempt", payload: { by: "H", scored: false } },
+    ],
+  ])("%s goes out at once: nothing waits, nothing is asked, and there is no Add detail", async (_name, match, act, sent) => {
+    const pad = await mount({ opened: [["core.start"], clockAt("Q1", 0, true), clockAt("Q1", 65, false)], ...match });
+    await act(pad);
+    expect([pad.server.standing(), pad.sent().length, pad.fromHost().held, pad.sheet(), pad.has("data-role", "phone-add-detail")]).toEqual([[sent], 1, null, null, false]);
+  });
+
+  it("a goal, on its own phone, does wait, and has Add detail once its question is closed: so the three above are not blind", async () => {
+    const pad = await mount();
+    await pad.key("goal-home");
+    await pass(400);
+    await pad.tap("data-choice-option-id", "fg");
+    await pass(400);
+    await pad.outside();
+    expect([pad.server.standing(), pad.fromHost().held === null, pad.sheet(), pad.has("data-role", "phone-add-detail")]).toEqual([[], false, null, true]);
   });
 });
 
