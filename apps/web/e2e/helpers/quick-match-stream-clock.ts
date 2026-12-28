@@ -13,10 +13,10 @@ import { POLL_WAIT_MS, liveWaitMs, poolBudget } from "./stream-slot-pool";
 export const WATCH_MS = WATCH_POLL_MS + 5_000;
 
 /** The seven widths of e2e/mobile, one short case each (mobile/quick-match-stream.spec.ts): the set-up form, the card, the folded card's
- *  reload, the code, the phone, and two more looks of the card's own; then the watch link's page, its next look, and a link that
- *  opens nothing. */
+ *  reload, the code, the phone, two more looks of the card's own, and what a tap learns; then the watch link's page, its next look, and a
+ *  link that opens nothing. */
 export const CARD_WIDTHS = 7;
-export const CARD_CASE_MS = 5 * NAV_MS + 8 * POLL_WAIT_MS + WATCH_MS;
+export const CARD_CASE_MS = 5 * NAV_MS + 9 * POLL_WAIT_MS + WATCH_MS;
 
 export interface QuickMatchStreamClock {
   /** One server round trip, one of the card's own polls, or a phone's beat reaching it. */

@@ -1,9 +1,9 @@
 // The quick match page's camera card at every width: the offer, open and folded away, the set-up with its code, Go live with Share video,
-// on air, and the replay; then the page behind that video link: waiting, with a video, and gone (design
+// on air, the replay, and every free stream used; then the page behind that video link: waiting, with a video, and gone (design
 // docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md; what the two do is walkthrough/quick-match-stream.spec.ts).
 //
-// NOTHING GOES LIVE here: the whole site has three places for guests. The card on air, its replay and the watch page's video are answers of
-// their own doors, stood in for; that a real stream gives those answers is the walkthrough's.
+// NOTHING GOES LIVE here: the whole site has three places for guests. The card on air, its replay, the used one and the watch page's video are
+// answers of their own doors, stood in for; that a real stream gives those answers is the walkthrough's.
 //
 // NOTHING CLIPPED is the scan of quick-match.spec.ts (`qmNotClipped`). That file runs where the card is not, so the card and the page behind
 // the link are held to it here.
@@ -31,7 +31,7 @@ const SIDES = ["Priya Raghunathan & Tomasz Wisniewski", "The Extraordinarily Lon
 /** The house floor for a tap. */
 const FINGER = 44;
 
-test("the camera card (the offer, folded away and remembered, the set-up, Go live and Share video, on air, the replay) and the page behind the video link hold at this width, every control 44px, nothing clipped or past the edge", async ({ browser }) => {
+test("the camera card (the offer, folded away and remembered, the set-up, Go live and Share video, on air, the replay, every stream used) and the page behind the video link hold at this width, every control 44px, nothing clipped or past the edge", async ({ browser }) => {
   test.setTimeout(CARD_CASE_MS);
   const ctx = await anonymousBrowser(browser, projectViewport()!);
   try {
@@ -99,6 +99,12 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     state = over;
     await holds("replay", { "Share video, the replay": page.getByTestId("qm-stream-share"), "the close button, the replay": page.getByTestId("qm-stream-collapse") });
 
+    // Every free stream is used and there is nothing to watch: the card learns it from the tap, as when somebody else with the link took the last.
+    state = { ...over, left: 0, videoFixtureId: null };
+    await page.getByTestId("qm-stream-open").click();
+    await holds("used", { "Create your club": page.getByTestId("qm-stream-create"), "the close button, all used": page.getByTestId("qm-stream-collapse") });
+    await expect(page.getByTestId("qm-stream-title"), "the used card itself, not one under a replay").toHaveText(uiCount("quickMatch.stream.used.title", QUICK_MATCH_STREAM_MAX));
+
     // ── The page behind the video link ──
     const watch = await ctx.newPage();
     const view = watch.getByTestId("qm-watch");
@@ -136,8 +142,8 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     await watchHolds("gone", { "the logo again": logo });
 
     expect(boxes, "anti-vacuity: the watch page's boxes").toBeGreaterThan(12);
-    expect(controls, "anti-vacuity: controls measured").toBe(17);
-    expect(scans, "anti-vacuity: the card seven times, the watch page three").toBe(10);
+    expect(controls, "anti-vacuity: controls measured").toBe(19);
+    expect(scans, "anti-vacuity: the card eight times, the watch page three").toBe(11);
   } finally {
     try {
       await disposeFakePhones();
