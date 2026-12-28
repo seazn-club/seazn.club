@@ -1,29 +1,38 @@
-// Tennis on the phone pad (`SkinDefV3.phoneBoard`): what its two halves say, before and after the end, and which keys stand under them. Plain data, no
-// React. Names, points and the tap are the desktop scorebug's own halves; the rest comes from the skin's own helpers and the engine. It scores nothing.
+// Tennis on the phone pad (`SkinDefV3.phoneBoard`, `phoneFollowUp`): what its two halves say, before and after the end, which keys stand under them, the
+// sheets those open, the question about a point and the line of the last entry. Plain data, no React. Names, points and the tap are the desktop
+// scorebug's own halves; the rest comes from the skin's own helpers and the engine. It scores nothing.
 import { foldMatch } from "@seazn/engine/core";
 import { tennisPadRules } from "@seazn/engine/pad";
 import { tennis as tennisModule } from "@seazn/engine/sports/tennis";
 import type { MessageKey } from "@/lib/messages";
 import { outcomeTagWords } from "@/lib/outcome-text";
 import { outcomeLine } from "../phone/outcome-line";
-import type { PhoneBoardKey, PhoneBoardSpec, PhoneHalf, PhoneHalvesBoard, PhoneRow } from "../phone/types";
-import type { PadHostView } from "../types";
+import type { PhoneBoardKey, PhoneBoardSpec, PhoneFollowUp, PhoneHalf, PhoneHalvesBoard, PhoneRow } from "../phone/types";
+import { SIDE_WORD_KEY } from "../side-words";
+import type { GuidedSheetSpec, GuidedSheetStep, PadHostView, SheetChoiceOption, SheetChoiceStep, SheetPersonStep, StepPredicate } from "../types";
+import { SANCTION_LEVEL_STEP_ID, sideNameOf } from "./sanction-ending";
 import {
   asState,
+  buildDock,
   buildScorebug,
   buildTiles,
+  entrantOf,
   GAME_AWARD_TYPE,
   gameAwardTileId,
   INTERRUPTION_TYPE,
   onFieldPlayers,
+  POINT_TYPE,
   resolvePhase,
   SANCTION_TYPE,
   sanctionSheetKey,
   servingInfo,
+  SET_SUMMARY_TYPE,
   setInProgressOf,
   sideOfEntrant,
   SIDES,
+  vocabKey,
   vocabText,
+  withinBand,
   type Side,
   type TFn,
 } from "./tennis";
@@ -32,8 +41,25 @@ import { deuceKind, pointCalls, serveCourt } from "./tennis-point-call";
 type State = ReturnType<typeof asState>;
 type ClosedSet = NonNullable<State["sets"]>[number];
 type Final = NonNullable<PhoneHalf["final"]>;
+type Payload = Readonly<Record<string, unknown>>;
+
+/** The names of the engine's that mean something of their own here, which it does not say in another way. A test holds them to its lists. */
+export const ENGINE_NAMES = {
+  /** The two a side wins or loses by its own serve, so there is nobody to ask for. */
+  kinds: { ace: "ace", doubleFault: "double_fault" },
+  /** The one that is a player's, also in a pair. */
+  breaks: { medical: "medical" },
+  /** The two that ask for an entry of their own: the scorer gives the point, or the game. */
+  levels: { point: "point_penalty", game: "game_penalty" },
+} as const;
 
 const other = (side: Side): Side => (side === "home" ? "away" : "home");
+const joined = (...parts: (string | null | undefined)[]) => parts.filter((part) => part !== null && part !== undefined).join(" · ");
+/** Who an entry is about: the player it names, or the whole side, which always has a name. */
+const whoOf = (view: PadHostView, side: Side, person: unknown, t: TFn) => (typeof person === "string" ? view.personNames[person] : undefined) ?? sideNameOf(view.entrantNames, side, t);
+
+/** The colour of a violation, on the half and in its sheet. Everything over the first step costs a point, a game or the match. */
+const toneOf = (level: string) => (level === tennisPadRules.sanctionLevels[0] ? "caution" : "dismissal");
 
 /** Each side's heaviest violation in this set. The state keeps them without their set, so the entries are gone through again, once there is one. */
 function cardsOf(view: PadHostView, state: State, ended: boolean, t: TFn): Record<Side, PhoneHalf["card"]> {
@@ -48,10 +74,8 @@ function cardsOf(view: PadHostView, state: State, ended: boolean, t: TFn): Recor
   const set = ended && !setInProgressOf(state) && !recorded.some((one) => one.set === next) ? next - 1 : next;
   const ladder: readonly string[] = tennisPadRules.sanctionLevels;
   const card = (side: Side): PhoneHalf["card"] => {
-    const heaviest = Math.max(...recorded.filter((one) => one.by === side && one.set === set).map(({ level }) => ladder.indexOf(level)));
-    const level = ladder[heaviest];
-    // Everything over the first step costs a point, a game or the match.
-    return level === undefined ? null : { tone: heaviest === 0 ? "caution" : "dismissal", label: vocabText("level", level, t) ?? level };
+    const level = ladder[Math.max(...recorded.filter((one) => one.by === side && one.set === set).map(({ level }) => ladder.indexOf(level)))];
+    return level === undefined ? null : { tone: toneOf(level), label: vocabText("level", level, t) ?? level };
   };
   return { home: card("home"), away: card("away") };
 }
@@ -116,6 +140,148 @@ function rowOf(view: PadHostView, state: State, t: TFn): PhoneRow {
   };
 }
 
+/** What the three keys of the board's own open. Each asks for the side first, where the wide pad has a tile for each. */
+function sheetsOf(view: PadHostView, state: State, t: TFn): Record<string, GuidedSheetSpec> {
+  const nameOf = (side: Side) => sideNameOf(view.entrantNames, side, t);
+  const sides: SheetChoiceOption[] = SIDES.map((side) => ({ id: side, label: SIDE_WORD_KEY[side], labelText: nameOf(side) }));
+  const sideIn = (answers: Payload): Side | null => SIDES.find((side) => side === answers.side) ?? null;
+  const rows = (id: string, title: MessageKey, options: SheetChoiceOption[]): SheetChoiceStep => ({ id, kind: "choice", title, options, layout: "rows" });
+  const playersOf = (side: Side) => onFieldPlayers(view.squads, side).map(({ personId }) => personId);
+  /** Which of a pair. Nobody to choose from, or the one of singles: it is not asked. */
+  const who = (side: Side, when: StepPredicate = () => true): SheetPersonStep[] =>
+    playersOf(side).length < 2 ? [] : [{ id: `person-${side}`, kind: "person", title: "pad.tennis.sheet.sanction.person.title", pool: "onfield", side, candidates: playersOf(side), when: (answers) => sideIn(answers) === side && when(answers) }];
+  const personIn = (answers: Payload): unknown => {
+    const side = sideIn(answers);
+    if (side === null) return undefined;
+    const players = playersOf(side);
+    return players.length === 1 ? players[0] : answers[`person-${side}`];
+  };
+  const levelIn = (answers: Payload): unknown => answers[`${SANCTION_LEVEL_STEP_ID}-${sideIn(answers)}`];
+  const by = (answers: Payload) => entrantOf(state, sideIn(answers)!);
+  const named = (answers: Payload) => (personIn(answers) === undefined ? {} : { person: personIn(answers) });
+  /** What will be recorded, and the one button that does it. Not a `confirm` step: the pad tells there what a disqualification would change for the
+   *  side, which is not what a warning does, and its button has one word for every sport. */
+  const check = (title: MessageKey, button: MessageKey, read: (answers: Payload) => string): GuidedSheetStep => ({ ...rows("check", title, [{ id: "record", label: button }]), context: (answers) => [{ text: read(answers) }] });
+
+  const ending: readonly string[] = tennisModule.sanctionEnding?.endLevels ?? [];
+  const levels = tennisPadRules.sanctionLevels.filter((level) => !ending.includes(level)).map((level): SheetChoiceOption => ({ id: level, label: vocabKey("level", level) ?? level, tone: [toneOf(level)] }));
+  return {
+    sanction: {
+      event: SANCTION_TYPE,
+      steps: [
+        rows("side", "pad.tennis.sheet.interruption.side.title", sides),
+        // The sheet has the name of the violation over it already, so the step says whose it is.
+        ...SIDES.map((side) => ({ ...rows(`${SANCTION_LEVEL_STEP_ID}-${side}`, "pad.tennis.sheet.sanction.level.title", levels), titleText: nameOf(side), when: (answers: Payload) => sideIn(answers) === side })),
+        ...SIDES.flatMap((side) => who(side)),
+        check("pad.tennis.phone.sheet.sanction.check", "pad.tennis.phone.sheet.sanction.record", (answers) => joined(vocabText("level", levelIn(answers), t), whoOf(view, sideIn(answers)!, personIn(answers), t))),
+      ],
+      buildPayload: (answers) => ({ by: by(answers), level: levelIn(answers), ...named(answers) }),
+    },
+    interruption: {
+      event: INTERRUPTION_TYPE,
+      steps: [
+        rows("kind", "pad.tennis.sheet.interruption.kind.title", tennisPadRules.interruptionKinds.map((kind) => ({ id: kind, label: vocabKey("kind", kind) ?? kind }))),
+        rows("side", "pad.tennis.sheet.interruption.side.title", [...sides, { id: "none", label: "pad.tennis.sheet.interruption.side.none" }]),
+        ...SIDES.flatMap((side) => who(side, ({ kind }) => kind === ENGINE_NAMES.breaks.medical)),
+        {
+          id: "minutes",
+          kind: "number",
+          title: "pad.tennis.phone.sheet.interruption.minutes",
+          hintText: t("pad.tennis.phone.sheet.interruption.untimed"),
+          initial: 0,
+          min: 0,
+          max: Math.floor(tennisPadRules.interruptionMaxSeconds / 60),
+        },
+      ],
+      buildPayload: (answers) => {
+        const duration = Number(answers.minutes) * 60;
+        return { kind: answers.kind, ...(sideIn(answers) === null ? {} : { by: by(answers), ...named(answers) }), ...(duration > 0 ? { duration } : {}) };
+      },
+    },
+    gameAward: {
+      event: GAME_AWARD_TYPE,
+      steps: [
+        rows("side", "pad.tennis.phone.sheet.gameAward.title", sides),
+        check("pad.tennis.phone.sheet.gameAward.check", "pad.tennis.action.gameAward", (answers) => t("pad.tennis.phone.sheet.gameAward.to", { side: nameOf(sideIn(answers)!) })),
+      ],
+      buildPayload: (answers) => ({ winner: by(answers) }),
+    },
+  };
+}
+
+const kindOf = ({ meta }: Payload): unknown => (meta as Payload | undefined)?.kind;
+
+/** The question about a point, when the scorer wants to say more: how it was won, and in a pair by whom. The wide pad's panel knows what may be asked;
+ *  only after an ace or a double fault it asks for a person all the same. */
+export function tennisFollowUp(eventType: string, view: PadHostView, payload: Record<string, unknown>, t: TFn): PhoneFollowUp | null {
+  const { ace, doubleFault } = ENGINE_NAMES.kinds;
+  const kind = kindOf(payload);
+  const dock = kind === ace || kind === doubleFault ? null : buildDock(eventType, view, t, payload);
+  // One chip is the answer it has already.
+  if (dock === null || dock.chips.length < 2) return null;
+  return {
+    id: kind === undefined ? "how" : "who",
+    title: dock.title,
+    note: null,
+    switches: [],
+    groups: [
+      {
+        rows: dock.chips.map(({ id, label, labelText, mutate }) => ({
+          id,
+          label: labelText ?? t(label),
+          // An ace is its server's point, when he is known.
+          answer: (given) => ({ ...mutate(given), ...(id === ace && typeof given.server === "string" ? { scorer: given.server } : {}) }),
+        })),
+      },
+    ],
+    skip: t("pad.phone.ask.dontKnow"),
+    onRequest: true,
+  };
+}
+
+/** How a point was won and by whom, or what it ended. A double fault is told of the one who served it, who lost the point. */
+function pointDetail(view: PadHostView, state: State, side: Side, payload: Payload, t: TFn): string {
+  const kind = kindOf(payload);
+  if (kind !== undefined) {
+    const fault = kind === ENGINE_NAMES.kinds.doubleFault;
+    return joined(vocabText("kind", kind, t), whoOf(view, fault ? other(side) : side, fault ? payload.server : payload.scorer, t));
+  }
+  const name = sideNameOf(view.entrantNames, side, t);
+  if ((state.outcome ?? null) !== null) return t("pad.tennis.phone.last.match", { side: name });
+  if (!setInProgressOf(state)) return t("pad.tennis.phone.last.set", { n: (state.sets ?? []).length, side: name });
+  // Between two games nobody has a point.
+  return (state.points?.home ?? 0) + (state.points?.away ?? 0) === 0 ? t("pad.tennis.phone.last.game", { side: name }) : name;
+}
+
+/** What the scorer has to press after a penalty, which records no point and no game by itself. Null: nothing, or not at this recording level. */
+function penaltyAsks(view: PadHostView, state: State, side: Side, level: unknown, t: TFn): string | null {
+  const { levels } = ENGINE_NAMES;
+  const name = sideNameOf(view.entrantNames, other(side), t);
+  if (level === levels.point && withinBand(POINT_TYPE, view.band)) return t("pad.tennis.phone.last.tapPoint", { side: name });
+  if (level !== levels.game || !withinBand(GAME_AWARD_TYPE, view.band)) return null;
+  return tennisPadRules.breakerInForce(state) ? t("pad.tennis.phone.last.askOrganiser") : t("pad.tennis.phone.last.tapAward", { key: t("pad.tennis.phone.key.gameAward"), side: name });
+}
+
+/** The last entry in tennis's words. Undefined: it is not tennis's, or this pad's fold refuses it, and then the pad has words of its own. */
+function lastOf(view: PadHostView, state: State, t: TFn): string | undefined {
+  const entry = view.events.at(-1);
+  if (entry === undefined || (view.foldedEvents ?? view.events).at(-1)?.id !== entry.id) return undefined;
+  const payload = (entry.payload ?? {}) as Payload;
+  const told = (base: MessageKey, detail: string) => t("pad.ribbon.withDetail", { base: t(base), detail });
+  const side = sideOfEntrant(state, payload.by ?? payload.winner);
+  if (entry.type === POINT_TYPE && side !== null) return told("pad.tennis.ribbon.point", pointDetail(view, state, side, payload, t));
+  if (entry.type === GAME_AWARD_TYPE && side !== null) return told("pad.tennis.ribbon.game.award", sideNameOf(view.entrantNames, side, t));
+  if (entry.type === SANCTION_TYPE && side !== null) {
+    return penaltyAsks(view, state, side, payload.level, t) ?? told("pad.tennis.ribbon.sanction", joined(vocabText("level", payload.level, t), whoOf(view, side, payload.person, t)));
+  }
+  if (entry.type === INTERRUPTION_TYPE) {
+    const minutes = Math.round(Number(payload.duration ?? 0) / 60);
+    return told("pad.tennis.ribbon.interruption", joined(vocabText("kind", payload.kind, t), side === null ? null : whoOf(view, side, payload.person, t), minutes > 0 ? t("pad.tennis.phone.last.minutes", { n: minutes }) : null));
+  }
+  const set = state.sets?.at(-1);
+  return entry.type === SET_SUMMARY_TYPE && set !== undefined ? told("pad.tennis.ribbon.set_summary", setText(set)) : undefined;
+}
+
 export function tennisPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | null {
   const phase = resolvePhase(view);
   if (phase === "pre") return null;
@@ -170,6 +336,7 @@ export function tennisPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | nu
         right: tennisPadRules.endsChanged(view.state) ? t("pad.tennis.phone.endsChanged") : null,
       };
   const result = live ? null : outcomeLine(view, state, t);
+  const last = lastOf(view, state, t);
   return {
     board: {
       kind: "halves",
@@ -179,7 +346,9 @@ export function tennisPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | nu
       halves: [half("home"), half("away")],
     },
     rows: live ? [rowOf(view, state, t)] : [],
+    ...(live ? { sheets: () => sheetsOf(view, state, t) } : {}),
     undo: "line",
+    ...(last === undefined ? {} : { last }),
     question: null,
     result: winner === null || result === null ? result : [result, ...sets.map(setText)].join(" "),
     extraActions: [],

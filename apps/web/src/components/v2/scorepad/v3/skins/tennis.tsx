@@ -94,14 +94,14 @@ import {
 } from "../types";
 import type { SportTone } from "../sport-theme";
 import { SANCTION_LEVEL_STEP_ID, endsMatchStep } from "./sanction-ending";
-import { tennisPhoneBoard } from "./tennis-phone";
+import { tennisFollowUp, tennisPhoneBoard } from "./tennis-phone";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export type Side = "home" | "away";
 
 const SPORT = "tennis";
 export const POINT_TYPE = `${SPORT}.point`;
-const SET_SUMMARY_TYPE = `${SPORT}.set_summary`;
+export const SET_SUMMARY_TYPE = `${SPORT}.set_summary`;
 export const SANCTION_TYPE = `${SPORT}.sanction`;
 export const INTERRUPTION_TYPE = `${SPORT}.interruption`;
 export const GAME_AWARD_TYPE = `${SPORT}.game.award`;
@@ -134,7 +134,7 @@ const SANCTION_LEVEL_TONE: Readonly<Partial<Record<string, readonly SportTone[]>
  * `buildPadView` drops an action whose band exceeds the ACTIVE band, so an entitled-but-scoring-low org must never be shown a
  * tile that band would refuse.
  */
-function withinBand(eventType: string, band: FidelityBand): boolean {
+export function withinBand(eventType: string, band: FidelityBand): boolean {
   const declared = tennisPadRules.eventBands[eventType];
   return declared === undefined || declared <= band;
 }
@@ -205,7 +205,7 @@ export function sideOfEntrant(state: TennisStateShape, entrantId: unknown): Side
   return null;
 }
 
-function vocabKey(field: string, value: string): MessageKey | null {
+export function vocabKey(field: string, value: string): MessageKey | null {
   for (const map of ENUM_VOCAB[field] ?? []) {
     const key = map[value];
     if (key) return key;
@@ -1281,6 +1281,7 @@ export function tennisSkinV3(t: TFn): SkinDefV3<PadHostView> {
     refusedEventTypes,
     activityDetail: tennisDetail,
     phoneBoard: tennisPhoneBoard,
+    phoneFollowUp: (eventType, view, payload) => tennisFollowUp(eventType, view, payload, t),
     // No swap()/context()/contextSelect() — see this file's header.
   };
 }

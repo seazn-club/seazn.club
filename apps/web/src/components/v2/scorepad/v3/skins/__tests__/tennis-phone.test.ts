@@ -1,6 +1,7 @@
 // Tennis on the phone pad: what its two halves say, and where its tiles go. Every state is a strict fold of the entries beside it. What is expected
 // comes from the ITF Rules of Tennis 2026 and from the approved design (its mockup's own matches are used where one fits), never from the skin.
 import { foldMatch, initSquads, type EventEnvelope, type Lineup, type LineupPair } from "@seazn/engine/core";
+import { tennisPadRules } from "@seazn/engine/pad";
 import type { FidelityBand, ModuleEvent } from "@seazn/engine/sport";
 import { tennis } from "@seazn/engine/sports/tennis";
 import { makeEnvelope } from "@seazn/engine/testkit";
@@ -10,13 +11,14 @@ import uiFr from "@/dictionaries/fr/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import type { MessageKey } from "@/lib/messages";
+import { answerStep, currentStep, initialSheetState } from "../../guided-sheet";
 import { dedicatedEventTypes, filterTilesByBand, moreActions } from "../../pad-host";
 import { boardKeys, coveredBy, placeKeys } from "../../phone/place-keys";
 import type { PhoneBoardSpec, PhoneHalf, PhoneHalvesBoard } from "../../phone/types";
 import { tilesForPhase } from "../../tile-grid";
-import { MORE_SHEET_KEY, type PadHostView } from "../../types";
+import { MORE_SHEET_KEY, type GuidedSheetSpec, type PadHostView } from "../../types";
 import { buildScorebug, buildSheets, buildTiles, refusedEventTypes, resolvePhase, tennisSkinV3, type TFn } from "../tennis";
-import { tennisPhoneBoard } from "../tennis-phone";
+import { ENGINE_NAMES, tennisPhoneBoard } from "../tennis-phone";
 import { pointCalls, serveCourt } from "../tennis-point-call";
 
 const t: TFn = (key, vars) => tRuntime(uiEn as Dict, key as MessageKey, vars);
@@ -74,6 +76,8 @@ const spec = (view: PadHostView): PhoneBoardSpec => {
   expect(built, "a board to draw").not.toBeNull();
   return built!;
 };
+/** What is on the screen, without the line of the last entry. */
+const drawn = (view: PadHostView) => ({ ...spec(view), sheets: null, last: null });
 const board = (view: PadHostView): PhoneHalvesBoard => spec(view).board as PhoneHalvesBoard;
 const each = <T,>(view: PadHostView, read: (half: PhoneHalf) => T): [T, T] => {
   const { halves } = board(view);
@@ -234,8 +238,8 @@ describe("the halves", () => {
     let checked = 0;
     for (const before of [points("HA"), [...games("HAHAHAHAH"), ...points("HHH")], [...games(FIRST_SET), ...games("HAHAHAHAH"), ...points("HHH")]]) {
       const after = [...before, ...points("H")];
-      expect(spec(viewOf(after)), "the point changed it").not.toEqual(spec(viewOf(before)));
-      expect(spec(viewOf([...after, ["core.void", {}, `e-${after.length}`]]))).toEqual(spec(viewOf(before)));
+      expect(drawn(viewOf(after)), "the point changed it").not.toEqual(drawn(viewOf(before)));
+      expect(drawn(viewOf([...after, ["core.void", {}, `e-${after.length}`]]))).toEqual(drawn(viewOf(before)));
       checked++;
     }
     expect(checked).toBe(3);
@@ -245,7 +249,7 @@ describe("the halves", () => {
     expect(tennisPhoneBoard(viewOf(null), t)).toBeNull();
     const view = viewOf(points("HA"));
     const given = tennisSkinV3(t).phoneBoard?.(view, t);
-    expect(given).toEqual(spec(view));
+    expect(given).toEqual({ ...spec(view), sheets: expect.any(Function) });
     expect(given).toMatchObject({ undo: "line", question: null, players: null, extraActions: [], result: null });
   });
 });
@@ -374,7 +378,7 @@ describe("the keys", () => {
       ["abandoned", "post", [...points("HHA"), ["core.abandon", { reason: "rain" }]]],
     ];
     const breaker: Entry[] = games(SIX_ALL);
-    const seen = { views: 0, offered: 0, keys: new Set<string>() };
+    const seen = { views: 0, offered: 0, keys: new Set<string>(), sheets: 0 };
     const variants = Object.keys(tennis.variants);
     expect(variants).toHaveLength(5);
     for (const variant of variants) {
@@ -399,6 +403,12 @@ describe("the keys", () => {
             seen.views++;
             seen.offered += offered.length;
             for (const key of keys) seen.keys.add(key);
+            // A key that presses a sheet nobody has is off for good, and what it stands for is nowhere else (review of Task 2, M4).
+            const built = spec(view);
+            const sheets = { ...buildSheets(view, t), ...built.sheets?.(undefined) };
+            const pressed = [...boardKeys(built).map(({ press }) => press), ...buildTiles(view).filter(({ id }) => keys.includes(id)).map(({ action }) => action)].flatMap((press) => (press !== null && "sheet" in press ? [press.sheet] : []));
+            expect(pressed.filter((key) => sheets[key] === undefined), `${where}: every sheet a key opens is there`).toEqual([]);
+            seen.sheets += pressed.length;
           }
         }
       }
@@ -406,5 +416,224 @@ describe("the keys", () => {
     expect(seen.views).toBe(5 * 8 * 3 * 4);
     expect(seen.offered).toBeGreaterThan(seen.views);
     expect([...seen.keys].sort()).toEqual(["gameAward", "interruption", "sanction", "setScore"]);
+    expect(seen.sheets, "all four open one, in most of the views").toBeGreaterThan(seen.views);
+  });
+});
+
+// ----------------------------------------------------------------------------------------------------------- what a scorer adds and records
+
+const SIDE_OF = { H: "home", A: "away" } as const;
+type Over = Parameters<typeof viewOf>[1];
+
+/** A tap on the half of `by`, and the answers of a scorer who then pressed Add detail. The engine takes the entry as tapped, and as answered. */
+function point(before: Entry[], by: "H" | "A", answers: readonly string[] = [], over: Over = {}) {
+  const tap = board(viewOf(before, over)).halves.find(({ side }) => side === SIDE_OF[by])!.tap!;
+  const view = viewOf([...before, [tap.type, tap.payload as Record<string, unknown>]], over);
+  const ask = (given: Record<string, unknown>) => tennisSkinV3(t).phoneFollowUp!(tap.type, view, given);
+  let payload = tap.payload as Record<string, unknown>;
+  let open = ask(payload);
+  const titles: string[] = [];
+  const rowsOf = () => open?.groups.flatMap(({ rows }) => rows) ?? [];
+  for (const answer of answers) {
+    titles.push(open!.title);
+    payload = rowsOf().find(({ label }) => label === answer)!.answer(payload);
+    open = ask(payload);
+  }
+  return { payload, open, titles, options: rowsOf().map(({ label }) => label), after: viewOf([...before, [tap.type, payload]], over) };
+}
+
+describe("how a point was won", () => {
+  it("the server can serve an ace, and only the receiver can be given a double fault. It is asked when the scorer wants to say it", () => {
+    const { open, options } = point([], "H");
+    expect(open).toMatchObject({ title: "How was the point won?", onRequest: true, skip: "Don't know", note: null, switches: [] });
+    expect(options, "home serves the first game").toEqual(["Ace", "Winner", "Unforced error"]);
+    expect(point([], "A").options).toEqual(["Double fault", "Winner", "Unforced error"]);
+  });
+
+  it("in singles there is nothing more to ask", () => {
+    const { open, payload } = point([], "H", ["Winner"]);
+    expect(open).toBeNull();
+    expect(payload).toEqual({ by: "H", server: "H1", scorer: "H1", meta: { kind: "winner" } });
+  });
+
+  it("in a pair: which partner of the side that won it, and then nothing more", () => {
+    const first = point([], "A", ["Unforced error"], { lineups: PAIRS });
+    expect([first.open?.title, first.options, first.open?.onRequest]).toEqual(["Who won the point?", ["Ines Carvalho", "Petra Moreau"], true]);
+    const { titles, open, payload } = point([], "H", ["Winner", "Tola Okafor"], { lineups: PAIRS });
+    expect([titles, open]).toEqual([["How was the point won?", "Who won the point?"], null]);
+    expect(payload).toEqual({ by: "H", server: "H1", scorer: "H2", meta: { kind: "winner" } });
+  });
+
+  it("an ace is its server's point and a double fault nobody's, so nobody is asked for", () => {
+    const ace = point([], "H", ["Ace"], { lineups: PAIRS });
+    expect([ace.open, ace.payload]).toEqual([null, { by: "H", server: "H1", scorer: "H1", meta: { kind: "ace" } }]);
+    const fault = point([], "A", ["Double fault"], { lineups: PAIRS });
+    expect([fault.open, fault.payload]).toEqual([null, { by: "A", server: "H1", meta: { kind: "double_fault" } }]);
+  });
+
+  // The first point of a tie-break is the server's, the next two the other side's (ITF Rule 5(b)). Home serves the 13th game here.
+  it("in the tie-break of a pair: an ace for the side that served, and no server is named", () => {
+    const pairs = { lineups: PAIRS };
+    expect(point(games(SIX_ALL), "H", [], pairs).options[0]).toBe("Ace");
+    expect(point([...games(SIX_ALL), ...points("H")], "H", [], pairs).options[0]).toBe("Double fault");
+    const { open, payload } = point([...games(SIX_ALL), ...points("H")], "A", ["Ace"], pairs);
+    expect([open, payload]).toEqual([null, { by: "A", meta: { kind: "ace" } }]);
+  });
+
+  it("when nobody can tell who served, neither of the two. And nothing is asked about another entry", () => {
+    expect(point([], "H", [], { lineups: UNDECLARED }).options).toEqual(["Winner", "Unforced error"]);
+    const violated = violation("A", "warning");
+    expect(tennisSkinV3(t).phoneFollowUp!(violated[0], viewOf([violated]), violated[1]!)).toBeNull();
+  });
+});
+
+/** The sheet behind a key, answered step by step; a number as typed. `asked`: every question, with what it offered and what stood under it. */
+function record(before: Entry[], key: string, answers: readonly string[], over: Over = {}) {
+  const view = viewOf(before, over);
+  const sheet: GuidedSheetSpec = spec(view).sheets!(undefined)[key]!;
+  const asked: { title: string; options: string[]; under: string[] }[] = [];
+  let at = initialSheetState();
+  let entry: Entry | null = null;
+  for (const answer of answers) {
+    const step = currentStep(sheet, at)!;
+    const title = step.kind === "choice" && step.titleText !== undefined ? step.titleText : t(step.title);
+    const offered: [id: string, label: string][] =
+      step.kind === "choice" ? step.options.map(({ id, label, labelText }) => [id, labelText ?? t(label)]) : step.kind === "person" ? step.candidates!.map((id) => [id, NAMES[id as keyof typeof NAMES]]) : [];
+    const under = step.kind === "choice" ? (step.context?.(at.answers) ?? []).map(({ text }) => text) : step.kind === "number" ? [step.hintText!, `${step.min}-${step.max}, at first ${step.initial}`] : [];
+    asked.push({ title, options: offered.map(([, label]) => label), under });
+    const value = step.kind === "number" ? answer : offered.find(([, label]) => label === answer)?.[0];
+    expect(value, `"${answer}" in "${title}"`).toBeDefined();
+    const next = answerStep(sheet, at, value!);
+    if (next.done) entry = [next.event.type, next.event.payload as Record<string, unknown>];
+    else at = next.state;
+  }
+  expect(entry, "the last answer records it").not.toBeNull();
+  return { asked, entry: entry!, after: viewOf([...before, entry!], over) };
+}
+
+const TITLES = ({ asked }: ReturnType<typeof record>) => asked.map(({ title }) => title);
+
+describe("the sheets", () => {
+  it("a code violation in singles: the side, how serious, and a check. The one player is named without a question", () => {
+    const { asked, entry, after } = record([], "sanction", ["Ines Carvalho", "Warning", "Record"]);
+    expect(asked).toEqual([
+      { title: "Which side?", options: ["Mara Lindqvist", "Ines Carvalho"], under: [] },
+      { title: "Ines Carvalho", options: ["Warning", "Point penalty", "Game penalty"], under: [] },
+      { title: "Record the violation?", options: ["Record"], under: ["Warning · Ines Carvalho"] },
+    ]);
+    expect(entry).toEqual(["tennis.sanction", { by: "A", level: "warning", person: "A1" }]);
+    expect(each(after, (half) => half.card?.label ?? null)).toEqual([null, "Warning"]);
+  });
+
+  it("a level that ends the match is not offered: that is the organiser's to record", () => {
+    const { asked } = record([], "sanction", ["Ines Carvalho", "Warning", "Record"]);
+    const ending: readonly string[] = tennis.sanctionEnding!.endLevels;
+    expect(ending.length).toBeGreaterThan(0);
+    expect(asked[1]!.options).toEqual(tennisPadRules.sanctionLevels.filter((level) => !ending.includes(level)).map((level) => t(`sanction.${level}`)));
+  });
+
+  it("a code violation in a pair asks which player; without a line-up it is the side's", () => {
+    const pair = record([], "sanction", ["Ines Carvalho", "Point penalty", "Petra Moreau", "Record"], { lineups: PAIRS });
+    expect(pair.asked.slice(2)).toEqual([
+      { title: "Who?", options: ["Ines Carvalho", "Petra Moreau"], under: [] },
+      { title: "Record the violation?", options: ["Record"], under: ["Point penalty · Petra Moreau"] },
+    ]);
+    expect(pair.entry[1]).toEqual({ by: "A", level: "point_penalty", person: "A2" });
+    expect(record([], "sanction", ["Mara Lindqvist", "Warning", "Record"], { lineups: NOBODY }).entry[1]).toEqual({ by: "H", level: "warning" });
+  });
+
+  it("an awarded game: which side wins it, and a check", () => {
+    const { asked, entry, after } = record(points("HA"), "gameAward", ["Mara Lindqvist", "Award game"]);
+    expect(asked).toEqual([
+      { title: "Which side wins the game?", options: ["Mara Lindqvist", "Ines Carvalho"], under: [] },
+      { title: "Award the game?", options: ["Award game"], under: ["Game to Mara Lindqvist"] },
+    ]);
+    expect(entry).toEqual(["tennis.game.award", { winner: "H" }]);
+    expect(each(after, (half) => half.count?.value)).toEqual(["1", "0"]);
+  });
+
+  it("an interruption: what kind, whose it is, and its minutes", () => {
+    const { asked, entry } = record([], "interruption", ["Medical time-out", "Ines Carvalho", "3"]);
+    expect(asked).toEqual([
+      { title: "What kind of interruption?", options: ["Medical time-out", "Toilet break", "Heat rule", "Other"], under: [] },
+      { title: "Which side?", options: ["Mara Lindqvist", "Ines Carvalho", "Not charged to a side"], under: [] },
+      { title: "How long (minutes)?", options: [], under: ["Leave it at 0 if nobody timed it", "0-60, at first 0"] },
+    ]);
+    expect(entry).toEqual(["tennis.interruption", { kind: "medical", by: "A", person: "A1", duration: 180 }]);
+  });
+
+  it("nobody timed it: the record has no time. Charged to nobody: it has no side", () => {
+    expect(record([], "interruption", ["Toilet break", "Mara Lindqvist", "0"]).entry[1]).toEqual({ kind: "toilet", by: "H", person: "H1" });
+    expect(record([], "interruption", ["Heat rule", "Not charged to a side", "0"]).entry[1]).toEqual({ kind: "heat" });
+  });
+
+  it("in a pair only a medical time-out asks which player", () => {
+    const pairs = { lineups: PAIRS };
+    const medical = record([], "interruption", ["Medical time-out", "Mara Lindqvist", "Tola Okafor", "0"], pairs);
+    expect([TITLES(medical)[2], medical.entry[1]]).toEqual(["Who?", { kind: "medical", by: "H", person: "H2" }]);
+    const heat = record([], "interruption", ["Heat rule", "Mara Lindqvist", "0"], pairs);
+    expect([TITLES(heat)[2], heat.entry[1]]).toEqual(["How long (minutes)?", { kind: "heat", by: "H" }]);
+  });
+
+  it("the names this skin writes itself are the engine's", () => {
+    const { kinds, breaks, levels } = ENGINE_NAMES;
+    expect(tennisPadRules.pointKinds).toEqual(expect.arrayContaining(Object.values(kinds)));
+    expect(tennisPadRules.interruptionKinds).toEqual(expect.arrayContaining(Object.values(breaks)));
+    expect(tennisPadRules.sanctionLevels).toEqual(expect.arrayContaining(Object.values(levels)));
+    expect([kinds, breaks, levels].map((names) => Object.keys(names).length)).toEqual([2, 1, 2]);
+  });
+});
+
+describe("the line of the last entry", () => {
+  const last = (entries: Entry[], over: Over = {}) => spec(viewOf(entries, over)).last;
+  const MATCH_POINT = [...games(FIRST_SET), ...games("HAHAHAHAH"), ...points("HHH")];
+
+  it("a point, and what it ended: a game, a set, the match", () => {
+    expect(last(points("HA"))).toBe("Point recorded — Ines Carvalho");
+    expect(last(games("A"))).toBe("Point recorded — game to Ines Carvalho");
+    expect(last([...games(SIX_ALL), ...points("HA")]), "in a tie-break").toBe("Point recorded — Ines Carvalho");
+    expect(last(games(FIRST_SET))).toBe("Point recorded — set 1 to Mara Lindqvist");
+    expect(last([...games(FIRST_SET), ...games(SIX_ALL), ...points("AAAAAAA")])).toBe("Point recorded — set 2 to Ines Carvalho");
+    expect(last([...MATCH_POINT, ...points("H")])).toBe("Point recorded — match to Mara Lindqvist");
+  });
+
+  it("a point with its detail: how, and who", () => {
+    const told = (...of: Parameters<typeof point>) => spec(point(...of).after).last;
+    expect(told([], "H", ["Winner"])).toBe("Point recorded — Winner · Mara Lindqvist");
+    expect(told([], "H", ["Winner", "Tola Okafor"], { lineups: PAIRS })).toBe("Point recorded — Winner · Tola Okafor");
+    expect(told([], "A", ["Double fault"]), "the one who served it").toBe("Point recorded — Double fault · Mara Lindqvist");
+    expect(told(games(SIX_ALL), "H", ["Ace"], { lineups: PAIRS }), "nobody is named: the side").toBe("Point recorded — Ace · Mara Lindqvist");
+  });
+
+  it("what the sheets record", () => {
+    const told = (...of: Parameters<typeof record>) => spec(record(...of).after).last;
+    expect(told([], "sanction", ["Ines Carvalho", "Warning", "Record"])).toBe("Code violation recorded — Warning · Ines Carvalho");
+    expect(told([], "sanction", ["Ines Carvalho", "Warning", "Petra Moreau", "Record"], { lineups: PAIRS })).toBe("Code violation recorded — Warning · Petra Moreau");
+    expect(told([], "gameAward", ["Mara Lindqvist", "Award game"])).toBe("Game awarded — Mara Lindqvist");
+    expect(told([], "interruption", ["Medical time-out", "Ines Carvalho", "2"])).toBe("Interruption recorded — Medical time-out · Ines Carvalho · 2 min");
+    expect(told([], "interruption", ["Heat rule", "Not charged to a side", "0"])).toBe("Interruption recorded — Heat rule");
+    expect(last([["tennis.set_summary", { home: 7, away: 6, tb: { home: 7, away: 5 } }]])).toBe("Set score recorded — 7–6(5)");
+  });
+
+  it("after a point penalty: whose point it is, until the next entry. Taken back, the pad says so in its own words", () => {
+    const penalised = [...points("H"), violation("A", "point_penalty")];
+    expect(last(penalised)).toBe("Tap the point to Mara Lindqvist");
+    expect(last([...penalised, ...points("H")])).toBe("Point recorded — Mara Lindqvist");
+    expect(last([...penalised, ["core.void", {}, "e-2"]])).toBeUndefined();
+  });
+
+  it("after a game penalty: the key to press, by its name; and whom to ask where no game can be awarded", () => {
+    expect(last([violation("H", "game_penalty")])).toBe("Tap Award game for Ines Carvalho");
+    expect(last([...games(SIX_ALL), violation("H", "game_penalty")])).toBe("A game penalty in a tie-break: ask the organiser");
+  });
+
+  it("at a level where the half takes no point the penalty is told like any violation", () => {
+    expect(last([violation("A", "point_penalty")], { band: 2 })).toBe("Code violation recorded — Point penalty · Ines Carvalho");
+  });
+
+  it("an entry that is not tennis's, and one this pad could not take, are the pad's to tell", () => {
+    expect([last([]), last([...points("H"), ["core.note", { text: "wet court" }]])]).toEqual([undefined, undefined]);
+    const view = viewOf(points("HA"));
+    expect(spec({ ...view, foldedEvents: view.events.slice(0, -1) }).last).toBeUndefined();
   });
 });
