@@ -2,7 +2,7 @@
 // is in hockey-phone.test.ts; here are the ways that need time, a finger and a second scorer. The sentences are typed from the phone pad's hockey design,
 // and the times from the rulebook (FIH 14.1: a green card is 2 minutes, a yellow 5).
 //
-// Field hockey only: football's walk is in clock-board.test.tsx, and ice hockey has no phone board yet.
+// Field hockey only: football's walk is in clock-board.test.tsx, and ice hockey's in icehockey-pad.test.tsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LineupPair } from "@seazn/engine/core";
 import enUi from "@/dictionaries/en/ui.json";
@@ -13,6 +13,7 @@ import { resolvePad } from "../../registry";
 import { sideWordsFrom, withSideWords } from "../../side-words";
 import { numbered, say } from "../../skins/__tests__/_football-phone";
 import type { Payload, Spec } from "./_ledger";
+import { choose, look, matchWalk, offNow, open } from "./_match-walk";
 import { all, keyIn, mount as mountPad, one, pass, plain, takeDown, type Match } from "./_pad-rig";
 
 vi.mock("../use-phone-pad", () => ({ usePhonePad: () => "phone" }));
@@ -73,9 +74,7 @@ const mount = async (over: Partial<Match> = {}) => {
     scores: () => all(pad.html(), "data-role", "phone-score").map(({ text }) => text),
     words: () => one(pad.html(), "data-role", "phone-clock-words").text,
     said: () => plain(pad.html().match(/<p aria-live="polite"[^>]*>([\s\S]*?)<\/p>/)![1]!),
-    /** The line of the players who are off, for each team, without what is there for a screen reader. */
-    offNow: () =>
-      [...pad.html().matchAll(/data-role="phone-running"[^>]*>([\s\S]*?)<\/div>/g)].map(([, inside]) => plain(inside!.replace(/<span class="sr-only">[^<]*<\/span>/g, ""))),
+    offNow: () => offNow(pad.html()),
     /** The kinds of entry the server has beside those the match opened with. */
     kinds: () => pad.server.standing().map(({ type }) => type),
   };
@@ -169,52 +168,7 @@ describe("More while it is open", () => {
 });
 
 describe("a whole match", () => {
-  /** The board and its keys, without the line of the last tap: what an Undo has to bring back. */
-  const look = (pad: Pad) => {
-    const html = pad.html();
-    const texts = (role: string) => all(html, "data-role", role).map(({ text }) => text);
-    expect(html, "no player's id is on the board").not.toContain("~");
-    return {
-      clock: [...texts("phone-clock-digits"), ...texts("phone-clock-words")],
-      off: pad.offNow(),
-      scores: texts("phone-score"),
-      kicks: [...html.matchAll(/data-mark="(\w+)"/g)].map(([, mark]) => mark),
-      result: texts("phone-result"),
-      keys: [...html.matchAll(/<button[^>]*\sdata-key="([^"]+)"[^>]*>/g)].map(([tag, id]) => `${id}${tag.includes('disabled=""') ? " (off)" : ""}`),
-    };
-  };
-  /**
-   * Done, and taken back at once; done again, and taken back once the server has it; then done for good. After each Undo the board is what it was,
-   * and so is what counts on the server.
-   */
-  const step = async (pad: Pad, name: string, act: () => Promise<void>, after: () => void) => {
-    const before = { look: look(pad), counts: pad.server.standing() };
-    for (const wait of [0, HOLD_MS * 2]) {
-      await act();
-      expect(pad.sheet(), `${name}: nothing is open`).toBeNull();
-      after();
-      await pass(wait);
-      if (wait > 0) expect(pad.server.standing().length, `${name}: the server has it`).toBe(before.counts.length + 1);
-      await pad.key("undo");
-      await pass(1_000);
-      expect({ look: look(pad), counts: pad.server.standing() }, `${name}: taken back after ${wait} ms`).toEqual(before);
-    }
-    await act();
-    after();
-    await pass(HOLD_MS * 2);
-    steps.push(name);
-  };
-  const steps: string[] = [];
-  const choose = async (pad: Pad, attribute: string, value: string) => {
-    await pad.tap(attribute, value);
-    await pass(400);
-  };
-
-  const open = async (pad: Pad, key: string, title: string) => {
-    await pad.key(key);
-    await pass(400);
-    expect(pad.sheet()).toBe(title);
-  };
+  const { step, part } = matchWalk((opened) => mount({ opened }));
 
   // What the server has after each of the parts. Every quarter's clock ran for as long as the server took over its Start.
   const at = (period: string, elapsed = (HOLD_MS * 2) / 1_000) => ({ period, elapsed });
@@ -234,14 +188,6 @@ describe("a whole match", () => {
     [whistle("Q3", "Q4"), ...clocks("Q4")],
   ];
   const THE_END: Spec[] = [whistle("Q4", "FT"), ...[true, false, true, false, true, false].map((scored, i): Spec => ["hockey.shootout.attempt", { by: i % 2 === 0 ? "H" : "A", scored }])];
-  /** One part of the match, from where the part before it ended: its steps, and then what the server has. */
-  const part = async (before: readonly Spec[], count: number, ledger: readonly Spec[], play: (pad: Pad) => Promise<void>) => {
-    steps.length = 0;
-    const pad = await mount({ opened: [["core.start"], ...before] });
-    await play(pad);
-    expect(pad.server.standing()).toEqual(ledger.map(([type, payload]) => ({ type, payload })));
-    expect(steps, "steps taken, each with two Undos").toHaveLength(count);
-  };
 
   // One match in five parts, each opened on what the part before it left: in one go it is too long for the time a test has on a busy machine.
   it("the first quarter: start, goal, card, corner and a goal against, with an Undo after each", () => part([], 1 + 4, FIRST_QUARTER, async (pad) => {

@@ -1,6 +1,6 @@
 // v3/skins/icehockey-phone.ts — what is ice hockey's alone on the phone pad. Everything else is `period-phone.ts`, which names no sport.
 //
-// It never imports `icehockey.tsx`: that file is to import this one, once this board is held against the rulebook. Until then only the tests build it.
+// It never imports `icehockey.tsx`: that file imports this one.
 import { icehockeyPadRules } from "@seazn/engine/pad";
 import { icehockey } from "@seazn/engine/sports/icehockey";
 import type { MessageKey } from "@/lib/messages";

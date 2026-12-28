@@ -4,8 +4,6 @@
 // a side and never fewer than three, three in overtime, where a penalty gives the other team one more).
 //
 // Ice hockey only, because these are its facts. The builder is field hockey's too, and is held in `hockey-phone.test.ts`.
-//
-// The skin is built here. The registered one gets its phone board once the penalties and the shoot-out have theirs.
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -489,6 +487,7 @@ describe("against today's pad", () => {
           const actions = moreActions(padSpec, { state: view.state, summary: view.summary, phase, band }, dedicated, new Set(skin.refusedEventTypes!(view))).map(({ type }) => type);
           const offered = tilesForPhase(tiles, phase).filter(({ action }) => !("sheet" in action && action.sheet === MORE_SHEET_KEY));
           const [hidden, covered, keys] = [new Set(spec!.hidden), coveredBy(spec), boardKeys(spec!)];
+          expect(keys.map(({ id }) => id), `${where}: no key and no row is there twice`).toHaveLength(new Set(keys.map(({ id }) => id)).size);
           const inMore = [...placeKeys(spec!.rows, offered, covered).more.map((tile) => tile.id), ...actions.filter((type) => !covered.has(type))];
           const named = [...new Set(keys.flatMap((key) => standsFor(key.id)))];
           for (const one of [...offered.map((tile) => tile.id), ...actions]) {

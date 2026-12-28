@@ -19,13 +19,12 @@ import { latestClockAnchor, reconcileClock, stampOf, stampPayload, stampStillGoo
 import { answerStep, currentStep, initialSheetState, stepTitle, type GuidedSheetState } from "../../guided-sheet";
 import { isPartialDockAnswer } from "../../pad-host";
 import type { PhoneAsks, PhoneBoardKey, PhoneFollowUp } from "../../phone/types";
+import { resolvePad } from "../../registry";
 import { withSideWords } from "../../side-words";
 import type { GuidedSheetSpec, GuidedSheetStep, PadHostView, SkinDefV3 } from "../../types";
 import { icehockey, lineupsFor, nextAdvanceOf, periodCfg, summaryOf, type PeriodStateLike } from "../../__tests__/_period-fold";
-import { icehockeySpec } from "../icehockey";
-import { icehockeyPhoneFacts } from "../icehockey-phone";
-import { makePeriodPhone, type PeriodBoardSpec } from "../period-phone";
-import { buildClock, makePeriodSkin, type Side, type TFn } from "../period-shared";
+import type { PeriodBoardSpec } from "../period-phone";
+import { buildClock, type Side, type TFn } from "../period-shared";
 
 export const MODULE = icehockey as AnySportModule;
 /** Three periods of 20 minutes, sudden death of five with three skaters, then five shots each (IIHF, and the engine's default). */
@@ -41,9 +40,8 @@ export const spokenIn =
   };
 export const t = withSideWords(spokenIn(uiEn), { home: "Westbrook", away: "Eastfield" });
 
-/** The board as the skin has it. Not the registered skin: ice hockey gets its phone board there once all of it is built. */
-export const phone = makePeriodPhone(icehockeySpec, icehockeyPhoneFacts);
-export const skinOf = (words: TFn = t): SkinDefV3<PadHostView> => makePeriodSkin(icehockeySpec, phone)(words);
+/** The skin the app has for ice hockey. */
+export const skinOf = (words: TFn = t): SkinDefV3<PadHostView> => resolvePad("icehockey", words)!;
 
 export type Payload = Record<string, unknown>;
 /** `takesBack`: the place in the ledger of the entry a `core.void` takes back. */
@@ -100,6 +98,7 @@ export class Phone {
   private readonly band: FidelityBand;
   private readonly lineups: LineupPair;
   private readonly t: TFn;
+  private readonly skin: SkinDefV3<PadHostView>;
   private readonly ledger: EventEnvelope[] = [];
   private readonly own = new Set<string>();
   /** Real time. A running clock counts on with it. */
@@ -116,6 +115,7 @@ export class Phone {
     this.band = band;
     this.lineups = lineups;
     this.t = words;
+    this.skin = skinOf(words);
     const phases = MODULE.playPhases!(cfg);
     for (const [type, payload = {}, takesBack] of entries) {
       const time = payload.at as GameTimeShape | undefined;
@@ -198,7 +198,7 @@ export class Phone {
   // ---- The board
 
   get board(): PeriodBoardSpec {
-    const spec = phone.board(this.view, this.t);
+    const spec = this.skin.phoneBoard!(this.view, this.t);
     expect(spec?.board.kind, "a board with a clock").toBe("clock");
     return spec as PeriodBoardSpec;
   }
@@ -290,7 +290,8 @@ export class Phone {
     const first = quiet ? null : this.asks(this.about.payload, this.view);
     this.ask = first === null || first === "nothing" || first.onRequest === true ? null : this.asks;
   }
-  private readonly asks = (payload: Payload, view: PadHostView): PhoneAsks => phone.followUp(this.about!.type, view, payload, this.t);
+  private readonly asks = (payload: Payload, view: PadHostView): PhoneAsks =>
+    this.skin.phoneAsksNothing!(this.about!.type, view, payload) ? "nothing" : this.skin.phoneFollowUp!(this.about!.type, view, payload);
   get type(): string {
     return this.about!.type;
   }
@@ -319,7 +320,7 @@ export class Phone {
   }
   /** What it says on a wide pad, which has no questions of its own to be done with. */
   get partialOnWide(): boolean {
-    return isPartialDockAnswer(skinOf(this.t), this.type, this.entry, this.view);
+    return isPartialDockAnswer(this.skin, this.type, this.entry, this.view);
   }
   private get asked(): PhoneFollowUp {
     const { question } = this;

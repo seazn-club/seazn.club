@@ -30,10 +30,6 @@ import { PhoneShell } from "../phone/phone-shell";
 import { PlayersSheet } from "../phone/players-sheet";
 import { QuestionSheet } from "../phone/question-sheet";
 import { hasPhoneBoard, resolvePad } from "../registry";
-import { icehockeySpec } from "../skins/icehockey";
-import { icehockeyPhoneFacts } from "../skins/icehockey-phone";
-import { makePeriodPhone } from "../skins/period-phone";
-import { makePeriodSkin } from "../skins/period-shared";
 import { TileGrid } from "../tile-grid";
 import { MORE_SHEET_KEY, type SkinDefV3, type TileSpec } from "../types";
 
@@ -779,13 +775,12 @@ describe("field hockey's pad on a phone", () => {
 });
 
 describe("ice hockey's pad on a phone", () => {
-  // Its goal is recorded at the tap and asks afterwards, so the names come with the answers. The board is handed in: ice hockey's own skin gets it once all
-  // of it is built.
+  // Ice hockey only: its goal is recorded at the tap and asks afterwards, so the names come with the answers.
   const ICE = { sport_key: "icehockey", layout: "phone", surface: "courtside" };
 
   it("opened once, the first entry once, More once; the goal, the penalty, the scorer and the link are in none of it", async () => {
     accepted();
-    const pad = mountPhone({ sport: "icehockey", over: { skin: makePeriodSkin(icehockeySpec, makePeriodPhone(icehockeySpec, icehockeyPhoneFacts))(en) as SkinDefV3 } });
+    const pad = mountPhone({ sport: "icehockey" });
     await settle();
     const pressKey = async (side: 0 | 1, id: string) => {
       const { board, off, onPress } = propsOf(pad.find(ClockBoard)!) as unknown as Parameters<typeof ClockBoard>[0];

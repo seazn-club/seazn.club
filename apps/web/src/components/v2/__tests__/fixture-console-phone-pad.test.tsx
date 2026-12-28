@@ -1,12 +1,13 @@
 // The organiser's fixture page on a phone (spec 2026-12-21, section 6): the pad's place holds the page's own score and one button,
 // and the pad is full screen while the address says it is open. The fake server keeps a ledger and refuses a stale seq, and a toss
 // after the Start, as the engine does, so the order of the writes is read from what it accepted.
-// Sport: cricket, the first with a phone board and the one that asks before the start. Field hockey is one that asks nothing. Table tennis stands for
-// every sport without a board.
+// Sport: cricket, the first with a phone board and the one that asks before the start. Both hockeys ask nothing. Table tennis stands for every
+// sport without a board.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { hockey } from "@seazn/engine/sports/hockey";
+import { icehockey } from "@seazn/engine/sports/icehockey";
 import { badminton, tabletennis } from "@seazn/engine/sports/setbased";
 import { FixtureConsole, OPPORTUNISTIC_RESYNC_MS, READBACK_RETRY_MS, type SideInfo } from "@/components/v2/fixture-console";
 import { ScorePad } from "@/components/v2/scorepad/registry";
@@ -111,7 +112,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 });
 
 type ConsoleProps = Parameters<typeof FixtureConsole>[0];
-type Module = typeof cricket | typeof hockey | typeof badminton | typeof tabletennis;
+type Module = typeof cricket | typeof hockey | typeof icehockey | typeof badminton | typeof tabletennis;
 const side = (id: string, name: string): SideInfo => ({ id, name, members: [], lineup: [] });
 function props(over: Partial<ConsoleProps> = {}, module: Module = cricket): ConsoleProps {
   const config = module.configSchema.parse(Object.values(module.variants)[0]);
@@ -279,14 +280,17 @@ describe("open, on a phone", () => {
     expect(page.padSlot(), "closed: still mounted, with its queue").toBe(slot);
   });
 
-  it("field hockey: where the match belongs, its rules and a Start that asks nothing; then the pad, whose Back is the start screen with Continue scoring", async () => {
+  it.each([
+    { name: "field hockey", module: hockey, rules: "4 quarters of 15 min" },
+    { name: "ice hockey", module: icehockey, rules: "3 periods of 20 min" },
+  ])("$name: where the match belongs, its rules and a Start that asks nothing; then the pad, whose Back is the start screen with Continue scoring", async ({ module, rules }) => {
     view.place = "pad";
     const place = ["Cup", "Open", "Group A · Round 1 · Match 4"];
-    const page = open({ fixture: { ...props().fixture, place }, rulesLine: "4 quarters of 15 min" }, hockey);
+    const page = open({ fixture: { ...props().fixture, place }, rulesLine: rules }, module);
     const before = page.start()!;
-    expect(before).toMatchObject({ stage: "before", place, sportKey: "hockey" });
+    expect(before).toMatchObject({ stage: "before", place, sportKey: module.key });
     const facts = walk(before.card).filter((el) => el.type === "dt" || el.type === "dd").map(textOf);
-    expect(facts[facts.indexOf("Match rules") + 1]).toBe("4 quarters of 15 min");
+    expect(facts[facts.indexOf("Match rules") + 1]).toBe(rules);
     before.start.press();
     expect(page.start()!.start.asking, "no toss").toBe(false);
     await settle();
