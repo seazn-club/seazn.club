@@ -37,21 +37,23 @@ const success = (seq: number): AppendCallResult => ({
 });
 
 /** The server: answers appends in call order from a script; or never (a hung network); or "race-lost": every append is
- *  a 409 whose slot another device holds, so each drain pass renegotiates, resends once, conflicts again and spends one
- *  of the queue's conflict passes (pipeline.ts `sendOne`, CONFLICT_PASS_CEILING). */
-function fakeTransport(script: AppendCallResult[] | "hang" | "race-lost") {
+ *  a 409 whose slot another device holds, at the very number the server had named too, so each drain pass renegotiates,
+ *  resends once, conflicts again and spends one of the queue's conflict passes (pipeline.ts `sendOne`,
+ *  CONFLICT_PASS_CEILING); or "outrun": the other device writes before each of the first four, and then rests. */
+function fakeTransport(script: AppendCallResult[] | "hang" | "race-lost" | "outrun") {
   const appendCalls: { body: AppendEventBody }[] = [];
   const transport: PadTransport = {
     async appendEvent(_fixtureId, body) {
       appendCalls.push({ body });
       if (script === "hang") return new Promise<AppendCallResult>(() => {});
-      if (script === "race-lost") return { kind: "conflict", currentSeq: body.expected_seq + 1, message: "SEQ_CONFLICT" };
+      if (script === "race-lost") return { kind: "conflict", currentSeq: 1, message: "SEQ_CONFLICT" };
+      if (script === "outrun") return appendCalls.length > 4 ? success(body.expected_seq + 1) : { kind: "conflict", currentSeq: body.expected_seq + 1, message: "SEQ_CONFLICT" };
       const next = script[appendCalls.length - 1];
       if (!next) throw new Error(`fakeTransport: no scripted append left (call #${appendCalls.length})`);
       return next;
     },
     async listEventsSince(_fixtureId, sinceSeq): Promise<LedgerSlotEvent[]> {
-      if (script !== "race-lost") return [];
+      if (script !== "race-lost" && script !== "outrun") return [];
       // The slot the pad asked for, held by ANOTHER device: a race lost, never this pad's own write.
       return [{ seq: sinceSeq + 1, type: "generic.score", payload: { by: "A", points: 9 }, recorded_by: "user-2", device_link_id: "dl-2" }];
     },
@@ -282,6 +284,16 @@ describe("the quick match back link sends the held point before it leaves (spec 
     expect(queued[0]!.conflictPasses, "one pass spent, below the ceiling of 2").toBe(1);
     expect(appendCalls, "one pass: the send and its one renegotiated resend").toHaveLength(2);
     expect(pad.current.lastRejection, "nothing was dead-lettered (QUEUE_STALLED)").toBeNull();
+  });
+
+  it("a race lost to another device that goes on writing spends no pass: the flush tries again, and the point is saved before the link leaves", async () => {
+    const { transport, appendCalls } = fakeTransport("outrun");
+    const pad = mountPipeline(params(transport));
+    await settle();
+    await pad.current.submitHeld("generic.score", { by: "H", points: 1 }, HOLD_MS, () => void pad.current.retryDrain());
+    const queuedWhenLeaving: number[] = [];
+    expect(await leaveForHome(HREF, { capMs: PAD_FLUSH_CAP_MS, go: () => queuedWhenLeaving.push(pad.current.queueDepth) })).toBe("drained");
+    expect([appendCalls.length, queuedWhenLeaving, pad.current.lastRejection]).toEqual([5, [0], null]);
   });
 });
 

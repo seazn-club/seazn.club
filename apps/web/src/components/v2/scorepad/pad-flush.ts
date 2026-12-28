@@ -64,8 +64,8 @@ export async function drainForNavigation(store: QueueStore, drain: () => Promise
     // A seq race lost during this flush (ruling 2026-11-08): every further pass would spend another of the queue's
     // conflict passes (pipeline.ts CONFLICT_PASS_CEILING), and the pass past it dead-letters the guest's point. Stop
     // and leave: the point waits in IndexedDB for the pad's next mount, where the ordinary drain resolves the race. Read
-    // from the durable counter itself, never from an error message. An indeterminate 409 (slot unreadable) spends no
-    // pass, so it re-drains until the deadline like a network failure: nothing is lost either way.
+    // from the durable counter itself, never from an error message. An indeterminate 409 (slot unreadable) and an entry that
+    // another device outran spend no pass, so they re-drain until the deadline like a network failure: nothing is lost either way.
     if (left.some((e) => (e.conflictPasses ?? 0) > (passesAtStart.get(e.idempotencyKey) ?? 0))) return;
     if (Date.now() >= deadline) return;
     await new Promise<void>((resolve) => setTimeout(resolve, RETRY_GAP_MS));

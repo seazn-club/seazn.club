@@ -350,7 +350,7 @@ import {
 import { queueShareOf, successorOf } from "./hand-over";
 import type { QueueStore } from "./queue-store";
 import { hasTime } from "./v3/clock";
-import { deepEqual, nextOfflineRetryMs, nextServerRetryMs, reconcile, sendOne } from "./pipeline";
+import { deepEqual, nextOfflineRetryMs, nextOutrunRetryMs, nextServerRetryMs, outrunDelayMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
 import { rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
 import type { NextMatchRef } from "@/lib/next-match-started";
@@ -1510,8 +1510,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // cleared when a drain finds the queue empty or the pad unmounts. It only ever calls `runDrain`, which is single-
   // flight, so a retry that fires mid-send waits for it instead of sending twice.
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** The delay last armed; `null` once an entry has gone through, so the next stall starts from the base again. */
-  const retryDelayRef = useRef<number | null>(null);
+  /** The delay last armed, and whether it was for an entry that another device outran: those keep a pace of their own, which does not go on from the
+   *  other's. `null` once an entry has gone through, so the next stall starts from the base again. */
+  const retryDelayRef = useRef<{ ms: number; outrun: boolean } | null>(null);
   /** Bumped when the pad unmounts or moves to another queue/fixture. A drain remembers the epoch it began in, and arms or
    *  fires a retry only while it is still current — so a drain still in flight at that moment cannot start a timer after. */
   const retryEpochRef = useRef(0);
@@ -1774,7 +1775,6 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // Another device's entry ends the hold of an entry with a time, which goes at once: their next one may carry a later
   // time than ours, and the server refuses a time that goes back. An answer being written is waited for, and goes too.
   // An entry without a time has nothing to lose, and is held as long as ever.
-  // It drains only when something was on hold: a pass at every row would spend the tries of an entry that keeps losing its place.
   /** `arrived`: the new rows. `waiting`: this pad's own entries when they came, any of which may be among them. */
   const endHoldsFor = useCallback(
     async (arrived: readonly EventEnvelope[], waiting: readonly EventEnvelope[]) => {
@@ -1793,16 +1793,26 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     },
     [store],
   );
-  /** Take new rows into the ledger with `commit`, and end a hold when one of them is not this pad's own. `merged`: the ledger with them in it. */
+  /** A drain that the scorer did not ask for: another device's entry came, or the page is looked at again. Never when the server will not have an entry
+   *  at the number it named (`conflictPasses`): each such pass spends one of CONFLICT_PASS_CEILING, and the one past it gives the score up. */
+  const drainUnasked = useCallback(async () => {
+    const queued = await peekInOrder(store).catch(() => null); // a queue that cannot be read has nothing a drain could send either
+    if (queued === null || queued.some((entry) => (entry.conflictPasses ?? 0) > 0)) return;
+    await runDrainRef.current();
+  }, [store]);
+  /** Take new rows into the ledger with `commit`, and end a hold when one of them is not this pad's own. `merged`: the ledger with them in it.
+   *  An entry that was outrun does not wait for its own pause then: the one it lost to is here. */
   const takeIn = useCallback(
     (merged: readonly EventEnvelope[], commit: () => void) => {
       const known = new Set(ledgerEventsRef.current.map((row) => row.seq));
       const arrived = merged.filter((row) => !known.has(row.seq));
       const waiting = [...pendingEnvelopesRef.current.values()]; // before `commit`, which retires those that have come home
       commit();
-      if (arrived.length > 0) void endHoldsFor(arrived, waiting);
+      if (arrived.length === 0) return;
+      void endHoldsFor(arrived, waiting);
+      if (retryDelayRef.current?.outrun === true) void drainUnasked();
     },
-    [endHoldsFor],
+    [endHoldsFor, drainUnasked],
   );
   const onStreamEvents = useCallback(
     (events: LedgerSlotEvent[]) => {
@@ -2058,15 +2068,23 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     }
     const run = (async (): Promise<boolean> => {
       // True when this pass stopped on an entry that did not go FOR A REASON A RETRY CAN CURE (the network, a
-      // throttle, an indeterminate 409, an unreadable void target), as opposed to one held for its release tick or
-      // one that lost a seq race again. A `conflict-again` stall is deliberately NOT retried on a clock: every such
-      // pass spends one of the entry's CONFLICT_PASS_CEILING, so a timer would dead-letter a score with nobody
-      // touching the pad. That pass is still the scorer's to spend (a tap, a reconnect, a reload).
+      // throttle, an indeterminate 409, an unreadable void target, another device's entry in its place), as opposed to
+      // one held for its release tick or one refused at the very number the server had named. That `conflict-again`
+      // stall is deliberately NOT retried on a clock: every such pass spends one of the entry's CONFLICT_PASS_CEILING,
+      // so a timer would dead-letter a score with nobody touching the pad. That pass is still the scorer's to spend (a
+      // tap, a reconnect, a reload). The clock can spend one at most, because it stops there.
       let stalled = false;
       let throttledStall = false;
       // G4: the stall was the server's (5xx, or no answer in time), so it retries on a server's pace, not a dead network's.
       let serverStall = false;
+      let outrunStall = false;
       const epoch = retryEpochRef.current;
+      // Whoever began this pass, it is the retry that an entry another device outran was waiting for. Left to fire, that one would run after a pass
+      // that ended in a `conflict-again`, and spend another.
+      if (retryDelayRef.current?.outrun === true && retryTimerRef.current !== null) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
       for (;;) {
         if (successorOf(share, pad) !== null) return false; // the pad in this one's place drains the rest (`takeOver`)
         const queued = await peekToSend(store);
@@ -2429,6 +2447,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           stalled = outcome.reason !== "conflict-again";
           throttledStall = outcome.reason === "throttled";
           serverStall = outcome.reason === "server";
+          outrunStall = outcome.reason === "outrun";
           break;
         }
       }
@@ -2437,10 +2456,13 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // shorter backoff would be spent on a refusal that costs nothing and double for it. Wait for the later of the two.
         // This read is the only await between the loop and the guards below, so the guards see the pad as it is NOW.
         const headNotBefore = throttledStall ? (await peekInOrder(store))[0]?.retryNotBefore : undefined;
-        if (mountedRef.current && retryEpochRef.current === epoch && retryTimerRef.current === null) {
-          const backoff = serverStall ? nextServerRetryMs(retryDelayRef.current) : nextOfflineRetryMs(retryDelayRef.current);
-          retryDelayRef.current = backoff;
-          const delay = headNotBefore === undefined ? backoff : Math.max(backoff, headNotBefore - Date.now());
+        if (mountedRef.current && retryEpochRef.current === epoch && (outrunStall || retryTimerRef.current === null)) {
+          // An entry that was outrun does not wait for a retry armed while the network was gone, up to a minute from now.
+          if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
+          const last = retryDelayRef.current?.outrun === outrunStall ? retryDelayRef.current.ms : null;
+          const backoff = outrunStall ? nextOutrunRetryMs(last) : serverStall ? nextServerRetryMs(last) : nextOfflineRetryMs(last);
+          retryDelayRef.current = { ms: backoff, outrun: outrunStall };
+          const delay = outrunStall ? outrunDelayMs(backoff) : headNotBefore === undefined ? backoff : Math.max(backoff, headNotBefore - Date.now());
           retryTimerRef.current = setTimeout(() => {
             retryTimerRef.current = null;
             void runDrainRef.current(); // a cleared timer cannot fire, so no epoch check is owed here: the unmount clears it
@@ -2633,16 +2655,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     // G4 #269: coming back to the page - the window focused again, or the tab turning visible - is a DRAIN trigger like `online`: a queue
     // left stalled while the scorer was elsewhere goes out at once, not when its retry timer next fires. Only a drain: it is not a leave
     // (`visibilitychange` is deliberately not one, see `leave` below), so a hold is never closed by it - `runDrain` stops at a held entry.
-    // G4 final review I1: and never a seq-race pass. A window `focus` fires on every alt-tab and every closed native dialog, none of them an
-    // intent to score, while each drain of an entry that already lost its race again (`conflictPasses` > 0, the durable count) spends one
-    // of CONFLICT_PASS_CEILING and the one past it dead-letters the score. That pass stays the scorer's (a tap, a reconnect, a reload),
-    // exactly as the retry timer's rule says. A queue stalled on anything else (a dead network, a slow server) is drained as ever.
-    const onReturn = () =>
-      void (async () => {
-        const queued = await peekInOrder(store).catch(() => null); // a queue that cannot be read has nothing a drain could send either
-        if (queued === null || queued.some((e) => (e.conflictPasses ?? 0) > 0)) return;
-        await runDrain();
-      })();
+    // G4 final review I1: and never one of an entry's counted passes (`drainUnasked`). A window `focus` fires on every alt-tab and every closed
+    // native dialog, none of them an intent to score. That pass stays the scorer's (a tap, a reconnect, a reload), exactly as the retry timer's
+    // rule says. A queue stalled on anything else (a dead network, a slow server, another device's entry in its place) is drained as ever.
+    const onReturn = () => void drainUnasked();
     const onVisible = () => {
       if (document.visibilityState === "visible") onReturn();
     };

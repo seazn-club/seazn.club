@@ -139,9 +139,14 @@ const NO_ACKED_SEQS: ReadonlySet<number> = new Set();
  * even a wrong exclusion cannot write it twice (the server answers a key the
  * ledger already holds from the ledger, scoring.ts). Defaults to empty: a
  * caller that knows of no acks gets exactly the verdicts above.
+ *
+ * The slot's own key decides when it has one (2026-12-28). Two phones on ONE
+ * scoring link are one identity, and an entry that lost its number to the
+ * other phone's equal one (the same goal without a time) was dropped here as
+ * landed on its next try. A row written under another key is another entry.
  */
 export function resolveConflict(
-  event: Pick<PendingEvent, "type" | "payload" | "attempts" | "expectedSeq">,
+  event: Pick<PendingEvent, "type" | "payload" | "attempts" | "expectedSeq" | "idempotencyKey">,
   slot: LedgerSlotEvent | null,
   identity: OwnIdentity,
   currentSeq: number | null,
@@ -156,6 +161,7 @@ export function resolveConflict(
   }
   const isOurs =
     event.attempts > 0 &&
+    (slot.idempotency_key ?? event.idempotencyKey) === event.idempotencyKey &&
     !ackedSeqs.has(slot.seq) &&
     slot.type === event.type &&
     deepEqual(slot.payload, event.payload) &&
@@ -279,16 +285,17 @@ function targetSeqFor(expectedSeq: number): number {
   return expectedSeq + 1;
 }
 
+/** The row in the slot, and the last seq the same read saw: it is newer than the refusal's own, by whatever another device wrote meanwhile. */
 async function findLedgerSlot(
   transport: ScoringTransport,
   fixtureId: string,
   expectedSeq: number,
-): Promise<LedgerSlotEvent | null> {
+): Promise<{ slot: LedgerSlotEvent | null; readTo: number }> {
   try {
     const rows = await transport.listEventsSince(fixtureId, expectedSeq);
-    return rows.find((row) => row.seq === targetSeqFor(expectedSeq)) ?? null;
+    return { slot: rows.find((row) => row.seq === targetSeqFor(expectedSeq)) ?? null, readTo: Math.max(0, ...rows.map((row) => row.seq)) };
   } catch {
-    return null; // unreadable — resolveConflict treats this like an absent slot
+    return { slot: null, readTo: 0 }; // unreadable — resolveConflict treats this like an absent slot
   }
 }
 
@@ -315,6 +322,11 @@ async function resolveCurrentSeq(
  * racing the same slot. Past that, the event is not losing a race; it is being
  * refused for a reason no expected_seq can address, and leaving it at the head
  * blocks every write behind it, silently.
+ *
+ * A pass whose second 409 names a LATER end of the ledger than the number just
+ * used is a race, whatever came before it, and is not counted (`outrun`,
+ * 2026-12-28). On a slow network it is the normal case: the other device writes
+ * two or three entries in the time of one pass.
  *
  * Applies to `conflict-again` ONLY. A network failure is never dead-lettered
  * at any count: an offline venue must queue indefinitely, which is the entire
@@ -361,6 +373,25 @@ export const SERVER_RETRY_CAP_MS = 15_000;
 /** `nextOfflineRetryMs`'s counterpart for a server-class stall. */
 export function nextServerRetryMs(previous: number | null): number {
   return previous === null ? SERVER_RETRY_BASE_MS : Math.min(previous * 2, SERVER_RETRY_CAP_MS);
+}
+
+/**
+ * The same retry for an entry that another device OUTRAN (`outrun`, 2026-12-28): network and server are well, and the entry only needs a
+ * moment in which nobody else writes. Soon, because the server refuses a time that lies before the last entry's: the other device's next
+ * one can make this one too old. And never far apart, because the other device goes quiet without a word. `outrunDelayMs` makes each wait
+ * up to half as long again by chance, or two phones that met once would meet at every try.
+ */
+export const OUTRUN_RETRY_BASE_MS = 250;
+export const OUTRUN_RETRY_CAP_MS = 2_000;
+
+/** `nextOfflineRetryMs`'s counterpart for an entry that was outrun. */
+export function nextOutrunRetryMs(previous: number | null): number {
+  return previous === null ? OUTRUN_RETRY_BASE_MS : Math.min(previous * 2, OUTRUN_RETRY_CAP_MS);
+}
+
+/** How long to wait for a pause of `ms`. */
+export function outrunDelayMs(ms: number): number {
+  return ms * (1 + Math.random() / 2);
 }
 
 /**
@@ -555,8 +586,9 @@ export async function sendOne(
   }
 
   // first.kind === "conflict" — inspect the ledger slot before doing anything else.
-  const slot = await findLedgerSlot(transport, fixtureId, event.expectedSeq);
-  const currentSeq = await resolveCurrentSeq(transport, fixtureId, first.currentSeq);
+  const { slot, readTo } = await findLedgerSlot(transport, fixtureId, event.expectedSeq);
+  const named = await resolveCurrentSeq(transport, fixtureId, first.currentSeq);
+  const currentSeq = named === null ? null : Math.max(named, readTo);
   // `attemptsAsLoaded`, NEVER the value the marker write above just
   // persisted — see this function's own comment on that variable, and
   // resolveConflict's doc, for why judging the pre-call value is what keeps
@@ -595,6 +627,14 @@ export async function sendOne(
     await markDropped(store, event.idempotencyKey);
     return { kind: "rejected", ...base, code: second.code, message: second.message, ...refOf(second) };
   }
+  // The end of the ledger moved between the two sends: another device's entry took the number this one was given. That is a race, however
+  // often it is lost, and says nothing against the entry. The next pass starts at the number just named, so it needs one round trip and
+  // not three. A 409 at the very number the server had named, or one that names none, is no race.
+  if (second.kind === "conflict" && second.currentSeq !== null && second.currentSeq > resolution.expectedSeq) {
+    await renegotiateExpectedSeq(store, event.idempotencyKey, second.currentSeq);
+    await recordAttempt(store, event.idempotencyKey, { attempts: attemptsAsLoaded + 1, lastError: "outrun by another device, twice in one pass" });
+    return { kind: "stayed-queued", ...base, reason: "outrun" };
+  }
   // Conflicting AGAIN after a renegotiation, past the pass ceiling: this
   // event is no longer losing a race, and another pass would only re-block the
   // head. Dead-letter it down the proven drop-and-surface path (the same one a
@@ -620,7 +660,7 @@ export async function sendOne(
     attempts: attemptsAsLoaded + 1,
     lastError: second.kind === "conflict" ? "conflict again after renegotiation" : second.message,
     // The ONLY place this counter moves: a renegotiated resend that conflicted
-    // again is, by definition, one whole pass spent losing a seq race.
+    // again, with no other entry to have lost to (above), is one whole pass.
     ...(second.kind === "conflict" ? { conflictPasses: conflictPassesAsLoaded + 1 } : {}),
     // A 429 on the RESEND is paced exactly like one on the first send — the
     // limiter does not care which of the two calls reached it.

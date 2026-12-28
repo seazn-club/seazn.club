@@ -7544,3 +7544,273 @@ describe("usePadPipeline — the server answers 5xx (G4)", () => {
     expect(pad.current.slow, "nothing is queued, so nothing is slow").toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Two devices on one match (2026-12-28). An entry whose number is taken is aimed at the end of the ledger and sent once more. When the other device writes
+// again in that moment it has lost twice in one pass, and nothing sent it again: the pad said "1 waiting" until the scorer's next tap, or a reload, and
+// then the server could refuse it as older than what had come since.
+// The entry does not depend on the sport here; every sport's own pad does it in v3/__tests__/two-devices.test.tsx.
+// ---------------------------------------------------------------------------
+describe("usePadPipeline — an entry that another device outran twice in one pass", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  const ENTRY = { by: "H", points: 1 };
+  const SECOND = 1_000;
+  const MINUTE = 60 * SECOND;
+  let mounts = 0;
+
+  /** A server that takes an entry at its own number only, and writes a key once. `outruns`: before so many of our requests are judged, the other device
+   *  writes an entry. `theirs`: what it writes, and as whom. */
+  function contended(outruns: number, theirs: { payload: unknown; recordedBy: string } = { payload: { by: "A", points: 9 }, recordedBy: "user-2" }) {
+    const rows: (LedgerSlotEvent & { writtenAt: number })[] = [];
+    const write = (payload: unknown, recordedBy: string, key: string) =>
+      void rows.push({ id: `srv-${rows.length + 1}`, seq: rows.length + 1, type: "generic.score", payload, recorded_at: "2026-12-28T10:00:00.000Z", recorded_by: recordedBy, device_link_id: null, voids_event_id: null, idempotency_key: key, writtenAt: Date.now() });
+    const server = {
+      rows,
+      outruns,
+      /** When each request came, whose it was, and what it was told. */
+      posts: [] as { at: number; from: string; told: AppendCallResult["kind"] }[],
+      /** Requests on their way at this moment, and the most there ever were. */
+      open: 0,
+      most: 0,
+      /** There and back: half the way before a request is judged or read, half after. */
+      wayMs: 0,
+      /** What it says to every request, in place of judging it. */
+      says: null as (() => AppendCallResult) | null,
+      signal: () => {},
+      /** The other device writes, and the channel says so. */
+      other() {
+        write(theirs.payload, theirs.recordedBy, `theirs-${rows.length + 1}`);
+        server.signal();
+      },
+      ours: () => rows.filter((row) => !row.idempotency_key!.startsWith("theirs")).map((row) => row.payload),
+      transportFor: (from: string): PadTransport => ({
+        async appendEvent(_fixtureId, body) {
+          const post = { at: Date.now(), from, told: "network-error" as AppendCallResult["kind"] };
+          server.posts.push(post);
+          server.most = Math.max(server.most, ++server.open);
+          await half();
+          const answer = judge(body, from);
+          post.told = answer.kind;
+          await half();
+          server.open -= 1;
+          return answer;
+        },
+        async listEventsSince(_fixtureId, sinceSeq) {
+          await half();
+          const read = rows.filter((row) => row.seq > sinceSeq);
+          await half();
+          return read;
+        },
+        getLastSeq: async () => rows.length,
+        fetchState: async () => ({ status: "in_play", last_seq: rows.length, state: null, summary: null, outcome: null }),
+      }),
+    };
+    const half = async () => {
+      if (server.wayMs > 0) await new Promise((resolve) => setTimeout(resolve, server.wayMs / 2));
+    };
+    const judge = (body: AppendEventBody, from: string): AppendCallResult => {
+      if (server.says !== null) return server.says();
+      if (server.outruns > 0) {
+        server.outruns -= 1;
+        write(theirs.payload, theirs.recordedBy, `theirs-${rows.length + 1}`);
+      }
+      if (body.expected_seq !== rows.length) return { kind: "conflict", currentSeq: rows.length, message: "seq conflict" };
+      write(body.payload, from, body.idempotency_key);
+      return { kind: "ok", data: { seq: rows.length, state_summary: null, outcome: null, status: "in_play", event_id: `srv-${rows.length}` } };
+    };
+    return server;
+  }
+  const mount = async (server: ReturnType<typeof contended>, { dbName = `outrun-${++mounts}`, as = "user-1" } = {}) => {
+    const streamConnector: RealtimeConnector = { connect: (p) => ((server.signal = () => p.onSignal()), p.onStatus(true), { unsubscribe() {} }) };
+    const pad = mountPipeline(baseParams({ transport: server.transportFor(as), identity: { recordedBy: as, deviceLinkId: null }, queueDbName: dbName, streamConnector }));
+    await vi.advanceTimersByTimeAsync(0);
+    return { pad, dbName };
+  };
+  /** One tap, outrun twice, with nobody touching the pad after it. */
+  const outrun = async (server: ReturnType<typeof contended>) => {
+    const mounted = await mount(server);
+    await mounted.pad.current.submit("generic.score", ENTRY);
+    expect([server.posts.length, mounted.pad.current.queueDepth, server.ours()], "rig: sent, aimed again, and outrun both times").toEqual([2, 1, []]);
+    return mounted;
+  };
+
+  it("goes by itself, soon and once; meanwhile it waits, and nothing is called lost or offline", async () => {
+    const server = contended(2);
+    const { pad } = await outrun(server);
+    expect([pad.current.offline, pad.current.slow, pad.current.throttled, pad.current.lastRejection]).toEqual([false, false, false, null]);
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.ours(), pad.current.queueDepth, pad.current.lastRejection]).toEqual([[ENTRY], 0, null]);
+    expect(server.posts, "one more request: it starts at the number it was told last").toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect([server.posts.length, server.ours()], "and then nothing more is sent").toEqual([3, [ENTRY]]);
+  });
+
+  it("the pause grows up to a limit, is not the same on two phones, and no number of lost races gives the entry up", async () => {
+    const pauses: number[][] = [];
+    for (const chance of [0, 0.5, 0.999]) {
+      vi.spyOn(Math, "random").mockReturnValue(chance);
+      const server = contended(Infinity);
+      const { pad, dbName } = await outrun(server);
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      const passes = server.posts.filter((_post, i) => i % 2 === 0).map((post) => post.at);
+      const waited = passes.slice(1).map((at, i) => at - passes[i]!);
+      expect(waited.length, "often enough to be told a pause").toBeGreaterThan(9);
+      expect(waited[0], "soon").toBeLessThanOrEqual(SECOND / 2);
+      expect(waited.every((ms, i) => i === 0 || ms >= waited[i - 1]!), "never shorter than the one before").toBe(true);
+      expect(waited.at(-1), "it has grown, so that a long race is no storm of requests").toBeGreaterThanOrEqual(4 * waited[0]!);
+      expect(waited.at(-1), "and not past a few seconds: the other device goes quiet without a word").toBeLessThanOrEqual(3 * SECOND);
+      expect([pad.current.queueDepth, pad.current.lastRejection, (await queueStoreRegistry.get(dbName)!.list())[0]?.conflictPasses ?? 0]).toEqual([1, null, 0]);
+      server.outruns = 0;
+      await vi.advanceTimersByTimeAsync(4 * SECOND);
+      expect(server.ours(), "recorded once the other device rests").toEqual([ENTRY]);
+      pauses.push(waited);
+      pad.unmount();
+    }
+    const steps = Math.min(...pauses.map((waited) => waited.length));
+    const equal = Array.from({ length: steps }, (_, i) => new Set(pauses.map((waited) => waited[i])).size).filter((different) => different !== pauses.length);
+    expect([steps > 9, equal], "at every step the three phones waited three different times").toEqual([true, []]);
+  });
+
+  // One phone sends two or three entries in a row (a shot, its name, the goal) in the time the other needs for one pass, so losing twice is the normal case.
+  // Both are real pads here. "Soon" matters: the server refuses a time older than the last entry's, so what still waits when the other scorer records the
+  // next thing of the match is lost.
+  it.each([100, 300, 800])("two phones at once, %s ms there and back: all is recorded, and soon after the other one is quiet", async (wayMs) => {
+    let seed = 7;
+    vi.spyOn(Math, "random").mockImplementation(() => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647);
+    const wrong: unknown[] = [];
+    const seen = { runs: 0, outrun: 0 };
+    for (const mine of [1, 3])
+      for (let after = -wayMs; after <= 4 * wayMs; after += wayMs / 10) {
+        const server = contended(0);
+        const [one, two] = [(await mount(server, { as: "user-1" })).pad, (await mount(server, { as: "user-2" })).pad];
+        server.wayMs = wayMs;
+        const tap = (pad: typeof one, by: string, many: number) => {
+          for (let i = 1; i <= many; i++) void pad.current.submit("generic.score", { by, points: i });
+        };
+        const tapped = Date.now() + wayMs;
+        setTimeout(() => tap(one, "H", mine), wayMs + after);
+        setTimeout(() => tap(two, "A", 3), wayMs);
+        await vi.advanceTimersByTimeAsync(MINUTE);
+        const of = (who: string) => server.rows.filter((row) => row.recorded_by === who);
+        const said = [of("user-1"), of("user-2")].map((rows) => rows.map((row) => (row.payload as { points: number }).points));
+        const left = [one, two].map((pad) => [pad.current.queueDepth, pad.current.lastRejection]);
+        // From when both have tapped and the other phone's last entry is in: then nothing stands in the way of these. Three round trips an entry (told its
+        // number is taken, reading by what, sent again), and one pause.
+        const late = Math.max(0, ...of("user-1").map((row) => row.writtenAt)) - Math.max(tapped + after, ...of("user-2").map((row) => row.writtenAt));
+        const right = [[[1, 2, 3].slice(0, mine), [1, 2, 3]], [[0, null], [0, null]]];
+        if (JSON.stringify([said, left]) !== JSON.stringify(right) || late > 3 * mine * wayMs + SECOND) wrong.push([mine, after, said, left, late]);
+        seen.runs += 1;
+        // Outrun: refused twice and then asked again.
+        const told = server.posts.filter((post) => post.from === "user-1").map((post) => post.told);
+        if (told.join().includes("conflict,conflict")) seen.outrun += 1;
+        one.unmount();
+        two.unmount();
+        await vi.advanceTimersByTimeAsync(4 * SECOND);
+      }
+    expect(wrong.map((run) => JSON.stringify(run))).toEqual([]);
+    expect([seen.runs, seen.outrun > 0], "rig: every moment was tried, and in some of them the entry was outrun").toEqual([102, true]);
+  });
+
+  it.each([
+    ["an entry of another device arrives", (server: ReturnType<typeof contended>) => server.other()],
+    ["the page gets the focus", () => void window.dispatchEvent(new Event("focus"))],
+    ["the tab shows again", () => void document.dispatchEvent(new Event("visibilitychange"))],
+  ])("it does not wait for the pause when %s", async (_what, happens) => {
+    const server = contended(16); // eight passes: the pause is as long as it gets
+    const { pad } = await outrun(server);
+    while (server.posts.length < 16) await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.posts.length, pad.current.queueDepth], "rig: in the middle of a long pause").toEqual([16, 1]);
+    happens(server);
+    await vi.advanceTimersByTimeAsync(10);
+    expect([server.ours(), pad.current.queueDepth]).toEqual([[ENTRY], 0]);
+  });
+
+  it("never two requests at once, whoever asks for them, and each entry is recorded once and in its order", async () => {
+    const server = contended(2);
+    const { pad } = await outrun(server);
+    server.wayMs = 300;
+    while (server.open === 0) await vi.advanceTimersByTimeAsync(10);
+    const next = { by: "H", points: 2 };
+    void pad.current.submit("generic.score", next);
+    void pad.current.retryDrain();
+    server.other();
+    for (const [target, type] of [[window, "focus"], [window, "online"], [document, "visibilitychange"]] as const) target.dispatchEvent(new Event(type));
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([server.most, server.ours(), pad.current.queueDepth]).toEqual([1, [ENTRY, next], 0]);
+  });
+
+  it("the server's refusal ends it, and is said", async () => {
+    const server = contended(2);
+    const { pad } = await outrun(server);
+    server.says = () => ({ kind: "rejected", code: "NON_MONOTONIC_TIME", message: "raw" });
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([pad.current.lastRejection?.code, pad.current.queueDepth, server.posts.length]).toEqual(["NON_MONOTONIC_TIME", 0, 3]);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.posts, "nothing is sent again").toHaveLength(3);
+  });
+
+  it("after an outage it is sent again as soon as after none", async () => {
+    const server = contended(2);
+    const { pad } = await mount(server);
+    server.says = () => ({ kind: "network-error", message: "offline" });
+    await pad.current.submit("generic.score", ENTRY);
+    await vi.advanceTimersByTimeAsync(4 * MINUTE); // its own retry is a minute apart by now
+    server.says = null;
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(10);
+    expect([server.outruns, server.ours()], "rig: back, and outrun twice").toEqual([0, []]);
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.ours(), pad.current.queueDepth]).toEqual([[ENTRY], 0]);
+  });
+
+  // What the ceiling protects stays as it was: such an entry is the scorer's, and is not given up with nobody at the pad.
+  it("an entry the server will not have at the number it named is left to the scorer, also after a lost race", async () => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    server.says = () => ({ kind: "conflict", currentSeq: server.rows.length, message: "seq conflict" });
+    const spent = async () => (await queueStoreRegistry.get(dbName)!.list())[0]?.conflictPasses;
+    server.other(); // something to aim at again
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.posts.length, await spent()], "rig: refused at the end of the ledger").toEqual([4, 1]);
+    for (let i = 0; i < 5; i++) {
+      server.other();
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    }
+    expect([server.posts.length, await spent(), pad.current.lastRejection]).toEqual([4, 1, null]);
+    server.says = null;
+    await pad.current.retryDrain();
+    expect(server.ours()).toEqual([ENTRY]);
+  });
+
+  it("a pad that has left the page soon sends nothing more, and the next one does", async () => {
+    const server = contended(Infinity);
+    const { pad, dbName } = await outrun(server);
+    pad.unmount();
+    await vi.advanceTimersByTimeAsync(4 * SECOND); // a pad that leaves tries for a few seconds more (pad-flush.ts)
+    const sent = server.posts.length;
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect([server.posts.length, server.ours()]).toEqual([sent, []]);
+    server.outruns = 0;
+    await mount(server, { dbName });
+    expect(server.ours()).toEqual([ENTRY]);
+  });
+
+  it("two phones on one link recorded the same: both entries stand", async () => {
+    const server = contended(3, { payload: ENTRY, recordedBy: "user-1" }); // the third is in the very place the entry is aimed at when it is sent again
+    await outrun(server);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([server.rows.length, server.ours()]).toEqual([4, [ENTRY]]);
+  });
+});
