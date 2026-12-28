@@ -1,6 +1,6 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "./helpers";
-import { openPhoneMore, openPhonePad, phoneGuardGone, phonePerson, phoneSheet } from "./helpers/phone-pad";
+import { dismissPhoneSheet, openPhoneMore, openPhonePad, phoneGuardGone, phonePerson, phoneSheet } from "./helpers/phone-pad";
 
 // R8 sweep, task WS-L — THE SUBSTITUTION SHEET'S ROWS SAY WHO.
 //
@@ -207,9 +207,12 @@ test("ice hockey v3: the OFF step's six on-ice rows carry their own shirt-number
   await expect(benchRow, "the bench candidate is not offered on the ON step").toBeVisible();
   await expect(benchRow.locator("[data-candidate-lead]")).toHaveCount(0);
 
-  // The phone pad, at the narrowest phone. The picker that was open on the wide pad went with that pad.
+  // The phone pad, at the narrowest phone. The picker that was open on the wide pad comes along. It is put away and opened the way a phone does.
   await page.setViewportSize({ width: 320, height: 568 });
   await openPhonePad(page);
+  await expect(phoneSheet(page)).toContainText("Coming off");
+  await dismissPhoneSheet(page);
+  await expect(phoneSheet(page)).toHaveCount(0);
   await openPhoneMore(page);
   await phoneSheet(page).locator('[data-more="swap-home"]').click();
   await expect(phoneSheet(page)).toContainText("Coming off");

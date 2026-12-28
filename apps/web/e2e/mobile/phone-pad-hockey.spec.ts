@@ -306,7 +306,7 @@ test.describe("on a phone", () => {
         "period.advance", "clock", "period.advance", "clock", "period.advance",
         ...Array.from({ length: 7 }, () => "shootout.attempt"),
       ]);
-      console.log(`[phone-pad ${projectTag()} ${where}] a whole match: ${seen.stages} stages and ${seen.sheets} sheets looked at, ${seen.reached} controls in reach, 0 too small or covered`);
+      console.log(`[phone-pad ${projectTag()} ${where}] a whole match: ${seen.stages} stages and ${seen.sheets} sheets with ${seen.answers} buttons looked at, ${seen.reached} controls in reach, 0 too small or covered`);
       expect([seen.stages, seen.sheets]).toEqual([9, 21]);
     });
   }
@@ -595,7 +595,7 @@ test.describe("on a phone", () => {
     await expect(board(page)).toBeVisible({ timeout: 30_000 });
     await expectInReach(page, "no line-up", PLAY);
     await expectFits(page, "no line-up");
-    for (const side of SIDES) await expect(column(page, side).locator('[data-role="phone-note"]')).toHaveText("No lineup submitted.");
+    for (const side of SIDES) await expect(column(page, side).locator('[data-role="phone-note"]').filter({ visible: true })).toHaveText("No lineup submitted.");
     await openPhoneMore(page);
     expect(await phoneMoreIds(page), "a clock that never ran has nothing to correct").toEqual(["stroke-home", "stroke-away", "shot-home", "shot-away"]);
     await expect(phoneSheet(page)).not.toContainText("Substitution");

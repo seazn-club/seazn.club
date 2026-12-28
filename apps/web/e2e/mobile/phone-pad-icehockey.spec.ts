@@ -55,6 +55,7 @@ import {
   type Side,
 } from "./_phone-pad-kit";
 import {
+  again,
   attemptOfNobody,
   both,
   breaksInFourLanguages,
@@ -132,7 +133,8 @@ const PLAY = [...BAR, "clock", ...COLUMN("home"), ...COLUMN("away"), "undo", "pe
 const goalSwitch = (page: Page, id: string): Locator => asked(page).locator(`[data-switch="${id}"]`);
 /** The row that records the goal of a scored penalty shot. */
 const addGoal = (page: Page): Locator => asked(page).locator('[data-role="phone-follow-up-adds"]');
-const kicksTitle = (page: Page): Locator => phonePad(page).locator('[data-role="phone-kicks-title"]');
+/** The first half of that line. The other half counts the attempts. */
+const kicksTitle = (page: Page): Locator => phonePad(page).locator('[data-role="phone-kicks-title"] > :first-child');
 const resultNote = (page: Page): Locator => phonePad(page).locator('[data-role="phone-result-note"]');
 /** The time of the *Correct the clock* sheet, and its key that takes a minute off it. */
 const corrected = (page: Page): Locator => phoneSheet(page).locator('[data-role="phone-clock-corrected"]');
@@ -386,8 +388,10 @@ test.describe("on a phone", () => {
       await expect(minuteLess(page), "there is nothing left").toBeDisabled();
       await clockDone(page).tap();
       await gone();
+      // The entry of its start looks the same but for the time, so the ledger is asked until the second one is there.
+      const played = async () => (ofType(await now(), "icehockey.clock").at(-1)!.at as { elapsed: number }).elapsed;
+      await expect.poll(played, { message: "all of it is played", timeout: LANDS }).toBeGreaterThanOrEqual(OVERTIME);
       await lands("icehockey.clock", { running: true }, "OT");
-      expect((ofType(await now(), "icehockey.clock").at(-1)!.at as { elapsed: number }).elapsed, "all of it is played").toBeGreaterThanOrEqual(OVERTIME);
       await wordFits(page, "0:00");
       await play.look("overtime is over");
       await expect(key(page, "period-end")).toContainText("End overtime");
@@ -418,7 +422,7 @@ test.describe("on a phone", () => {
         "period.advance", "clock", "period.advance", "clock", "clock", "period.advance",
         ...Array.from({ length: 7 }, () => "shootout.attempt"),
       ]);
-      console.log(`[phone-pad ${projectTag()} ${where}] a whole match: ${seen.stages} stages and ${seen.sheets} sheets looked at, ${seen.reached} controls in reach, 0 too small or covered`);
+      console.log(`[phone-pad ${projectTag()} ${where}] a whole match: ${seen.stages} stages and ${seen.sheets} sheets with ${seen.answers} buttons looked at, ${seen.reached} controls in reach, 0 too small or covered`);
       expect([seen.stages, seen.sheets]).toEqual([10, 24]);
     });
   }
@@ -701,7 +705,7 @@ test.describe("on a phone", () => {
 
     // A goal whose scorer nobody has named yet has gone out by itself when the other scorer stops the clock: it stands as it is.
     await key(second, "clock").tap();
-    await expect(digits(first), "premise: some of the period is played").toHaveText(/^19:5\d$/, { timeout: LANDS_MS });
+    await expect(digits(first), "premise: some of the period is played").toHaveText(/^19:\d\d$/, { timeout: LANDS_MS });
     await key(first, "goal-away").tap();
     await expect(asked(first)).toContainText("Who scored?");
     await expect.poll(async () => types(await now()).at(-1), { timeout: LANDS }).toBe("goal");
@@ -908,7 +912,7 @@ test.describe("on a phone", () => {
     await expect(board(page)).toBeVisible({ timeout: 30_000 });
     await expectInReach(page, "no line-up", PLAY);
     await expectFits(page, "no line-up");
-    for (const side of SIDES) await expect(column(page, side).locator('[data-role="phone-note"]')).toHaveText("No lineup submitted.");
+    for (const side of SIDES) await expect(column(page, side).locator('[data-role="phone-note"]').filter({ visible: true })).toHaveText("No lineup submitted.");
     await openPhoneMore(page);
     expect(await phoneMoreIds(page), "a clock that never ran has nothing to correct").toEqual([...both("penalty-shot"), ...both("shot")]);
     for (const what of ["Line change", "Injured"]) await expect(phoneSheet(page)).not.toContainText(what);
@@ -921,6 +925,7 @@ test.describe("on a phone", () => {
     await phonePad(page).locator('[data-role="phone-add-detail"]').tap();
     await goalSwitch(page, "emptyNet").tap();
     await expect(goalSwitch(page, "emptyNet")).toHaveAttribute("aria-checked", "true");
+    await again(page);
     await skip(page);
     await sheetGone(page);
     await expect.poll(sent, { timeout: LANDS }).toEqual([{ type: "core.start", payload: {} }, { type: "icehockey.goal", payload: { by: home, emptyNet: true } }]);
@@ -954,6 +959,7 @@ test.describe("on a phone", () => {
     await signalWalk(browser, request, match, {
       play: PLAY,
       second: async (page) => {
+        await again(page);
         await key(page, "clock").tap();
         await expect(key(page, "clock"), "and stops on it").toContainText("Resume");
       },

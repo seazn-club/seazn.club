@@ -26,6 +26,7 @@ import {
   type KeyBox,
 } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
+import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import {
   asked,
   at,
@@ -71,6 +72,9 @@ import { assertV3PadHoldsAtThisWidth, projectTag } from "./_shared";
 export const COMMONEST = 390;
 export const WIDEST = 430;
 export const only = (width: number) => test.skip(viewport().width !== width, `one project is enough: ${width}`);
+
+/** The same key again and meant so. Two taps any closer are one double press to the pad, and a quick machine makes them. */
+export const again = (page: Page) => page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
 
 /** An entry with a question still open waits on the phone for as long as this at most. */
 export const LANDS = HOLD_MS + LANDS_MS;
@@ -210,9 +214,19 @@ export async function sheetFits(page: Page, where: string): Promise<void> {
   expect(clipped, where).toEqual([]);
 }
 
+/** Every button of the open sheet is a finger wide and high, also those the list has to be scrolled to. */
+async function expectAnswersTall(page: Page, when: string): Promise<number> {
+  const all = await phoneSheet(page)
+    .locator("button")
+    .evaluateAll((buttons) => buttons.map((el) => ({ says: (el.textContent ?? "").trim(), width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height })));
+  expect(all.length, `${when}: the sheet has buttons`).toBeGreaterThan(0);
+  expect(all.filter(({ width, height }) => width < 44 || height < 44), `${when}: too small for a finger`).toEqual([]);
+  return all.length;
+}
+
 /** Looks at the board and at the sheets of a match as it is played, and counts what it looked at. */
 export function inspector(page: Page) {
-  const seen = { stages: 0, sheets: 0, reached: 0 };
+  const seen = { stages: 0, sheets: 0, reached: 0, answers: 0 };
   return {
     seen,
     async look(when: string, ids: readonly string[]): Promise<void> {
@@ -222,6 +236,7 @@ export function inspector(page: Page) {
     },
     async sheet(when: string): Promise<void> {
       await sheetFits(page, when);
+      seen.answers += await expectAnswersTall(page, when);
       seen.sheets++;
     },
   };
@@ -508,6 +523,7 @@ export function takesBack(page: Page, request: APIRequestContext, match: Match) 
       await expect.poll(counts, { timeout: LANDS, message: `${what}, taken back` }).toEqual([...before, ...entries.slice(0, left)]);
       await expect(refused(page), what).toHaveCount(0);
       done.taken++;
+      await again(page);
     }
   };
   return { back, counts, done };
@@ -640,13 +656,15 @@ export async function scoringLinkWalk(
   await phoneSheet(second).getByTestId("device-void-mine").tap();
   await expect.poll(async () => (await ledger(request, match.fixtureId)).at(-1), { timeout: LANDS_MS }).toMatchObject({ type: "core.void", payload: { event_id: entry.id } });
   await dismissPhoneSheet(second);
-  await expect.poll(() => running(second, "away")).toEqual([]);
+  // The page took it back, and the pad under it reads the match by itself, a few seconds later where no message comes.
+  await expect.poll(() => running(second, "away"), { timeout: LANDS_MS }).toEqual([]);
 }
 
 /** Where on a key an answer of the sheet that it opens comes up. The sheet is longer than the key, with a little space between its answers, so the middle of the key
  *  can be on none of them. `open`, `close`: open that sheet, and leave it with nothing recorded. */
 export async function spotUnderBoth(page: Page, id: string, options: string, open: () => Promise<void>, close: () => Promise<void>): Promise<[number, number]> {
   await open();
+  await expect(phoneSheet(page).locator(options).first()).toBeVisible();
   await phoneGuardGone(page);
   const rows = await phoneSheet(page).locator(options).evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
   await close();
@@ -776,7 +794,7 @@ export async function controlCheck(browser: Browser, page: Page, request: APIReq
       const historyHere = await phoneSheet(page).locator('[data-role="v3-activity"]').count();
       await dismissPhoneSheet(page);
       await openPhoneMore(page);
-      const rows = await phoneMoreIds(page);
+      const rows = await shown(phoneSheet(page).locator("[data-more]"), "data-more");
       here.push(...rows, ...rows.map((id) => `More: ${id}`));
 
       const controls = [...tiles, ...actions, ...others.flat()];

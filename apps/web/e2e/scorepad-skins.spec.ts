@@ -18,6 +18,7 @@ import {
   phoneStart,
   startWithToss,
 } from "./helpers/phone-pad";
+import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import {
   HIT_TARGET_FLOOR_PX,
   floorViolationLines,
@@ -512,6 +513,7 @@ test("period skin (icehockey): a goal and a period advance", async ({ page, requ
   await expect(powerPlay, "a goal always asks").toHaveAttribute("aria-checked", "false");
   await powerPlay.click();
   await expect(powerPlay).toHaveAttribute("aria-checked", "true");
+  await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS); // two answers any closer are one double press
   await phoneSheet(page).locator('[data-role="phone-follow-up-skip"]').click();
   await expect
     .poll(
