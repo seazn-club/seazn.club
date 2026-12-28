@@ -126,9 +126,20 @@ class Phone {
     if (mine) this.own.add(event.id);
     this.clock = reconcileClock(this.clock, buildClock(this.view), latestClockAnchor(this.ledger, `${this.sport.module.key}.clock`, this.own), 0);
   }
+  /** The last match folded and its board, kept until an entry, a second or the clock changes: one tap reads both many times. */
+  private seen: { readonly events: readonly EventEnvelope[]; readonly seconds: number; readonly clock: PadClock | null; readonly view: PadHostView; board?: PeriodBoardSpec } | null = null;
+  private get now() {
+    const { seen, ledger, seconds, clock } = this;
+    if (seen !== null && seen.seconds === seconds && seen.clock === clock && seen.events.length === ledger.length && seen.events.every((event, i) => event === ledger[i])) return seen;
+    const events = [...ledger];
+    return (this.seen = { events, seconds, clock, view: this.look(events) });
+  }
   /** What the pad has folded, without the answers of an open question, and the time on its clock. */
   get view(): PadHostView {
-    const state = this.fold(this.ledger);
+    return this.now.view;
+  }
+  private look(events: readonly EventEnvelope[]): PadHostView {
+    const state = this.fold(events);
     const reading = stampOf(this.clock, this.seconds * 1000);
     return {
       cfg: this.cfg,
@@ -139,8 +150,8 @@ class Phone {
       entitlements: {},
       personNames: Object.fromEntries((["home", "away"] as const).flatMap((side) => this.lineups[side].slots.map((slot) => [slot.personId, called(side, slot.squadNumber!)]))),
       squads: (state.squads ?? initSquads(this.lineups)) as PadHostView["squads"],
-      events: this.ledger,
-      foldedEvents: this.ledger,
+      events,
+      foldedEvents: events,
       contextOverrides: {},
       stageKind: null,
       canOrganise: true,
@@ -149,9 +160,13 @@ class Phone {
     };
   }
   get board(): PeriodBoardSpec {
-    const spec = this.made.board(this.view, t);
-    expect(spec?.board.kind, "a board to draw").toBe("clock");
-    return spec as PeriodBoardSpec;
+    const { now } = this;
+    if (now.board === undefined) {
+      const spec = this.made.board(now.view, t);
+      expect(spec?.board.kind, "a board to draw").toBe("clock");
+      now.board = spec as PeriodBoardSpec;
+    }
+    return now.board;
   }
   /** Seconds go by. */
   wait(seconds: number): this {
@@ -391,12 +406,12 @@ class Phone {
   }
   /** The cards the engine still holds, those too whose time is up: class, player and team. */
   get held(): readonly string[] {
-    const { suspensions = [] } = this.fold(this.ledger) as { suspensions?: { side: Side; classKey: string; person?: string }[] };
+    const { suspensions = [] } = this.view.state as { suspensions?: { side: Side; classKey: string; person?: string }[] };
     return suspensions.map(({ side, classKey, person }) => `${side} ${classKey} ${person === undefined ? "nobody" : this.view.personNames[person]}`);
   }
   /** When each card ends, as the engine has it. */
   get ends(): readonly (GameTimeShape | undefined)[] {
-    return ((this.fold(this.ledger) as { suspensions?: { expiresAt?: GameTimeShape }[] }).suspensions ?? []).map(({ expiresAt }) => expiresAt);
+    return ((this.view.state as { suspensions?: { expiresAt?: GameTimeShape }[] }).suspensions ?? []).map(({ expiresAt }) => expiresAt);
   }
 }
 
