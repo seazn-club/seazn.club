@@ -141,6 +141,7 @@ class Phone {
       squads: (state.squads ?? initSquads(this.lineups)) as PadHostView["squads"],
       events: this.ledger,
       foldedEvents: this.ledger,
+      lineups: this.lineups,
       contextOverrides: this.picks,
       stageKind: null,
       canOrganise: true,
@@ -607,6 +608,17 @@ describe("who takes it", () => {
     expect(wrong.undo().record("hockey.suspension.start", { by: "H", class: "green", person: no("home", 5) }).takers).toEqual(FRESH);
   });
 
+  // Appendix 12, 3: after a green or yellow he may take part, "even if the period ... has not been completed".
+  it("a yellow card that was still running at the last whistle says nothing", () => {
+    const phone = new Phone({ before: [...["Q2", "Q3", "Q4"].map((to): Entry => ["hockey.period.advance", { to }]), ["hockey.suspension.start", { by: "H", class: "yellow", person: no("home", 3), at: { period: "Q4", elapsed: 880 } }]] });
+    expect(phone.press("first-home").takers).toEqual(FRESH);
+  });
+
+  it("a yellow card that somebody else is said to serve, as the pad from 768 up can say: only the player who got it takes no further part", () => {
+    const phone = new Phone().press("first-home").record("hockey.suspension.start", { by: "H", class: "yellow", person: no("home", 5), servedBy: no("home", 6) });
+    expect(phone.takers).toEqual(FRESH.map((shirt) => (shirt === "5" ? "5 Has a yellow card" : shirt)));
+  });
+
   it("who has gone and then got a yellow says the card, which matters more, and still stands last", () => {
     const phone = new Phone().theirs("+4 +1").record("hockey.suspension.start", { by: "H", class: "yellow", person: no("home", 4) });
     expect(phone.takers).toEqual([...FRESH.filter((shirt) => shirt !== "4"), "4 Has a yellow card"]);
@@ -976,7 +988,91 @@ describe("ice hockey", () => {
     const late = [given("away", "misconduct", 3, 1190), given("home", "minor", 4, 1195), given("away", "game_misconduct", 5, 1195)];
     const phone = ice({ before: [...TWO_ALL, ["icehockey.period.advance", { to: "P2" }], ["icehockey.period.advance", { to: "P3" }], ...late] });
     expect(phone.more).toEqual(["Penalty | Westbrook", "Penalty | Eastfield"]);
-    expect(phone.press("first-away").takers).toEqual(["1", "2", "3", "4", "6", "7", "8"]);
+    expect(phone.press("first-away").takers).toEqual(["1", "2", "3 May not shoot", "4", "6", "7", "8"]);
+  });
+
+  // IIHF Official Rule Book, 84.4 (III): a skater "whose penalty had not been completed when the Overtime period ended is not eligible to be one of the Players
+  // selected to take the shots". The same goes for "Players serving penalties assessed during" the shoot-out. The pad says it and stops nobody.
+  describe("a skater who may not shoot", () => {
+    /** Overtime has five minutes. */
+    const TO_OVERTIME: readonly Entry[] = [...TWO_ALL, ...["P2", "P3", "FT"].map((to): Entry => ["icehockey.period.advance", { to }])];
+    const TO_THIRD = TO_OVERTIME.slice(0, -1);
+    const at = (period: string, elapsed: number) => ({ at: { period, elapsed } });
+    const penalty = (side: Side, classKey: string, shirt: number | null, more: Payload = {}): Entry => [
+      "icehockey.suspension.start",
+      { by: by(side), class: classKey, ...(shirt === null ? {} : { person: id(side, shirt) }), ...more },
+    ];
+    /** Who has the tag, by shirt, on the list of the team that goes first. */
+    const outOf = (phone: Phone, side: Side = "home") =>
+      phone.press(`first-${side}`).takers.flatMap((one) => (one.endsWith(" May not shoot") ? [Number(one.split(" ")[0])] : []));
+
+    it("his penalty was running when overtime ended: he keeps his place with a tag that says so, and can be picked", () => {
+      const phone = ice({ before: [...TO_OVERTIME, penalty("home", "minor", 3, at("OT", 200)), penalty("away", "minor", 4, at("OT", 210))] }).press("first-home");
+      expect(phone.takers).toEqual(["1", "2", "3 May not shoot", "4", "5", "6", "7", "8"]);
+      phone.choose(3).press("missed");
+      expect(phone.entry).toEqual({ by: "H", scored: false, person: id("home", 3) });
+      expect(phone.takers, "the other team's own").toEqual(["1", "2", "3", "4 May not shoot", "5", "6", "7", "8"]);
+      // Without a taker: the list after the attempt says it too.
+      phone.press("missed");
+      expect(phone.question!.groups[0]!.rows.map(({ lead, note }) => [lead, note].filter(Boolean).join(" "))).toEqual(["1", "2", "3", "4 May not shoot", "5", "6", "7", "8"]);
+      expect(phone.takers.at(-1), "and over that he has gone").toBe("3 May not shoot");
+    });
+
+    it.each<[name: string, before: readonly Entry[], out: readonly number[]]>([
+      ["over in the last second of overtime", [...TO_OVERTIME, penalty("home", "minor", 3, at("OT", 180))], []],
+      ["one second more", [...TO_OVERTIME, penalty("home", "minor", 3, at("OT", 181))], [3]],
+      ["from the third period, served in overtime", [...TO_THIRD, penalty("home", "major", 3, at("P3", 1200))], []],
+      ["from the third period, longer than overtime", [...TO_THIRD, penalty("home", "misconduct", 3, at("P3", 1100))], [3]],
+      ["overtime was ended on the clock before its time, and the penalty is over in what was left of it", [...TO_OVERTIME, penalty("home", "minor", 3, at("OT", 100)), ["icehockey.period.advance", { to: "FT", ...at("OT", 150) }]], []],
+      ["the clock ran on past the end of overtime", [...TO_OVERTIME, penalty("home", "minor", 3, at("OT", 185)), ["icehockey.period.advance", { to: "FT", ...at("OT", 330) }]], [3]],
+      ["ended early by the scorer", [...TO_OVERTIME, penalty("home", "minor", 3, at("OT", 200)), ["icehockey.suspension.end", { by: "H", class: "minor", person: id("home", 3), ...at("OT", 210) }]], []],
+      ["with no time, so nobody can say", [...TO_OVERTIME, penalty("home", "minor", 3)], []],
+      ["one for his team, which he serves", [...TO_OVERTIME, penalty("home", "bench_minor", null, { servedBy: id("home", 5), ...at("OT", 200) })], [5]],
+      ["the goalkeeper's is served by another, and he is no skater", [...TO_OVERTIME, penalty("home", "minor", 1, { servedBy: id("home", 5), ...at("OT", 200) })], [5]],
+      ["a match penalty: its player is not on the list, and whoever serves it says so", [...TO_OVERTIME, penalty("home", "match", 3, { servedBy: id("home", 5), ...at("OT", 200) })], [5]],
+    ])("%s", (_name, before, out) => {
+      expect(outOf(ice({ before }))).toEqual(out);
+    });
+
+    it("a goal that ended his penalty ends it here as well: a shoot-out straight after the third period", () => {
+      const cfg = { ...(cfgOf(ICE, 5) as object), overtime: null };
+      const late = [penalty("home", "minor", 3, at("P3", 1150)), penalty("home", "minor", 4, at("P3", 1160))];
+      const third = [["icehockey.period.advance", { to: "P2" }], ["icehockey.period.advance", { to: "P3" }]] as const;
+      const levelled = (goals: readonly Entry[]) => outOf(new Phone({ sport: ICE, cfg, before: [["icehockey.goal", { by: "H" }], ...third, ...late, ...goals] }));
+      expect(levelled([["icehockey.goal", { by: "A" }]]), "a goal without a time ends no penalty").toEqual([3, 4]);
+      expect(levelled([["icehockey.goal", { by: "A", ...at("P3", 1170) }]])).toEqual([4]);
+    });
+
+    it.each(["minor", "major", "misconduct"])("a %s given in the shoot-out: whoever got it says so to the end of it", (classKey) => {
+      const phone = ice().press("first-home").record(...penalty("home", classKey, 6, at("SHOOTOUT", 0)));
+      const tagged = ["1", "2", "3", "4", "5", "6 May not shoot", "7", "8"];
+      expect(phone.takers).toEqual(tagged);
+      expect(phone.theirs("+ -").takers).toEqual(tagged);
+      const wrong = ice().press("first-home").record(...penalty("home", classKey, 6, at("SHOOTOUT", 0)));
+      expect(wrong.undo().takers, "taken back").not.toContain("6 May not shoot");
+    });
+
+    it("a misconduct of the shoot-out that the scorer has ended still says so", () => {
+      const phone = ice().press("first-home").record(...penalty("home", "misconduct", 6, at("SHOOTOUT", 0)));
+      expect(phone.row(phone.spec.more!.at(-1)!.id).takers[5]).toBe("6 May not shoot");
+    });
+
+    it("the penalty taken back, or the whistle taken back, his penalty ended and the whistle blown again: no tag", () => {
+      const running = penalty("home", "minor", 3, at("OT", 200));
+      expect(outOf(ice({ before: [...TO_OVERTIME, running, ["core.void", {}, "e-8"]] }))).toEqual([]);
+      const phone = ice({ before: [...TO_OVERTIME, running] });
+      expect(outOf(phone)).toEqual([3]);
+      phone.undo();
+      expect(phone.phase).toBe("OT");
+      phone.record("icehockey.suspension.end", { by: "H", class: "minor", person: id("home", 3), ...at("OT", 210) }).record("icehockey.period.advance", { to: "FT" });
+      expect(outOf(phone)).toEqual([]);
+    });
+
+    it("a pad that does not know the line-ups leaves out what it cannot work out", () => {
+      const phone = ice({ before: [...TO_OVERTIME, penalty("home", "minor", 3, at("OT", 200))] }).press("first-home");
+      const spec = makePeriodPhone(ICE.spec, ICE.facts).board({ ...phone.view, lineups: undefined }, t) as PeriodKicksSpec;
+      expect(Object.values(spec.context!.slots[0]!.candidateMeta!).map(({ tag }) => tag)).toEqual(Array.from({ length: 8 }, () => undefined));
+    });
   });
 
   it("a misconduct given here stays until it is ended", () => {

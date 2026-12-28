@@ -7649,6 +7649,7 @@
   "pad.icehockey.phone.end.noGoal": "Sin goles en la prórroga. Ahora viene el shoot-out.",
   "pad.icehockey.phone.shootout.extra": "Intentos extra",
   "pad.icehockey.phone.shootout.hasShot": "Ya ha lanzado",
+  "pad.icehockey.phone.shootout.mayNotShoot": "No puede lanzar",
   "pad.icehockey.phone.shootout.score": "Shoot-out {score}",
   "pad.icehockey.phone.won.overtime": "{team} ganó {score} en la prórroga",
   "pad.icehockey.phone.won.shootout": "{team} ganó {score} tras el shoot-out",

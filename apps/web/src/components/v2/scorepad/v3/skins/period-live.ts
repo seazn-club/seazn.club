@@ -13,6 +13,7 @@
 import { gameTimeOf } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { GameTimeShape } from "@/lib/period-clock";
+import { foldClient } from "../../module-client";
 import type { PadHostView } from "../types";
 import {
   SHOOTOUT_PHASE,
@@ -86,7 +87,8 @@ export function breakAfter(view: PadHostView, types: PeriodEventTypes, order: re
   return playing ? null : (order[order.indexOf(phase) - 1] ?? null);
 }
 
-type Suspension = NonNullable<ReturnType<typeof asState>["suspensions"]>[number];
+/** As the engine keeps it. `servedBy`: who sits it out in its player's place. */
+export type Suspension = NonNullable<ReturnType<typeof asState>["suspensions"]>[number] & { servedBy?: string };
 
 /** A card the engine holds, in the engine's order: the order it looks for one to end in. */
 interface Held {
@@ -143,6 +145,22 @@ export function strengthNow(view: PadHostView, module: PeriodModule, now: GameTi
   const strength = asSummary(module.summary({ ...asState(view.state), suspensions })).detail?.strength;
   const [, home, away] = /^(\d+)v(\d+)$/.exec(strength ?? "") ?? [];
   return home === undefined || away === undefined ? null : { home: Number(home), away: Number(away) };
+}
+
+/**
+ * The cards that still had time left when play ended, for a sport that keeps their players out of the shoot-out. The state no longer has them: the engine
+ * clears every card with a time at the last whistle. So the match up to that whistle is folded again, and the engine says which were over by then, by a goal
+ * or by hand. Nobody can say it of a card without a time, so none of those is here. `whistle`: the engine's name for the entry that ends a period.
+ */
+export function unservedCards(view: PadHostView, module: AnySportModule, whistle: string): readonly Suspension[] {
+  const standing = standingOf(view);
+  const last = standing.findLastIndex(({ type }) => type === whistle);
+  if (last < 0 || view.lineups === undefined) return [];
+  const state = foldClient(module, view.cfg, view.lineups, standing.slice(0, last));
+  // The end of that period, whatever the clock said at the whistle: a card that was to end inside it is over.
+  return heldCards({ ...view, state }, module, { period: readPhase(state), elapsed: Infinity })
+    .filter(({ card, over }) => !over && card.left !== null)
+    .map(({ suspension }) => suspension);
 }
 
 /** A running card the scorer may end. `blockedBy`: the engine would end that one instead, so it has to go first. `again`: one whose

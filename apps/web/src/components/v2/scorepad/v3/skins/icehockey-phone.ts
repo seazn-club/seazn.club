@@ -60,7 +60,9 @@ export const icehockeyPhoneFacts: PeriodPhoneFacts = {
   cardSavedAt: "class",
   sendsOff: ["game_misconduct", "match"],
   noMoreCards: [],
-  outOfShootout: [],
+  // IIHF Official Rule Book, 84.4 (III): neither a skater "whose penalty had not been completed when the Overtime period ended" nor one who serves a penalty
+  // given in the shoot-out.
+  outOfShootout: { given: "all", unserved: true },
   minutesChange: "all",
   servedByOf: ["bench_minor"],
   neverServes: "G",
@@ -88,6 +90,7 @@ export const icehockeyPhoneFacts: PeriodPhoneFacts = {
     endEarly: { named: true, label: (who, t) => t("pad.icehockey.phone.endEarly", { player: who }) },
     extraAttempts: (t) => t("pad.icehockey.phone.shootout.extra"),
     hasTaken: (t) => t("pad.icehockey.phone.shootout.hasShot"),
+    outOfShootout: (t) => t("pad.icehockey.phone.shootout.mayNotShoot"),
     atFloor: (time, t) => t("pad.icehockey.phone.atFloor", { time }),
     // The winner of a shoot-out has one goal more than was scored: the official score has it, the goals of the state do not.
     result(view, t) {

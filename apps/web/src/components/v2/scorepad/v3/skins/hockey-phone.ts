@@ -39,8 +39,9 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
   cardSavedAt: "person",
   sendsOff: ["red"],
   noMoreCards: ["red"],
-  // FIH Outdoor Tournament Regulations, Appendix 12, 16a. A red takes him off every list (`sendsOff`).
-  outOfShootout: ["yellow"],
+  // FIH Outdoor Tournament Regulations, Appendix 12, 16a. A red takes him off every list (`sendsOff`). After a green or yellow of the match he may take
+  // part, "even if the period ... has not been completed" (3).
+  outOfShootout: { given: ["yellow"], unserved: false },
   // A green is always its two minutes; a yellow is five or more.
   minutesChange: ["yellow"],
   servedByOf: [],

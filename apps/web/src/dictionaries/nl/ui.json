@@ -7649,6 +7649,7 @@
   "pad.icehockey.phone.end.noGoal": "Geen doelpunt in de verlenging. Nu volgt de shoot-out.",
   "pad.icehockey.phone.shootout.extra": "Extra pogingen",
   "pad.icehockey.phone.shootout.hasShot": "Is al geweest",
+  "pad.icehockey.phone.shootout.mayNotShoot": "Mag niet schieten",
   "pad.icehockey.phone.shootout.score": "Shoot-out {score}",
   "pad.icehockey.phone.won.overtime": "{team} won {score} in de verlenging",
   "pad.icehockey.phone.won.shootout": "{team} won {score} na de shoot-out",

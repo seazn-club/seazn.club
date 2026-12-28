@@ -7649,6 +7649,7 @@
   "pad.icehockey.phone.end.noGoal": "No goal in overtime. The shoot-out comes next.",
   "pad.icehockey.phone.shootout.extra": "Extra attempts",
   "pad.icehockey.phone.shootout.hasShot": "Has shot",
+  "pad.icehockey.phone.shootout.mayNotShoot": "May not shoot",
   "pad.icehockey.phone.shootout.score": "Shoot-out {score}",
   "pad.icehockey.phone.won.overtime": "{team} won {score} in overtime",
   "pad.icehockey.phone.won.shootout": "{team} won {score} after the shoot-out",

@@ -7649,6 +7649,7 @@
   "pad.icehockey.phone.end.noGoal": "Aucun but en prolongation. Place au shoot-out.",
   "pad.icehockey.phone.shootout.extra": "Tirs en plus",
   "pad.icehockey.phone.shootout.hasShot": "A déjà tiré",
+  "pad.icehockey.phone.shootout.mayNotShoot": "Ne peut pas tirer",
   "pad.icehockey.phone.shootout.score": "Shoot-out {score}",
   "pad.icehockey.phone.won.overtime": "{team} a gagné {score} en prolongation",
   "pad.icehockey.phone.won.shootout": "{team} a gagné {score} après le shoot-out",

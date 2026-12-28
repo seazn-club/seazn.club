@@ -8278,6 +8278,7 @@ export type DictionaryKey =
   | "pad.icehockey.phone.serves"
   | "pad.icehockey.phone.shootout.extra"
   | "pad.icehockey.phone.shootout.hasShot"
+  | "pad.icehockey.phone.shootout.mayNotShoot"
   | "pad.icehockey.phone.shootout.score"
   | "pad.icehockey.phone.start"
   | "pad.icehockey.phone.startOvertime"

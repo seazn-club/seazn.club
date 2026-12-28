@@ -17,7 +17,7 @@ import { byShirt, numberedName, shirtNumbersOf } from "../shirt-numbers";
 import { SIDE_WORD_KEY } from "../side-words";
 import type { CandidateGroup, ContextSlot, GuidedSheetSpec, GuidedSheetStep, PadHostView } from "../types";
 import { ownGoalPayload } from "./own-goal";
-import { awardedMinutes, breakAfter, endRows, nowOf, runningCards, strengthNow, type EndRow, type PeriodModule, type RunningCard } from "./period-live";
+import { awardedMinutes, breakAfter, endRows, nowOf, runningCards, strengthNow, unservedCards, type EndRow, type RunningCard } from "./period-live";
 import {
   RELEASE_SHEET,
   SET_PIECE_SHEET,
@@ -114,9 +114,9 @@ export interface AddGoalFacts {
 }
 
 export interface PeriodPhoneFacts {
-  /** The sport's engine module: `PadHostView` has none. The strength at this second comes from its own `summary`, and how a shot or a set piece can
-   *  end from its `padSpec`. */
-  module: PeriodModule & Pick<AnySportModule, "padSpec">;
+  /** The sport's engine module: `PadHostView` has none. The strength at this second comes from its own `summary`, how a shot or a set piece can end from
+   *  its `padSpec`, and who was still off when play ended from a fold of the match up to there. */
+  module: AnySportModule;
   /** `clockDirectionOf` of the sport. */
   direction: "up" | "down";
   /** Under Goal, in this order. */
@@ -144,8 +144,9 @@ export interface PeriodPhoneFacts {
   sendsOff: readonly string[];
   /** Those whose player can get no further card either. */
   noMoreCards: readonly string[];
-  /** Classes that, given in the shoot-out, end the player's part in it. He stays on the list, with the word for it beside his name. */
-  outOfShootout: readonly string[];
+  /** Who may take no attempt, or no further one. He stays on the list, with the word for it beside his name. `given`: classes that do it when given in the
+   *  shoot-out. `unserved`: so does any card that still had time left when play ended. */
+  outOfShootout: { given: "all" | readonly string[]; unserved: boolean };
   /** Classes whose minutes the scorer can change, of those that have any. */
   minutesChange: "all" | readonly string[];
   /** Classes that ask who serves in place of who it was. Read only where `cardSavedAt` is "class", as is the next. */
@@ -196,7 +197,7 @@ export interface PeriodPhoneFacts {
     extraAttempts: (t: TFn) => string;
     /** Beside a player who has taken one in this series. */
     hasTaken: (t: TFn) => string;
-    /** Beside one with a card of `outOfShootout`. */
+    /** Beside one of those `outOfShootout` keeps out. */
     outOfShootout?: (t: TFn) => string;
     /** Why the clock cannot be put back past the last entry. `time`: what the face read then. */
     atFloor: (time: string, t: TFn) => string;
@@ -474,10 +475,20 @@ interface Taker {
   readonly tag?: string;
 }
 
-/** Who got a card of these classes since the shoot-out began: after the last whistle that stands. */
-function cardedInShootout(pad: Pad, classes: readonly string[]): ReadonlySet<string> {
-  const { advance } = eventTypesOf(pad.spec);
-  return whoHas(pad, classes, standingOf(pad.view).findLastIndex(({ type }) => type === advance) + 1);
+/** Of a team, who may take no attempt: for a card given since the last whistle that stands, or one that was not over at it. Where a card can be served for
+ *  its player (`whoServes`) that is whoever serves it too, and one who never serves (`neverServes`) is not off for his own. */
+function outOfShootout(pad: Pad, side: Side): ReadonlySet<string> {
+  const { spec, facts, view } = pad;
+  const { advance, suspStart } = eventTypesOf(spec);
+  const { given, unserved } = facts.outOfShootout;
+  const standing = standingOf(view);
+  const inIt = standing.slice(standing.findLastIndex(({ type }) => type === advance) + 1).flatMap(({ type, payload }) => {
+    const { class: classKey, ...who } = payload as { class?: string; person?: string; servedBy?: string };
+    return type === suspStart && classKey !== undefined && (given === "all" || given.includes(classKey)) ? [who] : [];
+  });
+  const cards = [...inIt, ...(unserved ? unservedCards(view, facts.module, advance) : [])];
+  const stays = neverServing(pad, side);
+  return new Set(cards.flatMap(({ person, servedBy }) => [stays.includes(person) ? undefined : person, facts.words.whoServes === undefined ? undefined : servedBy].filter((one) => one !== undefined)));
 }
 
 /** Everybody of this team who may take one, the bench too, in shirt order and those who have gone last. None below the level that records players. */
@@ -487,7 +498,7 @@ function takersOf(pad: Pad, side: Side, before = false): readonly Taker[] {
   const { playing, bench } = squadOf(pad, side);
   const shirts = shirtNumbersOf(view.squads);
   const gone = takersGone(view, side, before);
-  const out = cardedInShootout(pad, facts.outOfShootout);
+  const out = outOfShootout(pad, side);
   const people = byShirt([...playing, ...bench], shirts).map((id): Taker => {
     const tag = out.has(id) ? facts.words.outOfShootout?.(t) : gone.has(id) ? facts.words.hasTaken(t) : undefined;
     return { id, ...(shirts[id] === undefined ? {} : { lead: shirts[id] }), ...(tag === undefined ? {} : { tag }) };
@@ -1017,11 +1028,11 @@ function endKeys(pad: Pad, cards: readonly EndRow[]): readonly PhoneBoardKey[] {
 // Who can be named
 // ---------------------------------------------------------------------------
 
-/** Who has a card of these classes, less those taken back. The engine leaves them in the team. `from`: only among the entries after so many. */
-function whoHas({ spec, view }: Pad, classes: readonly string[], from = 0): ReadonlySet<string> {
+/** Who has a card of these classes, less those taken back. The engine leaves them in the team. */
+function whoHas({ spec, view }: Pad, classes: readonly string[]): ReadonlySet<string> {
   const { suspStart } = eventTypesOf(spec);
   return new Set(
-    standingOf(view).slice(from).flatMap(({ type, payload }) => {
+    standingOf(view).flatMap(({ type, payload }) => {
       const { class: classKey, person } = payload as { class?: string; person?: string };
       return type === suspStart && classKey !== undefined && person !== undefined && classes.includes(classKey) ? [person] : [];
     }),
