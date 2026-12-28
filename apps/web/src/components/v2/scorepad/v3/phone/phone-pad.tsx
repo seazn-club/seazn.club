@@ -79,8 +79,9 @@ export interface PhonePadProps {
   guided: ((onStep: () => void) => ReactNode) | null;
   onCloseSheet: () => void;
   moreActions: readonly PadActionView[];
-  /** Calls `onStep` when a form takes a row's place. */
-  moreList: (onStep: () => void) => ReactNode;
+  /** Calls `onStep` when a form takes a row's place. `opened`: the actions the list opened with, and which of them cannot be recorded any more. Without it,
+   *  `moreActions`. */
+  moreList: (onStep: () => void, opened?: { actions: readonly PadActionView[]; off: readonly string[] }) => ReactNode;
   /** The tap still held on this phone, and the detail it can take. */
   held: { id: string } | null;
   detail: ReactNode | null;
@@ -130,6 +131,35 @@ const NOTICE_OVER = {
 const MORE_ROW = { height: "action" as const, keys: [{ kind: "control" as const, control: "more" as const }] };
 const KEY_CLASS = "flex min-w-0 flex-col items-center justify-center rounded-xl px-0.5 text-center font-phone transition-colors active:enabled:bg-phone-press disabled:cursor-not-allowed disabled:opacity-40";
 const ROW_CLASS = "phone-option w-full break-words text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40";
+
+/** A row of More that is not one of the engine's actions. */
+interface MoreRow {
+  readonly id: string;
+  readonly label: string;
+  /** The second, smaller line. Null: a row that has none now. */
+  readonly note?: string | null;
+  /** For a screen reader, where the two lines do not say it all. */
+  readonly says?: string;
+  /** What a tap on it does, to be compared. */
+  readonly does: unknown;
+  readonly off: boolean;
+  readonly tap: () => void;
+}
+interface MoreList {
+  readonly above: readonly MoreRow[];
+  readonly actions: readonly PadActionView[];
+  readonly below: readonly MoreRow[];
+}
+/** What a row is: its name, and what a tap on it does, whatever the time. */
+const rowIs = ({ label, does }: MoreRow) => JSON.stringify([label, does], (name, value: unknown) => (name === "at" ? undefined : value));
+/** A row of the open list as it is drawn: with the words it opened with, and off, once it is gone or is another one. Of the second line of a board's row the
+ *  end may go, when a card that waited is the one that runs: `room` keeps its place. */
+function asOpened(was: MoreRow, now: MoreRow | undefined): MoreRow & { room?: string } {
+  if (now === undefined || rowIs(now) !== rowIs(was)) return { ...was, off: true };
+  if (now.note === was.note) return now;
+  const left = now.note ?? "";
+  return was.says !== undefined && was.note?.startsWith(left) === true ? { ...now, room: was.note.slice(left.length) } : { ...was, off: true };
+}
 /** The same row in the two sheets of the bar, which keep the house's light theme. */
 const DAY_CLOSE_CLASS = "min-h-11 w-full rounded-xl border-2 border-dashed border-slate-300 bg-white px-4 text-center text-sm font-medium text-slate-600 transition-colors active:bg-slate-100";
 /** Parts of the desktop pad, dressed for the phone by globals.css. */
@@ -230,9 +260,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const [askingFor, setAskingFor] = useState(props.unanswered);
   /** The correction of the clock is open, for the period of these words. */
   const [correcting, setCorrecting] = useState<string | null>(null);
-  /** More's own rows since it was opened. Until it is closed one that goes keeps its place, switched off, and one that comes is at the end of the list:
-   *  nothing moves under the thumb. `first`: how many there were. */
-  const [moreList, setMoreList] = useState<{ rows: readonly PhoneBoardKey[]; first: number } | null>(null);
+  /** More as it was opened. Its rows stay the same ones until it is closed, because the sheet stands on the bottom of the screen: with one row more or less
+   *  every other one moves under the thumb. */
+  const [moreOpened, setMoreOpened] = useState<MoreList | null>(null);
   /** The rest of the keys of a shoot-out, as its board tells it. */
   const [kickRest, setKickRest] = useState<KickRest | null>(null);
 
@@ -284,15 +314,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const asked = spec === null || spec.question === null || heldTakesDetail ? null : answerable(spec.question);
   const extraActions = (spec?.extraActions ?? []).filter((extra) => !("question" in extra) || answerable(extra.question) !== null);
   const moreNow = (spec?.more ?? []).filter((key) => !isGone(key));
-  const moreRows = moreList?.rows.map((was) => moreNow.find(({ id }) => id === was.id) ?? { ...was, press: null }) ?? [];
-  moreRows.push(...moreNow.filter(({ id }) => !moreRows.some((row) => row.id === id)));
-  const first = moreList?.first ?? moreRows.length;
-  const sameRows = moreList?.rows.length === moreRows.length && moreRows.every(({ says }, i) => says === moreList.rows[i]!.says);
-  const moreIsOpen = props.openSheet !== null && props.guided === null;
-  if (moreIsOpen ? !sameRows : moreList !== null) setMoreList(moreIsOpen ? { rows: moreRows, first } : null);
-  const [moreKeys, lateKeys] = [moreRows.slice(0, first), moreRows.slice(first)];
   const canCorrect = clockFace !== null && props.clock !== null && clockFace.started && clockFace.button !== null;
-  const hasMore = placed.more.length + moreActions.length + extraActions.length + moreRows.length > 0 || canCorrect;
+  const hasMore = placed.more.length + moreActions.length + extraActions.length + moreNow.length > 0 || canCorrect;
   // It was for the period that was on when it was opened.
   if (correcting !== null && !(canCorrect && clockFace.words === correcting)) setCorrecting(null);
   // The skin has no More key once the match is over, but cricket still takes a player's scorecard there.
@@ -347,80 +370,60 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     </div>
   );
 
-  const moreTile = (tile: TileSpec) => (
-    <button
-      key={tile.id}
-      type="button"
-      data-more={tile.id}
-      disabled={tile.disabled === true}
-      onClick={() => {
-        props.onCloseSheet();
-        tapTile(tile);
-      }}
-      className={`${ROW_CLASS} flex items-center justify-between gap-2.5`}
-    >
-      {tileLabel(tile, t)}
-      {tileSublabel(tile, t) !== undefined && <small>{tileSublabel(tile, t)}</small>}
-    </button>
-  );
-  const moreKey = (key: PhoneBoardKey) => (
-    <button
-      key={key.id}
-      type="button"
-      data-more={key.id}
-      disabled={isOff(key)}
-      onClick={() => {
-        props.onCloseSheet();
-        pressKey(key);
-      }}
-      className={`${ROW_CLASS} relative flex items-center justify-between gap-2.5`}
-    >
-      <span aria-hidden className="min-w-0 break-words">{key.label}</span>
-      {key.note !== undefined && <small aria-hidden>{key.note}</small>}
-      <span className="sr-only">{key.says}</span>
-    </button>
-  );
+  const boardRow = (key: PhoneBoardKey): MoreRow => ({ id: key.id, label: key.label, note: key.note, says: key.says, does: key.press, off: isOff(key), tap: () => pressKey(key) });
+  const tileRow = (tile: TileSpec): MoreRow => ({ id: tile.id, label: tileLabel(tile, t), note: tileSublabel(tile, t) ?? null, does: tile.action, off: tile.disabled === true, tap: () => tapTile(tile) });
+  const extraRow = (extra: (typeof extraActions)[number]): MoreRow =>
+    "question" in extra
+      ? { id: extra.id, label: extra.label, does: extra.question.id, off: false, tap: () => setAskingFor(extra.question.id) }
+      : { id: extra.id, label: extra.label, does: extra.select, off: false, tap: () => props.onSelect(extra.select.slotId, extra.select.personId) };
   // The board's own rows keep the order it gives them. Then what can be tapped now comes first. What is off for the moment is still there, so nobody
   // has to wonder where it went.
-  const more = () => (
-    <div className="flex flex-col gap-2 px-3.5 pb-3.5 pt-2">
-      {moreKeys.map(moreKey)}
-      {canCorrect && (
+  const moreAsItIs: MoreList = {
+    above: [
+      ...moreNow.map(boardRow),
+      ...(canCorrect ? [{ id: "clock", label: t("scorepad.clock.adjust"), does: null, off: false, tap: () => setCorrecting(clockFace.words) }] : []),
+      ...placed.more.filter((tile) => tile.disabled !== true).map(tileRow),
+      ...extraActions.map(extraRow),
+    ],
+    actions: moreActions,
+    below: placed.more.filter((tile) => tile.disabled === true).map(tileRow),
+  };
+  const moreIsOpen = props.openSheet !== null && props.guided === null;
+  if (moreIsOpen !== (moreOpened !== null)) setMoreOpened(moreIsOpen ? moreAsItIs : null);
+  const more = () => {
+    const { above, actions, below } = moreOpened ?? moreAsItIs;
+    const now = [...moreAsItIs.above, ...moreAsItIs.below];
+    const row = (was: MoreRow) => {
+      const { id, label, note, says, off, tap, room } = asOpened(was, now.find((one) => one.id === was.id));
+      return (
         <button
+          key={id}
           type="button"
-          data-more="clock"
+          data-more={id}
+          disabled={off}
           onClick={() => {
             props.onCloseSheet();
-            setCorrecting(clockFace.words);
+            tap();
           }}
-          className={ROW_CLASS}
+          className={`${ROW_CLASS}${says === undefined ? "" : " relative"}${note === undefined && says === undefined ? "" : " flex items-center justify-between gap-2.5"}`}
         >
-          {t("scorepad.clock.adjust")}
+          {says === undefined ? label : <span aria-hidden className="min-w-0 break-words">{label}</span>}
+          {(note ?? room) != null && <small aria-hidden={says === undefined ? undefined : true}>{note}{room !== undefined && <span className="invisible">{room}</span>}</small>}
+          {says !== undefined && <span className="sr-only">{says}</span>}
         </button>
-      )}
-      {placed.more.filter((tile) => tile.disabled !== true).map(moreTile)}
-      {extraActions.map((extra) => (
-        <button
-          key={extra.id}
-          type="button"
-          data-more={extra.id}
-          onClick={() => {
-            props.onCloseSheet();
-            if ("question" in extra) setAskingFor(extra.question.id);
-            else props.onSelect(extra.select.slotId, extra.select.personId);
-          }}
-          className={ROW_CLASS}
-        >
-          {extra.label}
-        </button>
-      ))}
-      {/* The list says "nothing here yet" when it is empty, which is only true when the rows above are empty too. */}
-      {(moreActions.length > 0 || !hasMore) && borrowed(props.moreList(nextStep))}
-      {placed.more.filter((tile) => tile.disabled === true).map(moreTile)}
-      {lateKeys.map(moreKey)}
-      {closeButton(props.onCloseSheet)}
-    </div>
-  );
+      );
+    };
+    return (
+      <div className="flex flex-col gap-2 px-3.5 pb-3.5 pt-2">
+        {above.map(row)}
+        {/* The list says "nothing here yet" when it is empty, which is only true when there is no row over it or under it. */}
+        {(actions.length > 0 || above.length + below.length === 0) &&
+          borrowed(props.moreList(nextStep, { actions, off: actions.flatMap(({ type }) => (moreActions.some((one) => one.type === type) ? [] : [type])) }))}
+        {below.map(row)}
+        {closeButton(props.onCloseSheet)}
+      </div>
+    );
+  };
 
   // The key that opened a sheet can go off while it is open, after another device's entry. The sheet keeps its name then, or it would be a new one
   // under the thumb.

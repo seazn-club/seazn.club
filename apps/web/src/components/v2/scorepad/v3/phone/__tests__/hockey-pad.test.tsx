@@ -137,15 +137,15 @@ describe("More while it is open", () => {
     expect(pad.server.standing()).toEqual([{ type: "hockey.suspension.end", payload: expect.objectContaining({ by: "H", class: "green", person: no("home", 9) }) as Payload }]);
   });
 
-  it("another scorer's card comes at the end of the open list and moves no row; the next time it is among the cards", async () => {
+  it("another scorer's card is not in the open list, where it would push the others up; the next time it is among the cards", async () => {
     const pad = await mount({ opened: RUNNING });
     await openMore(pad);
     const [, card] = cardOf("home", 7, "yellow", 62);
     pad.server.theirs("hockey.suspension.start", { ...card, person: no("away", 3), by: "A" });
     await pad.refresh();
     const theirs = "end-away-yellow-2";
-    expect(pad.more().rows).toEqual([...ASKED, SEVEN, NINE, FIVE, "clock", theirs]);
-    expect(pad.off("data-more", theirs), "and can be used").toBe(false);
+    expect(pad.offNow()[1], "rig: she is off").toContain("#3 ");
+    expect(pad.more().rows).toEqual([...ASKED, SEVEN, NINE, FIVE, "clock"]);
     await pad.outside();
     await openMore(pad);
     expect(pad.more().rows).toEqual([...ASKED, SEVEN, NINE, FIVE, theirs, "clock"]);

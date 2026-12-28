@@ -116,7 +116,7 @@ import { usePadEvents } from "./pad-events";
 import { sportThemeAttr, sportThemeStyle } from "./sport-theme";
 import { lateAnswerTarget, stillCounts } from "./phone/follow-up";
 import { othersHaveWritten, ownEntriesKey, useOwnEntries } from "./phone/own-entries";
-import { PhonePad } from "./phone/phone-pad";
+import { PhonePad, type PhonePadProps } from "./phone/phone-pad";
 import type { PhoneHostProps } from "./phone/phone-shell";
 import { coveredBy } from "./phone/place-keys";
 import { FreshPanel } from "./phone/tap-guard";
@@ -3752,9 +3752,10 @@ export function PadHostV3(props: PadHostV3Props) {
   // On a phone some of them are keys, or rows of the board's own, or cannot be used now.
   const covered = coveredBy(phoneSpec);
   const listedActions = moreActionsList.filter(({ type }) => !covered.has(type));
-  const moreList = (onStep: () => void) => (
+  const moreList: PhonePadProps["moreList"] = (onStep, opened) => (
     <ActionFormList
-      actions={listedActions}
+      actions={opened?.actions ?? listedActions}
+      off={opened?.off}
       t={t}
       submittingType={null}
       onSubmit={(type, payload) => {
