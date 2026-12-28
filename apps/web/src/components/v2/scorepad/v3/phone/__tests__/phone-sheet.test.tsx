@@ -49,8 +49,26 @@ describe("the end of a sheet's list", () => {
     sheet.unmount();
   });
 
+  // The bar's two sheets are one sheet with another list in it, and the first can have been read far down.
+  it("a list that is only read starts at its own top, and so does what comes after it", () => {
+    const props = { shown: "a", day: true, onDismiss: () => {}, children: <p>Goal</p> };
+    vi.stubGlobal("document", { activeElement: null, addEventListener: () => {}, removeEventListener: () => {} });
+    const sheet = renderIsland<Parameters<typeof PhoneSheet>[0]>(PhoneSheet, { ...props, title: "Match details" });
+    const box = () => sheet.tree().find((e) => String(propsOf(e).className).includes("overflow-y-auto"))!;
+    const details = box().key;
+    sheet.rerender({ ...props, title: "Activity", reads: true });
+    const activity = box();
+    sheet.rerender({ ...props, title: "Match details" });
+    expect([activity.key === details, box().key === details]).toEqual([false, true]);
+    expect(propsOf(activity)).toMatchObject({ role: "group", "aria-label": "Activity", tabIndex: 0 });
+    expect([propsOf(box()).role, propsOf(box()).tabIndex], "one with something to press needs no stop of its own").toEqual([undefined, undefined]);
+    sheet.unmount();
+  });
+
   it("is drawn by the style that goes by that, takes no tap, and has the two places: over the buttons that stay, and over the edge", () => {
     const css = readFileSync(join(import.meta.dirname, "../../../../../../app/globals.css"), "utf8");
+    // The two light sheets have no `--phone-*` of their own.
+    expect(css).toMatch(/\n\.phone-foot,[^{]*\{[^}]*background-color: var\(--color-white\);/);
     const [both, buttons, edge] = [...css.matchAll(/\n\[data-more-below\][^{]*\{[^}]*\}/g)].map(([rule]) => rule);
     expect(both).toMatch(/\.phone-foot[\s\S]*sheet-foot[\s\S]*::before,[\s\S]*::after[\s\S]*pointer-events: none/);
     expect(buttons).toMatch(/::before \{\s*position: absolute;\s*inset: auto 0 100%;/);

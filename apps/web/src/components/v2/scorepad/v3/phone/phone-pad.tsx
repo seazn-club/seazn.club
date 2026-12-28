@@ -435,29 +435,40 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const sheetName = found ?? (named !== null && named.key === openKey ? named.name : { title: t("pad.host.moreTitle") });
 
   // One sheet at a time. Those of the bar are on top because only the scorer opens them, and what was open is still there after them.
-  const sheet = ((): (PhoneSheetContent & { onDismiss: (() => void) | null; asks?: string; describedBy?: string; day?: boolean }) | null => {
+  const sheet = ((): (PhoneSheetContent & { onDismiss: (() => void) | null; asks?: string; describedBy?: string; day?: boolean; reads?: boolean }) | null => {
     if (barSheet !== null) {
       const close = () => setBarSheet(null);
+      const closeRow = (
+        <button type="button" onClick={close} className={DAY_CLOSE_CLASS}>
+          {t("pad.recording.close")}
+        </button>
+      );
+      if (barSheet === "details") {
+        return {
+          title: t(DETAILS_KEY),
+          day: true,
+          onDismiss: close,
+          body: (
+            <div className="flex flex-col gap-3 px-4 pb-4 pt-2">
+              {props.details}
+              <div data-role="v3-recording">{props.recording}</div>
+              {closeRow}
+            </div>
+          ),
+        };
+      }
       return {
-        title: t(barSheet === "details" ? DETAILS_KEY : ACTIVITY_KEY),
+        title: t(ACTIVITY_KEY),
         day: true,
+        reads: true,
         onDismiss: close,
         body: (
-          <div className="flex flex-col gap-3 px-4 pb-4 pt-2">
-            {barSheet === "details" ? (
-              <>
-                {props.details}
-                <div data-role="v3-recording">{props.recording}</div>
-              </>
-            ) : (
-              <>
-                {props.activityTop}
-                {props.activity(amend)}
-              </>
-            )}
-            <button type="button" onClick={close} className={DAY_CLOSE_CLASS}>
-              {t("pad.recording.close")}
-            </button>
+          <div className="px-4 pt-2">
+            <div className="flex flex-col gap-3">
+              {props.activityTop}
+              {props.activity(amend)}
+            </div>
+            <div className="phone-foot z-10 pb-4 pt-3">{closeRow}</div>
           </div>
         ),
       };
@@ -718,6 +729,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
           asks={sheet.asks}
           describedBy={sheet.describedBy}
           day={sheet.day === true}
+          reads={sheet.reads === true}
           onDismiss={sheet.onDismiss}
           notice={props.refusal !== null ? <div className="phone-night shrink-0 rounded-t-[20px] bg-phone-raised text-phone-ink"><div className="rounded-t-[20px] bg-phone-warn px-3.5 py-2">{refusal(false)}</div></div> : null}
         >

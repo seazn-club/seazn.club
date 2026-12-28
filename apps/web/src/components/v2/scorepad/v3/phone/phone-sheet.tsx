@@ -38,6 +38,7 @@ export function PhoneSheet({
   onDismiss,
   notice = null,
   day = false,
+  reads = false,
   children,
 }: {
   title: string;
@@ -53,6 +54,9 @@ export function PhoneSheet({
   /** Above everything else in the sheet, and never scrolled away: what the sheet would otherwise hide. */
   notice?: ReactNode;
   day?: boolean;
+  /** Its list is there to be read, and can have nothing to press in it. So the keyboard can stop on the list itself and scroll it, and what it stops on in
+   *  the list is never under the row of buttons. It too starts at its top, whatever was read in this sheet before. */
+  reads?: boolean;
   children: ReactNode;
 }): ReactNode {
   const heading = of === undefined ? title : `${title} ${of}`;
@@ -122,7 +126,12 @@ export function PhoneSheet({
             {heading}
           </h2>
         )}
-        <div key={asks} data-more-below={more || undefined} className="min-h-0 overflow-y-auto overscroll-contain pt-1">
+        <div
+          key={reads ? heading : asks}
+          data-more-below={more || undefined}
+          {...(reads ? { role: "group", "aria-label": heading, tabIndex: 0 } : {})}
+          className={`min-h-0 overflow-y-auto overscroll-contain pt-1${reads ? " scroll-pb-20 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-600" : ""}`}
+        >
           {children}
           {/* `flow-root`: the fade's negative margin must not pull it up, or it would come into view too early. */}
           <div ref={end} aria-hidden className="flow-root" />

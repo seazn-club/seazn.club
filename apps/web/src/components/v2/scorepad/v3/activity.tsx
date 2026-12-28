@@ -552,7 +552,7 @@ export interface ActivityPanelProps {
    *  the scorer taps the toggle. At `md` and up the toggle is not rendered and
    *  no row is hidden — desktop markup is what it was. Omitted = today. */
   collapsible?: boolean;
-  /** `false`: what it stands in has the title already, so there is no heading and no count. Omitted = today. */
+  /** `false`: it stands in a sheet, which has the title and scrolls. So there is no heading and no count, and the list has its full length. Omitted = today. */
   titled?: boolean;
   /** W3 T15 ruling 2 / W4 T18 (K12): the ENTRANT ids that are DISQUALIFIED (`disqualifiedForfeiters`) — the withdrawal
    *  cascade's forfeit BY such an entrant (its `by` is the entrant, never a seat) reads as the disqualification
@@ -697,10 +697,10 @@ export function ActivityPanel({
         // ACTIVITY_SCROLL_AFTER_ROWS rows so a long innings never grows the
         // page. `overscroll-contain` stops a flick at the list's end from
         // scrolling the page behind it, which on a phone reads as the pad
-        // jumping while a scorer is reviewing.
+        // jumping while a scorer is reviewing. A sheet does both by itself.
         <ul
           id="v3-activity-list"
-          className="max-h-96 divide-y divide-slate-100 overflow-y-auto overscroll-contain"
+          className={titled ? "max-h-96 divide-y divide-slate-100 overflow-y-auto overscroll-contain" : "divide-y divide-slate-100"}
           data-role="v3-activity-list"
         >
           {rows.map((event, index) => {

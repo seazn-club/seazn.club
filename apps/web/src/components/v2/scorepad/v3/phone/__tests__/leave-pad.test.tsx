@@ -1,5 +1,7 @@
 // The way out of the phone pad and back in, on every sport that has one, through the real host: what was open to be read is closed, and what the pad
 // asks is still asked. A shoot-out's questions are in kicks-board.test.tsx.
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import enUi from "@/dictionaries/en/ui.json";
@@ -7,6 +9,7 @@ import { resolveModuleClient } from "../../../module-client";
 import type { QueueStore } from "../../../queue-store";
 import { ballSeq, cricketLineups } from "../../__tests__/_cricket-fold";
 import { footballCfg, lineupsFor } from "../../__tests__/_football-fold";
+import { ActivityPanel, type ActivityPanelProps } from "../../activity";
 import { resolvePad } from "../../registry";
 import { say } from "../../skins/__tests__/_football-phone";
 import { MORE_SHEET_KEY } from "../../types";
@@ -97,4 +100,19 @@ it("a question that opened by itself, and one a key opened, are still there", as
   await pass(400);
   expect(pad.server.standing().map(({ type }) => type)).toEqual(["football.goal"]);
   expect(pad.sheet(), "and is answered as ever").toBe("What was the offence?");
+});
+
+// Then the sheet knows that more lies below, and fades there (phone-sheet.test.tsx).
+it("the activity list is as long as it is: the sheet scrolls it, over a Close that stays; on the match page the list scrolls by itself", async () => {
+  const listOf = (html: string) => /<ul id="v3-activity-list" class="([^"]*)"/.exec(html)![1]!;
+  const pad = await mount(MATCHES.football);
+  await pad.bar("onActivity");
+  const [box, ...others] = [...pad.html().split('data-role="phone-sheet"')[1]!.matchAll(/<div[^>]*overflow-y-auto[^>]*>/g)].map(([tag]) => tag);
+  expect(others, "one box scrolls").toEqual([]);
+  // A list in which nothing can be pressed is scrolled with the keyboard all the same.
+  for (const part of ['role="group"', 'aria-label="Activity"', 'tabindex="0"']) expect(box).toContain(part);
+  expect(listOf(pad.html())).not.toMatch(/overflow|max-h/);
+  expect(pad.html().split("</ul>")[1]).toMatch(/^<\/section><\/div><div class="phone-foot[^"]*"><button[^>]*>Close</);
+  const { props } = pad.fromHost().activity(() => {}) as ReactElement<ActivityPanelProps>;
+  expect(listOf(renderToStaticMarkup(<ActivityPanel {...props} titled />))).toBe("max-h-96 divide-y divide-slate-100 overflow-y-auto overscroll-contain");
 });
