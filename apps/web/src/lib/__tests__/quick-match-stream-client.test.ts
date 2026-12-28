@@ -5,7 +5,7 @@
 // Retry-After), fix round 1 (every request is given up after 15 s) and the routes' contract (task-2-report.md), never read from the module.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
-import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedStream, streamDoors } from "../quick-match-stream-client";
+import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedHere, streamDoors } from "../quick-match-stream-client";
 
 const BASE = `/q/qm_${"T".repeat(43)}/stream`;
 const M1 = "00000000-0000-4000-8000-000000000001";
@@ -178,27 +178,56 @@ describe("the doors", () => {
   });
 });
 
-// N8.
+// N8, C3.
 describe("the stream this tab started", () => {
-  it("is kept by its id for good; a match, while the start has no answer, only until then", () => {
-    vi.useFakeTimers({ now: 1_000_000 });
+  const TAPPED = Date.parse("2026-12-28T10:00:00.000Z");
+  const UNTIL = TAPPED + 60_000;
+  /** A stream of match `fixtureId`, on air since `at` (ms), or not yet. */
+  const running = (at: number | null, fixtureId = M1, sessionId = SESSION) => ({
+    fixtureId, sessionId, state: at === null ? "warming" as const : "live" as const, endsAt: at === null ? null : new Date(at + 60 * 60_000).toISOString(),
+  });
+  beforeEach(() => {
+    vi.useFakeTimers({ now: TAPPED });
     const tab = new Map<string, string>();
     vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => void tab.set(k, v) });
-    try {
-      expect(startedStream(), "the empty case").toBeNull();
-      keepStartedStream(M1, 1_060_000);
-      expect(startedStream()).toBe(M1);
-      vi.setSystemTime(1_059_999);
-      expect(startedStream(), "its last moment").toBe(M1);
-      vi.setSystemTime(1_060_000);
-      expect(startedStream(), "it did not start").toBeNull();
-      keepStartedStream(SESSION);
-      vi.setSystemTime(1_060_000 + 24 * 60 * 60_000);
-      expect(startedStream()).toBe(SESSION);
-    } finally {
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("kept by its id: that stream for good, and no other", () => {
+    expect([startedHere(null), startedHere(running(null))], "the empty case: nothing was started here").toEqual([false, false]);
+    keepStartedStream(SESSION);
+    vi.setSystemTime(TAPPED + 24 * 60 * 60_000);
+    expect(startedHere(null), "nothing is running").toBe(false);
+    expect(startedHere(running(TAPPED + 23 * 60 * 60_000))).toBe(true);
+    expect(startedHere(running(TAPPED, M1, "another"))).toBe(false);
+  });
+
+  it("kept by its match, while the start has no answer: within the minute whatever runs there; after it, only a stream that was on air in time (counted)", () => {
+    const rows: [why: string, now: number, stream: ReturnType<typeof running>, theirs: boolean][] = [
+      ["still starting, the last moment of the minute", UNTIL - 1, running(null), true],
+      ["still starting after it: somebody else's", UNTIL, running(null), false],
+      ["on air in time, looked at within the minute", UNTIL - 1, running(TAPPED + 20_000), true],
+      ["on air in time, looked at fifty minutes later", TAPPED + 50 * 60_000, running(TAPPED + 20_000), true],
+      ["asked for in time, its picture a little later", TAPPED + 50 * 60_000, running(UNTIL + 59_999), true],
+      ["on air well after it", TAPPED + 50 * 60_000, running(UNTIL + 60_000), false],
+      ["another match's", UNTIL - 1, running(TAPPED + 20_000, "00000000-0000-4000-8000-00000000000f"), false],
+    ];
+    keepStartedStream(M1, UNTIL);
+    for (const [why, now, stream, theirs] of rows) {
+      vi.setSystemTime(now);
+      expect(startedHere(stream), why).toBe(theirs);
     }
+    expect(rows).toHaveLength(7);
+  });
+
+  it("a browser that refuses its storage has started nothing", () => {
+    const no = () => { throw new DOMException("denied", "SecurityError"); };
+    vi.stubGlobal("sessionStorage", { getItem: no, setItem: no });
+    keepStartedStream(SESSION);
+    expect(startedHere(running(TAPPED))).toBe(false);
   });
 });
 

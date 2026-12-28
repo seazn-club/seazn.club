@@ -589,6 +589,26 @@ describe("the island: replay parts (the interim Cloudflare recording)", () => {
     expect(out).toContain(`data-src="${part(3).src}"`);
   });
 
+  // A quick match streams one match more than once: its newest replay is the one people came for. Off by default, which the tests above hold.
+  it("startOnNewest: the newest part plays, the others stay in the picker, and a part the viewer picked is kept when a newer one arrives", () => {
+    const out = renderToStaticMarkup(<SeaznVideoIsland fixtureId="f1" labels={labels} initial={answer({ replay: [part(3), part(1)] })} startOnNewest />);
+    expect(tabs(out)).toEqual(["Part 1", "Part 3"]);
+    expect(out).toContain(`data-src="${part(3).src}"`);
+    expect(out).toMatch(/<button [^>]*role="tab"[^>]*aria-selected="true"[^>]*>Part 3<\/button>/);
+
+    const parts = (...numbers: number[]) => ({ parts: [...answer({ replay: numbers.map((n) => part(n)) }).replay], epoch: 0, labels, onFatal: () => {}, onStale: () => {}, startOnNewest: true });
+    const r = renderIsland(ReplayParts, parts(1));
+    const plays = () => (r.tree().find((e) => e.type === SeaznPlayer)!.props as { src: string }).src;
+    expect(plays(), "the only part").toBe(part(1).src);
+    r.rerender(parts(1, 2));
+    expect(plays(), "nothing picked: it moves on to the new one").toBe(part(2).src);
+    (r.tree().find((e) => e.type === "button")!.props as { onClick: () => void }).onClick();
+    expect(plays(), "PREMISE: Part 1 is picked").toBe(part(1).src);
+    r.rerender(parts(1, 2, 3));
+    expect(plays(), "never taken from under the viewer").toBe(part(1).src);
+    r.rerender(parts(2, 3));
+    expect(plays(), "their part is gone from the list").toBe(part(3).src);
+  });
 });
 
 describe("the island: the replay host's copy (Task 25)", () => {

@@ -12,6 +12,7 @@
 // to wait out a 429's Retry-After, whichever read was told it. Every failure leaves the screen as it was.
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 import { documentVisibility, type PageVisibility } from "@/components/public-site/match-centre/seazn-video-poll";
+import { QUICK_MATCH_STREAM_MINUTES } from "@/lib/quick-match-constants";
 
 /** A door said no, or did not answer (`status` 0). */
 export class StreamDoorError extends Error {
@@ -127,13 +128,21 @@ export function keepStartedStream(id: string, until?: number): void {
   }
 }
 
-/** The stream this tab started last, or its match (see `STARTED_KEY`), or null. */
-export function startedStream(): string | null {
+/** How long a stream may take from being asked for to its first picture and still be the one that was asked for. */
+const ON_AIR_WITHIN_MS = 60_000;
+
+/** Did this tab start the stream that is running? One kept by its match (see `keepStartedStream`) is theirs while their start may still be
+ *  going through, and after that when it was on air in time: they may have scored the whole match before they came back. */
+export function startedHere(active: GuestStream["active"]): boolean {
+  if (active === null) return false;
   try {
-    const [id = "", until] = (sessionStorage.getItem(STARTED_KEY) ?? "").split("|");
-    return id === "" || (until !== undefined && Date.now() >= Number(until)) ? null : id;
+    const [id, until] = (sessionStorage.getItem(STARTED_KEY) ?? "").split("|");
+    if (id === active.sessionId) return true;
+    if (id !== active.fixtureId) return false;
+    if (Date.now() < Number(until)) return true;
+    return active.endsAt !== null && Date.parse(active.endsAt) - QUICK_MATCH_STREAM_MINUTES * 60_000 < Number(until) + ON_AIR_WITHIN_MS;
   } catch {
-    return null;
+    return false;
   }
 }
 

@@ -34,7 +34,7 @@ import { useOpenInAppGate } from "@/components/v2/open-in-app";
 import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/components/v2/seazn-qr-image";
 import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { QUICK_MATCH_STREAM_MAX } from "@/lib/quick-match-constants";
-import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedStream, streamDoors } from "@/lib/quick-match-stream-client";
+import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedHere, streamDoors } from "@/lib/quick-match-stream-client";
 import { UNANSWERED_START_MS, WATCH_POLL_MS, foldMark, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import { STREAM_POLL_MS } from "@/lib/stream-pair";
@@ -130,8 +130,8 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
 
   const [touched, setTouched] = useState(false);
   // Read after the first paint, which is the server's: it knows nothing of this tab.
-  const startedHere = useSyncExternalStore(noSubscribe, startedStream, () => null);
-  const control = touched || (active !== null && (active.sessionId === startedHere || active.fixtureId === startedHere));
+  const theirs = useSyncExternalStore(noSubscribe, () => startedHere(active), () => false);
+  const control = touched || theirs;
   const [busy, setBusy] = useState({ start: false, stop: false });
   const [code, setCode] = useState<Code | null>(null);
   const [codeTry, setCodeTry] = useState(0);
@@ -188,8 +188,8 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   useEffect(() => {
     if (found !== null) keepStartedStream(found);
   }, [found]);
-  // Kept by its match until now, and that for a minute only.
-  const known = active !== null && active.fixtureId === startedHere ? active.sessionId : null;
+  // It may have been kept by its match until now: from here on, by its id.
+  const known = theirs && active !== null ? active.sessionId : null;
   useEffect(() => {
     if (known !== null) keepStartedStream(known);
   }, [known]);
@@ -226,7 +226,8 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     focusedOn.current = focusOn;
     const own = ownTap.current;
     ownTap.current = false;
-    const to = asking ? question.current : title.current;
+    // Folded away again by itself, the card has no heading: its row takes the focus.
+    const to = asking ? question.current : (title.current ?? row.current);
     const at = document.activeElement;
     const move = control && to !== null && (at === null || at === document.body || root.current?.contains(at) === true);
     setToSay(move ? null : focusOn);
@@ -602,6 +603,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
               holdUntil={step === "preparing" ? replayBy : null}
               activeUntil={step === "preparing" ? replayBy : null}
               cfPlayer
+              startOnNewest
             />
           </PlayerBoundary>
         </div>

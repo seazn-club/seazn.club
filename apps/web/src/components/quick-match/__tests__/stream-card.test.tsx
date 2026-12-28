@@ -394,7 +394,7 @@ describe("going live, watching, stopping", () => {
     expect(said(c)).toContain("Live now");
     expect(said(c)).toContain("2 free streams left");
     expect(has(c, "the-player")).toBe(true);
-    expect(player.props.at(-1)).toMatchObject({ fixtureId: M1, endpoint: BASE });
+    expect(player.props.at(-1), "of several streams of the match, the newest").toMatchObject({ fixtureId: M1, endpoint: BASE, startOnNewest: true });
     c.unmount();
   });
 
@@ -676,6 +676,22 @@ describe("going live, watching, stopping", () => {
       await pass(15 * SEC);
       expect(states(), "a watcher's pace").toHaveLength(1);
       other.unmount();
+    });
+
+    it("back from Score long after the minute: the stream that started in time is still theirs, and is kept by its id from then on", async () => {
+      const tapped = Date.now();
+      (await unanswered()).unmount();
+      await pass(10 * 60 * SEC);
+      // On air forty seconds after the tap, and it may run for an hour.
+      const theirs = { ...warming, active: { ...onAir()!, endsAt: new Date(tapped + 40 * SEC + 60 * 60 * SEC).toISOString() }, phone: SILENT };
+      server.state = theirs;
+      const c = mount({ initial: theirs });
+      expect(said(c), "in control").toContain(LINE);
+      expect([...kept.values()]).toEqual([SESSION]);
+      sent = [];
+      await pass(15 * SEC);
+      expect(states(), "the organiser's pace").toHaveLength(3);
+      c.unmount();
     });
 
     // N5.
@@ -1472,6 +1488,40 @@ describe("folding the card away", () => {
     await pass(5 * SEC);
     expect([step(c), row(c), has(c, "qm-stream-stop")]).toEqual(["live", null, true]);
     c.unmount();
+  });
+
+  it("the card that folds again by itself puts the focus on its row when the focus was in the card, and leaves it on Score", async () => {
+    let checked = 0;
+    for (const onScore of [false, true]) {
+      device.clear();
+      kept.clear();
+      page.activeElement = null;
+      server.state = stream({ phone: READY });
+      const c = await open({ initial: server.state });
+      slow = (door) => (door.endsWith("/start") ? Infinity : 0);
+      await tap(c, "qm-stream-go");
+      await pass(15 * SEC);
+      await tap(c, "qm-stream-cancel");
+      await tap(c, "qm-stream-collapse");
+      const rowRef = propsOf(find(c, "qm-stream-expand")!).ref as { current: unknown };
+      server.state = stream({ left: 2, active: onAir(M1, "warming"), phone: READY });
+      await pass(5 * SEC);
+      expect([step(c), row(c)], "PREMISE: their stream turned up, so the card is open").toEqual(["live", null]);
+      server.after = () => void (server.state = stream());
+      await tap(c, "qm-stream-stop");
+      // The harness has no DOM: the row's node is there again when the card folds. The button they tapped is gone from the page by then, or
+      // they went on to Score meanwhile.
+      const focused: unknown[] = [];
+      rowRef.current = { focus: (o: unknown) => void focused.push(o) };
+      if (onScore) page.activeElement = { id: "score" };
+      await tap(c, "qm-stream-stop-yes");
+      expect([step(c), row(c) !== null], "PREMISE: stopped before the picture, folded again").toEqual(["idle", true]);
+      expect(focused, onScore ? "on Score" : "in the card").toHaveLength(onScore ? 0 : 1);
+      expect(announced(c)).toBe(onScore ? "Stream it live" : "");
+      checked++;
+      c.unmount();
+    }
+    expect(checked).toBe(2);
   });
 
   it("a browser that keeps nothing, or throws when asked: folding works on the page, and is only forgotten (counted)", async () => {
