@@ -101,6 +101,7 @@ describe.skipIf(!HAS_DB)("the camera card on the quick match page", () => {
     expect(at.read.mock.calls.map(([row, fixture]) => [(row as { id: string }).id, fixture])).toEqual([[home.row.id, home.next!.id]]);
     expect(card).toMatchObject({
       base: `/q/${token}/stream`,
+      quickMatchId: home.row.id,
       initial: stream(),
       upNext: home.next!.id,
       duration: "1 hour",

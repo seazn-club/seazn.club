@@ -10742,6 +10742,7 @@
   "quickMatch.stream.button": "Emitir en directo",
   "quickMatch.stream.beta": "Beta",
   "quickMatch.stream.cancel": "Cancelar",
+  "quickMatch.stream.fold": "Cerrar esta tarjeta",
   "quickMatch.stream.retry": "Reintentar",
   "quickMatch.stream.left.one": "Queda {count} emisión gratis",
   "quickMatch.stream.left.other": "Quedan {count} emisiones gratis",

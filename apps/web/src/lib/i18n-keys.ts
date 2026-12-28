@@ -10486,6 +10486,7 @@ export type DictionaryKey =
   | "quickMatch.stream.beta"
   | "quickMatch.stream.button"
   | "quickMatch.stream.cancel"
+  | "quickMatch.stream.fold"
   | "quickMatch.stream.goLive"
   | "quickMatch.stream.idle.body"
   | "quickMatch.stream.idle.title"

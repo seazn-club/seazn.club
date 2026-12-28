@@ -10742,6 +10742,7 @@
   "quickMatch.stream.button": "Diffuser en direct",
   "quickMatch.stream.beta": "Bêta",
   "quickMatch.stream.cancel": "Annuler",
+  "quickMatch.stream.fold": "Fermer cette carte",
   "quickMatch.stream.retry": "Réessayer",
   "quickMatch.stream.left.one": "{count} diffusion gratuite restante",
   "quickMatch.stream.left.other": "{count} diffusions gratuites restantes",

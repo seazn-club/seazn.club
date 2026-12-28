@@ -52,6 +52,7 @@ export async function quickMatchStreamSlot({ home, token, copy, ui, pub }: {
     <DictProvider dict={pickDictPrefixes(ui, DICT_PREFIXES)} locale={copy.locale}>
       <QuickMatchStreamCard
         base={routes.quickMatchStream(token) as `/q/${string}`}
+        quickMatchId={home.row.id}
         initial={stream}
         upNext={upNext}
         matches={streamMatchWords(home, copy, [upNext, stream.active?.fixtureId, stream.videoFixtureId, stream.replayComingFixtureId])}

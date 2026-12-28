@@ -10742,6 +10742,7 @@
   "quickMatch.stream.button": "Live Stream",
   "quickMatch.stream.beta": "Beta",
   "quickMatch.stream.cancel": "Cancel",
+  "quickMatch.stream.fold": "Close this card",
   "quickMatch.stream.retry": "Try again",
   "quickMatch.stream.left.one": "{count} free stream left",
   "quickMatch.stream.left.other": "{count} free streams left",

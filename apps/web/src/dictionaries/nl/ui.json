@@ -10742,6 +10742,7 @@
   "quickMatch.stream.button": "Live streamen",
   "quickMatch.stream.beta": "Bèta",
   "quickMatch.stream.cancel": "Annuleren",
+  "quickMatch.stream.fold": "Deze kaart sluiten",
   "quickMatch.stream.retry": "Opnieuw proberen",
   "quickMatch.stream.left.one": "Nog {count} gratis stream",
   "quickMatch.stream.left.other": "Nog {count} gratis streams",

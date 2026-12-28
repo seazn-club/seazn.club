@@ -16,11 +16,15 @@
 //     column), so the player is never rebuilt by a move.
 //   - THE FOCUS goes to the step's heading on a step change, for the person in control and only from inside the card or from nowhere: it is
 //     never taken from the Score button. Wherever it stays, the status line says the new step instead.
+//   - FOLDED AWAY, the card is one row and nothing else: no player runs, nothing is asked for it. The choice is this device's, for this quick
+//     match. It is read after the first paint, which is the server's, so a folded card is drawn open for a moment. Only what is under it
+//     moves then: on a phone the match and Score are above the card in every step that folds, on a computer they are beside it.
 //
 // Two credentials pass through and neither is painted: `base` holds the home token (the quick match's scoring credential, O3) and goes to
 // `fetch` and the player only; the QR's text is a live camera credential, on screen as the code itself and in the app link, both
 // `ph-no-capture` (scrub-secret-painters.test.ts).
 import dynamic from "next/dynamic";
+import { ChevronDown, X } from "lucide-react";
 import { Component, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import type { SeaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
@@ -30,8 +34,8 @@ import { useOpenInAppGate } from "@/components/v2/open-in-app";
 import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/components/v2/seazn-qr-image";
 import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { QUICK_MATCH_STREAM_MAX } from "@/lib/quick-match-constants";
-import { StreamDoorError, keepStartedStream, startStreamPoll, startedStream, streamDoors } from "@/lib/quick-match-stream-client";
-import { UNANSWERED_START_MS, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
+import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedStream, streamDoors } from "@/lib/quick-match-stream-client";
+import { UNANSWERED_START_MS, foldMark, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import { STREAM_POLL_MS } from "@/lib/stream-pair";
 import { whenQuiet } from "@/lib/when-quiet";
@@ -53,6 +57,8 @@ export interface StreamMatchWords {
 export interface QuickMatchStreamCardProps {
   /** `routes.quickMatchStream(token)`. */
   base: `/q/${string}`;
+  /** What this device remembers of the card is kept by it. */
+  quickMatchId: string;
   /** The state as the page read it. */
   initial: GuestStream;
   /** The match the page offers to score, or null. */
@@ -82,6 +88,11 @@ const SeaznVideoIsland = dynamic(() => import("@/components/public-site/match-ce
   loading: () => <div aria-hidden="true" className="aspect-video w-full rounded-xl bg-black/40" />,
 });
 const noSubscribe = () => () => {};
+/** `read`, asked at its first call and never again. */
+function once<T>(read: () => T): () => T {
+  let had: { value: T } | null = null;
+  return () => (had ??= { value: read() }).value;
+}
 const encodeQr = async (text: string): Promise<SeaznQr> => (await import("@/lib/seazn-qr")).renderSeaznQr(text);
 
 /** The player's own error boundary: a script that does not load (a page left open over a release) throws as it renders, and would take the
@@ -103,11 +114,12 @@ type Code = { fixtureId: string; loaded: { text: string; qr: SeaznQr } | null };
 
 const ENDING: ReadonlySet<string> = new Set(["ending", "completed", "failed"]);
 
-export function QuickMatchStreamCard({ base, initial, upNext, matches, duration, credits, createHref, reportHref, videoLabels }: QuickMatchStreamCardProps) {
+export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matches, duration, credits, createHref, reportHref, videoLabels }: QuickMatchStreamCardProps) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
   const canOpenApp = useOpenInAppGate();
   const titleId = useId();
+  const partId = `${titleId}-part`;
 
   const [state, dispatch] = useReducer(streamCardReducer, { stream: initial, setupOpen: false, unanswered: null, found: null });
   const { stream, setupOpen, unanswered, found } = state;
@@ -129,10 +141,19 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   /** The stream whose Stop is being asked about, or did not work. */
   const [stopping, setStopping] = useState<{ sessionId: string; failed: boolean } | null>(null);
   const [first, setFirst] = useState(view.first);
+  // Read once: a fold made in another tab does not close the replay somebody is watching in this one.
+  const [readFold] = useState(() => once(() => keptFold(quickMatchId)));
+  const foldBefore = useSyncExternalStore(noSubscribe, readFold, () => null);
+  /** What this person did on this page: the mark of a fold, or null once they opened the card. */
+  const [foldHere, setFoldHere] = useState<{ mark: string | null } | null>(null);
+  const folded = streamCardFolded(step, stream, foldHere === null ? foldBefore : foldHere.mark);
 
   const root = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const question = useRef<HTMLHeadingElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const row = useRef<HTMLButtonElement>(null);
+  const folding = useRef(false);
   const ownTap = useRef(false);
   /** What is being sent right now: `busy`, for a second tap that comes before the page is drawn again. */
   const sending = useRef({ start: false, stop: false });
@@ -206,6 +227,13 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     // Their own tap brings the new step into view; a step that came by itself does not scroll the page.
     if (move) to.focus({ preventScroll: !own });
   }, [focusOn, asking, control]);
+
+  // The button that was tapped is gone: its other half takes the focus.
+  useEffect(() => {
+    if (!folding.current) return;
+    folding.current = false;
+    (folded ? row : closeButton).current?.focus();
+  }, [folded]);
 
   if (step === "hidden") return null;
 
@@ -289,6 +317,13 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     });
   };
 
+  const fold = (away: boolean) => {
+    const mark = away ? foldMark(stream) : null;
+    folding.current = true;
+    setFoldHere({ mark });
+    keepFold(quickMatchId, mark);
+  };
+
   // ── what it says ──
   const about = view.fixtureId === null ? undefined : matches[view.fixtureId];
   const onAir = active !== null && active.endsAt !== null;
@@ -302,14 +337,33 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const readyTitle = msg(notKnownYet ? "quickMatch.stream.live.starting" : "quickMatch.stream.ready.title");
   const usedTitle = msgPlural("quickMatch.stream.used.title", QUICK_MATCH_STREAM_MAX);
   const stepOf = (n: number) => msg("quickMatch.stream.step", { n, total: STEPS });
+  const replayAside = view.next === null ? null : left;
   const replayTitle = about === undefined ? msg("quickMatch.stream.replay.untitled") : msg("quickMatch.stream.replay.title", { match: about.label });
 
   const heading = (text: string, aside: string | null) => (
-    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-      <h2 ref={title} id={titleId} tabIndex={-1} data-testid="qm-stream-title" className={`min-w-0 text-base font-semibold leading-snug text-cream [overflow-wrap:anywhere] ${FOCUS}`}>
-        {text}
-      </h2>
-      {aside === null ? null : <p className="text-[13px] font-medium text-[color:var(--mk-lime)]">{aside}</p>}
+    <div className="flex min-w-0 items-start gap-x-1">
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <h2 ref={title} id={titleId} tabIndex={-1} data-testid="qm-stream-title" className={`min-w-0 text-base font-semibold leading-snug text-cream [overflow-wrap:anywhere] ${FOCUS}`}>
+          {text}
+        </h2>
+        {aside === null ? null : <p className="text-[13px] font-medium text-[color:var(--mk-lime)]">{aside}</p>}
+      </div>
+      {/* In the title's line, never over the video and its own buttons. The margins centre its 44px on that line without making it taller;
+          `relative` keeps all of it above the text that starts under it. */}
+      {streamCardFolds(step) ? (
+        <button
+          ref={closeButton}
+          type="button"
+          data-testid="qm-stream-collapse"
+          aria-label={msg("quickMatch.stream.fold")}
+          aria-expanded
+          aria-controls={partId}
+          onClick={() => fold(true)}
+          className={`relative -my-[11px] -mr-1.5 grid min-h-11 w-11 flex-none place-items-center rounded-lg text-[#b7aede] hover:text-cream ${FOCUS}`}
+        >
+          <X aria-hidden="true" className="h-5 w-5" strokeWidth={2} />
+        </button>
+      ) : null}
     </div>
   );
   const body = (text: string) => <p className="mt-1 text-[13px] leading-relaxed text-[#b7aede] [overflow-wrap:anywhere]">{text}</p>;
@@ -345,9 +399,11 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     : null;
 
   // Plain functions, not components, as home.tsx's parts are: the card's own tree holds what it draws.
-  const steps: Record<Exclude<StreamCardStep, "hidden">, () => { title: string; picture: ReactNode; body: ReactNode }> = {
+  // `aside` is what a step that folds says at the right of its title, for the row.
+  const steps: Record<Exclude<StreamCardStep, "hidden">, () => { title: string; aside?: string | null; picture: ReactNode; body: ReactNode }> = {
     idle: () => ({
       title: msg("quickMatch.stream.idle.title"),
+      aside: left,
       picture: picture(about, msg("quickMatch.stream.preview.title"), msg("quickMatch.stream.preview.body")),
       body: (
         <>
@@ -468,7 +524,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
       picture: null,
       body: (
         <>
-          {heading(msg("quickMatch.stream.preparing.title"), view.next === null ? null : left)}
+          {heading(msg("quickMatch.stream.preparing.title"), replayAside)}
           {body(msg("quickMatch.stream.preparing.body"))}
           {openButton}
         </>
@@ -476,10 +532,11 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     }),
     replay: () => ({
       title: replayTitle,
+      aside: replayAside,
       picture: null,
       body: (
         <>
-          {heading(replayTitle, view.next === null ? null : left)}
+          {heading(replayTitle, replayAside)}
           {body(msg("quickMatch.stream.replay.kept"))}
           {quietReport}
           {openButton}
@@ -516,17 +573,8 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     },
   };
   const drawn = steps[step]();
-
-  return (
-    <section
-      ref={root}
-      data-testid="qm-stream"
-      data-step={step}
-      data-first={first}
-      aria-labelledby={titleId}
-      className={`@container relative min-w-0 rounded-2xl border border-[#3b2a6e] bg-night-2 p-2.5 pb-4 ${first ? "order-2" : "order-4"}`}
-    >
-      <p role="status" className="sr-only">{toSay === focusOn || notKnownYet ? drawn.title : ""}</p>
+  const part = (
+    <>
       {playing && view.fixtureId !== null ? (
         // The island draws its own rule and margin above itself for the match page's column; here it opens the card.
         <div key={view.fixtureId} data-testid="qm-stream-player" className="min-w-0 [&>section]:mt-0 [&>section]:border-t-0 [&>section]:pt-0">
@@ -556,6 +604,37 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
           </p>
         )}
       </div>
+    </>
+  );
+
+  return (
+    <section
+      ref={root}
+      data-testid="qm-stream"
+      data-step={step}
+      data-first={first}
+      aria-labelledby={titleId}
+      className={`@container relative min-w-0 rounded-2xl border border-[#3b2a6e] bg-night-2 ${folded ? "" : "p-2.5 pb-4"} ${first ? "order-2" : "order-4"}`}
+    >
+      <p role="status" className="sr-only">{toSay === focusOn || notKnownYet ? drawn.title : ""}</p>
+      {folded ? (
+        <h2 className="min-w-0">
+          <button
+            ref={row}
+            type="button"
+            data-testid="qm-stream-expand"
+            aria-expanded={false}
+            aria-controls={partId}
+            onClick={() => fold(false)}
+            className={`flex min-h-12 w-full min-w-0 items-center gap-x-2 rounded-2xl px-3.5 py-2 text-left leading-snug @xs:gap-x-3 @xs:px-4 ${FOCUS}`}
+          >
+            <span id={titleId} className="min-w-0 flex-1 text-[15px] font-semibold text-cream [overflow-wrap:anywhere] @xs:text-base">{drawn.title}</span>
+            {drawn.aside ? <span className="max-w-[44%] flex-none text-right text-xs font-medium text-[color:var(--mk-lime)] @xs:text-[13px]">{drawn.aside}</span> : null}
+            <ChevronDown aria-hidden="true" className="h-5 w-5 flex-none text-[#b7aede]" strokeWidth={2} />
+          </button>
+        </h2>
+      ) : null}
+      <div id={partId} hidden={folded}>{folded ? null : part}</div>
     </section>
   );
 }

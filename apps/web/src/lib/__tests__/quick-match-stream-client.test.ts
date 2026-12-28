@@ -5,7 +5,7 @@
 // Retry-After), fix round 1 (every request is given up after 15 s) and the routes' contract (task-2-report.md), never read from the module.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
-import { StreamDoorError, startStreamPoll, streamDoors } from "../quick-match-stream-client";
+import { StreamDoorError, keepFold, keptFold, startStreamPoll, streamDoors } from "../quick-match-stream-client";
 
 const BASE = `/q/qm_${"T".repeat(43)}/stream`;
 const M1 = "00000000-0000-4000-8000-000000000001";
@@ -175,6 +175,41 @@ describe("the doors", () => {
       expect(await failure(doors.start(M1)), what).toMatchObject({ unanswered });
     }
     expect(rows).toHaveLength(8);
+  });
+});
+
+describe("the fold this device remembers", () => {
+  const QM = "00000000-0000-4000-a000-000000000001";
+  const OTHER = "00000000-0000-4000-a000-000000000002";
+
+  it("is one quick match's own, by its id, until the card is opened again", () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    expect(keptFold(QM), "the empty case").toBeNull();
+    keepFold(QM, "mark");
+    expect([keptFold(QM), keptFold(OTHER)]).toEqual(["mark", null]);
+    expect([...kept.keys()]).toEqual([expect.stringContaining(QM)]);
+    keepFold(OTHER, "other");
+    keepFold(QM, null);
+    expect([keptFold(QM), keptFold(OTHER), kept.size]).toEqual([null, "other", 1]);
+    vi.unstubAllGlobals();
+  });
+
+  it("a browser that keeps nothing, or throws when asked, forgets and never throws (counted)", () => {
+    const no = () => { throw new DOMException("denied", "SecurityError"); };
+    const refusals: [string, () => void][] = [
+      ["reading and writing throw", () => vi.stubGlobal("localStorage", { getItem: no, setItem: no, removeItem: no })],
+      ["touching it throws", () => Object.defineProperty(globalThis, "localStorage", { configurable: true, get: no })],
+      ["there is none", () => vi.stubGlobal("localStorage", undefined)],
+    ];
+    for (const [why, refuse] of refusals) {
+      refuse();
+      expect(() => { keepFold(QM, "mark"); keepFold(QM, null); }, why).not.toThrow();
+      expect(keptFold(QM), why).toBeNull();
+    }
+    expect(refusals).toHaveLength(3);
+    vi.stubGlobal("localStorage", undefined);
+    vi.unstubAllGlobals();
   });
 });
 

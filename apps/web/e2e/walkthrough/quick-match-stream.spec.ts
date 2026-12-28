@@ -2,7 +2,8 @@
 // match, walked through a real production server on the fake relay drivers. Three journeys, each with a quick match of its own:
 //
 //   1. the whole trial: Live Stream, the code, a phone pairs, Go live, somebody with the link watches, a point is scored and the guest comes
-//      back still the one filming, Stop, the replay; two more streams; then the free ones are used and Create your club opens the wizard;
+//      back still the one filming, Stop, the replay, folded away and opened again; two more streams; then the free ones are used and Create
+//      your club opens the wizard;
 //   2. a Go live the server answers too late: the browser gives up, the guest cancels, the stream starts all the same and the card shows it;
 //   3. a video is reported: staff find the quick match by the id in the report, delete it while it is live, and its link is dead.
 //
@@ -237,6 +238,17 @@ test("a guest films three streams with no account: the phone pairs, Go live reac
     await expect.poll(plays(p, videoId), { message: `the ${who}'s page plays the recording`, timeout: PLAYER_MS }).toBe(true);
   }
   expect(await player(watcher).evaluate((el) => "sameNode" in el), "the watcher's player was never rebuilt").toBe(true);
+
+  // The watcher folds the replay away: one row and no player, also after a reload, until they open it again.
+  await watcher.getByTestId("qm-stream-collapse").click();
+  const row = watcher.getByTestId("qm-stream-expand");
+  await expect(row).toBeFocused();
+  await expect(player(watcher), "nothing plays behind the row").toHaveCount(0);
+  await watcher.reload();
+  await expect(row, "this device remembers it").toBeVisible({ timeout: NAV_MS });
+  await expect(player(watcher)).toHaveCount(0);
+  await row.click();
+  await expect.poll(plays(watcher, videoId), { message: "opened again, the replay plays", timeout: PLAYER_MS }).toBe(true);
 
   // ── The second and the third: the phone is still there ──
   await takeStreamSlot(POOL_HOLD);

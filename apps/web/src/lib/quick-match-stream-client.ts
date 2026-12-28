@@ -135,6 +135,27 @@ export function startedStream(): string | null {
   }
 }
 
+const foldKey = (quickMatchId: string) => `seazn.quick-match.stream.folded.${quickMatchId}`;
+
+/** This device keeps that the card of this quick match was folded away, with what there was to play then (`foldMark`); null, that it was
+ *  opened again. By the quick match's id, never its token. */
+export function keepFold(quickMatchId: string, mark: string | null): void {
+  try {
+    if (mark === null) localStorage.removeItem(foldKey(quickMatchId));
+    else localStorage.setItem(foldKey(quickMatchId), mark);
+  } catch {
+    // A browser that keeps nothing shows the card open again on the next visit.
+  }
+}
+
+export function keptFold(quickMatchId: string): string | null {
+  try {
+    return localStorage.getItem(foldKey(quickMatchId));
+  } catch {
+    return null;
+  }
+}
+
 /** Ask every `everyMs` until the returned function is called. The caller has just read the state, so the first read is one interval away.
  *  `read` must settle (a door does). `notBefore`: no read is made before it, asked anew each time. */
 export function startStreamPoll({ everyMs, read, notBefore = () => 0, visibility = documentVisibility() }: {

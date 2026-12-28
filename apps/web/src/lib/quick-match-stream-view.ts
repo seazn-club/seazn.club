@@ -9,6 +9,9 @@
 //   3. the wait for a replay that is on its way. The server says so, and until when, so a page opened after the stream ended says it too;
 //   4. the match with something to play (`replay`), or `used` once no free stream is left;
 //   5. the offer to stream the next match, or nothing.
+//
+// FOLDED AWAY (`streamCardFolded`): a person may fold the card to one row in the steps where nothing is going on (4 and 5). Set-up, a stream
+// and the wait for its replay are always open, and so is a replay that was not there when they folded it.
 import type { StreamSessionState } from "@/server/api-v1/schemas";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 
@@ -49,6 +52,20 @@ export function streamCardView({ stream, upNext, setupOpen }: {
   if (stream.available && stream.left === 0) return { step: "used", fixtureId: videoFixtureId, first: false, next };
   if (videoFixtureId !== null) return { step: "replay", fixtureId: videoFixtureId, first: false, next };
   return { step: next === null ? "hidden" : "idle", fixtureId: next, first: false, next };
+}
+
+const FOLDS: ReadonlySet<StreamCardStep> = new Set(["idle", "replay", "used"]);
+
+/** Whether this step may be folded away at all. */
+export const streamCardFolds = (step: StreamCardStep): boolean => FOLDS.has(step);
+
+/** What there was to play when the card was folded: what is kept of a fold. `left` goes down with every stream that went live, so a second
+ *  replay of the same match is told from the first. */
+export const foldMark = ({ videoFixtureId, left }: GuestStream): string => (videoFixtureId === null ? "nothing" : `${videoFixtureId}/${left}`);
+
+/** Is the card one row? `kept`: the mark of this person's fold, or null when they have not folded it, or have opened it since. */
+export function streamCardFolded(step: StreamCardStep, stream: GuestStream, kept: string | null): boolean {
+  return kept !== null && streamCardFolds(step) && (stream.videoFixtureId === null || kept === foldMark(stream));
 }
 
 /** What the page keeps between two reads. */

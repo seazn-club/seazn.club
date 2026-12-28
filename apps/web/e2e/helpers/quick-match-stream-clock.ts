@@ -8,9 +8,10 @@ import { STREAM_POLL_MS } from "../../src/lib/stream-pair";
 import { NAV_MS } from "./seazn-hosted-clock";
 import { POLL_WAIT_MS, liveWaitMs, poolBudget } from "./stream-slot-pool";
 
-/** The seven widths of e2e/mobile, one short case each (mobile/quick-match-stream.spec.ts): the set-up form, the card, the code. */
+/** The seven widths of e2e/mobile, one short case each (mobile/quick-match-stream.spec.ts): the set-up form, the card, the folded card's
+ *  reload, the code. */
 export const CARD_WIDTHS = 7;
-export const CARD_CASE_MS = 2 * NAV_MS + 4 * POLL_WAIT_MS;
+export const CARD_CASE_MS = 3 * NAV_MS + 4 * POLL_WAIT_MS;
 
 /** How long the browser waits for an answer to Go live or Stop (`DOOR_TIMEOUT_MS`, quick-match-stream-client.ts, which keeps it to itself). */
 const DOOR_GIVES_UP_MS = 15_000;
@@ -64,8 +65,10 @@ export function quickMatchStreamClock(fakeConnectMs: number): QuickMatchStreamCl
   // The staff sign-in, the two staff pages and the dead link, with the stream on air all the while.
   const STAFF_HOLD_MS = ON_AIR_MS + 4 * NAV_MS + 2 * CALL_MS;
 
-  // Between the holds, both pages turning to the replay; after them, a fresh page and the club wizard.
-  const JOURNEY_WORK_MS = PAIRED_MS + HOLD_1_MS + PLAYER_MS + WATCH_MS + HOLD_2_MS + 2 * NAV_MS + TEARDOWN_MS;
+  // Between the holds, both pages turning to the replay, and the watcher folding it away over a reload; after them, a fresh page and the
+  // club wizard.
+  const FOLD_MS = NAV_MS + PLAYER_MS;
+  const JOURNEY_WORK_MS = PAIRED_MS + HOLD_1_MS + PLAYER_MS + WATCH_MS + FOLD_MS + HOLD_2_MS + 2 * NAV_MS + TEARDOWN_MS;
   const SLOW_WORK_MS = PAIRED_MS + SLOW_HOLD_MS + TEARDOWN_MS;
   const STAFF_WORK_MS = PAIRED_MS + STAFF_HOLD_MS + TEARDOWN_MS;
   return {
