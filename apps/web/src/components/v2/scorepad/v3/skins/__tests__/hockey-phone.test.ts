@@ -25,7 +25,7 @@ import type { GameTimeShape } from "@/lib/period-clock";
 import { latestClockAnchor, reconcileClock, stampOf, type PadClock } from "../../clock";
 import { claimPadClockDedicated, dedicatedEventTypes, filterTilesByBand, moreActions } from "../../pad-host";
 import { ClockBoard } from "../../phone/clock-board";
-import { fitClockBoard } from "../../phone/fit-clock-board";
+import { faceFontSize, fitClockBoard } from "../../phone/fit-clock-board";
 import { boardKeys, coveredBy, placeKeys } from "../../phone/place-keys";
 import { resolvePad } from "../../registry";
 import { withSideWords } from "../../side-words";
@@ -331,6 +331,34 @@ describe("the breaks", () => {
     expect([face.shown, face.face(0), face.words, face.button?.stopped]).toEqual([null, "0:00", "Next: 2nd period", "Start the 2nd period"]);
   });
 
+  it("on the narrowest phone each word is at least 20 px, in four languages", () => {
+    const WORDS = {
+      en: [uiEn, "Quarter-time", "Half-time", "Three-quarter-time"],
+      es: [uiEs, "Fin del 1.er cuarto", "Descanso", "Fin del 3.er cuarto"],
+      fr: [uiFr, "Fin du 1er quart", "Mi-temps", "Fin du 3e quart"],
+      nl: [uiNl, "Einde eerste kwart", "Rust", "Einde derde kwart"],
+    } as const;
+    // 320 px, less 8 at each side, the key of 118 beside the clock and the 6 between them.
+    const place = 320 - 2 * 8 - 118 - 6;
+    const { digits, buttonBeside } = fitClockBoard(568);
+    expect(buttonBeside, "premise: the key is beside it").toBe(true);
+    const type = openFace(join(process.cwd(), "assets/fonts/BarlowCondensed-Bold.ttf"), "Barlow Condensed");
+    const sizes: Record<string, number> = {};
+    for (const [language, [dict, ...said]] of Object.entries(WORDS)) {
+      const words: TFn = (key, vars) => interpolate(lookup(dict as Dict, key) as string, vars);
+      expect(["Q1", "Q2", "Q3"].map((after) => hockeyPhoneFacts.words.breakWord(after, "", words)), language).toEqual(said);
+      expect(hockeyPhoneFacts.words.breakWord("H1", "H2", words), `${language}, halves`).toBe(said[1]);
+      for (const word of said) {
+        const [, px, cqw] = /^min\(([\d.]+)px, ([\d.]+)cqw\)$/.exec(faceFontSize(word, digits))!.map(Number) as [number, number, number];
+        sizes[word] = Math.min(px, (cqw * place) / 100);
+        expect(textWidth(type, word, sizes[word]), word).toBeLessThanOrEqual(place);
+      }
+    }
+    console.info(`the break's words at 320 x 568: ${Object.entries(sizes).map(([word, px]) => `${word} ${px.toFixed(1)}`).join(", ")}`);
+    expect(Object.keys(sizes)).toHaveLength(12);
+    expect(Object.entries(sizes).filter(([, px]) => px < 20)).toEqual([]);
+  });
+
   it("on a short phone the key beside the clock holds its words whole, in four languages", () => {
     // 118 px wide, less 8 at each side, the 18 of its picture and the 8 beside that. Its lines stand on each other without a gap.
     const room = 118 - 2 * 8 - 18 - 8;
@@ -356,6 +384,7 @@ describe("the breaks", () => {
           return so.length > 0 && textWidth(type, longer, size) <= room ? [...so.slice(0, -1), longer] : [...so, word];
         }, []);
         expect(lines.length * size, lines.join(" / ")).toBeLessThanOrEqual(Number(height));
+        expect(lines.length, `${lines.join(" / ")}: with room over and under them`).toBeLessThanOrEqual(2);
         checked++;
       }
     }
@@ -820,7 +849,7 @@ it("the period that starts or ends is said in each language's own grammar", () =
   const LANGUAGES = {
     en: [uiEn, "Start the 3rd quarter", "Start the 2nd half", "End the 1st half?", "Its time starts with the 3rd quarter."],
     es: [uiEs, "Iniciar el 3.er cuarto", "Iniciar la 2.ª parte", "¿Terminar la 1.ª parte?", "Su tiempo empieza con el 3.er cuarto."],
-    fr: [uiFr, "Démarrer le 3e quart-temps", "Démarrer la 2e mi-temps", "Terminer la 1re mi-temps ?", "Son temps commence avec le 3e quart-temps."],
+    fr: [uiFr, "Démarrer le 3e quart", "Démarrer la 2e mi-temps", "Terminer la 1re mi-temps ?", "Son temps commence avec le 3e quart."],
     nl: [uiNl, "Start het 3e kwart", "Start de 2e helft", "Wil je de 1e helft beëindigen?", "De tijd begint met het 3e kwart."],
   } as const;
   let checked = 0;

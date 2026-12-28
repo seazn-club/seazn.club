@@ -1262,6 +1262,20 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
     expect(checked).toBeGreaterThan(100);
   });
 
+  it("a card with a shape in a sheet: its edge on an option washed with its own colour, in every sport with a phone board", () => {
+    let checked = 0;
+    for (const [name, palette] of PALETTES.filter(([one]) => WITH_A_BOARD.has(one))) {
+      const sport = Object.fromEntries(Object.entries(palette).map(([token, value]) => [`--sport-${token}`, value]));
+      const vars = { ...ROOT, ...NIGHT, ...(name in SPORT_PALETTES ? THEMED : {}), ...sport };
+      for (const tone of SPORT_TONES) {
+        const ground = work(WASH, { ...vars, "--pad-tone": `var(--sport-${tone})` }).hex;
+        expect(contrastRatio(work("var(--phone-line)", vars).hex, ground), `${name}, ${tone}`).toBeGreaterThanOrEqual(SHAPE);
+        checked++;
+      }
+    }
+    expect(checked).toBe(WITH_A_BOARD.size * SPORT_TONES.length);
+  });
+
   it("the little card's edge, on the ground of a key and of a half, in every sport; and without it a red card would be too faint", () => {
     const looks = ["advisory", "caution", "dismissal"] as const;
     const edges = looks.flatMap((look) => [undefined, "triangle", "square", "circle"].map((shape) => {

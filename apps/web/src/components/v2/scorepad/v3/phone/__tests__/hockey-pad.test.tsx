@@ -84,6 +84,26 @@ type Pad = Awaited<ReturnType<typeof mount>>;
 const clockAt = (period: string, elapsed: number, running: boolean): Spec => ["hockey.clock", { running, at: { period, elapsed } }];
 const cardOf = (side: "home" | "away", shirt: number, classKey: string, elapsed: number): Spec => ["hockey.suspension.start", { by: side === "home" ? "H" : "A", class: classKey, person: no(side, shirt), at: { period: "Q1", elapsed } }];
 
+describe("Which card?", () => {
+  it("each card has the shape and the colour it has on the board, and none is a little block", async () => {
+    const pad = await mount({ opened: [["core.start"], clockAt("Q1", 0, true)] });
+    await pad.key("card-away");
+    await pass(400);
+    const drawn = [...pad.inner().matchAll(/<button[^>]*data-choice-option-id="(\w+)"[^>]*>([\s\S]*?)<\/button>/g)].map(([, id, inside]) => [
+      id,
+      /data-role="phone-card" class="(pad-tone-\w+) /.exec(inside!)?.[1],
+      /<svg aria-hidden="true"[^>]*><(path|rect|circle) /.exec(inside!)?.[1],
+      plain(inside!),
+      inside!.includes("pad-card-swatch"),
+    ]);
+    expect(drawn).toEqual([
+      ["green", "pad-tone-advisory", "path", "Green card · 2 min", false],
+      ["yellow", "pad-tone-caution", "rect", "Yellow card · 5 min", false],
+      ["red", "pad-tone-dismissal", "circle", "Red card · Rest of match", false],
+    ]);
+  });
+});
+
 describe("More while it is open", () => {
   // At 1:00: the greens end at 2:20 and 2:40, the yellow at 5:45.
   const RUNNING: Spec[] = [["core.start"], clockAt("Q1", 0, true), cardOf("home", 7, "green", 20), cardOf("home", 9, "green", 40), cardOf("away", 5, "yellow", 45), clockAt("Q1", 60, true)];

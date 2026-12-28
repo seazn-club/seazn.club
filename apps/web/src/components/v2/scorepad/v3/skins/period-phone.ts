@@ -694,8 +694,9 @@ function cardSheet(pad: Pad, side: Side, pressedAt: GameTimeStamp | undefined): 
         const minutes = minutesOf(pad, classKey);
         const name = classLabel(spec, classKey, t);
         const tone = spec.classes[classKey] ?? [];
+        const { shape } = facts.mark(classKey, minutes, t);
         const time = minutes === null ? t(`pad.${spec.key}.strip.permanent`) : t("pad.phone.minutes.time", { n: minutes });
-        return { id: classKey, label: name, labelText: `${name} · ${time}`, ...(tone.length === 0 ? {} : { tone }) };
+        return { id: classKey, label: name, labelText: `${name} · ${time}`, ...(tone.length === 0 ? {} : { tone }), ...(shape === undefined ? {} : { shape }) };
       }),
       ...(waits ? { context: () => [{ text: t("pad.phone.startsWith", { period: thePeriod(readPhase(view.state), t) }) }] } : {}),
     },

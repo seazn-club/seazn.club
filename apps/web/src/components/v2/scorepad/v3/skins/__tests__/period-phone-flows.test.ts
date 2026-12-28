@@ -322,7 +322,7 @@ class Phone {
     expect(question, "a question to answer").not.toBeNull();
     return question!;
   }
-  private get skin() {
+  get skin() {
     return makePeriodSkin(this.sport.spec)(t);
   }
   /** The names in the pad's own panel about the entry, without the word that says who sits on the bench. It opens where there is no question. */
@@ -464,6 +464,17 @@ describe("each tap of the design's table, with the clock at 5:00", () => {
     phone.answer("Silva");
     expect(phone.entry).toEqual({ by: "H", kind: "og", at: AT_5, person: id("Silva") });
     expect(phone.done().score).toBe("0–1");
+  });
+
+  // Football's little cards and ice hockey's words are what their officials show. From 768 up the three cards are as they were.
+  it("only field hockey's phone sheet has the official's shapes", () => {
+    const shapesOf = (sheets: Readonly<Record<string, GuidedSheetSpec>>) =>
+      Object.values(sheets).flatMap(({ steps }) => steps.flatMap((step) => (step.kind === "choice" ? step.options.filter(({ tone }) => tone !== undefined).map(({ id: option, shape }) => [option, shape]) : [])));
+    const shapes = [["green", "triangle"], ["yellow", "square"], ["red", "circle"]];
+    const pad = fiveMinutesIn();
+    expect(shapesOf(pad.board.sheets!(AT_5)), "both teams").toEqual([...shapes, ...shapes]);
+    const wide = shapesOf(pad.skin.sheets!(pad.view));
+    expect([wide.length, wide.filter(([, shape]) => shape !== undefined)], "the same cards on a wide pad").toEqual([6, []]);
   });
 
   it("Card, Green, Reid, No reason: recorded at the name, without minutes, and Eastfield is one short", () => {

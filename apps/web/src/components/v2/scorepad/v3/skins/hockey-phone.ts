@@ -17,8 +17,9 @@ const CARDS: Readonly<Record<string, Pick<PhoneMark, "look" | "shape">>> = {
   red: { look: "dismissal", shape: "circle" },
 };
 
-/** By the period that has just ended. A match of three periods has no word for its breaks. */
-const BREAKS: Readonly<Record<string, MessageKey>> = { Q1: "matchPhase.QT", Q2: "matchPhase.HT", Q3: "matchPhase.3QT", H1: "matchPhase.HT" };
+/** By the period that has just ended. A match of three periods has no word for its breaks. The words are the pad's own: they stand where the digits do,
+ *  so a long one is small. */
+const BREAKS: Readonly<Record<string, MessageKey>> = { Q1: "pad.hockey.phone.break.QT", Q2: "pad.hockey.phone.break.HT", Q3: "pad.hockey.phone.break.3QT", H1: "pad.hockey.phone.break.HT" };
 
 const isQuarter = (phase: string): boolean => phase.startsWith("Q");
 

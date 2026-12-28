@@ -73,6 +73,7 @@
 import { useState, type ReactNode } from "react";
 import { renderCandidateRow, resolvePool, type PoolView, type TFn } from "./context-strip";
 import type { Blocked, CandidateGroup, GuidedSheetSpec, GuidedSheetStep, SheetChoiceOption, SheetConfirmStep, SheetContextLine, SheetDisc, SheetCompletion, SheetNumberStep, SheetPersonStep } from "./types";
+import { PhoneCard } from "./phone/phone-card";
 import { SIDE_WORD_KEY } from "./side-words";
 import { SPORT_TONE_CLASSES } from "./tokens";
 import type { SportTone } from "./sport-theme";
@@ -554,7 +555,7 @@ function renderChoiceRow(
               }
             >
               {opt.disc !== undefined && renderDisc(opt.disc)}
-              {renderToneSwatches(tones)}
+              {opt.shape !== undefined && outcome !== null ? <PhoneCard look={outcome} shape={opt.shape} className="size-5" /> : renderToneSwatches(tones)}
               <span className="break-words">{opt.labelText ?? t(opt.label)}</span>
               {reason !== undefined && (
                 <span className="ml-2 break-words text-xs font-normal text-red-600">{reason}</span>

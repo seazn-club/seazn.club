@@ -31,7 +31,7 @@ import type { ReportedMatch } from "@/lib/ladder/reported-score";
 import type { MessageKey } from "@/lib/messages";
 import type { GameTimeStamp, PadClockSpec } from "./clock";
 import type { TFn } from "./context-strip";
-import type { PhoneBoardSpec, PhoneFollowUp } from "./phone/types";
+import type { PhoneBoardSpec, PhoneCardFace, PhoneFollowUp } from "./phone/types";
 import type { SportTone } from "./sport-theme";
 
 export type TapModel = "S" | "T";
@@ -828,8 +828,10 @@ export interface SheetContextLine { text: string; label?: string; disc?: SheetDi
  * present, is an already-resolved string that WINS over the key — the convention `TileSpec.labelText` set for a value
  * no dictionary can hold (a person's name). W2a Task 12: the chess tie-break's winner step names the two players; the
  * key stays the canonical fallback ("Home"/"Away"), so a sweep collecting every key still sees one per option.
+ *
+ * `shape`: the card as the official holds it up, in the option's own `tone`, where the little swatch would be. Without it: the swatch.
  */
-export interface SheetChoiceOption { id: string; label: string; labelText?: string; tone?: readonly SportTone[]; disc?: SheetDisc }
+export interface SheetChoiceOption { id: string; label: string; labelText?: string; tone?: readonly SportTone[]; shape?: PhoneCardFace["shape"]; disc?: SheetDisc }
 /**
  * R2/task A5 (`_INDEX.md` R1 "owed by later waves", closed here): `side` is
  * REQUIRED, not optional-with-a-default. Cricket's wicket flow needs the

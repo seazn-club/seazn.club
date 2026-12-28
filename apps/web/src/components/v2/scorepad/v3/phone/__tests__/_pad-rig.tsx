@@ -197,6 +197,8 @@ export async function mount(match: Match) {
       const open = found(PhoneSheet);
       return open === undefined ? null : [propsOf(open).title, propsOf(open).of].filter((part) => part !== undefined).join(" / ");
     },
+    /** What the open sheet holds, as it is drawn. */
+    inner: () => renderToStaticMarkup(inner!.island.tree()[0]!),
     face: () => one(html(), "data-role", "phone-clock-digits").text,
     corrected: () => one(renderToStaticMarkup(inner!.island.tree()[0]!), "data-role", "phone-clock-corrected").text,
     /** What the correction says about the steps that are off. */
