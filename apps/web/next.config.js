@@ -210,6 +210,12 @@ const nextConfig = {
         headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
       },
       {
+        // Staff find a reported quick match by its video link, which then sits in this page's own address (`?id=`). Without this rule
+        // every analytics request the page makes would carry it.
+        source: "/admin/quick-matches",
+        headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+      },
+      {
         // The marketing clips and posters (public/media): without a rule Next serves them `max-age=0`, so Cloudflare asked this
         // server again on every view. A browser keeps one for a day, Cloudflare for 30 days. The names are not hashed: a clip
         // replaced under the same name stays old until Cloudflare is purged (the production release does that), and up to a day

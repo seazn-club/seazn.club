@@ -40,6 +40,11 @@ describe("what a quick match's page is served with", () => {
     expect(checked).toBe(7);
   });
 
+  it("the staff page, whose address holds the video link staff searched for, tells nobody more than our origin", async () => {
+    expect((await servedHeaders("/admin/quick-matches"))["Referrer-Policy"]).toBe("strict-origin");
+    expect((await servedHeaders("/admin/audit"))["Referrer-Policy"], "the rest of /admin is as it was").toBe("strict-origin-when-cross-origin");
+  });
+
   it("no other path is touched, one that only looks like it included", async () => {
     let checked = 0;
     for (const path of ["/", "/play", "/quick", "/api/quick-match", "/live/club/spring-open", "/o/club/q/x", "/watching", "/live/club/watch/x"]) {
