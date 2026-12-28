@@ -167,7 +167,7 @@ async function expectPadA11yClean(page: Page, opts: { phonePad?: boolean } = {})
 }
 
 /**
- * Football has the phone pad at this file's width: the page has the way to it, and the match starts there.
+ * Football and ice hockey have the phone pad at this file's width: the page has the way to it, and the match starts there.
  */
 async function openLivePhonePad(page: Page, fx: { fixtureId: string }): Promise<void> {
   await page.goto(await fixturePath(page.request, fx.fixtureId));
@@ -211,14 +211,6 @@ function v3Sheet(page: Page) {
  *  offender chips). Same primitive as `v3Tile`/`v3Sheet` above. */
 function v3Dock(page: Page) {
   return pad(page).locator('[data-role="v3-dock"]');
-}
-
-/** A scorebug strip item by its skin-declared `StripItem.id` (period, box,
- *  strength, …) — the v3 equivalent of the v2 period skin's own header
- *  fields (`header-score`/`header-period`), which no longer render for any
- *  sport on this chassis. */
-function stripItem(page: Page, id: string) {
-  return pad(page).locator(`[data-role="v3-scorebug"] [data-strip-item-id="${id}"]`);
 }
 
 async function sendHeldNow(page: Page): Promise<void> {
@@ -505,36 +497,22 @@ test("period skin (icehockey): a goal and a period advance", async ({ page, requ
     home: [{ fullName: `Skins IH Home ${TAG}` }],
     away: [{ fullName: `Skins IH Away ${TAG}` }],
   });
-  await openLiveConsole(page, fx);
+  await openLivePhonePad(page, fx);
+  const score = (side: "home" | "away") => phoneColumn(page, side).locator('[data-role="phone-score"]');
+  const period = phonePad(page).locator('[data-role="phone-clock-words"]');
 
-  // R6 cutover — hockey/icehockey moved onto the v3 chassis (period-
-  // shared.ts), so the v2 header fields this test used to read
-  // (`header-score`/`header-period`) no longer render for either sport. v3
-  // renders the score as two separate scorebug halves and the period as a
-  // strip item (`buildScorebug`), same idiom this file's own football/
-  // tennis/volleyball v3 ports already established above.
-  await expect(scorebugHalf(page, 0), "the home half must open on zero").toContainText("0");
-  await expect(scorebugHalf(page, 1), "the away half must open on zero").toContainText("0");
-  await expect(stripItem(page, "period"), "ice hockey opens on its first period").toContainText("P1");
+  await expect(score("home"), "the home half must open on zero").toHaveText("0");
+  await expect(score("away"), "the away half must open on zero").toHaveText("0");
+  await expect(period, "ice hockey opens on its first period").toHaveText("1st period");
 
-  // R6 — v3: a goal COMMITS ON THE TAP (period-shared.ts's own
-  // `buildTiles`); there is no Confirm control and no attribution step
-  // before the event dispatches. The v2 "Kind" select this test used to
-  // drive is now a Detail Dock chip offered AFTER the tap — and "Fg" (the
-  // value this test used to pick) is deliberately given NO chip at all: it
-  // is the kind that needs no enrichment (`buildDock`'s own comment,
-  // period-shared.ts: "`fg` is the default and needs no chip"). "Power
-  // play" is the closest live equivalent — an explicit, non-default kind a
-  // scorer actually has to pick — which proves the SAME underlying wiring
-  // ("a chosen kind reaches the submitted payload") the original selection
-  // did, just off a kind the dock can actually offer.
-  await v3Tile(page, "goal-home").click();
-  const dock = v3Dock(page);
-  await expect(dock, "a goal always opens the Detail Dock (buildDock's e.goal case)").toBeVisible({
-    timeout: 10_000,
-  });
-  await dock.getByRole("button", { name: "Power play", exact: true }).click();
-  await sendHeldNow(page);
+  // The goal is saved on the tap, and what kind it was is asked after it: a kind a scorer has to pick reaches the payload. Nobody is
+  // penalised here, so *Power play* is not on by itself.
+  await phoneBoardKey(page, "goal-home").click();
+  const powerPlay = phoneSheet(page).locator('[data-switch="pp"]');
+  await expect(powerPlay, "a goal always asks").toHaveAttribute("aria-checked", "false");
+  await powerPlay.click();
+  await expect(powerPlay).toHaveAttribute("aria-checked", "true");
+  await phoneSheet(page).locator('[data-role="phone-follow-up-skip"]').click();
   await expect
     .poll(
       async () => (await ledger(request, fx.fixtureId)).filter((e) => e.type === "icehockey.goal").length,
@@ -542,9 +520,10 @@ test("period skin (icehockey): a goal and a period advance", async ({ page, requ
     )
     .toBe(1);
 
-  // THE WHISTLE — one tap, no picker: `buildTiles` already knows the next
-  // period label, unlike the v2 generic form's own `<select>`.
-  await v3Tile(page, "advance").click();
+  // THE WHISTLE — one key, and one question: is the period over?
+  await phoneGuardGone(page);
+  await phoneBoardKey(page, "period-end").click();
+  await phoneOption(page, "end").click();
   await expect
     .poll(
       async () => (await ledger(request, fx.fixtureId)).filter((e) => e.type === "icehockey.period.advance").length,
@@ -552,16 +531,11 @@ test("period skin (icehockey): a goal and a period advance", async ({ page, requ
     )
     .toBe(1);
 
-  await expect(scorebugHalf(page, 0), "the goal must reach the visible score").toContainText("1");
-  await expect(stripItem(page, "period"), "the board must repoint onto the period it just advanced to").toContainText(
-    "P2",
-  );
-  // S13/#422 W11 cutover — period's own scan (the v3 chassis's own
-  // Scorebug/TileGrid/DetailDock, not period-skin.tsx's v2 dark header —
-  // the icehockey e2e in v6-sports.spec.ts scans a DIFFERENT icehockey
-  // fixture reaching the suspension flow, not this goal-scoring one, so
-  // this is genuinely additional coverage, not a duplicate scan).
-  await expectPadA11yClean(page);
+  await expect(score("home"), "the goal must reach the visible score").toHaveText("1");
+  await expect(period, "the board must say what comes after the period that has ended").toHaveText("Intermission");
+  // S13/#422 W11 cutover — period's own scan. v6-sports.spec.ts scans the wide pad with a penalty on it, not this one.
+  await phoneGuardGone(page);
+  await expectPadA11yClean(page, { phonePad: true });
   await expectNoHorizontalScroll(page);
 
   const goal = (await ledger(request, fx.fixtureId)).find((e) => e.type === "icehockey.goal")!;
@@ -715,6 +689,9 @@ test("period skin (icehockey): a suspension with a reason selected (PeriodSuspen
     home: [{ fullName: `Skins IH Offender ${TAG}` }],
     away: [{ fullName: `Skins IH Susp Away ${TAG}` }],
   });
+  // The sheet under test is the wide pad's: it asks for the minutes and for who serves them. At this file's width ice hockey has the phone
+  // pad, which asks neither (`e2e/mobile/phone-pad-icehockey.spec.ts`).
+  await page.setViewportSize({ width: 768, height: 1024 });
   await openLiveConsole(page, fx);
 
   const offender = fx.personIds[`Skins IH Offender ${TAG}`]!;

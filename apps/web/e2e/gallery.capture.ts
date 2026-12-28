@@ -117,7 +117,7 @@ const ACTIVE_WIDTHS = parseActiveWidths();
  *  picker that is open is lost. So at 320 such a sport is captured on its phone pad, and only in the states with nothing open.
  *  The `e2e/mobile/phone-pad-*.spec.ts` files have the phone pad's own sheets. */
 const PHONE_PAD_SPORTS: ReadonlySet<string> = new Set(V3_SKIN_CASES.filter((skin) => skin.phonePad === true).map((skin) => skin.key));
-const PHONE_PAD_STATES: ReadonlySet<string> = new Set(["01-pre", "02-live", "03-scored", "05-devicelink", "18-clock", "20-suspensioncountdown"]);
+const PHONE_PAD_STATES: ReadonlySet<string> = new Set(["01-pre", "02-live", "03-scored", "05-devicelink", "18-clock", "20-suspensioncountdown", "23-shootout"]);
 const isAt320 = (slug: string, state: string): boolean => !PHONE_PAD_SPORTS.has(slug) || PHONE_PAD_STATES.has(state);
 const widthsOf = (slug: string, state: string): readonly (typeof WIDTHS)[number][] =>
   ACTIVE_WIDTHS.filter((width) => width >= PHONE_PAD_BELOW || isAt320(slug, state));

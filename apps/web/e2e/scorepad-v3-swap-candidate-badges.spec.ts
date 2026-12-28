@@ -1,5 +1,6 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "./helpers";
+import { openPhoneMore, openPhonePad, phoneGuardGone, phonePerson, phoneSheet } from "./helpers/phone-pad";
 
 // R8 sweep, task WS-L — THE SUBSTITUTION SHEET'S ROWS SAY WHO.
 //
@@ -13,6 +14,10 @@ import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TA
 // (`adaptSwapSlot` copies `candidateMeta` BY HAND), whether the chassis renders
 // it, or whether six rows carrying it still fit a 320px phone. That is this
 // file's whole job.
+//
+// At 320 ice hockey has the phone pad, a screen of its own whose rows are its
+// own too: *Line change* is in More, the shirt number leads, the list is in
+// shirt order, and whoever has no number has nothing beside the name.
 //
 // ICE HOCKEY on purpose. Its OFF pool is the SIX players on the ice
 // (`icehockey.ts` `positions.lineup.size`), which is the case the owner ruling
@@ -176,7 +181,7 @@ test("ice hockey v3: the OFF step's six on-ice rows carry their own shirt-number
     "a non-captain row carries a role chip it should not",
   ).toHaveCount(0);
 
-  // …and six badged rows still fit the two widths the project rule names.
+  // …and six badged rows still fit a tablet. The phone is at the end.
   // Captured on the OFF STEP, the step this task is about, with the badge
   // re-asserted AT each width: a picture is only evidence if the thing it is
   // meant to show is still on screen when the shutter fires, and a shrink-0
@@ -185,17 +190,12 @@ test("ice hockey v3: the OFF step's six on-ice rows carry their own shirt-number
   const keeperLead = swap
     .locator(`[data-candidate-id="${fx.personIds[ON_ICE[0]!.name]!}"]`)
     .locator("[data-candidate-lead]");
-  for (const width of [768, 320]) {
-    await page.setViewportSize({ width, height: 1100 });
-    await expect(swap, `the swap sheet closed at ${width}px`).toBeVisible();
-    await expect(keeperLead, `the badge is not rendered at ${width}px`).toBeVisible();
-    await expect(keeperLead).toHaveText(expectedLead(ON_ICE[0]!));
-    await expectNoHorizontalScroll(page);
-    await page.screenshot({
-      path: `e2e-artifacts/swap-candidate-badges/icehockey-off-step-${width}.png`,
-      fullPage: true,
-    });
-  }
+  await page.setViewportSize({ width: 768, height: 1100 });
+  await expect(swap, "the swap sheet closed at 768px").toBeVisible();
+  await expect(keeperLead, "the badge is not rendered at 768px").toBeVisible();
+  await expect(keeperLead).toHaveText(expectedLead(ON_ICE[0]!));
+  await expectNoHorizontalScroll(page);
+  await page.screenshot({ path: "e2e-artifacts/swap-candidate-badges/icehockey-off-step-768.png", fullPage: true });
   await page.setViewportSize({ width: 1280, height: 1100 });
 
   // A bench player the sheet declared with neither a position nor a squad
@@ -206,4 +206,29 @@ test("ice hockey v3: the OFF step's six on-ice rows carry their own shirt-number
   const benchRow = swap.locator(`[data-candidate-id="${fx.personIds[BENCH]!}"]`);
   await expect(benchRow, "the bench candidate is not offered on the ON step").toBeVisible();
   await expect(benchRow.locator("[data-candidate-lead]")).toHaveCount(0);
+
+  // The phone pad, at the narrowest phone. The picker that was open on the wide pad went with that pad.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openPhonePad(page);
+  await openPhoneMore(page);
+  await phoneSheet(page).locator('[data-more="swap-home"]').click();
+  await expect(phoneSheet(page)).toContainText("Coming off");
+  await phoneGuardGone(page);
+  const rows = phoneSheet(page).locator("[data-candidate-id]");
+  const numbered = ON_ICE.filter((p) => p.squadNumber !== undefined).sort((a, b) => a.squadNumber! - b.squadNumber!);
+  const inOrder = [...numbered, ...ON_ICE.filter((p) => p.squadNumber === undefined)];
+  expect(await rows.evaluateAll((els) => els.map((el) => el.getAttribute("data-candidate-id"))), "all six, in the order of their shirts").toEqual(
+    inOrder.map((p) => fx.personIds[p.name]!),
+  );
+  for (const player of inOrder) {
+    const row = phonePerson(page, fx.personIds[player.name]!);
+    await row.scrollIntoViewIfNeeded();
+    await expect(row, `${player.name} is not in the phone's list`).toBeInViewport({ ratio: 1 });
+    await expect(row).toContainText(player.name);
+    if (player.squadNumber === undefined) await expect(row.locator("[data-candidate-lead]")).toHaveCount(0);
+    else await expect(row.locator("[data-candidate-lead]")).toHaveText(String(player.squadNumber));
+  }
+  await expectNoHorizontalScroll(page);
+  // Not a full page: the phone pad is the screen, and the page behind it is taller.
+  await page.screenshot({ path: "e2e-artifacts/swap-candidate-badges/icehockey-off-step-320.png" });
 });

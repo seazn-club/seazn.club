@@ -359,7 +359,7 @@ for (const sport of ENDING_SPORTS) {
 // visible, never on a width literal) and assert it again. The picker is opened and NOT answered: answering commits an event
 // and starts the soft-commit hold, which a width gate has no reason to pay for.
 //
-// Football's phone pad has the control in More, and its picker in a sheet: there "with the folds opened" is the pad opened again
+// The phone pads of football and ice hockey have the control in More, and its picker in a sheet: there "with the folds opened" is the pad opened again
 // over the page the folds are on. Field hockey's phone pad has no such row, by design: its teams change players as often as they like, so
 // one who is hurt simply comes off. There the tile is held from 768 up.
 //
@@ -425,7 +425,9 @@ for (const sport of RETIREMENT_SPORTS) {
     });
 
     const onPhone = onPhonePad(page, sport.sportKey);
-    const injured = (side: "home" | "away") => (onPhone ? phoneSheet(page).locator(`[data-more="retire-${side}"]`) : padTile(page, `retire-${side}`));
+    // The phone pads of the period sports name the row after what happened, football's after its tile.
+    const inMore = sport.sportKey === "icehockey" ? "injured" : "retire";
+    const injured = (side: "home" | "away") => (onPhone ? phoneSheet(page).locator(`[data-more="${inMore}-${side}"]`) : padTile(page, `retire-${side}`));
 
     await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
     await dismissCookieBanner(page);

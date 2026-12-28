@@ -1,4 +1,4 @@
-// What the specs of the phone pad share (phone-pad-cricket, -badminton, -football, -hockey): the courtside phone, the ledger, and what
+// What the specs of the phone pad share (phone-pad-cricket, -badminton, -football, -hockey, -icehockey): the courtside phone, the ledger, and what
 // must be true of the pad whatever the sport. How to get at a control is e2e/helpers/phone-pad.ts. Not a spec, as _shared.ts here is not.
 import { expect, type APIRequestContext, type Browser, type Locator, type Page } from "@playwright/test";
 import { apiJson } from "../helpers";
