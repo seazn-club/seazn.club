@@ -1105,7 +1105,7 @@ describe("the host's own wiring, audited at the source (a mirror — see the not
 
   it("publishClock floors its at like a tap does", () => {
     expect(src).toContain("at: stampOf(next, now, floor) ?? { period: next.period, elapsed: elapsedOf(next, now) },");
-    expect(src).toContain("[pipeline, props.module, msg, floor]");
+    expect(src).toContain("[pipeline, props.module, msg, floor, endHold]");
     // The floor is the one adjustClockNow uses, and only for a SHARED clock.
     expect(src).toContain("clockSpec?.shared === true && clockSpec.seed !== undefined ? clockSpec.seed : undefined");
   });
@@ -1210,7 +1210,7 @@ describe("the host's own wiring, audited at the source (a mirror — see the not
     // ticking. Both sites must call publishClock → pipeline.submit (immediate,
     // no HOLD_MS). Deleting either call reds here before the e2e can miss it.
     expect(src).toContain("const type = `${props.module.key}.clock`");
-    expect(src).toContain("await pipeline.submit(type,");
+    expect(src).toContain("const sent = pipeline.submit(type, {");
     expect(src).toContain("void publishClock(next, now)");
     expect(src.split("void publishClock(next, now)").length - 1).toBe(2);
   });

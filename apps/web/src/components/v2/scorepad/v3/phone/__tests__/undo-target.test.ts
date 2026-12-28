@@ -29,9 +29,18 @@ describe.each(DOORS)("phoneUndoTarget on $door", ({ deviceLinkId }) => {
   };
 
   it("takes the held tap before anything else", () => {
-    expect(undo([mine("a"), mine("b")], "held")).toBe("held");
-    expect(undo([mine("a"), theirs("x")], "held")).toBe("held");
-    expect(undo([], "held")).toBe("held");
+    expect(undo([mine("a"), mine("b"), mine("held")], "held")).toBe("held");
+    expect(undo([mine("a"), theirs("x"), mine("held")], "held")).toBe("held");
+  });
+
+  it("takes this scorer's own later entry before the one on hold, which is next", () => {
+    expect(undo([mine("held"), mine("b")], "held")).toBe("b");
+    expect(undo([mine("held"), mine("b"), voidOf("b")], "held")).toBe("held");
+    expect(undo([mine("held"), theirs("x")], "held"), "somebody else's later entry").toBe("held");
+  });
+
+  it("the forfeit that a sanction on hold brings with it goes with it", () => {
+    expect(undo([mine("held"), mine("out", "core.forfeit")], "held")).toBe("held");
   });
 
   it("goes back through this scorer's own entries, one per tap, and then stops", () => {

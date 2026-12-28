@@ -35,7 +35,7 @@ From [Choose the format](#choose-the-format) on, this page describes the pad you
 
 For an own goal, tap **Goal** for the team that gets the goal, then **Own goal** at the end of the list. The goal stays with that team, and the pad asks **Who put it in?** with the other team's players.
 
-Press **Don't know** or **No assist** to leave a name out. To answer a little later, tap outside the question. **Add detail**, beside **Undo**, opens it again for a few seconds, or until your next entry. Once you record something else, such as a substitution or half-time, the goal is saved without a scorer and **Add detail** can no longer add one. So name the scorer first. While the goal is still the latest entry, you can also open **Activity** and press **Partial** on it.
+Press **Don't know** or **No assist** to leave a name out. To answer a little later, tap outside the question. **Add detail**, beside **Undo**, opens it again for a few seconds, or until your next entry. Once you record something else, such as a substitution, half-time or a press on the clock, the goal is saved without a scorer and **Add detail** can no longer add one. So name the scorer first. While the goal is still the latest entry, you can also open **Activity** and press **Partial** on it.
 
 ### Cards and penalties on a phone
 

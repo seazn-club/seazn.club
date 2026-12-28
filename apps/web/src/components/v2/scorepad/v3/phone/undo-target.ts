@@ -3,9 +3,10 @@
 import { activityRowState, isNewestFoldingEvent, orderedActivity, type ActivityEvent } from "../activity";
 
 /**
- * The id Undo takes back, or `null` when Undo is disabled. A held tap always wins: it was never sent, so it is only dropped.
+ * The id Undo takes back, or `null` when Undo is disabled. A tap on hold comes first, except after a later entry of this scorer's: the last line is
+ * about that one. A forfeit cannot be taken back by itself: it came with the sanction on hold and goes with it (`runEnding`, pad-host.tsx).
  *
- * Otherwise it is the newest entry still standing, and only when this scorer recorded it. If somebody else did, the answer is
+ * Without one it is the newest entry still standing, and only when this scorer recorded it. If somebody else did, the answer is
  * `null` and not the scorer's own older entry, because taking that one back would change the score under the newer one.
  * Ownership is asked here because `activityRowState` answers "mine" for every row when there is no device link.
  * `canVoid` also refuses the types Undo must not touch (`isVoidableEventType`), such as the start of the match.
@@ -16,8 +17,7 @@ export function phoneUndoTarget(
   ownEventIds: ReadonlySet<string>,
   deviceLinkId: string | null,
 ): string | null {
-  if (heldId !== null) return heldId;
   const newest = orderedActivity(events).find((event) => isNewestFoldingEvent(event, events));
-  if (newest === undefined || !ownEventIds.has(newest.id)) return null;
-  return activityRowState(newest, events, ownEventIds, deviceLinkId, true).canVoid ? newest.id : null;
+  if (newest === undefined || !ownEventIds.has(newest.id)) return heldId;
+  return activityRowState(newest, events, ownEventIds, deviceLinkId, true).canVoid ? newest.id : heldId;
 }
