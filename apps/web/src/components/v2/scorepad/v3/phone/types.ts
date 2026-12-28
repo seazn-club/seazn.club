@@ -110,11 +110,12 @@ export interface PhoneHalf {
   hint: { text: string; says: string } | null;
   /** Which of a pair serves, on a line of its own under the names: "Meyer serves". */
   server?: string | null;
-  /** Drawn before the finished periods, in place of the board's `periodsLabel`, which is only read out. */
+  /** Drawn before the finished periods, in place of the board's `periodsLabel`, which is only read out. Their boxes are dark then, without an outline. */
   periodsWord?: string;
   /** What this period stands at, after the finished ones. */
   count?: { label: string; value: string };
-  /** What the next point can decide, on the half's last line: "Break point". Null: the line keeps its room, so the points never move. */
+  /** What the next point can decide, on the half's last line: "Break point". Null: the line keeps its room, so the points never move.
+   *  Given, also as null, it puts the points beside the rows on a screen under 500 high, and makes a long name smaller before it is cut. */
   call?: string | null;
   /** The match is over: everything under the names gives way to a box for each period and one for the periods won. `note` is small and in brackets. */
   final?: {

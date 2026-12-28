@@ -71,6 +71,8 @@ const BESIDE = {
   names: "[@media(max-height:500px)]:col-span-2",
   server: "[@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-2",
   points: "[@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-span-3 [@media(max-height:500px)]:row-start-2 [@media(max-height:500px)]:justify-end",
+  /** No wider than that column of 100 px, or they lie over the number of games. */
+  figure: "[@media(max-height:500px)]:text-[length:min(180px,90cqh,84cqw)]",
   periods: "[@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-3 [@media(max-height:500px)]:self-end",
   call: "[@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-4",
 };
@@ -116,7 +118,7 @@ function Half({ half, periodsLabel, covered, onTap }: { half: PhoneHalf; periods
             </span>
           )}
           <span className={`flex ${call === undefined ? "min-h-8" : "min-h-6"} w-full flex-1 items-center justify-center [container-type:size] [@media(max-height:500px)]:min-h-6${beside("points")}`}>
-            <span data-role="phone-points" className="text-[length:min(180px,90cqh)] font-bold leading-none text-phone-led" style={FIGURES}>
+            <span data-role="phone-points" className={`text-[length:min(180px,90cqh)] font-bold leading-none text-phone-led${beside("figure")}`} style={FIGURES}>
               {half.big}
             </span>
           </span>
