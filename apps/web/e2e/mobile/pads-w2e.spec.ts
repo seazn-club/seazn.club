@@ -268,19 +268,25 @@ for (const sport of ENDING_SPORTS) {
 
       await page.goto(`/score/${link.data!.secret}`, { waitUntil: "load" });
       await dismissCookieBanner(page);
-      const pad = onPhonePad(page, sport.key) ? phonePad(page) : page.locator('[data-role="pad-v3"]');
+      const onPhone = onPhonePad(page, sport.key);
+      const pad = onPhone ? phonePad(page) : page.locator('[data-role="pad-v3"]');
       await expect(pad).toBeVisible({ timeout: 20_000 });
 
-      // The device records the end-level sanction through the pad: tile -> level -> read-back -> Confirm.
-      const onPhone = onPhonePad(page, sport.key);
-      const tile = onPhone ? phoneKey(page, "sanction-home") : pad.locator('[data-tile-id="sanction-home"]');
+      // The device records the end-level sanction through the pad: tile -> level -> read-back -> Confirm. Tennis's phone sheet has no level that ends
+      // the match, so there the page is wide while it is recorded and a phone again for the card: one pad all the time, which knows what it has sent.
+      const widened = onPhone && sport.key === "tennis";
+      if (widened) await page.setViewportSize({ width: 800, height: 900 });
+      const onPhoneKeys = onPhone && !widened;
+      const recordingPad = onPhoneKeys ? pad : page.locator('[data-role="pad-v3"]');
+      const tile = onPhoneKeys ? phoneKey(page, "sanction-home") : recordingPad.locator('[data-tile-id="sanction-home"]');
       await expect(tile, "the sanction tile is on a live pad").toBeVisible({ timeout: 20_000 });
       await tile.click();
-      const sheet = onPhone ? phoneSheet(page) : pad.locator('[data-role="v3-sheet"]');
+      const sheet = onPhoneKeys ? phoneSheet(page) : recordingPad.locator('[data-role="v3-sheet"]');
       await expect(sheet, "the sanction sheet opens").toBeVisible({ timeout: 20_000 });
       await sheet.getByRole("button", { name: levelLabel!, exact: true }).click();
       await expect(sheet.getByTestId("pad-sheet-summary"), `${sport.level} asks 'This ends the match' before anything is sent`).toBeVisible();
       await sheet.getByTestId("pad-sheet-confirm").click();
+      if (widened) await page.setViewportSize(projectViewport()!);
 
       // The sanction drains first (after its hold), the ending right behind it - and waits at the wire.
       await expect
