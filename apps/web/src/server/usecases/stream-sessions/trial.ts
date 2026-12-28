@@ -16,20 +16,33 @@ export const TRIAL_BUSY = "trial_busy";
 /** Is a stream of this organisation a free trial? */
 export const isTrialOrg = (orgId: string): boolean => orgId === QUICK_MATCH_SYSTEM_ORG_ID;
 
+export interface TrialUse {
+  used: number;
+  active: { sessionId: string; fixtureId: string | null } | null;
+}
+
 /** The quick match's streams. `used` counts each session that went live (`started_at`) or is still active, so a stream that is starting
  *  holds a place and gives it back if it never goes live. `active` is the one running now; its `fixtureId` is null once that match was
  *  deleted. Counted by the session's own `competition_id` (V410's admission snapshot), never through the fixture: a deleted match's
  *  session loses its `fixture_id`, and joining through it would hand the quick match that stream back. */
-export async function trialUse(
-  exec: Tx | typeof sql, competitionId: string,
-): Promise<{ used: number; active: { sessionId: string; fixtureId: string | null } | null }> {
-  const rows = await exec<{ id: string; fixture_id: string | null; active: boolean }[]>`
-    select id, fixture_id, state in ${exec([...ACTIVE_STATES])} as active
+export async function trialUse(exec: Tx | typeof sql, competitionId: string): Promise<TrialUse> {
+  return (await trialUses(exec, [competitionId])).get(competitionId)!;
+}
+
+/** The same count for many quick matches, in one read (the staff list): an entry for every competition asked about. */
+export async function trialUses(exec: Tx | typeof sql, competitionIds: readonly string[]): Promise<ReadonlyMap<string, TrialUse>> {
+  const rows = await exec<{ id: string; competition_id: string; fixture_id: string | null; active: boolean }[]>`
+    select id, competition_id, fixture_id, state in ${exec([...ACTIVE_STATES])} as active
       from fixture_stream_sessions
-     where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${competitionId}
+     where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = any(${[...competitionIds]}::uuid[])
        and (started_at is not null or state in ${exec([...ACTIVE_STATES])})`;
-  const running = rows.find((r) => r.active);
-  return { used: rows.length, active: running ? { sessionId: running.id, fixtureId: running.fixture_id } : null };
+  const uses = new Map(competitionIds.map((id): [string, TrialUse] => [id, { used: 0, active: null }]));
+  for (const r of rows) {
+    const use = uses.get(r.competition_id)!;
+    use.used += 1;
+    if (r.active) use.active ??= { sessionId: r.id, fixtureId: r.fixture_id };
+  }
+  return uses;
 }
 
 /** May this quick match start a stream on `fixtureId`? Asked under the organisation's lock (`takeOrgLock`), which every start takes

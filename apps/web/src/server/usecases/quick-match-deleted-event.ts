@@ -1,8 +1,9 @@
 import "server-only";
 // Quick match: `quick_match_deleted` (controller ruling 2026-11-12, for /admin/quick-matches). A hard delete
 // (quick-match-delete.ts) leaves no row, so this PostHog event is the only record that a quick match a guest made is gone,
-// and of how: its saver's Delete (`via: "saver"`, quick-match-owner.ts) or the sweep's expiry (`via: "expiry"`,
-// quick-match-sweep.ts). The create's compensation and the sweep's orphans are no guest's match and send nothing.
+// and of how: its saver's Delete (`via: "saver"`, quick-match-owner.ts), staff's Delete on that page (`via: "staff"`,
+// quick-match-admin.ts, which also audits who) or the sweep's expiry (`via: "expiry"`, quick-match-sweep.ts). The create's
+// compensation and the sweep's orphans are no guest's match and send nothing.
 //
 // The event says { quick_match_id, via, sport_key, kind } and nothing else: never the match's name, an address, a user id beyond
 // the distinct id `captureServer` attaches, or a token. `quick_match_id` is the `quick_matches` row's uuid, under the same name
@@ -33,7 +34,7 @@ export function deletedFactsSql() {
 /** Send `quick_match_deleted` for the quick match `quickMatchId` (its row's uuid) whose delete committed. Never throws, never
  *  delays the caller (deferred). */
 export function announceQuickMatchDeleted(
-  via: "saver" | "expiry",
+  via: "saver" | "staff" | "expiry",
   quickMatchId: string,
   facts: QuickMatchDeletedFacts,
   distinctId: string,

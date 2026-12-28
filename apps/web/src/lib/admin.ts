@@ -96,7 +96,7 @@ export type DiscoveryAuditAction = (typeof DISCOVERY_AUDIT_ACTIONS)[number];
 export async function logStaffAction(
   actorId: string,
   action: string,
-  targetType: "org" | "user" | "entitlement" | "coupon" | "size_pack" | "platform",
+  targetType: "org" | "user" | "entitlement" | "coupon" | "size_pack" | "platform" | "quick_match",
   targetId: string,
   detail?: Record<string, unknown>,
   // The connection to write on. A caller that makes a change in a transaction passes its `tx`, so the change and its

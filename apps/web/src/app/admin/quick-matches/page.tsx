@@ -13,6 +13,7 @@ import {
   type QuickMatchAdminFilter,
   type QuickMatchAdminWindow,
 } from "@/server/usecases/quick-match-admin";
+import { DeleteQuickMatchButton } from "./delete-button";
 
 export const dynamic = "force-dynamic";
 
@@ -112,7 +113,7 @@ export default async function AdminQuickMatchesPage({
               <tr>
                 <td className="px-3 py-2">
                   <span className="text-slate-200">Deleted</span>
-                  <span className="ml-2 text-xs text-slate-500">by its saver, or by the sweep after expiry</span>
+                  <span className="ml-2 text-xs text-slate-500">by its saver, by staff, or by the sweep after expiry</span>
                 </td>
                 {QUICK_MATCH_ADMIN_WINDOWS.map((w) => (
                   <td key={w.key} className="px-3 py-2 text-right text-xs text-slate-400" data-testid={`qm-count-deleted-${w.key}`}>
@@ -124,10 +125,11 @@ export default async function AdminQuickMatchesPage({
           </table>
         </div>
         <p className="max-w-3xl text-xs text-slate-500" data-testid="qm-counts-note">
-          Counts cover matches still on record. A match deleted by its saver, or by the sweep {QUICK_MATCH_EXPIRY_DAYS} days
-          after its last activity, leaves no row this page can read, so it is in no count here (every window counts the
-          survivors; within 24 hours only a saver&apos;s Delete removes one). PostHog has every deletion as{" "}
-          {EVENTS.QUICK_MATCH_DELETED}, by how it went, and every create as {EVENTS.QUICK_MATCH_CREATED}.
+          Counts cover matches still on record. A match deleted by its saver or by staff, or by the sweep{" "}
+          {QUICK_MATCH_EXPIRY_DAYS} days after its last activity, leaves no row this page can read, so it is in no count here
+          (every window counts the survivors; within 24 hours only a saver&apos;s Delete or a staff one removes one). PostHog
+          has every deletion as {EVENTS.QUICK_MATCH_DELETED}, by how it went, and every create as{" "}
+          {EVENTS.QUICK_MATCH_CREATED}. Staff deletions are in the audit log too.
         </p>
       </section>
 
@@ -164,6 +166,8 @@ export default async function AdminQuickMatchesPage({
                 <th className="px-3 py-2 text-left">Saved</th>
                 <th className="px-3 py-2 text-left">Expires</th>
                 <th className="px-3 py-2 text-left">Locale</th>
+                <th className="px-3 py-2 text-left">Streams</th>
+                <th className="px-3 py-2 text-left">Delete</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
@@ -193,11 +197,18 @@ export default async function AdminQuickMatchesPage({
                     {r.expiresAt !== null ? utc(r.expiresAt) : r.saved ? "never (saved)" : "—"}
                   </td>
                   <td className="px-3 py-2 font-mono text-xs text-slate-400">{r.locale}</td>
+                  <td className="whitespace-nowrap px-3 py-2 font-mono text-slate-200" data-testid="qm-streams">
+                    {r.streams}
+                    {r.live && <span className="ml-2 rounded bg-red-900 px-2 py-0.5 font-sans text-xs text-red-300">live</span>}
+                  </td>
+                  <td className="px-3 py-2">
+                    <DeleteQuickMatchButton id={r.id} sides={r.sides} live={r.live} />
+                  </td>
                 </tr>
               ))}
               {list.rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-3 py-4 text-center text-slate-500">
+                  <td colSpan={10} className="px-3 py-4 text-center text-slate-500">
                     No quick matches{filter === "all" ? "" : ` under "${FILTER_LABEL[filter]}"`}
                   </td>
                 </tr>

@@ -19,6 +19,7 @@
 //
 // Real Postgres required; skipped without DATABASE_URL. Rendered through react-dom/server (vitest runs `environment: "node"`).
 import { randomBytes, randomUUID } from "node:crypto";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -35,6 +36,11 @@ vi.mock("@/lib/posthog-server", async (orig) => ({
   ...(await orig<typeof import("@/lib/posthog-server")>()),
   captureServer: vi.fn(),
 }));
+// The delete button's two browser halves: the router it refreshes, and the house dialog it asks with (answered yes).
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh }) }));
+const confirm = vi.hoisted(() => vi.fn<(opts: { title: string; body: unknown; tone?: string }) => Promise<boolean>>(async () => true));
+vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => confirm }));
 const scope = vi.hoisted(() => ({ ids: [] as string[], order: [] as string[] }));
 vi.mock("@/server/usecases/quick-match-admin", async (orig) => {
   const real = await orig<typeof import("@/server/usecases/quick-match-admin")>();
@@ -66,19 +72,25 @@ vi.mock("@/lib/admin", async (orig) => {
 vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex")); // every create seals a home token, every Score tap a link
 vi.stubEnv("AUTH_SECRET", "quick-matches-admin-page-test");
 
+import { DELETE } from "@/app/api/admin/quick-matches/[id]/route";
+import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { createSession } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { AuthError } from "@/lib/errors";
+import { setRelayDriversForTest } from "@/server/relay/drivers";
+import { guestRelay, guestStreamEnv, matchesOf, phoneScans, streamRow, takeGuestStreamTurn } from "@/server/usecases/__tests__/_guest-stream-rig";
 import { createQuickMatch, systemAuth, type CreatedQuickMatch } from "@/server/usecases/quick-match-create";
 import { hardDeleteQuickMatchCompetition } from "@/server/usecases/quick-match-delete";
 import { resolveQuickMatchToken } from "@/server/usecases/quick-match-home";
 import { saveQuickMatchForUser } from "@/server/usecases/quick-match-save";
 import { skipQuickMatchFixture } from "@/server/usecases/quick-match-skip";
 import { listQuickMatchSports } from "@/server/usecases/quick-match-sports";
+import { readGuestStream, showGuestStreamCode, startGuestStream } from "@/server/usecases/quick-match-stream";
 import { hashHomeToken, hashVisitorKey, mintVisitorKey } from "@/server/usecases/quick-match-tokens";
 import { ensureGuestDeviceLink } from "@/server/usecases/device-links";
 import { scoreEvent } from "@/server/usecases/scoring";
 import { firstRallyFor, playToDecided } from "@/server/usecases/__tests__/_quick-match-probe";
+import { DeleteQuickMatchButton } from "../delete-button";
 import AdminQuickMatchesPage from "../page";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -176,7 +188,10 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!HAS_DB) return;
   for (const id of competitions) await hardDeleteQuickMatchCompetition(id).catch(() => undefined);
-  if (users.length > 0) await sql`delete from users where id = any(${users}::uuid[])`;
+  if (users.length > 0) {
+    await sql`delete from staff_audit_log where actor_id = any(${users}::uuid[])`;
+    await sql`delete from users where id = any(${users}::uuid[])`;
+  }
   const g = globalThis as { _sql?: { end(): Promise<void> } };
   const client = g._sql;
   g._sql = undefined;
@@ -205,6 +220,53 @@ describe.skipIf(!HAS_DB)("/admin/quick-matches: the staff guard is the page's ow
     expect(scope.order[0]).toBe("guard");
     expect(scope.order.filter((x) => x === "read").length).toBe(2);
     expect(scope.order.filter((x) => x === "guard").length).toBe(3);
+  });
+});
+
+describe.skipIf(!HAS_DB)("staff take a bad stream down from the page (quick match streaming, Task 4)", () => {
+  guestStreamEnv();
+  takeGuestStreamTurn();
+
+  it("the row says it is streaming; its button asks, then the match, its stream and its row are gone", async () => {
+    const ids = scope.ids;
+    const relay = guestRelay();
+    setRelayDriversForTest(relay.deps.drivers);   // the route builds its own relay: this process's is the fake one
+    const made = await create(null, hashVisitorKey(mintVisitorKey()));
+    scope.ids = [made.id];
+    try {
+      const qm = (await resolveQuickMatchToken(made.token))!;
+      const [match] = await matchesOf(made.competitionId);
+      await phoneScans((await showGuestStreamCode(qm, match!)).text, { at: relay.deps.now() });
+      const { sessionId } = await startGuestStream(qm, match!, () => relay.deps);
+      relay.tick(4_000);
+      expect((await readGuestStream(qm, match!, () => relay.deps)).active, "PREMISE: on air").toMatchObject({ state: "live" });
+
+      await signInAs(true);
+      const page = await AdminQuickMatchesPage({ searchParams: Promise.resolve({}) });
+      expect(renderToStaticMarkup(page)).toMatch(/data-testid="qm-streams"[^>]*>1<span[^>]*>live</);
+      const [button, ...others] = walk(page).filter((e) => e.type === DeleteQuickMatchButton) as ReactElement<Parameters<typeof DeleteQuickMatchButton>[0]>[];
+      expect(others, "one row, one button").toEqual([]);
+
+      // What the browser sends is what the real route reads.
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) =>
+        DELETE(new Request(new URL(url, "https://qm-admin-page.test"), init), { params: Promise.resolve({ id: url.split("/").at(-1)! }) }));
+      const island = renderIsland(DeleteQuickMatchButton, button!.props);
+      const press = () => (propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "qm-delete")!).onClick as () => Promise<void>)();
+      confirm.mockResolvedValueOnce(false);
+      await press();
+      expect(rowsIn(await render()), "answered no: nothing is sent").toBe(1);
+      expect(await streamRow(sessionId)).toMatchObject({ state: "live" });
+      await press();
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(confirm.mock.calls[1]![0]).toMatchObject({ tone: "danger", body: expect.stringContaining("Its stream stops now.") });
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(rowsIn(await render())).toBe(0);
+      expect(await streamRow(sessionId)).toMatchObject({ state: "completed" });
+    } finally {
+      vi.unstubAllGlobals();
+      setRelayDriversForTest(null);
+      scope.ids = ids;
+    }
   });
 });
 
@@ -263,7 +325,7 @@ describe.skipIf(!HAS_DB)("/admin/quick-matches renders what is there, and nothin
     // Review m6: no window is claimed complete; the 24-hour one names the one delete that reaches it. Unescaped first: the
     // static markup writes the apostrophe as an entity, and a raw probe would fail on spelling, not on the words.
     const note = html.replace(/&#x27;|&apos;/g, "'");
-    expect(note).toContain("every window counts the survivors; within 24 hours only a saver's Delete removes one");
+    expect(note).toContain("every window counts the survivors; within 24 hours only a saver's Delete or a staff one removes one");
     // The sentence as a reader sees it: the event names keep their spaces (a JSX line break before `{...}` ate one, and
     // the sign-off screen read "deletion asquick_match_deleted"). The note's own text, tags out, names typed here.
     const noteText = /data-testid="qm-counts-note"[^>]*>([\s\S]*?)<\/p>/.exec(note)?.[1]?.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
