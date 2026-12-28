@@ -5,7 +5,7 @@ import "server-only";
 // #943), so the admin layout's requireStaff is not a door they may lean on.
 //
 // What the page may show, and what it never shows. A guest's home link IS the key to their match, so neither read selects
-// the home token (its hash or its sealed envelope), a device link, the visitor key's hash, the address typed on the setup
+// the home token (its hash or its sealed envelope), the watch code (staff paste one in, and are shown none), a device link, the visitor key's hash, the address typed on the setup
 // form, or who saved a match: only whether one did. Side names are guest-typed text and are returned as text; the page
 // renders them through React, which escapes them.
 //
@@ -51,6 +51,7 @@ import { logStaffAction, requireStaff } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
+import { watchCodeIn } from "@/lib/quick-match-watch";
 import type { MatchLineRow } from "@/lib/run-sheet-groups";
 import { isUuid } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
@@ -94,7 +95,7 @@ export interface QuickMatchAdminCounts {
 }
 
 export interface QuickMatchAdminRow {
-  /** The `quick_matches` row's id: what Delete names, and what a guest's "Report this video" mail carries. Not a credential. */
+  /** The `quick_matches` row's id: what Delete names. Not a credential. */
   id: string;
   createdAt: Date;
   sportKey: string | null;
@@ -222,12 +223,20 @@ export async function quickMatchAdminCounts(
   return counts;
 }
 
-/** The newest quick matches under `filter`, at most `limit` (see the header); or, given an `id`, that one alone. */
+/** Which quick match staff named: its video link as a "Report this video" mail carries it (the whole link, or its code alone), or its id.
+ *  Null: neither. A home link is neither: staff never need the one that scores. */
+function namedSql(named: string) {
+  if (isUuid(named)) return sql`and q.id = ${named}`;
+  const code = watchCodeIn(named);
+  return code === null ? null : sql`and q.watch_code = ${code}`;
+}
+
+/** The newest quick matches under `filter`, at most `limit` (see the header); or, given a `named` one, that one alone. */
 export async function listQuickMatchesForAdmin(
   opts: ScopeOptions & {
     filter?: QuickMatchAdminFilter;
-    /** The match a report names, whatever its age or `filter`. No quick match has it, or it is no id at all: no rows. */
-    id?: string;
+    /** The match a report names (`namedSql`), whatever its age or `filter`. No quick match has it, or it names none: no rows. */
+    named?: string;
     /** TEST ONLY: the cap. Production passes none (QUICK_MATCH_ADMIN_LIST_LIMIT). */
     limit?: number;
   } = {},
@@ -235,10 +244,11 @@ export async function listQuickMatchesForAdmin(
   await requireStaff();
   const filter = opts.filter ?? "all";
   const limit = opts.limit ?? QUICK_MATCH_ADMIN_LIST_LIMIT;
-  if (opts.id !== undefined && !isUuid(opts.id)) return { rows: [], capped: false };
+  const oneSql = opts.named === undefined ? null : namedSql(opts.named);
+  if (opts.named !== undefined && oneSql === null) return { rows: [], capped: false };
   const whichSql =
-    opts.id !== undefined
-      ? sql`and q.id = ${opts.id}`
+    oneSql !== null
+      ? oneSql
       : filter === "played"
         ? sql`and ${playedSql()}`
         : filter === "never"

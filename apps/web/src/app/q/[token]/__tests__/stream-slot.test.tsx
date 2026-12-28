@@ -4,7 +4,8 @@
 // are stood in for, because both are proven where they live: the stream's stored state (`storedGuestStream`, quick-match-stream.test.ts;
 // the page over the real one is stream-slot-provider.test.tsx) and a free club's credits. The card's behaviour is stream-card.test.tsx.
 //
-// THE HOME TOKEN reaches the card in one prop, the address of its doors; nowhere else, and never the mail link a guest sends.
+// THE HOME TOKEN reaches the card in one prop, the address of its doors; nowhere else, and never the two links a guest hands on: the video
+// link and the report mail that carries it.
 //
 // Sport: badminton, as page.test.tsx (nothing here reads the sport but the /start link).
 import { randomBytes as kekBytes, randomUUID } from "node:crypto";
@@ -13,7 +14,7 @@ import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";
-import { siteSupportEmail } from "@/lib/site-origin";
+import { siteOrigin, siteSupportEmail } from "@/lib/site-origin";
 import type { CreateQuickMatch } from "@/server/api-v1/schemas";
 import { createQuickMatchAnyFormat } from "@/server/usecases/__tests__/_quick-match-knockout";
 import { readQuickMatchHome, resolveQuickMatchToken, type QuickMatchHome } from "@/server/usecases/quick-match-home";
@@ -116,11 +117,15 @@ describe.skipIf(!HAS_DB)("the camera card on the quick match page", () => {
     expect(html).toContain("Stream it live");
   });
 
-  it("the report link names the quick match by its id, never by its token; nothing else of the read crosses to the browser", async () => {
+  it("Share video and the report mail carry the match's one video link, never its token; nothing else of the read crosses to the browser", async () => {
     const { token, home } = await make();
     at.read.mockResolvedValue(stream({ left: 2, videoFixtureId: home.next!.id }));
     const { card, html } = await open(token);
-    expect(card!.reportHref).toBe(`mailto:${siteSupportEmail()}?subject=${encodeURIComponent(`Video report for quick match ${home.row.id}`)}`);
+    const [{ watch_code }] = await sql<[{ watch_code: string }]>`select watch_code from quick_matches where id = ${home.row.id}`;
+    expect(watch_code, "PREMISE: a real code").toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(card!.watchPath).toBe(`/watch/${watch_code}`);
+    expect(card!.reportHref).toBe(`mailto:${siteSupportEmail()}?subject=${encodeURIComponent(`Video report: ${siteOrigin()}/watch/${watch_code}`)}`);
+    expect((await open(token)).card!.watchPath, "the next page shows the same link").toBe(card!.watchPath);
     const { base, ...rest } = card!;
     expect(base).toContain(token);
     expect(JSON.stringify(rest)).not.toContain(token);

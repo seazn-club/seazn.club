@@ -370,7 +370,7 @@ describe("toRow: a stored locale", () => {
   // row can carry one: the read's fallback is proven here, on the mapper itself, as defence in depth.
   const dbRow = (locale: string): QuickMatchDbRow => ({
     id: "qm-1", competition_id: "c-1", name: "n", format: "league", email: null, locale,
-    last_activity_at: new Date(0), expires_at: null, saved_by_user_id: null, token_enc: new Uint8Array(),
+    last_activity_at: new Date(0), expires_at: null, saved_by_user_id: null, token_enc: new Uint8Array(), watch_code: "A".repeat(22),
   });
   it("one the app does not speak reads as the default; each one it speaks reads as itself", () => {
     expect(toRow(dbRow("xx")).locale).toBe(DEFAULT_LOCALE);

@@ -60,7 +60,7 @@ export async function resolveQuickMatchToken(token: string): Promise<QuickMatchR
   if (!isHomeTokenShaped(token)) return null;
   const hash = hashHomeToken(token);
   const [row] = await withTenant(SYSTEM_ORG, (tx) => tx<QuickMatchDbRow[]>`
-    select id, competition_id, name, format, email, locale, last_activity_at, expires_at, saved_by_user_id, token_enc
+    select id, competition_id, name, format, email, locale, last_activity_at, expires_at, saved_by_user_id, token_enc, watch_code
     from quick_matches
     where token_hash = ${hash} and (expires_at is null or expires_at > now())`);
   return row ? toRow(row) : null;

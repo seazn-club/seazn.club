@@ -76,6 +76,8 @@ export const VERDICTS: Record<string, true | string> = {
   "day/[token]": true,
   // A quick match's home (plan 2 Task 5): the link IS the credential, anyone holding it scores (O3, C19).
   "q/[token]": true,
+  // Its watch link (quick match streaming): whoever holds the code can watch the quick match's video, and nothing more.
+  "watch/[code]": true,
   "api/invites/[token]": true,
   "api/checkin/[token]": true,
   "api/claims/[token]": true,

@@ -1,8 +1,8 @@
-// Quick match streaming, Task 3: the camera card's side of its doors (`routes.quickMatchStream(token)`, Task 2) and the loop that asks for the
-// state. Browser code, no React: a test drives it with a fake clock.
+// Quick match streaming, Task 3: the camera card's side of its doors (`routes.quickMatchStream(token)`, Task 2), the watch page's side of its
+// one (`routes.quickMatchWatchStream(code)`), and the loop that asks for the state. Browser code, no React: a test drives it with a fake clock.
 //
-// The doors' address carries the home token, a scoring credential. It is never put in an error, so nothing that prints or reports one can
-// carry it away.
+// The doors' address carries the home token, a scoring credential, or the watch code. Neither is ever put in an error, so nothing that prints
+// or reports one can carry it away.
 //
 // NO REQUEST HANGS: each one is given up after `DOOR_TIMEOUT_MS`. On a weak court network one can go unanswered for minutes, and the card has a
 // button, or its next read, behind every one of them.
@@ -13,6 +13,7 @@
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 import { documentVisibility, type PageVisibility } from "@/components/public-site/match-centre/seazn-video-poll";
 import { QUICK_MATCH_STREAM_MINUTES } from "@/lib/quick-match-constants";
+import { isWatchedStream, type WatchedStream } from "@/lib/quick-match-watch";
 
 /** A door said no, or did not answer (`status` 0). */
 export class StreamDoorError extends Error {
@@ -80,19 +81,41 @@ async function door(url: string, method: "GET" | "POST", { json, signal }: { jso
   }
 }
 
-/** The doors of one quick match. `base` is `routes.quickMatchStream(token)`, built by the page. */
-export function streamDoors(base: string) {
-  const at = (fixtureId: string, last: string) => `${base}/${encodeURIComponent(fixtureId)}/${last}`;
+/** One page's reads of a state. A 429 told to any of them holds for all of them. */
+function stateReads() {
   let toldToWaitUntil = 0;
   return {
     /** Until when a 429 asked for the state to be left alone (ms since the epoch): it holds for every read of this page, whoever was told. */
     notBefore: (): number => toldToWaitUntil,
+    read: (url: string, signal?: AbortSignal): Promise<unknown> => door(url, "GET", { signal }).catch((err: StreamDoorError) => {
+      if (err.retryAfterMs !== null) toldToWaitUntil = Math.max(toldToWaitUntil, Date.now() + err.retryAfterMs);
+      throw err;
+    }),
+  };
+}
+
+/** The one door of a watch link. `base` is `routes.quickMatchWatchStream(code)`, built by the page. */
+export function watchDoor(base: string) {
+  const { notBefore, read } = stateReads();
+  return {
+    notBefore,
+    async state(signal?: AbortSignal): Promise<WatchedStream> {
+      const data = await read(base, signal);
+      if (!isWatchedStream(data)) throw new StreamDoorError(502);
+      return data;
+    },
+  };
+}
+
+/** The doors of one quick match. `base` is `routes.quickMatchStream(token)`, built by the page. */
+export function streamDoors(base: string) {
+  const at = (fixtureId: string, last: string) => `${base}/${encodeURIComponent(fixtureId)}/${last}`;
+  const { notBefore, read } = stateReads();
+  return {
+    notBefore,
     /** The card's state. `fixtureId` names the match whose phone is asked about; null, the streaming match's. */
     async state(fixtureId: string | null, signal?: AbortSignal): Promise<GuestStream> {
-      const data = await door(fixtureId === null ? base : `${base}?fixture=${encodeURIComponent(fixtureId)}`, "GET", { signal }).catch((err: StreamDoorError) => {
-        if (err.retryAfterMs !== null) toldToWaitUntil = Math.max(toldToWaitUntil, Date.now() + err.retryAfterMs);
-        throw err;
-      });
+      const data = await read(fixtureId === null ? base : `${base}?fixture=${encodeURIComponent(fixtureId)}`, signal);
       if (!isGuestStream(data)) throw new StreamDoorError(502);
       return data;
     },
@@ -168,9 +191,10 @@ export function keptFold(quickMatchId: string): string | null {
 }
 
 /** Ask every `everyMs` until the returned function is called. The caller has just read the state, so the first read is one interval away.
+ *  A function is asked anew for each interval: a page may slow down as it stays open.
  *  `read` must settle (a door does). `notBefore`: no read is made before it, asked anew each time. */
 export function startStreamPoll({ everyMs, read, notBefore = () => 0, visibility = documentVisibility() }: {
-  everyMs: number;
+  everyMs: number | (() => number);
   read: (signal: AbortSignal) => Promise<void>;
   notBefore?: () => number;
   visibility?: PageVisibility | null;
@@ -178,7 +202,8 @@ export function startStreamPoll({ everyMs, read, notBefore = () => 0, visibility
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inFlight: AbortController | null = null;
-  let dueAt = Date.now() + everyMs;
+  const interval = typeof everyMs === "number" ? () => everyMs : everyMs;
+  let dueAt = Date.now() + interval();
   const nextAt = () => Math.max(dueAt, notBefore());
 
   const wait = () => {
@@ -194,7 +219,7 @@ export function startStreamPoll({ everyMs, read, notBefore = () => 0, visibility
     if (nextAt() > Date.now()) return wait();
     const mine = new AbortController();
     inFlight = mine;
-    dueAt = Date.now() + everyMs;
+    dueAt = Date.now() + interval();
     await read(mine.signal).catch(() => undefined);
     inFlight = null;
     wait();

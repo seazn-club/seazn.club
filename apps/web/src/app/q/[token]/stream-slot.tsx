@@ -5,8 +5,9 @@
 // a card that has nothing to show is not mounted at all, and the first read is the STORED state (`storedGuestStream`), which asks the video
 // provider nothing. That read has already reported what went wrong.
 //
-// What crosses to the browser: the state a guest may read, names, words, two links and `routes.quickMatchStream(token)`. The mail link
-// names the quick match by its id: a person who reports a video must not send the page's scoring credential to a mailbox.
+// What crosses to the browser: the state a guest may read, names, words, two links, the watch link's path (`routes.quickMatchWatch(code)`,
+// for "Share video") and `routes.quickMatchStream(token)`. The mail link carries the watch link (`videoReportHref`): a person who reports a
+// video must not send the page's scoring credential to a mailbox.
 import type { ReactNode } from "react";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { seaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
@@ -16,15 +17,15 @@ import { QuickMatchStreamCard } from "@/components/quick-match/stream-card";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { pickDictPrefixes } from "@/lib/i18n-subset";
 import { QUICK_MATCH_STREAM_MINUTES } from "@/lib/quick-match-constants";
+import { videoReportHref } from "@/lib/quick-match-report";
 import { streamCardView } from "@/lib/quick-match-stream-view";
 import { routes } from "@/lib/routes";
-import { siteSupportEmail } from "@/lib/site-origin";
 import type { QuickMatchHome } from "@/server/usecases/quick-match-home";
 import { storedGuestStream } from "@/server/usecases/quick-match-stream";
 import { streamMonthlyRateByPlan } from "@/server/usecases/stream-credits";
 
-/** The card's own words, the QR code's, and the Stop question the organiser's panel already asks. */
-const DICT_PREFIXES = ["quickMatch.stream.", "qr.", "stream.phone.stop.", "stream.phone.qr.alt"] as const;
+/** The card's own words, the QR code's, the Stop question the organiser's panel already asks, and what a shared video is called. */
+const DICT_PREFIXES = ["quickMatch.stream.", "quickMatch.watch.meta.title", "qr.", "stream.phone.stop.", "stream.phone.qr.alt"] as const;
 
 /** "1 hour", written here so the server's words and the browser's are the same. */
 function lengthOf(minutes: number, locale: Locale): string {
@@ -59,7 +60,8 @@ export async function quickMatchStreamSlot({ home, token, copy, ui, pub }: {
         duration={lengthOf(QUICK_MATCH_STREAM_MINUTES, copy.locale)}
         credits={credits}
         createHref={startHrefForSport(copy.locale, home.sport.key, "home-stream")}
-        reportHref={`mailto:${siteSupportEmail()}?subject=${encodeURIComponent(copy.t("quickMatch.stream.reportSubject", { id: home.row.id }))}`}
+        watchPath={routes.quickMatchWatch(home.row.watchCode)}
+        reportHref={videoReportHref(home.row.watchCode, copy.t)}
         videoLabels={seaznVideoLabels(pub)}
       />
     </DictProvider>

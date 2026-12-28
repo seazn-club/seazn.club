@@ -22,10 +22,10 @@
 //
 // Two credentials pass through and neither is painted: `base` holds the home token (the quick match's scoring credential, O3) and goes to
 // `fetch` and the player only; the QR's text is a live camera credential, on screen as the code itself and in the app link, both
-// `ph-no-capture` (scrub-secret-painters.test.ts).
-import dynamic from "next/dynamic";
+// `ph-no-capture` (scrub-secret-painters.test.ts). So is what holds the watch link, which people pass on to those they choose: "Share video"
+// and "Report this video".
 import { ChevronDown, X } from "lucide-react";
-import { Component, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import type { SeaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
@@ -42,6 +42,9 @@ import { whenQuiet } from "@/lib/when-quiet";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 import { FOCUS, GHOST } from "./ghost-button";
 import { quickMatchHeroButton } from "./score-form";
+import { streamFrame } from "./stream-frame";
+import { streamPlayer } from "./stream-player";
+import { QuickMatchStreamShare } from "./stream-share";
 
 /** A match as the card names it, in the viewer's language. */
 export interface StreamMatchWords {
@@ -71,7 +74,9 @@ export interface QuickMatchStreamCardProps {
   credits: number | null;
   /** The /start wizard. */
   createHref: string;
-  /** "Report this video": a mail link that names the quick match by its id. */
+  /** `routes.quickMatchWatch(code)`: the page that plays the video and nothing else, for "Share video". */
+  watchPath: string;
+  /** "Report this video": a mail link that carries that page's address, so a person who sends it gives nobody the page that scores. */
   reportHref: string;
   videoLabels: SeaznVideoLabels;
 }
@@ -80,39 +85,21 @@ export interface QuickMatchStreamCardProps {
 const QUIET_MS = 3_000;
 const STEPS = 2;
 
-// The player and the QR encoder are code a page that never streams should not load.
-const SeaznVideoIsland = dynamic(() => import("@/components/public-site/match-centre/seazn-video-island").then((m) => m.SeaznVideoIsland), {
-  ssr: false,
-  loading: () => <div aria-hidden="true" className="aspect-video w-full rounded-xl bg-black/40" />,
-});
 const noSubscribe = () => () => {};
 /** `read`, asked at its first call and never again. */
 function once<T>(read: () => T): () => T {
   let had: { value: T } | null = null;
   return () => (had ??= { value: read() }).value;
 }
+// The QR encoder is code a page that never streams should not load.
 const encodeQr = async (text: string): Promise<SeaznQr> => (await import("@/lib/seazn-qr")).renderSeaznQr(text);
-
-/** The player's own error boundary: a script that does not load (a page left open over a release) throws as it renders, and would take the
- *  whole page, Score button included, with it. */
-class PlayerBoundary extends Component<{ failed: string; children: ReactNode }, { broke: boolean }> {
-  override state = { broke: false };
-
-  static getDerivedStateFromError(): { broke: boolean } {
-    return { broke: true };
-  }
-
-  override render() {
-    return this.state.broke ? picture(null, this.props.failed) : this.props.children;
-  }
-}
 
 /** The QR code of one match's camera, or that it did not load. Not here yet: null. */
 type Code = { fixtureId: string; loaded: { text: string; qr: SeaznQr } | null };
 
 const ENDING: ReadonlySet<string> = new Set(["ending", "completed", "failed"]);
 
-export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matches, duration, credits, createHref, reportHref, videoLabels }: QuickMatchStreamCardProps) {
+export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matches, duration, credits, createHref, watchPath, reportHref, videoLabels }: QuickMatchStreamCardProps) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
   const canOpenApp = useOpenInAppGate();
@@ -389,11 +376,12 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     </button>
   );
   const report = (className: string) => (
-    <a data-testid="qm-stream-report" href={reportHref} className={className}>
+    <a data-testid="qm-stream-report" href={reportHref} className={`ph-no-capture ${className}`}>
       {msg("quickMatch.stream.report")}
     </a>
   );
   const quietReport = report(`mt-1 inline-flex min-h-11 items-center text-[13px] text-[#b7aede] underline decoration-[#4a3885] underline-offset-4 hover:text-cream ${FOCUS}`);
+  const shareVideo = <QuickMatchStreamShare path={watchPath} />;
   const footage = (
     <p data-testid="qm-stream-notice" className="mt-4 border-l-[3px] border-[color:var(--mk-lime)] pl-2.5 text-[13px] leading-relaxed text-[#d9d2f2]">
       {msg("quickMatch.stream.notice")}
@@ -417,7 +405,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     idle: () => ({
       title: msg("quickMatch.stream.idle.title"),
       aside: left,
-      picture: picture(about, msg("quickMatch.stream.preview.title"), msg("quickMatch.stream.preview.body")),
+      picture: streamFrame(about, msg("quickMatch.stream.preview.title"), msg("quickMatch.stream.preview.body")),
       body: (
         <>
           {heading(msg("quickMatch.stream.idle.title"), left)}
@@ -428,7 +416,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     }),
     setup: () => ({
       title: msg("quickMatch.stream.setup.title"),
-      picture: picture(about, msg("quickMatch.stream.setup.waiting"), msg("quickMatch.stream.setup.waitingHint")),
+      picture: streamFrame(about, msg("quickMatch.stream.setup.waiting"), msg("quickMatch.stream.setup.waitingHint")),
       body: (
         <>
           {heading(msg("quickMatch.stream.setup.title"), stepOf(1))}
@@ -483,7 +471,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     }),
     ready: () => ({
       title: readyTitle,
-      picture: picture(about, msg("quickMatch.stream.ready.phone"),
+      picture: streamFrame(about, msg("quickMatch.stream.ready.phone"),
         phone.model === null ? null : phone.battery === null ? phone.model : msg("quickMatch.stream.ready.battery", { model: phone.model, battery: phone.battery })),
       body: (
         <>
@@ -492,6 +480,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
           <button type="button" data-testid="qm-stream-go" aria-disabled={busy.start || undefined} onClick={() => void goLive()} className={`${quickMatchHeroButton("lime")} mt-3`}>
             {msg("quickMatch.stream.goLive")}
           </button>
+          {shareVideo}
           {footage}
           {cancel}
         </>
@@ -501,7 +490,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
       const now = msg(onAir ? "quickMatch.stream.live.title" : ENDING.has(active?.state ?? "") ? "quickMatch.stream.live.stopping" : "quickMatch.stream.live.starting");
       return {
         title: now,
-        picture: picture(about, videoLabels.startingLive),
+        picture: streamFrame(about, videoLabels.startingLive),
         body: (
           <>
             {heading(now, left)}
@@ -521,12 +510,15 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
                 </div>
               </div>
             ) : (
-              <div className="mt-3 grid auto-cols-fr grid-flow-col gap-2">
-                <button type="button" data-testid="qm-stream-stop" onClick={() => askToStop(true)} className={`${GHOST} ${STOP}`}>
-                  {msg("quickMatch.stream.stop")}
-                </button>
-                {onAir ? report(GHOST) : null}
-              </div>
+              <>
+                {shareVideo}
+                <div className="mt-3 grid auto-cols-fr grid-flow-col gap-2">
+                  <button type="button" data-testid="qm-stream-stop" onClick={() => askToStop(true)} className={`${GHOST} ${STOP}`}>
+                    {msg("quickMatch.stream.stop")}
+                  </button>
+                  {onAir ? report(GHOST) : null}
+                </div>
+              </>
             )}
           </>
         ),
@@ -539,6 +531,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
         <>
           {heading(msg("quickMatch.stream.preparing.title"), replayAside)}
           {body(msg(stream.videoFixtureId === view.fixtureId ? "quickMatch.stream.preparing.again" : "quickMatch.stream.preparing.body"))}
+          {shareVideo}
           {openButton}
         </>
       ),
@@ -551,6 +544,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
         <>
           {heading(replayTitle, replayAside)}
           {body(msg("quickMatch.stream.replay.kept"))}
+          {shareVideo}
           {quietReport}
           {openButton}
         </>
@@ -575,6 +569,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
           <>
             {heading(replayTitle, null)}
             {body(msg("quickMatch.stream.replay.kept"))}
+            {shareVideo}
             {quietReport}
             <div data-testid="qm-stream-used" className="mt-3 rounded-xl border border-[color:var(--mk-lime)] p-4">
               <h3 className="text-base font-semibold leading-snug text-cream">{usedTitle}</h3>
@@ -586,30 +581,12 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     },
   };
   const drawn = steps[step]();
+  const player = playing && view.fixtureId !== null
+    ? streamPlayer({ fixtureId: view.fixtureId, endpoint: base, labels: videoLabels, live: step === "live", waitUntil: step === "preparing" ? replayBy : null })
+    : null;
   const part = (
     <>
-      {playing && view.fixtureId !== null ? (
-        // The island draws its own rule and margin above itself for the match page's column; here it opens the card.
-        <div key={view.fixtureId} data-testid="qm-stream-player" className="min-w-0 [&>section]:mt-0 [&>section]:border-t-0 [&>section]:pt-0">
-          <PlayerBoundary failed={videoLabels.unavailable}>
-            {/* `activeUntil` also starts the player's read loop again as the wait begins and ends, so the replay plays as soon as the card
-                knows of it, not at the player's own next look. */}
-            <SeaznVideoIsland
-              fixtureId={view.fixtureId}
-              endpoint={base}
-              labels={videoLabels}
-              reserve
-              liveExpected={step === "live"}
-              holdUntil={step === "preparing" ? replayBy : null}
-              activeUntil={step === "preparing" ? replayBy : null}
-              cfPlayer
-              startOnNewest
-            />
-          </PlayerBoundary>
-        </div>
-      ) : (
-        drawn.picture
-      )}
+      {player ?? drawn.picture}
       <div className={`min-w-0 px-1.5 ${playing || drawn.picture !== null ? "pt-3" : "pt-1.5"}`}>
         {drawn.body}
         {alertText === null ? null : (
@@ -656,27 +633,3 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
 /** How a button looks while its tap is being sent. */
 const WORKING = "aria-disabled:opacity-70";
 const STOP = "border-[#f87171] text-[#fecaca] hover:border-[#fecaca]";
-
-/** The video as it will look, for any sport: a dark frame, the score on it, and what is being waited for. It grows with its words
- *  (`overflow-clip` is no scroll box, so the ratio is a minimum): a long translation on a 320px phone is never cut. On a tablet's wide card
- *  it is a strip, so the step under it stays in sight. */
-function picture(sides: Pick<StreamMatchWords, "home" | "away"> | null | undefined, line: string, hint: string | null = null): ReactNode {
-  return (
-    <div className="relative grid aspect-video w-full min-w-0 place-items-center overflow-clip rounded-xl bg-black/40 px-4 pb-4 pt-16 text-center @xl:aspect-[21/9]">
-      {sides ? (
-        <div aria-hidden="true" className="app-display absolute left-2.5 top-2.5 max-w-[62%] overflow-hidden rounded-md bg-night text-left text-[13px] font-semibold leading-tight text-cream">
-          {[sides.home, sides.away].map((name, i) => (
-            <div key={i} className="flex min-w-32 items-stretch justify-between gap-2.5">
-              <span className="min-w-0 truncate py-1 pl-2">{name}</span>
-              <span className="grid w-7 flex-none place-items-center bg-[color:var(--mk-lime)] text-night">0</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      <div className="relative min-w-0 max-w-full">
-        <p className="text-[17px] font-semibold leading-snug text-cream [overflow-wrap:anywhere]">{line}</p>
-        {hint === null ? null : <p className="mt-0.5 text-[13px] leading-snug text-[#d9d2f2] [overflow-wrap:anywhere]">{hint}</p>}
-      </div>
-    </div>
-  );
-}

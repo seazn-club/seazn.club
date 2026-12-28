@@ -70,6 +70,20 @@ export async function makeQuickMatch(page: Page, name: string, sides: readonly s
 /** The camera card. On a server with streaming on it is there; a spec that runs only on such a server must never pass without it. */
 export const streamCard = (page: Page): Locator => page.getByTestId("qm-stream");
 
+/** "Share video" on the card, on a phone with a share sheet (a stand-in: a test browser has none). Answers the path it handed over,
+ *  `/watch/<code>`. The code plays the video: like the token, it goes to a browser or a request, never into a message. */
+export async function sharedVideo(page: Page): Promise<string> {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "share", { configurable: true, value: async (sheet: ShareData) => void Object.assign(window, { sharedVideo: sheet }) });
+  });
+  await page.getByTestId("qm-stream-share").click();
+  const sheet = await page.evaluate(() => (window as unknown as { sharedVideo?: ShareData }).sharedVideo ?? null);
+  const link = new URL(sheet?.url ?? "", page.url());
+  expect(link.origin === new URL(page.url()).origin && /^\/watch\/[A-Za-z0-9_-]{22}$/.test(link.pathname), "the share sheet has the watch link, on this site").toBe(true);
+  expect(sheet!.title, "and a title that names nobody").toBe(ui("quickMatch.watch.meta.title"));
+  return link.pathname;
+}
+
 /** Tap Live Stream, and return what the QR code on screen says: the text a phone would read off it. */
 export async function askForCode(page: Page): Promise<string> {
   const answered = page.waitForResponse((r) => r.request().method() === "POST" && /^\/q\/[^/]+\/stream\/[^/]+\/code$/.test(new URL(r.url()).pathname));

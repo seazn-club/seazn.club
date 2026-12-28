@@ -36,7 +36,7 @@ import { log } from "@/server/logger";
 import { isTerminal } from "@/server/relay/domain/session";
 import { seaznOfferable } from "@/server/relay/seazn-offerable";
 import { seaznFixtureVideoForOrg, seaznReplaySessionIdsForOrg } from "@/server/video/seazn-video";
-import type { QuickMatchRow } from "./quick-match-row";
+import type { QuickMatchRef } from "./quick-match-row";
 import { ensureStreamCode, startModeFor } from "./stream-codes";
 import { streamPhone } from "./stream-phone";
 import { ACTIVE_STATES, type SessionDeps, createSession, disablePhoneInput, stopSession, tickSession } from "./stream-sessions";
@@ -61,7 +61,7 @@ export interface GuestStream {
 }
 
 /** The match `fixtureId` belongs to THIS quick match, or 404. The only wall between two guests: every function asks it first. */
-async function ownFixture(qm: QuickMatchRow, fixtureId: string): Promise<void> {
+async function ownFixture(qm: QuickMatchRef, fixtureId: string): Promise<void> {
   assertUuid(fixtureId, "fixture");
   const [own] = await sql`
     select 1 from fixtures f join divisions d on d.id = f.division_id
@@ -70,7 +70,7 @@ async function ownFixture(qm: QuickMatchRow, fixtureId: string): Promise<void> {
 }
 
 /** One tap on Code or Go live: the match is the guest's own, then the quick match's bucket. */
-async function ownTap(qm: QuickMatchRow, fixtureId: string): Promise<void> {
+async function ownTap(qm: QuickMatchRef, fixtureId: string): Promise<void> {
   await ownFixture(qm, fixtureId);
   await rateLimit(`qm-stream:${qm.id}`, DEVICE_LINK_MINT_LIMIT);
 }
@@ -87,7 +87,7 @@ const TOLD: Readonly<Record<string, string>> = {
 };
 
 /** Run what an organiser would ask, and answer a guest. */
-async function guestSafe<T>(qm: QuickMatchRow, fixtureId: string | null, work: () => Promise<T>): Promise<T> {
+async function guestSafe<T>(qm: QuickMatchRef, fixtureId: string | null, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (err) {
@@ -103,13 +103,13 @@ async function guestSafe<T>(qm: QuickMatchRow, fixtureId: string | null, work: (
 }
 
 /** The text a phone scans to become this match's camera: its stream code, made now if it has none. Idempotent. */
-export async function showGuestStreamCode(qm: QuickMatchRow, fixtureId: string): Promise<{ text: string }> {
+export async function showGuestStreamCode(qm: QuickMatchRef, fixtureId: string): Promise<{ text: string }> {
   await ownTap(qm, fixtureId);
   return guestSafe(qm, fixtureId, async () => ({ text: captureQrV2Text((await ensureStreamCode(systemAuth(), fixtureId)).qr) }));
 }
 
 /** Go live on the match's phone, to Seazn. */
-export async function startGuestStream(qm: QuickMatchRow, fixtureId: string, deps: () => SessionDeps): Promise<{ sessionId: string }> {
+export async function startGuestStream(qm: QuickMatchRef, fixtureId: string, deps: () => SessionDeps): Promise<{ sessionId: string }> {
   await ownTap(qm, fixtureId);
   return guestSafe(qm, fixtureId, async () => {
     const [target] = await sql<{ id: string }[]>`
@@ -122,7 +122,7 @@ export async function startGuestStream(qm: QuickMatchRow, fixtureId: string, dep
 
 /** End the match's stream. A stream of any other match is a 404, and one that has ended is done already, even when the match is streaming
  *  again. Neither spends the limit. */
-export async function stopGuestStream(qm: QuickMatchRow, fixtureId: string, sessionId: string, deps: () => SessionDeps): Promise<void> {
+export async function stopGuestStream(qm: QuickMatchRef, fixtureId: string, sessionId: string, deps: () => SessionDeps): Promise<void> {
   await ownFixture(qm, fixtureId);
   assertUuid(sessionId, "stream");
   const [named] = await sql<{ state: StreamSessionState }[]>`
@@ -134,7 +134,7 @@ export async function stopGuestStream(qm: QuickMatchRow, fixtureId: string, sess
 }
 
 /** The match's live or replay, as the player reads it (signed addresses included: they go nowhere else). */
-export async function guestFixtureVideo(qm: QuickMatchRow, fixtureId: string, now: Date): Promise<PublicFixtureVideo> {
+export async function guestFixtureVideo(qm: QuickMatchRef, fixtureId: string, now: Date): Promise<PublicFixtureVideo> {
   await ownFixture(qm, fixtureId);
   return guestSafe(qm, fixtureId, () => seaznFixtureVideoForOrg(QUICK_MATCH_SYSTEM_ORG_ID, fixtureId, now));
 }
@@ -142,7 +142,7 @@ export async function guestFixtureVideo(qm: QuickMatchRow, fixtureId: string, no
 /** The streaming card's state, as the card asks for it. That poll is also what moves the stream along: reading an active one is its tick
  *  first, and many people reading at once ask the provider at most once a window (`claimIngestPoll`). The tick alone, never
  *  `currentSession`: that reads the organiser's whole view, which no guest is shown. */
-export async function readGuestStream(qm: QuickMatchRow, fixtureId: string | null, makeDeps: () => SessionDeps): Promise<GuestStream> {
+export async function readGuestStream(qm: QuickMatchRef, fixtureId: string | null, makeDeps: () => SessionDeps): Promise<GuestStream> {
   if (fixtureId !== null) await ownFixture(qm, fixtureId);
   return guestSafe(qm, fixtureId, async () => {
     const deps = makeDeps();
@@ -155,12 +155,12 @@ export async function readGuestStream(qm: QuickMatchRow, fixtureId: string | nul
 
 /** The same state as it is stored, for drawing the page: no tick, and no relay to ask. The page is where a match is scored, so it never
  *  waits for the video provider, whose calls have no time limit; the card's own poll is the tick. */
-export async function storedGuestStream(qm: QuickMatchRow, fixtureId: string | null, now: Date): Promise<GuestStream> {
+export async function storedGuestStream(qm: QuickMatchRef, fixtureId: string | null, now: Date): Promise<GuestStream> {
   if (fixtureId !== null) await ownFixture(qm, fixtureId);
   return guestSafe(qm, fixtureId, () => stateOf(qm, fixtureId, now));
 }
 
-async function stateOf(qm: QuickMatchRow, fixtureId: string | null, now: Date): Promise<GuestStream> {
+async function stateOf(qm: QuickMatchRef, fixtureId: string | null, now: Date): Promise<GuestStream> {
   const available = seaznOfferable() && (await seaznOfferOf(QUICK_MATCH_SYSTEM_ORG_ID)).offered;
   const { used, active: running } = await trialUse(sql, qm.competitionId);
   const active = await activeOf(running);
@@ -195,7 +195,7 @@ async function phoneOf(fixtureId: string | null, now: Date): Promise<GuestStream
  *  is live, or a recording of it is ready. A replay is COMING for the newest stream that went live, once it is over (stopped or failed: both
  *  may have a recording), until its own recording plays or none can come any more (`SEAZN_RECORDING_SHOWN_BY_MS` after its end, as the
  *  match page has it). It may be the match that plays: a match streamed twice has a replay from before. */
-async function videosOf(qm: QuickMatchRow, now: Date): Promise<Pick<GuestStream, "videoFixtureId" | "replayComingFixtureId">> {
+async function videosOf(qm: QuickMatchRef, now: Date): Promise<Pick<GuestStream, "videoFixtureId" | "replayComingFixtureId">> {
   const streamed = await sql<{ id: string; fixture_id: string; state: StreamSessionState; ended_at: Date | null }[]>`
     select id, fixture_id, state, ended_at from (
       select distinct on (fixture_id) id, fixture_id, state, ended_at, started_at

@@ -273,7 +273,7 @@ function lkHome(o: {
     row: {
       id: "qm-lk", competitionId: "c-lk", name: "Thursday Smash", format: "league_knockout", email: null, locale: "en",
       lastActivityAt: new Date(), expiresAt: o.saved ? null : new Date(Date.now() + 7 * 86_400_000), savedByUserId: null,
-      tokenEnc: new Uint8Array(),
+      tokenEnc: new Uint8Array(), watchCode: "A".repeat(22),
     },
     divisionId: "d-lk",
     stageId: "s-league",

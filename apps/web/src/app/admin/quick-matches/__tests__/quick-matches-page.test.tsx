@@ -87,6 +87,7 @@ import { skipQuickMatchFixture } from "@/server/usecases/quick-match-skip";
 import { listQuickMatchSports } from "@/server/usecases/quick-match-sports";
 import { readGuestStream, showGuestStreamCode, startGuestStream } from "@/server/usecases/quick-match-stream";
 import { hashHomeToken, hashVisitorKey, mintVisitorKey } from "@/server/usecases/quick-match-tokens";
+import { videoReportHref } from "@/lib/quick-match-report";
 import { ensureGuestDeviceLink } from "@/server/usecases/device-links";
 import { scoreEvent } from "@/server/usecases/scoring";
 import { firstRallyFor, playToDecided } from "@/server/usecases/__tests__/_quick-match-probe";
@@ -148,6 +149,7 @@ const render = async (filter?: string | string[], id?: string): Promise<string> 
     searchParams: Promise.resolve({ ...(filter === undefined ? {} : { filter }), ...(id === undefined ? {} : { id }) }),
   }));
 
+const watchCodeOf = async (id: string): Promise<string> => (await sql<{ watch_code: string }[]>`select watch_code from quick_matches where id = ${id}`)[0]!.watch_code;
 const rowsIn = (html: string): number => html.split('data-testid="qm-row"').length - 1;
 /** Each listed row's Decided cell, in order. */
 const decidedCells = (html: string): string[] => [...html.matchAll(/data-testid="qm-decided"[^>]*>([^<]*)</g)].map((m) => m[1]!);
@@ -348,21 +350,42 @@ describe.skipIf(!HAS_DB)("Find by id (controller addition, 2026-12-28): the matc
     expect(rowsIn(await render(undefined, "  "))).toBe(2);
     const form = /<form[^>]*method="get"[^>]*>[\s\S]*?<\/form>/.exec(await render())?.[0];
     expect(form).toContain('name="id"');
-    expect(form).toContain("Find by id");
-    expect(form).toContain("the id in a report email");
+    expect(form).toContain("Find by video link or id");
+    expect(form).toContain("the link in a report email");
   });
 
-  it("a malformed id, or one with no row, says that no quick match has it", async () => {
+  it("the video link of a report finds it too: the whole link as mailed, or its code alone; never a home link, which staff are not to use", async () => {
+    await signInAs(true);
+    const code = await watchCodeOf(S.played.id);
+    const link = decodeURIComponent(videoReportHref(code, () => "Report:").split("subject=")[1]!).replace("Report: ", "");
+    expect(link, "PREMISE: what a report carries").toMatch(/^https?:\/\/.+\/watch\/[A-Za-z0-9_-]{22}$/);
+    let found = 0;
+    for (const pasted of [link, `Report: ${link}`, ` ${code} `, `${link}?utm_source=whatsapp`, `/watch/${code}`]) {
+      const html = await render(undefined, pasted);
+      expect(rowsIn(html), pasted).toBe(1);
+      expect(html, "the played one").toMatch(/>no<\/span>/);
+      found++;
+    }
+    expect(found).toBe(5);
+    let refused = 0;
+    for (const pasted of [S.played.token, `https://seazn.example/q/${S.played.token}`, `${link}x`, code.slice(1), "/watch/"]) {
+      expect(rowsIn(await render(undefined, pasted)), pasted).toBe(0);
+      refused++;
+    }
+    expect(refused).toBe(5);
+  });
+
+  it("a malformed id, or an id or a video link with no row, says that no quick match has it", async () => {
     await signInAs(true);
     let checked = 0;
-    for (const id of ["not-an-id", randomUUID()]) {
+    for (const id of ["not-an-id", randomUUID(), "A".repeat(22)]) {
       const html = await render(undefined, id);
       expect(rowsIn(html), id).toBe(0);
-      expect(html, id).toContain("No quick match has that id.");
+      expect(html, id).toContain("No quick match has that video link or id.");
       checked++;
     }
-    expect(checked).toBe(2);
-    expect(await render(), "the list itself never says it").not.toContain("No quick match has that id.");
+    expect(checked).toBe(3);
+    expect(await render(), "the list itself never says it").not.toContain("No quick match has that");
   });
 });
 
@@ -380,6 +403,8 @@ describe.skipIf(!HAS_DB)("/admin/quick-matches renders what is there, and nothin
       ["the saved match's home token", S.saved.token],
       ["a home token's hash", hashHomeToken(S.played.token)],
       ["the device link", S.deviceLink],
+      ["the played match's watch code", await watchCodeOf(S.played.id)],
+      ["the saved match's watch code", await watchCodeOf(S.saved.id)],
       ["the typed address", S.typedEmail],
       ["the saver's address", S.saver.email],
       ["the saver's id", S.saver.id],
@@ -390,7 +415,7 @@ describe.skipIf(!HAS_DB)("/admin/quick-matches renders what is there, and nothin
       expect(value.length, `premise: ${what} is a real value`).toBeGreaterThan(8);
       expect(html, what).not.toContain(value);
     }
-    expect(secrets.length).toBe(10);
+    expect(secrets.length).toBe(12);
     // By shape: no token-shaped string and no address at all, whatever its value.
     expect(S.played.token.startsWith("qm_"), "premise: home tokens are qm_-shaped").toBe(true);
     expect(S.deviceLink.startsWith("dl_"), "premise: device links are dl_-shaped").toBe(true);

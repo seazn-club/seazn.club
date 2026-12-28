@@ -22,6 +22,7 @@ const PRIVATE_PAGES = [
   { serves: "/ and /<lang> (the recent strip)", file: "[lang]/(marketing)/page.tsx" },
   { serves: "/<lang>/play (the Continue card and the recent strip)", file: "[lang]/(marketing)/play/page.tsx" },
   { serves: "/q/<token> (the private match home)", file: "q/[token]/page.tsx" },
+  { serves: "/watch/<code> (its video, for the people it is shared with)", file: "watch/[code]/page.tsx" },
 ] as const;
 
 /**
@@ -103,8 +104,8 @@ describe("private quick-match pages stay per-request (never ISR/static, so never
     }
     expect(pages, "anti-vacuity: private pages checked").toBe(PRIVATE_PAGES.length);
     expect(pages).toBeGreaterThan(0);
-    // 3 pages + the [lang]/(marketing) layout + the root layout, each read once however many pages share it.
-    expect(scanned.size, `files scanned: ${[...scanned].map((f) => relative(SRC, f)).join(", ")}`).toBe(5);
+    // 4 pages + the [lang]/(marketing) layout + the root layout, each read once however many pages share it.
+    expect(scanned.size, `files scanned: ${[...scanned].map((f) => relative(SRC, f)).join(", ")}`).toBe(6);
   });
 
   it("every page reads the request: force-dynamic, or a call to a reader whose module reads next/headers", () => {

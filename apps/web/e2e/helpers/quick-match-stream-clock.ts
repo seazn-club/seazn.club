@@ -8,10 +8,14 @@ import { UNANSWERED_START_MS, WATCH_POLL_MS } from "../../src/lib/quick-match-st
 import { NAV_MS } from "./seazn-hosted-clock";
 import { POLL_WAIT_MS, liveWaitMs, poolBudget } from "./stream-slot-pool";
 
+/** What a page that only watches learns on its next look. The watch link's page keeps the same pace (`watchPollMs`) until it has shown
+ *  nothing new for ten minutes. */
+export const WATCH_MS = WATCH_POLL_MS + 5_000;
+
 /** The seven widths of e2e/mobile, one short case each (mobile/quick-match-stream.spec.ts): the set-up form, the card, the folded card's
- *  reload, the code. */
+ *  reload, the code, the phone; then the watch link's page, its next look, and a link that opens nothing. */
 export const CARD_WIDTHS = 7;
-export const CARD_CASE_MS = 3 * NAV_MS + 4 * POLL_WAIT_MS;
+export const CARD_CASE_MS = 5 * NAV_MS + 6 * POLL_WAIT_MS + WATCH_MS;
 
 export interface QuickMatchStreamClock {
   /** One server round trip, one of the card's own polls, or a phone's beat reaching it. */
@@ -42,7 +46,6 @@ export interface QuickMatchStreamClock {
 export function quickMatchStreamClock(fakeConnectMs: number): QuickMatchStreamClock {
   const CALL_MS = POLL_WAIT_MS;
   const LIVE_WAIT_MS = liveWaitMs(fakeConnectMs);
-  const WATCH_MS = WATCH_POLL_MS + 5_000;
   const PLAYER_MS = SEAZN_VIDEO_POLL_FLOOR_MS + 15_000;
   const END_MS = 3 * POLL_WAIT_MS;
   const SLOT_MS = poolBudget(fakeConnectMs).slotWaitMs;
@@ -53,20 +56,21 @@ export function quickMatchStreamClock(fakeConnectMs: number): QuickMatchStreamCl
   const STOP_MS = 2 * CALL_MS + END_MS;
   const TEARDOWN_MS = 2 * CALL_MS + END_MS;
 
-  // The journey's two holds. 1: on air; the watcher's page; both players; the trip to the pad (three page loads and one point, held and
-  // sent); back on the card, and two of its looks; the Stop; the watcher learning it; the recording. 2: two more streams, the first replay
-  // on the player after each.
-  const HOLD_1_MS = ON_AIR_MS + NAV_MS + PLAYER_MS + 3 * NAV_MS + PAD_HOLD_MS + CALL_MS + 3 * CALL_MS + STOP_MS + WATCH_MS + CALL_MS;
+  // The journey's two holds. 1: on air; the watcher's page, and the friend's learning it meanwhile; the players; the trip to the pad (three
+  // page loads and one point, held and sent); back on the card, and two of its looks; the Stop; the others learning it; the recording. 2: two
+  // more streams, the first replay on the player after each.
+  const HOLD_1_MS = ON_AIR_MS + Math.max(WATCH_MS, NAV_MS) + PLAYER_MS + 3 * NAV_MS + PAD_HOLD_MS + CALL_MS + 3 * CALL_MS + STOP_MS + WATCH_MS + CALL_MS;
   const HOLD_2_MS = 2 * (CALL_MS + ON_AIR_MS + STOP_MS + PLAYER_MS);
   // The start held back past the browser's limit, let go and answered, found, on air, and stopped.
   const SLOW_HOLD_MS = DOOR_TIMEOUT_MS + 2 * CALL_MS + UNANSWERED_START_MS + ON_AIR_MS + STOP_MS;
-  // The staff sign-in, the two staff pages, the delete and its stream's end, and the dead link.
-  const STAFF_HOLD_MS = ON_AIR_MS + 4 * NAV_MS + 3 * CALL_MS;
+  // The viewer's page, the staff sign-in, the two staff pages, the delete and its stream's end, the viewer learning it, and the two dead links.
+  const STAFF_HOLD_MS = ON_AIR_MS + 6 * NAV_MS + 3 * CALL_MS + WATCH_MS;
 
-  // Between the holds, both pages turning to the replay, and the watcher folding it away over a reload; after them, the last replay, a
-  // fresh page and the club wizard.
+  // Before the holds, the video link: shared, opened, and read as the server sends it. Between them, every page turning to the replay, and the
+  // watcher folding it away over a reload; after them, the last replay, a fresh page and the club wizard.
+  const SHARED_MS = 2 * CALL_MS + NAV_MS;
   const FOLD_MS = NAV_MS + PLAYER_MS;
-  const JOURNEY_WORK_MS = PAIRED_MS + HOLD_1_MS + PLAYER_MS + WATCH_MS + FOLD_MS + HOLD_2_MS + CALL_MS + WATCH_MS + 2 * NAV_MS + TEARDOWN_MS;
+  const JOURNEY_WORK_MS = PAIRED_MS + SHARED_MS + HOLD_1_MS + PLAYER_MS + WATCH_MS + FOLD_MS + HOLD_2_MS + CALL_MS + WATCH_MS + 2 * NAV_MS + TEARDOWN_MS;
   const SLOW_WORK_MS = PAIRED_MS + SLOW_HOLD_MS + TEARDOWN_MS;
   const STAFF_WORK_MS = PAIRED_MS + STAFF_HOLD_MS + TEARDOWN_MS;
   return {

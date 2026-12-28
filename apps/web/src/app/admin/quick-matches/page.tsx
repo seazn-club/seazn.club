@@ -56,8 +56,8 @@ const utc = (d: Date | null): string => (d === null ? "—" : `${d.toISOString()
  *
  * Never on this page: a home link or its token, a device link, the address a guest typed, or who saved a match (only that
  * someone did). A guest's link is the key to their match; staff never need it. The reads do not select any of them
- * (usecases/quick-match-admin.ts), and the page test renders it and looks. `?id=` is the match's row id, which a guest's "Report this
- * video" mail carries: it opens nothing, so it may be in the address.
+ * (usecases/quick-match-admin.ts), and the page test renders it and looks. `?id=` is what staff pasted to find one match: the video link a
+ * "Report this video" mail carries, or the match's row id. The link only plays the video, and the scrubber keeps a pasted one out of our records.
  */
 export default async function AdminQuickMatchesPage({
   searchParams,
@@ -68,7 +68,7 @@ export default async function AdminQuickMatchesPage({
   const query = await searchParams;
   const filter = parseQuickMatchAdminFilter(query.filter);
   const id = typeof query.id === "string" ? query.id.trim() : "";   // blank, or repeated: the list
-  const [counts, list] = await Promise.all([quickMatchAdminCounts(), listQuickMatchesForAdmin(id ? { id } : { filter })]);
+  const [counts, list] = await Promise.all([quickMatchAdminCounts(), listQuickMatchesForAdmin(id ? { named: id } : { filter })]);
 
   return (
     <div className="space-y-8">
@@ -138,10 +138,10 @@ export default async function AdminQuickMatchesPage({
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-slate-400">{id ? "Quick match by id" : "Recent, newest first"}</h2>
+          <h2 className="text-sm font-semibold text-slate-400">{id ? "One quick match" : "Recent, newest first"}</h2>
           <form method="get" className="flex items-center gap-2 text-sm">
             <label className="flex items-center gap-2 text-slate-300">
-              <span>Find by id <span className="text-xs text-slate-500">(the id in a report email)</span></span>
+              <span>Find by video link or id <span className="text-xs text-slate-500">(the link in a report email)</span></span>
               <input
                 type="text"
                 name="id"
@@ -228,7 +228,7 @@ export default async function AdminQuickMatchesPage({
                 <tr>
                   <td colSpan={10} className="px-3 py-4 text-center text-slate-500">
                     {id
-                      ? "No quick match has that id. It may have been deleted."
+                      ? "No quick match has that video link or id. It may have been deleted."
                       : `No quick matches${filter === "all" ? "" : ` under "${FILTER_LABEL[filter]}"`}`}
                   </td>
                 </tr>

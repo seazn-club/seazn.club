@@ -337,7 +337,7 @@ describe("the empty case: a quick match with no match left", () => {
   const empty: QuickMatchHome = {
     row: {
       id: "qm-1", competitionId: "c-1", name: "Empty", format: "league", email: null, locale: "en",
-      lastActivityAt: new Date(), expiresAt: new Date(), savedByUserId: null, tokenEnc: new Uint8Array(),
+      lastActivityAt: new Date(), expiresAt: new Date(), savedByUserId: null, tokenEnc: new Uint8Array(), watchCode: "A".repeat(22),
     },
     divisionId: "d-1",
     stageId: "s-1",

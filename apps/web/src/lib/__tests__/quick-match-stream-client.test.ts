@@ -5,7 +5,8 @@
 // Retry-After), fix round 1 (every request is given up after 15 s) and the routes' contract (task-2-report.md), never read from the module.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
-import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedHere, streamDoors } from "../quick-match-stream-client";
+import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedHere, streamDoors, watchDoor } from "../quick-match-stream-client";
+import type { WatchedStream } from "../quick-match-watch";
 
 const BASE = `/q/qm_${"T".repeat(43)}/stream`;
 const M1 = "00000000-0000-4000-8000-000000000001";
@@ -50,6 +51,25 @@ describe("the doors", () => {
       ["POST", `${BASE}/${M1}/stop`, JSON.stringify({ sessionId: SESSION })],
     ]);
     expect(sent.map(({ init }) => init.cache)).toEqual(Array(5).fill("no-store"));
+  });
+
+  it("a watch link has one door, a GET of its own address; an answer that is not one is a fault, and a Retry-After holds for the next read", async () => {
+    const WATCH = `/watch/${"A".repeat(22)}/stream`;
+    const WAITING: WatchedStream = { step: "waiting", match: null, earlier: false };
+    const watch = watchDoor(WATCH);
+    expect(Object.keys(watch).sort()).toEqual(["notBefore", "state"]);
+    answer = () => json({ ok: true, data: WAITING });
+    expect(await watch.state()).toEqual(WAITING);
+    expect(sent.map(({ url, init }) => [init.method, url, init.body, init.cache])).toEqual([["GET", WATCH, undefined, "no-store"]]);
+    answer = () => json({ ok: true, data: STATE });
+    expect(await failure(watch.state()), "the quick match page's own state is not this door's").toMatchObject({ status: 502 });
+    expect(watch.notBefore()).toBe(0);
+    answer = () => json({ ok: false, error: "slow down" }, 429, { "retry-after": "42" });
+    const before = Date.now();
+    const told = await failure(watch.state());
+    expect(told).toMatchObject({ status: 429, retryAfterMs: 42_000 });
+    expect(watch.notBefore()).toBeGreaterThanOrEqual(before + 42_000);
+    expect(String(told?.message)).not.toContain("AAAA");
   });
 
   it("a refusal carries its status, its code and its Retry-After, and never the address it was sent to", async () => {
@@ -309,6 +329,19 @@ describe("asking for the state", () => {
     expect(read, "a blink").toHaveBeenCalledTimes(2);
     await pass(1);
     expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("an interval that is worked out anew each time: a page may slow down as it stays open", async () => {
+    const read = vi.fn(async () => {});
+    const T0 = Date.now();
+    const stop = startStreamPoll({ everyMs: () => (Date.now() - T0 < 20_000 ? 5_000 : 30_000), read, visibility });
+    await pass(20_000);
+    expect(read).toHaveBeenCalledTimes(4);
+    await pass(29_999);
+    expect(read).toHaveBeenCalledTimes(4);
+    await pass(1);
+    expect(read).toHaveBeenCalledTimes(5);
+    stop();
   });
 
   it("opened in a background tab, it waits to be shown", async () => {

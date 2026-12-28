@@ -171,6 +171,11 @@ describe("routes", () => {
     expect(routes.quickMatchTvRegenerate("qm_abc", id)).toBe(`${routes.quickMatchTv("qm_abc")}/${id}/regenerate`);
   });
 
+  it("builds a quick match's watch link and the address its open page asks: its own code, never under the home", () => {
+    expect(routes.quickMatchWatch("Ab3-_x")).toBe("/watch/Ab3-_x");
+    expect(routes.quickMatchWatchStream("Ab3-_x")).toBe("/watch/Ab3-_x/stream");
+  });
+
   it("builds a quick match's Save post: the home token in the path, under the save page (plan 3 Task 5)", () => {
     expect(routes.quickMatchSaveConfirm("qm_abc")).toBe("/q/qm_abc/save/confirm");
     // The same save page the reminder links to, so the two never drift apart.

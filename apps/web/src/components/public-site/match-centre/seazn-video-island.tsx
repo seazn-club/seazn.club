@@ -52,9 +52,10 @@ import { startVideoPoll, type VideoPoll } from "./seazn-video-poll";
 import { reconnectingAfterAnswer } from "./seazn-video-reconnecting";
 import { BadVideoAnswer, beaconVideoReport, createVideoReporter, type PlayerFatal } from "./seazn-video-report";
 
-/** The two API routes by name, or a quick match's own address (`/q/<token>/stream`, whose matches no public page serves). A string in every
- *  case, so a page that draws again hands over an equal value and the read loop, keyed on it, carries on. */
-export type SeaznVideoEndpoint = "public" | "org" | `/q/${string}`;
+/** The two API routes by name, or a quick match's own address, whose matches no public page serves: `/q/<token>/stream` on its page,
+ *  `/watch/<code>/stream` on its watch link. A string in every case, so a page that draws again hands over an equal value and the read
+ *  loop, keyed on it, carries on. */
+export type SeaznVideoEndpoint = "public" | "org" | `/q/${string}` | `/watch/${string}`;
 
 export function seaznVideoUrl(fixtureId: string, endpoint: SeaznVideoEndpoint): string {
   const id = encodeURIComponent(fixtureId);
@@ -303,7 +304,7 @@ export interface SeaznVideoIslandProps {
   cfPlayer?: boolean;
   /** The org's brand colour (hex) for the Cloudflare player's controls (the page's `publicAccent`). */
   accent?: string;
-  /** `public` (default): the match page's route. `org`: the organiser's (Match Day, Task 17). `/q/<token>/stream`: a quick match's. */
+  /** `public` (default): the match page's route. `org`: the organiser's (Match Day, Task 17). `/q/<token>/stream` and `/watch/<code>/stream`: a quick match's. */
   endpoint?: SeaznVideoEndpoint;
   labels: SeaznVideoLabels;
   /** An answer to show before the first read (the server markup of a test); the page passes none. */

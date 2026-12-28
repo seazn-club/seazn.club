@@ -1,11 +1,14 @@
 // Quick match streaming (design docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md): a guest with no account films their
 // match, walked through a real production server on the fake relay drivers. Three journeys, each with a quick match of its own:
 //
-//   1. the whole trial: Live Stream, the code, a phone pairs, Go live, somebody with the link watches, a point is scored and the guest comes
-//      back still the one filming, Stop, the replay, folded away and opened again; two more streams of the same match, each with a replay of
-//      its own on the way while the first one plays; the last one's replay; then the free ones are used and Create your club opens the wizard;
+//   1. the whole trial: Live Stream, the code, a phone pairs, the video link is shared, Go live, somebody with the match's link watches and so
+//      does a friend who has only the video link, whose page was open before the stream and is never reloaded; a point is scored and the
+//      guest comes back still the one filming, Stop, the replay, folded away and opened again; two more streams of the same match, each with a
+//      replay of its own on the way while the first one plays; the last one's replay; then the free ones are used and Create your club opens
+//      the wizard;
 //   2. a Go live the server answers too late: the browser gives up, the guest cancels, the stream starts all the same and the card shows it;
-//   3. a video is reported: staff find the quick match by the id in the report, delete it while it is live, and its link is dead.
+//   3. a video is reported: staff find the quick match by the video link in the report, delete it while it is live, and both its links are
+//      dead, the page somebody was watching on included.
 //
 // WHERE IT RUNS. Only where the server and this runner both have SEAZN_HOSTED_LIVE=true: e2e.yml's `e2e-seazn` job, whose must-have-RUN
 // step reds when this file is skipped or missing there. Everywhere else streaming is off, no quick match has the card, and all three SKIP by
@@ -19,7 +22,7 @@
 // key of the stream-slot pool while a stream of its own may be running (seazn-hosted.spec.ts takes the whole pool to be alone), and what it
 // started is ended before the key goes back, passed or failed.
 //
-// SECRETS. A quick match's link scores it, and the code's text drives its camera: neither is put in a message.
+// SECRETS. A quick match's link scores it, its video link plays its video, and the code's text drives its camera: none is put in a message.
 //
 // ONE SPORT, TWO WIDTHS: streaming reads no sport. The guest is on a phone, whoever watches on a laptop; the card's set-up at all seven
 // widths is mobile/quick-match-stream.spec.ts.
@@ -28,7 +31,7 @@ import { expectNoHorizontalScroll, withDb } from "../helpers";
 import { signInStaff } from "../overlay-kit";
 import { type FakeCapturePhone, disposeFakePhones, fakeCapturePhone, newPhoneRequest } from "../helpers/fake-capture-phone";
 import { phoneBack, phoneBackToStart, phoneHalf, phoneStart } from "../helpers/phone-pad";
-import { type GuestQuickMatch, anonymousBrowser, askForCode, makeQuickMatch, streamCard, ui, uiCount } from "../helpers/quick-match-guest";
+import { type GuestQuickMatch, anonymousBrowser, askForCode, makeQuickMatch, sharedVideo, streamCard, ui, uiCount } from "../helpers/quick-match-guest";
 import { quickMatchStreamClock } from "../helpers/quick-match-stream-clock";
 import { NAV_MS } from "../helpers/seazn-hosted-clock";
 import { EMPTY_JAR } from "../helpers/sponsor-relay-standin";
@@ -191,6 +194,17 @@ const plays = (page: Page, videoId: string) => async () => {
   const src = await page.getByTestId("qm-stream-player").locator("iframe").getAttribute("src", { timeout: 1_000 }).catch(() => null);
   return src !== null && src.startsWith(`https://playback.fake.invalid/fake.${videoId}.`);
 };
+
+/** The page behind the video link: what it says it is showing, and nothing on it to press or to follow to the match. */
+const watchView = (page: Page) => page.getByTestId("qm-watch-view");
+async function onlyWatches(page: Page): Promise<void> {
+  for (const id of ["qm-score", "qm-hero", "qm-stream-open", "qm-stream-stop", "qm-stream-share"]) await expect(page.getByTestId(id), id).toHaveCount(0);
+  await expect(page.locator('a[href*="/q/"], form'), "no way to the match").toHaveCount(0);
+}
+/** The quick match's own id. */
+const quickMatchId = async (m: Match): Promise<string> =>
+  (await withDb((sql) => sql<{ id: string }[]>`select id from quick_matches where competition_id = ${m.competitionId}`))[0]!.id;
+
 const cardAboveMatch = (page: Page) => page.evaluate(() => {
   const top = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top;
   return top("qm-stream") < top("qm-hero");
@@ -199,7 +213,7 @@ const cardAboveMatch = (page: Page) => page.evaluate(() => {
 // ===========================================================================
 // 1. The whole trial
 // ===========================================================================
-test("a guest films three streams with no account: the phone pairs, somebody with the link watches it live, Score and back keeps the stream, Stop leaves the replay, and after the third the card offers a club", async ({ browser }) => {
+test("a guest films three streams with no account: the phone pairs, a friend's video link turns live by itself and only watches, Score and back keeps the stream, Stop leaves the replay, and after the third the card offers a club", async ({ browser }) => {
   test.setTimeout(CLOCK.JOURNEY_MS);
   const { page, match, phone } = await setUp(browser, ["Ravi Menon", "Tom Baker"]);
   await expect(title(page), "the set-up's heading has the focus").toBeFocused();
@@ -211,6 +225,21 @@ test("a guest films three streams with no account: the phone pairs, somebody wit
   await expect(score, "the focus stays on Score while the card changes").toBeFocused();
   await expect(streamCard(page), "which phone, and its battery").toContainText(ui("quickMatch.stream.ready.battery", { model: "Pixel 8", battery: 87 }));
 
+  // ── The video link, sent to a friend before anything is on air ──
+  await expect(streamCard(page), "who can do what with it").toContainText(ui("quickMatch.stream.share.hint"));
+  const videoPath = await sharedVideo(page);
+  const friend = await person(browser, PHONE);
+  const sent = await friend.goto(videoPath);
+  expect((await sent!.allHeaders())["referrer-policy"], "the link is told to nobody").toBe("strict-origin");
+  const html = await sent!.text();
+  expect(html.includes(videoPath.slice("/watch/".length)), "PREMISE: this is the page as the server sent it").toBe(true);
+  expect(html.includes(match.path.slice("/q/qm_".length)), "the match's link is not in it").toBe(false);
+  expect(html.includes(await quickMatchId(match)), "nor its id").toBe(false);
+  await expect(watchView(friend)).toHaveAttribute("data-step", "waiting", { timeout: NAV_MS });
+  await expect(friend.getByRole("heading", { level: 1 })).toHaveText(ui("quickMatch.watch.waiting.title"));
+  await onlyWatches(friend);
+  await friend.evaluate(() => Object.assign(window, { openedBefore: true }));
+
   // ── The first stream ──
   await takeStreamSlot(POOL_HOLD);
   await goLive(page);
@@ -219,14 +248,19 @@ test("a guest films three streams with no account: the phone pairs, somebody wit
   expect(await cardAboveMatch(page), "live: the card is above the match").toBe(true);
 
   const watcher = await person(browser, LAPTOP);
-  await watcher.goto(match.path);
+  await Promise.all([
+    watcher.goto(match.path),
+    expect(watchView(friend), "the friend's page turns live by itself").toHaveAttribute("data-step", "live", { timeout: WATCH_MS }),
+  ]);
   await expect(streamCard(watcher), "the link is all a watcher needs").toHaveAttribute("data-step", "live", { timeout: NAV_MS });
   expect(await cardAboveMatch(watcher)).toBe(true);
+  await expect(friend.getByRole("heading", { level: 1 }), "whose match it is").toHaveText("Ravi Menon v Tom Baker");
   const camera = await newestCamera(match);
-  for (const [who, p] of [["guest", page], ["watcher", watcher]] as const) {
+  for (const [who, p] of [["guest", page], ["watcher", watcher], ["friend", friend]] as const) {
     await expect.poll(plays(p, camera.uid), { message: `the ${who}'s page plays the camera`, timeout: PLAYER_MS }).toBe(true);
     await expectNoHorizontalScroll(p);
   }
+  await onlyWatches(friend);
 
   // Score, and back: a new page, and still the person filming.
   await score.click();
@@ -254,6 +288,7 @@ test("a guest films three streams with no account: the phone pairs, somebody wit
   await expect(title(page)).toHaveText(ui("quickMatch.stream.preparing.title"));
   await expect(streamCard(watcher)).toHaveAttribute("data-step", "preparing", { timeout: WATCH_MS });
   expect(await watcher.evaluate(() => document.activeElement === document.body), "a watcher's focus is left alone").toBe(true);
+  await expect(watchView(friend)).toHaveAttribute("data-step", "preparing", { timeout: WATCH_MS });
 
   // The recording is ready: it plays on both pages, in the player that was there for the live.
   const videoId = await finishRecording(page, camera);
@@ -263,6 +298,10 @@ test("a guest films three streams with no account: the phone pairs, somebody wit
     await expect.poll(plays(p, videoId), { message: `the ${who}'s page plays the recording`, timeout: PLAYER_MS }).toBe(true);
   }
   expect(await player(watcher).evaluate((el) => "sameNode" in el), "the watcher's player was never rebuilt").toBe(true);
+  await expect(watchView(friend), "the friend's page turns to the replay").toHaveAttribute("data-step", "replay", { timeout: WATCH_MS });
+  await expect.poll(plays(friend, videoId), { message: "the friend's page plays the recording", timeout: PLAYER_MS }).toBe(true);
+  await onlyWatches(friend);
+  expect(await friend.evaluate(() => "openedBefore" in window), "all on the page opened before the stream: it was never loaded again").toBe(true);
 
   // The watcher folds the replay away: one row and no player, also after a reload, until they open it again.
   await watcher.getByTestId("qm-stream-collapse").click();
@@ -357,7 +396,7 @@ test("a Go live nobody answers in time: the guest is told it is starting, Cancel
 // ===========================================================================
 // 3. A reported video
 // ===========================================================================
-test("a reported video: staff find the quick match by the id in the report, delete it while it is live, and its stream ends and its link is dead", async ({ browser }) => {
+test("a reported video: staff find the quick match by the video link in the report, delete it while it is live, and its stream ends and both its links are dead", async ({ browser }) => {
   test.setTimeout(CLOCK.STAFF_MS);
   const sides = ["Mia Lopez", "Owen Hughes"];
   const { page, match, phone } = await setUp(browser, sides);
@@ -365,18 +404,23 @@ test("a reported video: staff find the quick match by the id in the report, dele
   await takeStreamSlot(POOL_HOLD);
   await goLive(page);
   const report = decodeURIComponent((await page.getByTestId("qm-stream-report").getAttribute("href"))!);
-  const id = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/.exec(report)?.[0];
-  expect(id, "the report names the quick match").toBeTruthy();
-  expect(report.includes(match.path.slice("/q/".length)), "and never carries its link").toBe(false);
+  const link = /https?:\/\/\S+\/watch\/[A-Za-z0-9_-]{22}$/.exec(report)?.[0];
+  expect(link !== undefined, "the report carries the video link").toBe(true);
+  expect(report.includes(match.path.slice("/q/qm_".length)), "never the match's own").toBe(false);
+  expect(report.includes(await quickMatchId(match)), "nor its id").toBe(false);
+  const videoPath = new URL(link!).pathname;
+  const viewer = await person(browser, PHONE);
+  await viewer.goto(videoPath);
+  await expect(watchView(viewer), "somebody is watching").toHaveAttribute("data-step", "live", { timeout: NAV_MS });
 
   const office = await browser.newContext({ storageState: EMPTY_JAR, baseURL: test.info().project.use.baseURL, viewport: LAPTOP });
   browsers.push(office);
   const staff = await office.newPage();
   await signInStaff(staff);
   await staff.goto("/admin/quick-matches");
-  await staff.getByTestId("qm-find-id").fill(id!);
+  await staff.getByTestId("qm-find-id").fill(link!);
   await staff.getByTestId("qm-find").click();
-  await staff.waitForURL((u) => u.searchParams.get("id") === id, { timeout: NAV_MS });
+  await staff.waitForURL((u) => u.searchParams.get("id") === link, { timeout: NAV_MS });
   const row = staff.getByTestId("qm-row");
   await expect(row, "that one, and no other").toHaveCount(1);
   for (const side of sides) await expect(row).toContainText(side);
@@ -389,6 +433,12 @@ test("a reported video: staff find the quick match by the id in the report, dele
   await question.getByRole("button", { name: "Delete quick match", exact: true }).click();
   await expect(row, "the match is gone from the list").toHaveCount(0, { timeout: 2 * CALL_MS });
   await expect.poll(async () => (await sessionsOf(match)).map((s) => s.state), { message: "its stream is over", timeout: CALL_MS }).toEqual(["completed"]);
+
+  const gone = viewer.getByTestId("qm-watch-gone");
+  await expect(gone, "the page somebody was watching on says so by itself").toContainText(ui("quickMatch.watch.gone.title"), { timeout: WATCH_MS });
+  await expect(viewer.getByTestId("qm-stream-player")).toHaveCount(0);
+  await viewer.goto(videoPath);
+  await expect(gone, "and the video link opens nothing").toContainText(ui("quickMatch.watch.gone.title"), { timeout: NAV_MS });
 
   const late = await person(browser, PHONE);
   await late.goto(match.path);

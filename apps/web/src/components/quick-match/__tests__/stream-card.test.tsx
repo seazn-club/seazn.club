@@ -30,9 +30,11 @@ vi.mock("next/dynamic", () => ({
   },
 }));
 import { QuickMatchStreamCard, type QuickMatchStreamCardProps } from "../stream-card";
+import { QuickMatchStreamShare } from "../stream-share";
 
 const TOKEN = `qm_${"T".repeat(43)}`;
 const BASE = `/q/${TOKEN}/stream` as const;
+const WATCH = "Ab3-_xYz0123456789QrSt";
 const ORIGIN = "https://seazn.example";
 const M1 = "00000000-0000-4000-8000-000000000001";
 const M2 = "00000000-0000-4000-8000-000000000002";
@@ -67,7 +69,8 @@ const props = (over: Partial<QuickMatchStreamCardProps> = {}): QuickMatchStreamC
   duration: "1 hour",
   credits: 5,
   createHref: "/en/start?sport=badminton",
-  reportHref: "mailto:help@seazn.example?subject=Video%20report%20for%20quick%20match%20qm-id-1",
+  watchPath: `/watch/${WATCH}`,
+  reportHref: `mailto:help@seazn.example?subject=Video%20report%3A%20https%3A%2F%2Fseazn.example%2Fwatch%2F${WATCH}`,
   videoLabels: seaznVideoLabels(enPublic),
   ...over,
 });
@@ -218,7 +221,7 @@ describe("setting up", () => {
     for (const line of [
       "Waiting for your phone", "This changes when it connects", "Set up the camera", "Step 1 of 2", "Scan with the Seazn Sports Mobile app",
       "Use the Android phone that will film. In the app, tap Live Stream.",
-      "Anyone with this quick match link can watch. Make sure the people you film are happy with that.",
+      "Anyone with this quick match link or the video link can watch. Make sure the people you film are happy with that.",
     ]) expect(words, line).toContain(line);
     const img = /<img data-testid="qm-stream-qr"[^>]*>/.exec(html(c))?.[0] ?? "";
     expect(img).toContain(`src="${(await renderSeaznQr(QR_TEXT)).src.replaceAll("&", "&amp;")}"`);
@@ -264,7 +267,7 @@ describe("setting up", () => {
     for (const line of ["Phone ready", "Pixel 8, battery 84%", "Go live when you are ready", "Step 2 of 2", "Uses 1 of your 3 free streams. Stops after 1 hour.", "Go live"]) {
       expect(words, line).toContain(line);
     }
-    expect(words).toContain("Anyone with this quick match link can watch.");
+    expect(words).toContain("Anyone with this quick match link or the video link can watch.");
     c.unmount();
   });
 
@@ -1153,7 +1156,7 @@ describe("going live, watching, stopping", () => {
     c.unmount();
   });
 
-  it("Report this video is on the page while there is a video, live or replay, and names the quick match, never its token", () => {
+  it("Report this video is on the page while there is a video, live or replay, and carries the video link, never the token", () => {
     for (const [why, initial] of [
       ["live", stream({ left: 2, active: onAir(), videoFixtureId: M1 })],
       ["replay", stream({ left: 2, videoFixtureId: M1 })],
@@ -1163,6 +1166,7 @@ describe("going live, watching, stopping", () => {
       const link = find(c, "qm-stream-report");
       expect(link, why).toBeDefined();
       expect(propsOf(link!).href).toBe(props().reportHref);
+      expect(String(propsOf(link!).className).split(" "), "it carries a link that plays the video").toContain("ph-no-capture");
       expect(said(c), why).toContain("Report this video");
       c.unmount();
     }
@@ -1175,6 +1179,42 @@ describe("going live, watching, stopping", () => {
       expect(has(none, "qm-stream-report"), why).toBe(false);
       none.unmount();
     }
+  });
+});
+
+describe("Share video: the link that only plays the video", () => {
+  it("from the moment the phone is ready, through the stream and the wait, to every replay; not before, and not where nothing was filmed (counted)", async () => {
+    const shareOf = (c: Card) => c.tree().find((el) => el.type === QuickMatchStreamShare);
+    const rows: [why: string, step: string, c: Card, offered: boolean][] = [
+      ["nothing set up", "idle", mount(), false],
+      ["waiting for a phone", "setup", await open(), false],
+      ["starting", "live", mount({ initial: stream({ left: 2, active: onAir(M1, "warming") }) }), true],
+      ["on air", "live", mount({ initial: stream({ left: 2, active: onAir(), videoFixtureId: M1 }) }), true],
+      ["over, its replay on the way", "preparing", mount({ initial: stream({ left: 2, replayComingFixtureId: M1 }) }), true],
+      ["a replay", "replay", mount({ initial: stream({ left: 2, videoFixtureId: M1 }) }), true],
+      ["all used, with a replay", "used", mount({ initial: stream({ left: 0, videoFixtureId: M1 }) }), true],
+      ["all used, nothing to watch", "used", mount({ initial: stream({ left: 0 }) }), false],
+    ];
+    server.state = stream({ phone: READY });
+    rows.push(["the phone is ready", "ready", await open(), true]);
+    for (const [why, at, c, offered] of rows) {
+      expect(step(c), `PREMISE: ${why}`).toBe(at);
+      expect(shareOf(c) && propsOf(shareOf(c)!), why).toEqual(offered ? { path: `/watch/${WATCH}` } : undefined);
+      expect(has(c, "qm-stream-share"), why).toBe(offered);
+      expect(html(c).replaceAll(props().reportHref, ""), `${why}: the link is painted nowhere but in the report mail`).not.toContain(WATCH);
+      c.unmount();
+    }
+    expect(rows).toHaveLength(9);
+  });
+
+  it("steps aside while Stop is being asked about", async () => {
+    server.state = stream({ left: 2, active: onAir(), videoFixtureId: M1 });
+    const c = mount({ initial: server.state as GuestStream });
+    await tap(c, "qm-stream-stop");
+    expect([has(c, "qm-stream-stop-confirm"), has(c, "qm-stream-share")]).toEqual([true, false]);
+    await tap(c, "qm-stream-stop-keep");
+    expect(has(c, "qm-stream-share")).toBe(true);
+    c.unmount();
   });
 });
 

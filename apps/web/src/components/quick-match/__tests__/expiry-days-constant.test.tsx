@@ -88,7 +88,7 @@ describe("the deletion lines read the sweep's constant, never a typed number (ow
     const home = (expiresAt: Date | null, savedByUserId: string | null): QuickMatchHome => ({
       row: {
         id: "qm-1", competitionId: "c-1", name: "Friday", format: "league", email: null, locale: "en",
-        lastActivityAt: new Date(), expiresAt, savedByUserId, tokenEnc: new Uint8Array(),
+        lastActivityAt: new Date(), expiresAt, savedByUserId, tokenEnc: new Uint8Array(), watchCode: "A".repeat(22),
       },
       divisionId: "d-1",
       stageId: "s-1",

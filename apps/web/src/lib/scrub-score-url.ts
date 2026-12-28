@@ -63,6 +63,8 @@
 //  - a quick match's home `/q/<home token>` (`qm_` + 43 base64url; quick-match-tokens.ts): whoever holds it can score
 //    every match of that quick match (quick match spec O3, C19). The scoring pad links back to it (C12), so it is in the
 //    pad's DOM and in the navigation a click starts;
+//  - a quick match's watch link `/watch/<code>` (22 base64url; V611): whoever holds it can watch the video of that quick match, which its
+//    players share with the people they choose. It does not score. A "Report this video" mail link carries it, URL-encoded;
 //  - the player payment page `/r/pay/<token>` and its Pay call `/r/pay/<token>/pay` (32 random bytes, base64url; a reminder
 //    mail's link; whoever holds it sees the entry's amount and reference and can open its Checkout): a bearer credential too.
 // Left alone: the registration reference `/r/<ref>` (a
@@ -260,6 +262,8 @@ const SECRET_PATH_ROUTES = [
   // Quick match (plan 1 Task 9): the home token. A one-letter root, which is why every root here is matched at the root
   // only: a competition slug `q` (`/o/x/c/q/…`) is an address, not this route.
   "/q/",
+  // Its watch link (quick match streaming): the code of a page that plays its video.
+  "/watch/",
   "/day/",
   "/r/pay/",
   // Hall TV (court screens, Task 6a): a screen's code. A lookup key, but the court screen's view answer carries a live scoring
