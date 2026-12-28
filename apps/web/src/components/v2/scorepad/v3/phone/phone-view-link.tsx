@@ -1,8 +1,8 @@
 "use client";
 
-// "Open phone view", on the Scoring card of a wide page: the match page again, at its phone pad, in a small window of its own. The pad
-// takes its phone layout from the width of the window it is in (`use-phone-pad.ts`), and a browser gives a tab the width of the others,
-// so it has to be a window.
+// "Open phone view", on a wide page with a pad (the match page's Scoring card, a scoring link's page): the same page again, at its phone
+// pad, in a small window of its own. The pad takes its phone layout from the width of the window it is in (`use-phone-pad.ts`), and a
+// browser gives a tab the width of the others, so it has to be a window.
 import type { MouseEvent, ReactNode } from "react";
 import { padSearch, type PadPlace } from "./use-pad-place";
 
@@ -14,10 +14,12 @@ export interface PhoneViewLinkProps {
   /** Where the phone view opens. */
   place: Exclude<PadPlace, "page">;
   label: string;
+  /** Its colour, for a page that is not white. */
+  ink?: string;
 }
 
-export function PhoneViewLink({ fixtureId, place, label }: PhoneViewLinkProps): ReactNode {
-  /** One window for each match. */
+export function PhoneViewLink({ fixtureId, place, label, ink = "text-purple-700" }: PhoneViewLinkProps): ReactNode {
+  /** One window for each match. Never the page's address: a scoring link's holds its secret. */
   const name = `seazn-phone-${fixtureId}`;
   const openWindow = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -38,7 +40,7 @@ export function PhoneViewLink({ fixtureId, place, label }: PhoneViewLinkProps): 
       onClick={openWindow}
       data-testid="phone-view-open"
       // Not for a finger: a tablet or a sideways phone opens a whole tab, the same page again. As tall as a finger needs for a hybrid with a mouse.
-      className="-my-3 inline-flex min-h-11 items-center text-sm font-medium text-purple-700 hover:underline max-md:hidden pointer-coarse:hidden"
+      className={`-my-3 inline-flex min-h-11 items-center text-sm font-medium ${ink} hover:underline max-md:hidden pointer-coarse:hidden`}
     >
       {label}
     </a>
