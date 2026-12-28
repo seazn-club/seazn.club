@@ -12,7 +12,7 @@ import uiFr from "@/dictionaries/fr/ui.json";
 import uiNl from "@/dictionaries/nl/ui.json";
 import { periodCfg } from "../../__tests__/_period-fold";
 import type { Side } from "../period-shared";
-import { IIHF, MODULE, Phone, RUNNING, START, TEAMS, TO_OVERTIME, at, called, clock, id, penalty, spokenIn, whistle, without, type Entry, type Match } from "./_ice-phone";
+import { IIHF, MODULE, Phone, RUNNING, START, TEAMS, TO_OVERTIME, at, called, clock, goal, id, penalty, spokenIn, whistle, without, type Entry, type Match } from "./_ice-phone";
 
 const NOW = at("P1", 300);
 const minor = (side: Side, shirt: number, elapsed: number) => penalty(side, "minor", shirt, at("P1", elapsed));
@@ -110,9 +110,25 @@ describe("a goal is recorded at its tap, with its kind from the strength", () =>
     expect([kindAt(299), kindAt(300)]).toEqual([{ by: "H", kind: "pp", at: at("P1", 299) }, { by: "H", at: NOW }]);
   });
 
-  it("no clock in the match: the strength as the engine has it", () => {
-    const pad = new Phone([START, penalty("away", "minor", 3)]).press("goal-home");
-    expect(pad.entry).toEqual({ by: "H", kind: "pp" });
+  // A penalty never ends by itself then, so every later goal of the match would be marked.
+  it("nobody reads the clock: no kind by itself, for either team; the switches are there, off, and the strength stays the engine's", () => {
+    const offered = ["Power play", "Short-handed", "Penalty shot", "Empty net"];
+    const cases: Record<string, { entries: readonly Entry[]; clock: boolean }> = {
+      "no clock in the match": { entries: [START, penalty("away", "minor", 3)], clock: false },
+      "a clock in the 1st period only": { entries: [...RUNNING, clock(false, at("P1", 1200)), whistle("P2", at("P1", 1200)), goal("H"), penalty("away", "minor", 3)], clock: false },
+      "a clock in this period": { entries: [...RUNNING, minor("away", 3, 240)], clock: true },
+    };
+    for (const [name, { entries, clock: read }] of Object.entries(cases)) {
+      const pad = new Phone(entries);
+      expect([pad.strength, pad.marks("away")], `${name}: premise`).toEqual(["5 v 4", [read ? "2 min #3 2:00" : "2 min #3"]]);
+      for (const [side, kind, word] of [["home", "pp", "Power play"], ["away", "sh", "Short-handed"]] as const) {
+        const tapped = new Phone(entries).press(`goal-${side}`);
+        expect([tapped.entry.kind, tapped.on, tapped.question!.switches.map(({ label }) => label)], `${name}, ${side}`).toEqual(read ? [kind, [word], offered] : [undefined, [], offered]);
+        if (!read) expect([tapped.toggle(word).entry.kind, tapped.on], `${name}, ${side}, said by the scorer`).toEqual([kind, [word]]);
+        const shot = new Phone(entries).press(`shot-${side}`).pick("Scored").skip("Don't know").add("Add the goal");
+        expect(shot.entry.kind, `${name}, ${side}, after a shot`).toBe(read ? kind : undefined);
+      }
+    }
   });
 
   it("in an intermission with a penalty running on: a power play still", () => {
@@ -300,6 +316,11 @@ describe("a penalty shot", () => {
     expect([pad.answer("Silva").question, pad.done().score]).toEqual([null, "1–0"]);
   });
 
+  it("in a match that does not record goals from one, the goal has no kind of its own", () => {
+    const pad = taken("Scored", [], { cfg: periodCfg(MODULE, { goalKinds: ["fg", "og", "pp", "sh"] }) }).answer("Silva").add("Add the goal");
+    expect(pad.entry).toEqual({ by: "H", person: id("Silva"), at: NOW });
+  });
+
   it("no line-up: the goal is offered at once", () => {
     const pad = taken("Scored", [], { lineups: without("home") });
     expect(pad.question?.title).toBe("Add the goal too?");
@@ -346,6 +367,12 @@ describe("a shot", () => {
     expect(pad.entry).toEqual({ by: "H", outcome: "scored", person: id("Silva") });
     pad.theirs(clock(true, at("P1", 0))).wait(40).add("Add the goal");
     expect(pad.entry).toEqual({ by: "H", person: id("Silva"), at: at("P1", 0) });
+  });
+
+  it("the same with nobody named, and the clock started after Don't know: the offer is made of the match as it is by then", () => {
+    const pad = new Phone([START]).press("shot-home").pick("Scored").skip("Don't know");
+    pad.theirs(clock(true, at("P1", 0))).wait(40).add("Add the goal");
+    expect(pad.entry).toEqual({ by: "H", at: at("P1", 0) });
   });
 
   it("in a match without a clock neither has a time", () => {

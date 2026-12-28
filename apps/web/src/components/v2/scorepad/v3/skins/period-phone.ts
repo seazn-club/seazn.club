@@ -358,10 +358,16 @@ function column(pad: Pad, side: Side): PhoneColumn {
   };
 }
 
-/** What a goal of this team is by the strength at `now`, before the goal ends anybody's penalty. Nothing between even teams, nor in a match that does not
- *  record that kind. */
+/**
+ * What a goal of this team is by the strength at `now`, before the goal ends anybody's penalty. Nothing between even teams, nor in a match that does not
+ * record that kind. Nothing either while the board shows no time left on a card: where nobody reads a clock a penalty never ends by itself, and every goal
+ * to the end of the match would be marked. The scorer still has the switches.
+ *
+ * A penalty of the goal's own second counts when it was entered first: the later tap decides. By the book it was called at that whistle and does not count,
+ * but nothing in the match says which of the two came first.
+ */
 function strengthKind({ spec, facts, view }: Pad, side: Side, now: GameTimeStamp | null): { kind?: string } {
-  if (facts.strengthKinds === null) return {};
+  if (facts.strengthKinds === null || nowOf(view) === null) return {};
   const strength = strengthNow(view, facts.module, now);
   const more = strength === null ? 0 : strength[side] - strength[otherSide(side)];
   const kind = more > 0 ? facts.strengthKinds.more : facts.strengthKinds.fewer;

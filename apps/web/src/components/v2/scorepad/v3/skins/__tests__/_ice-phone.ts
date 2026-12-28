@@ -141,6 +141,8 @@ export class Phone {
   get view(): PadHostView {
     const state = this.fold(this.ledger);
     const reading = stampOf(this.clock, this.seconds * 1000);
+    // A copy: what a question kept from an older view must not learn of later entries.
+    const events = [...this.ledger];
     return {
       cfg: this.cfg,
       state,
@@ -150,8 +152,8 @@ export class Phone {
       entitlements: {},
       personNames: Object.fromEntries((["home", "away"] as const).flatMap((side) => this.lineups[side].slots.map((slot) => [slot.personId, called(side, slot.squadNumber!)]))),
       squads: (state.squads ?? initSquads(this.lineups)) as PadHostView["squads"],
-      events: this.ledger,
-      foldedEvents: this.ledger,
+      events,
+      foldedEvents: events,
       contextOverrides: {},
       stageKind: null,
       canOrganise: true,
