@@ -2289,17 +2289,17 @@ jobs:
     # beside the walk, but that overlap is not assumed. Quick match streaming
     # adds its walkthrough, and its card and watch page at the seven widths
     # (e2e/helpers/quick-match-stream-clock.ts `WORK_MS`, 1755 s, and
-    # `CARD_CASE_MS`, 7 x 230 s), added in full too, without the walkthrough's
+    # `CARD_CASE_MS`, 7 x 250 s), added in full too, without the walkthrough's
     # waits for the stream-slot pool: such a wait passes only while another
     # test here holds the pool, and that test's time is in the sum already.
     # The wiring test prints the sum with today's clocks (the walk is 29.25 min
-    # and case 13 11 min by now): 2 x (29.25 + 11 + 56.1) + 6 = 198.7 min
-    # (11,920,000 ms), so 199. It is a ceiling: the new files take about four
+    # and case 13 11 min by now): 2 x (29.25 + 11 + 58.4) + 6 = 203.3 min
+    # (12,200,000 ms), so 204. It is a ceiling: the new files take about four
     # minutes. Too short, and the job cancels the retry: a cancel
     # skips the `if: failure()` report upload and loses the trace.
     # e2e-ci-wiring.test.ts recomputes this sum from the clocks and the
-    # config's retries and reds if 199 falls under it.
-    timeout-minutes: 199
+    # config's retries and reds if 204 falls under it.
+    timeout-minutes: 204
 
     services:
       postgres:

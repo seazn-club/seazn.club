@@ -1,9 +1,12 @@
-// The quick match page's camera card at every width: the offer, open and folded away, the set-up with its code, and Go live with Share
-// video; then the page behind that video link: waiting, with a video, and gone (design
+// The quick match page's camera card at every width: the offer, open and folded away, the set-up with its code, Go live with Share video,
+// on air, and the replay; then the page behind that video link: waiting, with a video, and gone (design
 // docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md; what the two do is walkthrough/quick-match-stream.spec.ts).
 //
-// NOTHING GOES LIVE here: the whole site has three places for guests. The watch page's video is an answer of its own door, stood in for; that
-// a real stream gives that answer is the walkthrough's.
+// NOTHING GOES LIVE here: the whole site has three places for guests. The card on air, its replay and the watch page's video are answers of
+// their own doors, stood in for; that a real stream gives those answers is the walkthrough's.
+//
+// NOTHING CLIPPED is the scan of quick-match.spec.ts (`qmNotClipped`). That file runs where the card is not, so the card and the page behind
+// the link are held to it here.
 //
 // WHERE IT RUNS. The card exists only where streaming is on. The e2e-mobile job's server has it off, so there this SKIPS by name; e2e.yml's
 // e2e-seazn job, the one with SEAZN_HOSTED_LIVE=true, runs it at all seven widths, and its must-have-RUN step reds when a width is skipped or
@@ -18,7 +21,8 @@ import { CARD_CASE_MS, WATCH_MS } from "../helpers/quick-match-stream-clock";
 import { NAV_MS } from "../helpers/seazn-hosted-clock";
 import { QUICK_MATCH_STREAM_MAX } from "../../src/lib/quick-match-constants";
 import type { WatchedStream } from "../../src/lib/quick-match-watch";
-import { hitFloor, paintedInsideViewport, projectTag, projectViewport } from "./_shared";
+import type { GuestStream } from "../../src/server/usecases/quick-match-stream";
+import { hitFloor, paintedInsideViewport, projectTag, projectViewport, qmNotClipped } from "./_shared";
 
 test.skip(process.env.SEAZN_HOSTED_LIVE !== "true", "streaming is off here, so the page has no camera card (e2e.yml's e2e-seazn job runs this)");
 
@@ -27,19 +31,22 @@ const SIDES = ["Priya Raghunathan & Tomasz Wisniewski", "The Extraordinarily Lon
 /** The house floor for a tap. */
 const FINGER = 44;
 
-test("the camera card (the offer, folded away and remembered, the set-up, Go live and Share video) and the page behind the video link hold at this width, every control 44px, nothing past the edge", async ({ browser }) => {
+test("the camera card (the offer, folded away and remembered, the set-up, Go live and Share video, on air, the replay) and the page behind the video link hold at this width, every control 44px, nothing clipped or past the edge", async ({ browser }) => {
   test.setTimeout(CARD_CASE_MS);
   const ctx = await anonymousBrowser(browser, projectViewport()!);
   try {
     const page = await ctx.newPage();
-    const { fixtureId } = await makeQuickMatch(page, "Friday badminton at the Harbourside", SIDES);
+    const { path: home, fixtureId } = await makeQuickMatch(page, "Friday badminton at the Harbourside", SIDES);
     const card = streamCard(page);
     let boxes = 0;
     let controls = 0;
+    let scans = 0;
     const holds = async (step: string, tappable: Record<string, Locator>): Promise<void> => {
       await expect(card, `the card at ${step}`).toHaveAttribute("data-step", step, { timeout: NAV_MS });
       await expectNoHorizontalScroll(page);
       boxes += await paintedInsideViewport(card, `the card at ${step}, ${projectTag()}`);
+      await qmNotClipped(page, '[data-testid="qm-stream"]', `the card at ${step}`);
+      scans += 1;
       for (const [name, control] of Object.entries(tappable)) {
         await hitFloor(control, name, FINGER);
         controls += 1;
@@ -76,13 +83,30 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     await expect(card, "what the video link can do").toContainText(ui("quickMatch.stream.share.hint"));
     expect(boxes, "anti-vacuity: boxes measured").toBeGreaterThan(20);
 
-    // ── The page behind the video link ──
     const path = await sharedVideo(page);
+
+    // ── On air, then the replay: what the card's next look answers, stood in for ──
+    const over: GuestStream = {
+      available: true, left: QUICK_MATCH_STREAM_MAX - 1, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: fixtureId, replayComingFixtureId: null,
+    };
+    const expiresAt = new Date(Date.now() + 3_000_000).toISOString();
+    let state: GuestStream = { ...over, active: { fixtureId, sessionId: "00000000-0000-4000-9000-000000000001", state: "live", endsAt: expiresAt } };
+    let video: object = { live: { src: "https://playback.fake.invalid/live", expiresAt }, replay: [], session: { state: "live", wentLive: true } };
+    await page.route((u) => u.pathname === `${home}/stream/${fixtureId}/video`, (route) => route.fulfill({ json: { ok: true, data: video } }));
+    await page.route((u) => u.pathname === `${home}/stream`, (route) => route.fulfill({ json: { ok: true, data: state } }));
+    await holds("live", { Stop: page.getByTestId("qm-stream-stop"), "Share video, on air": page.getByTestId("qm-stream-share") });
+    video = { live: null, replay: [{ src: "https://playback.fake.invalid/part", expiresAt, partNo: 1, player: "embed" }], session: { state: "completed", wentLive: true } };
+    state = over;
+    await holds("replay", { "Share video, the replay": page.getByTestId("qm-stream-share"), "the close button, the replay": page.getByTestId("qm-stream-collapse") });
+
+    // ── The page behind the video link ──
     const watch = await ctx.newPage();
     const view = watch.getByTestId("qm-watch");
     const watchHolds = async (what: string, tappable: Record<string, Locator>): Promise<void> => {
       await expectNoHorizontalScroll(watch);
       boxes += await paintedInsideViewport(view, `the watch page, ${what}, ${projectTag()}`);
+      await qmNotClipped(watch, '[data-testid="qm-watch"]', `the watch page, ${what}`);
+      scans += 1;
       for (const [name, control] of Object.entries(tappable)) {
         await hitFloor(control, name, FINGER);
         controls += 1;
@@ -112,7 +136,8 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     await watchHolds("gone", { "the logo again": logo });
 
     expect(boxes, "anti-vacuity: the watch page's boxes").toBeGreaterThan(12);
-    expect(controls, "anti-vacuity: controls measured").toBe(13);
+    expect(controls, "anti-vacuity: controls measured").toBe(17);
+    expect(scans, "anti-vacuity: the card seven times, the watch page three").toBe(10);
   } finally {
     try {
       await disposeFakePhones();

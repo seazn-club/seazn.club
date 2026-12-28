@@ -5,13 +5,13 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import { TAG, expectNoHorizontalScroll, loginUi, overflowingIn } from "../helpers";
+import { TAG, expectNoHorizontalScroll, loginUi } from "../helpers";
 import { uiEn } from "../match-room-kit";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
 import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneDetails, openPhoneMore, phoneBack, phoneBackToStart, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
-import { projectViewport, projectTag, hitFloor, expectPainted, expectScorebugNotClipped, paintedInsideViewport } from "./_shared";
+import { projectViewport, projectTag, hitFloor, expectPainted, expectScorebugNotClipped, paintedInsideViewport, qmNotClipped } from "./_shared";
 import { DEFAULT_SPORT_PALETTE as BOARD } from "../../src/components/v2/scorepad/v3/sport-theme";
 import { waitForHydration } from "../directory-kit";
 import { PREFERRED_VARIANT } from "../../src/lib/preferred-variant";
@@ -58,9 +58,6 @@ const QM_LONG_TOO = "Priya Raghunathan & Tomasz Wisniewski";
 const QM_NAV_MS = 20_000;
 /** A click, a fill or a measurement. */
 const QM_ACT_MS = 2_000;
-/** The boxes a person reads inside a surface, and the boxes that hold them (never an `<input>`/`<select>`: a field scrolls
- *  its own text by design). */
-const QM_SCAN = "div,span,p,a,button,label,li,ol,ul,h1,h2,th,td,table,section,summary,legend,small,fieldset,form,details,header";
 /** Badminton's live score reads as its levels in seat order (`compactScore`, lib/match-day/view.ts): the games won, then the
  *  game's points ("0–0 · 1–0", CI run 43290331372). One rally to the home side is a point and no game: games 0–0, points
  *  1–0. Before that rally the last level reads 0–0, which this does not match. */
@@ -75,26 +72,6 @@ async function qmGuest(browser: import("@playwright/test").Browser) {
     storageState: await consentedAnonymousState(),
     baseURL: test.info().project.use.baseURL,
   });
-}
-
-/** Nothing clipped inside `root` at this width; the count of boxes scanned (zero would pass anything, so it fails). */
-async function qmNotClipped(page: Page, root: string, label: string): Promise<number> {
-  // A turning chevron mid-transition (a fold's) reads as a clip for ~100 ms on a fast runner: settle every FINITE
-  // animation under the root first (a live dot's pulse is infinite and would never settle, so it is left out).
-  await page.locator(root).evaluate((el) =>
-    Promise.all(
-      el
-        .getAnimations({ subtree: true })
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => null)),
-    ),
-  );
-  const boxes = await page.locator(root).locator(QM_SCAN).count();
-  expect(boxes, `${label}: the scan had boxes to scan`).toBeGreaterThan(0);
-  const { clipped, scrollable } = await overflowingIn(page, root, QM_SCAN, `${label} was not in the DOM`);
-  expect(clipped, `${label} clips content at ${projectTag()}`).toEqual([]);
-  for (const box of scrollable) expect(box, `${label}: a scrolling box is not keyboard-reachable`).toMatch(/tabindex=0$/);
-  return boxes;
 }
 
 /** The setup form filled the way a guest fills it: the sport (badminton unless named), the name, the sides; the Format list
