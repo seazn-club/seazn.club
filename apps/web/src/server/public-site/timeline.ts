@@ -73,6 +73,7 @@ import {
 import type { AnySportModule } from "@seazn/engine/sport";
 import { admittedLevelWithdrawal } from "@/lib/level-withdrawal";
 import { foldedFactsOf, kernelFactsOf, timeCallOf } from "@/lib/folded-facts";
+import { PHASES_WITHOUT_CLOCK } from "@/lib/period-clock";
 import { matchPhase, periodBreakdown, servingSide, setBreakdown, type PeriodScoreRow, type SetScore } from "@/lib/public-site";
 import { log } from "@/server/logger";
 import {
@@ -171,10 +172,6 @@ function sideIndexOf(payload: Payload, sides: readonly [SideT, SideT]): 0 | 1 | 
   }
   return null;
 }
-
-/** The phases without a match clock. A card in one is stamped 0:00 so that the engine can end it (the hockey pad's
- *  `suspensionStamp`): no time of the match, and the phase's raw name is no word for a spectator. */
-const PHASES_WITHOUT_CLOCK: ReadonlySet<unknown> = new Set(["pre", "SHOOTOUT"]);
 
 /** Sport notation, never prose: "23'" from a deprecated `minute`, else the
  *  minute being played from the `GameTime` stamp ("24'" for 23:10), the one the

@@ -4,10 +4,7 @@
 //
 // The capture app's `periodTime.ts` is the model. This differs once: `timeLeft` counts on over the end of a period, where the
 // app shows no time until the next one has begun.
-import type { GameTimeShape } from "@/lib/period-clock";
-
-/** The phases with no match clock, so with no length: before the start, and the shoot-out. The engine's own words. */
-const UNTIMED: ReadonlySet<string> = new Set(["pre", "SHOOTOUT"]);
+import { PHASES_WITHOUT_CLOCK, type GameTimeShape } from "@/lib/period-clock";
 
 interface LengthCfg {
   readonly periods?: { readonly count?: unknown; readonly minutes?: unknown };
@@ -27,7 +24,7 @@ export function periodLengths(cfg: unknown, order: readonly string[]): Readonly<
   const { periods, overtime, periodSeconds = {} } = (cfg ?? {}) as LengthCfg;
   const count = periods?.count;
   if (typeof count !== "number") return {};
-  const timed = order.filter((phase) => !UNTIMED.has(phase));
+  const timed = order.filter((phase) => !PHASES_WITHOUT_CLOCK.has(phase));
   return Object.fromEntries([
     ...groupLengths(timed.slice(0, count), periods?.minutes, periodSeconds),
     ...groupLengths(timed.slice(count), overtime?.minutes, periodSeconds),
@@ -64,7 +61,7 @@ export function timeLeft(
   if (due === current) return Math.max(0, expiresAt.elapsed - Math.min(now.elapsed, lengths[now.period] ?? now.elapsed));
   let left = expiresAt.elapsed;
   for (const phase of order.slice(current, due)) {
-    if (UNTIMED.has(phase)) continue;
+    if (PHASES_WITHOUT_CLOCK.has(phase)) continue;
     const length = lengths[phase];
     if (length === undefined) return null;
     left += phase === now.period ? Math.max(0, length - now.elapsed) : length;

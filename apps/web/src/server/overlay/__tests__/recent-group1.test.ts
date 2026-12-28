@@ -763,6 +763,37 @@ describe("derived per event — the event's own time, awarded minutes and opened
     expect(dHk.periodTime).toBeUndefined();
   });
 
+  // The pad stamps a penalty 0:00 in the two phases that have no match clock, so that the engine can end it. It is no time of the match.
+  it("ice hockey and hockey: a penalty before the start or in the shoot-out carries no time, one in the last period and one in overtime do", () => {
+    // By the rulebooks' own way of saying it: the period and the time in it, and the minute being played of the whole match.
+    const TIMES = {
+      icehockey: { P3: { periodTime: { period: "P3", elapsed: 443 } }, OT: { periodTime: { period: "OT", elapsed: 10 } } },
+      hockey: { Q4: { minute: "53" }, OT: { minute: "61" } },
+    } as const;
+    let checked = 0;
+    for (const key of ["icehockey", "hockey"] as const) {
+      const variant = moduleOf(key).variants[key === "icehockey" ? "iihf" : "fih-shootout"] as object;
+      const rig = newLedger(key, { cfg: { ...variant, overtime: { kind: "sudden_death", minutes: 5 } } });
+      const penalty = (period: string, elapsed: number) => rig.add(`${key}.suspension.start`, { by: "H", person: "H-p4", class: key === "icehockey" ? "minor" : "green", at: { period, elapsed } }).seq;
+      const seqs: Record<string, number> = { pre: penalty("pre", 0) };
+      rig.add("core.start", {});
+      for (;;) {
+        const { phase, nextAdvance } = rig.summary().detail as { phase: string; nextAdvance: string | null };
+        if (phase === "SHOOTOUT") break;
+        if (phase in TIMES[key]) seqs[phase] = penalty(phase, phase === "OT" ? 10 : 443);
+        rig.add(`${key}.period.advance`, { to: nextAdvance });
+      }
+      seqs.SHOOTOUT = penalty("SHOOTOUT", 0);
+      const { bySeq } = replayOf(rig, rig.events.length);
+      for (const [phase, seq] of Object.entries(seqs)) {
+        const { minute, periodTime } = bySeq.get(seq) ?? {};
+        expect({ minute, periodTime }, `${key}, ${phase}`).toEqual({ minute: undefined, periodTime: undefined, ...(TIMES[key] as Record<string, object>)[phase] });
+        checked++;
+      }
+    }
+    expect(checked, "four phases each").toBe(8);
+  });
+
   it("a suspension carries its minutes: the AWARDED ones over the class's, null for a rest-of-match class, none for an undeclared class", () => {
     const rig = started("hockey");
     const classes = (rig.fold().state as { cfg: { suspensions: { classes: Record<string, { minutes: number | null }> } } }).cfg.suspensions.classes;

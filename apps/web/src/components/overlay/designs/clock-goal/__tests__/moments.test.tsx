@@ -613,6 +613,32 @@ describe("every slab, in es / fr / nl (R62, review I3): the locale's own words f
   });
 });
 
+describe("ice hockey's shoot-out has no match clock", () => {
+  it("a penalty given in it airs its reason and its player and no time, in every locale; the one of the third period has its time", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const msg = msgOf(locale);
+      const rig = started("icehockey");
+      const penalty = (at: { period: string; elapsed: number }) => rig.add("icehockey.suspension.start", { by: AWAY, person: "A-p5", class: "minor", reason: "tripping", at }).seq;
+      let third = 0;
+      for (;;) {
+        const { phase, nextAdvance } = rig.summary().detail as { phase: string; nextAdvance: string };
+        if (phase === "SHOOTOUT") break;
+        if (phase === "P3") third = penalty({ period: "P3", elapsed: 443 });
+        rig.add("icehockey.period.advance", { to: nextAdvance });
+      }
+      const inPlay = slabAt(rig, third, { msg });
+      expect(inPlay.time, locale).toBe(msg("overlay.time.periodElapsed", { period: "P3", clock: "07:23" }));
+      const s = slabAt(rig, penalty({ period: "SHOOTOUT", elapsed: 0 }), { msg });
+      expect([s.word, s.side, s.line, s.time], locale).toEqual([inPlay.word, inPlay.side, inPlay.line, undefined]);
+      expect(s.line, `${locale}: premise, it airs the player`).toContain("A. Tusk");
+      expect(s.html, locale).not.toMatch(/SHOOTOUT|00:00/);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+  });
+});
+
 describe("the words the slabs reach for (dictionary truth)", () => {
   it("REASON_KEYS names exactly the reasons the two period sports declare, and each key carries the UI dictionary's own words in every locale", () => {
     const declared = new Set<string>([...(icehockeyPadRules.suspensionReasons as readonly string[]), ...(hockeyPadRules.suspensionReasons as readonly string[])]);
