@@ -8,9 +8,12 @@ const person = (over: Partial<Person>): Person => ({ org_id: "org-a", lane: "pla
 const officialRecord = (org_id: string) => person({ org_id, lane: "official", hasPhotoFeature: false });
 
 describe("/me tabs: which ones an account has", () => {
-  it("Matches, Stats, Teams and Settings for everyone; Officiating, last, only for an official", () => {
-    expect(meTabsFor(false)).toEqual(["matches", "stats", "teams", "settings"]);
-    expect(meTabsFor(true)).toEqual(["matches", "stats", "teams", "settings", "officiating"]);
+  const tabs = (isOfficial: boolean, onLadder: boolean) => meTabsFor({ isOfficial, onLadder });
+  it("Matches, Stats, Teams and Settings for everyone; Officiating, last, only for an official; Ladders only for someone on one", () => {
+    expect(tabs(false, false)).toEqual(["matches", "stats", "teams", "settings"]);
+    expect(tabs(true, false)).toEqual(["matches", "stats", "teams", "settings", "officiating"]);
+    expect(tabs(false, true)).toEqual(["matches", "ladders", "stats", "teams", "settings"]);
+    expect(tabs(true, true)).toEqual([...ME_TABS]);
   });
 });
 
@@ -31,24 +34,28 @@ describe("/me tabs: a player record is told apart from an official one", () => {
 
 describe("/me tabs: the one that opens with nothing in the address", () => {
   it("the empty case first: an account with no record at all opens on Matches", () => {
-    expect(defaultMeTab(false, [])).toBe("matches");
+    expect(defaultMeTab(false, [], 0)).toBe("matches");
   });
   it("an official with no PLAYER record opens on Officiating, though the official record itself is listed", () => {
-    expect(defaultMeTab(true, [officialRecord("org-a")])).toBe("officiating");
-    expect(defaultMeTab(true, [officialRecord("org-a"), officialRecord("org-a")]), "twice on one club's roster").toBe("officiating");
+    expect(defaultMeTab(true, [officialRecord("org-a")], 0)).toBe("officiating");
+    expect(defaultMeTab(true, [officialRecord("org-a"), officialRecord("org-a")], 0), "twice on one club's roster").toBe("officiating");
   });
   it("an official who also plays opens on Matches, whichever record is listed first", () => {
-    expect(defaultMeTab(true, [officialRecord("org-a"), person({})])).toBe("matches");
-    expect(defaultMeTab(true, [person({}), officialRecord("org-a")])).toBe("matches");
+    expect(defaultMeTab(true, [officialRecord("org-a"), person({})], 0)).toBe("matches");
+    expect(defaultMeTab(true, [person({}), officialRecord("org-a")], 0)).toBe("matches");
+  });
+  it("something waiting on a ladder opens Ladders, for an official too", () => {
+    expect(defaultMeTab(false, [person({})], 1)).toBe("ladders");
+    expect(defaultMeTab(true, [officialRecord("org-a")], 2)).toBe("ladders");
   });
   it("a player who is no official opens on Matches", () => {
-    expect(defaultMeTab(false, [person({})])).toBe("matches");
+    expect(defaultMeTab(false, [person({})], 0)).toBe("matches");
   });
 });
 
 describe("/me tabs: what the address opens", () => {
-  const player = meTabsFor(false);
-  const official = meTabsFor(true);
+  const player = meTabsFor({ isOfficial: false, onLadder: false });
+  const official = meTabsFor({ isOfficial: true, onLadder: true });
   const pick = (over: Partial<Parameters<typeof pickMeTab>[0]>) =>
     pickMeTab({ tab: null, lichess: null, hash: "", available: player, fallback: "matches", ...over });
 
@@ -58,7 +65,7 @@ describe("/me tabs: what the address opens", () => {
       expect(pick({ tab, available: official, fallback: tab === "matches" ? "officiating" : "matches" })).toBe(tab);
       checked++;
     }
-    expect(checked).toBe(5);
+    expect(checked).toBe(6);
   });
 
   it("no name, an unknown one, an empty one and one this account does not have all fall back", () => {

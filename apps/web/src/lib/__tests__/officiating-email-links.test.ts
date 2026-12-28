@@ -1,10 +1,14 @@
 // Where the mails that send somebody to the player home land. An official's two open the Officiating tab, because /me opens
-// Matches for an official who also plays; a player's suspension mails open /me itself, where the suspension is above the tabs.
+// Matches for an official who also plays; the three about a ladder challenge open the Ladders tab, where it is answered; a player's suspension
+// mails open /me itself, where the suspension is above the tabs.
 //
 // Sport: none of these builders reads one.
 import { describe, expect, it } from "vitest";
 import {
   appOrigin,
+  ladderChallengedEmail,
+  ladderDeadlineNearEmail,
+  ladderResultReportedEmail,
   officialAssignedEmail,
   officialAssignmentChangedEmail,
   suspensionConfirmedEmail,
@@ -13,6 +17,7 @@ import {
 
 const AT = "2026-08-01T09:00:00Z";
 const official = { orgName: "Riverside", officialName: "Priya" };
+const challenge = { orgName: "Riverside", competitionName: "Winter", divisionName: "Ladder", challenger: "Ana", opponent: "Bea", tz: "UTC" };
 const player = { orgName: "Riverside", divisionName: "Open", reason: "Two yellow cards" };
 
 describe("the player home's address in mail", () => {
@@ -34,6 +39,10 @@ describe("the player home's address in mail", () => {
           ),
           "/me?tab=officiating",
         ],
+        challenged: [await ladderChallengedEmail({ ...challenge, replyDue: AT }, locale), "/me?tab=ladders"],
+        reported: [await ladderResultReportedEmail({ ...challenge, reporter: "Ana", headline: "2 — 1", winner: "Ana", changed: false, hours: 48, countsAt: AT }, locale), "/me?tab=ladders"],
+        corrected: [await ladderResultReportedEmail({ ...challenge, reporter: "Ana", headline: "1 — 2", winner: "Ben", changed: true, hours: 48, countsAt: AT }, locale), "/me?tab=ladders"],
+        near: [await ladderDeadlineNearEmail({ ...challenge, deadline: "reply", due: AT }, locale), "/me?tab=ladders"],
         suspended: [await suspensionConfirmedEmail({ ...player, matchesTotal: 1, misses: [] }, locale), "/me"],
         served: [await suspensionServedEmail(player, locale), "/me"],
       } as const;
@@ -46,6 +55,6 @@ describe("the player home's address in mail", () => {
         checked++;
       }
     }
-    expect(checked).toBe(16);
+    expect(checked).toBe(32);
   });
 });

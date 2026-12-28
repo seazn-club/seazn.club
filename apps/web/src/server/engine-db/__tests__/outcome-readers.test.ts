@@ -78,6 +78,8 @@ describe("W2b PF-1 (loop D carry-in): every summary reader in apps/web goes thro
       // The match with a tapped entry in it, for the question the phone pad asks about that entry: a fold of the pad's own
       // ledger, read with its settlement and withdrawal (`foldClientFacts`).
       "apps/web/src/components/v2/scorepad/v3/pad-host.tsx",
+      // W7b PR 2: a typed final score, folded from the events it is made of; the next whistle is read off the summary.
+      "apps/web/src/lib/ladder/final-score.ts",
       "apps/web/src/server/engine-db/append-event.ts",
       // R116-2: the module's own summary of an award no event recorded (ruling 116's walkover) — the fold of an empty
       // ledger holding the award, so a bare module.summary( is never needed.
@@ -136,6 +138,8 @@ describe("finding 1: every fold-outcome reader goes through outcomeOf", () => {
     // Chess T10 (rebase onto W2b, I-1): the match room's game-over card folds Start + the deciding event (room-snapshot.ts).
     expect(readers.sort()).toEqual([
       "apps/web/src/components/public-site/match-room/room-snapshot.ts",
+      // W7b PR 2: whether a typed final score ends its match, folded from the events it is made of.
+      "apps/web/src/lib/ladder/final-score.ts",
       "apps/web/src/server/engine-db/append-event.ts",
       "apps/web/src/server/engine-db/awarded-state.ts",
       "apps/web/src/server/engine-db/fold.ts",

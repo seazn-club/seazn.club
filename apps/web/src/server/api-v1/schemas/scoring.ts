@@ -325,6 +325,13 @@ export const FixtureState = z.object({
     .describe(
       "Present only on a quick match's match marked Not played (status cancelled): whether its league has finished, so it can no longer be put back. Absent on every other match.",
     ),
+  /** W7b PR 2 (`reportedSpanSql`). */
+  reported_span: z
+    .object({ from: z.number().int(), to: z.number().int(), stands: z.boolean() })
+    .optional()
+    .describe(
+      "Present only on a ladder match whose score came from a player's report: the seqs of the first and the last of the reported events. They carry the final score; the detail in them (who scored when) is not known. It stays when the organiser corrects the match: an event after `to` is their own, and `stands` is false once they have taken every scoring event of the report back. Absent on every other match.",
+    ),
 });
 
 // (W5 T22, ST-G23: the unused `StandingsRowOut` that stood here - rank a required int, no W/D/L, no metrics - is gone. The standings

@@ -111,6 +111,19 @@ export const JOBS: readonly Job[] = [
     manual: true,
     failureCounts: ["data.failed"],
   },
+  // W7b PR 2 Task 3 (RB7-D10, D16, D17): one pass over the dates of every ladder's challenges: a result nobody answered for 48 hours counts, a
+  // challenge nobody accepted in time is a walkover, a date that is near is reminded of once. Hourly: the dates are days on the club's clock, so an
+  // hour late is the same day to a player. Retried after a 502/503/504: every step asks again under its challenge's locks and each mail is queued
+  // once. `failed` counts challenges whose step threw; `skipped` and `deferred` are no failure.
+  {
+    id: "ladder-deadlines",
+    path: "/api/cron/ladder-deadlines",
+    trigger: TRIGGER_CRON,
+    due: { kind: "every" },
+    retry: true,
+    manual: true,
+    failureCounts: ["data.failed"],
+  },
   { id: "ai-previews", path: "/api/cron/ai-previews", trigger: TRIGGER_CRON, due: { kind: "daily", hourUtc: 3 }, retry: true, manual: true },
   // R1 (owner 2026-10-01): daily 04:17. Never retried: a re-send after a 5xx can
   // overlap a pass still alive server-side, and the sweep's overlap safety

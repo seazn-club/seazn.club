@@ -25,7 +25,9 @@ import { ladderErrorMessage } from "@/lib/ladder-error";
 import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import type { OrganiserLadder, OrganiserLadderRung } from "@/server/usecases/ladder";
+import type { LadderQueueItem } from "@/server/usecases/ladder-selfserve";
 import { ChallengeForm, chosen, NO_DRAFT, type ChallengeDraft } from "./ladder/challenge-form";
+import { DecisionQueue } from "./ladder/decision-queue";
 import { MoveDialog } from "./ladder/move-dialog";
 import { OpenChallenges, pairOf, type OpenChallenge } from "./ladder/open-challenges";
 import { RungList } from "./ladder/rung-list";
@@ -42,6 +44,8 @@ export interface LadderPanelProps {
   stageName: string;
   /** Null when the ladder could not be read. */
   view: OrganiserLadder | null;
+  /** What waits for the organiser's decision; null when that could not be read. */
+  queue: LadderQueueItem[] | null;
   /** A match's own page, by its id. */
   matchHref: Readonly<Record<string, string>>;
   /** The public dictionary's `ladder.how.*`: the settings show the rules as the public page words them. */
@@ -75,7 +79,7 @@ export function LadderPanel({ view, stageId, stageName, ...rest }: LadderPanelPr
   );
 }
 
-export function LadderConsole({ stageId, view, matchHref, publicWords, draws, locale, tz, canEdit, viewerPlan }: Omit<LadderPanelProps, "view" | "stageName"> & { view: OrganiserLadder }) {
+export function LadderConsole({ stageId, view, queue, matchHref, publicWords, draws, locale, tz, canEdit, viewerPlan }: Omit<LadderPanelProps, "view" | "stageName"> & { view: OrganiserLadder }) {
   const msg = useMsg();
   const plurals = useMsgPlural();
   const confirm = useConfirm();
@@ -168,16 +172,29 @@ export function LadderConsole({ stageId, view, matchHref, publicWords, draws, lo
     setSheet(false);
   }
 
-  async function cancelChallenge(challenge: OpenChallenge) {
+  /** Nothing in the queue has begun, and it names no `match_status`. */
+  async function cancelChallenge(challenge: OpenChallenge | LadderQueueItem) {
+    const begun = "match_status" in challenge && challenge.match_status !== "scheduled";
     const ok = await confirm({
       title: msg("ladder.cancel.title"),
-      body: msg(challenge.match_status === "scheduled" ? "ladder.cancel.body" : "ladder.cancel.bodyStarted", pairOf(challenge)),
+      body: msg(begun ? "ladder.cancel.bodyStarted" : "ladder.cancel.body", pairOf(challenge)),
       confirmLabel: msg("ladder.cancel"),
       cancelLabel: msg("ladder.cancel.keep"),
       tone: "danger",
       size: "touch",
     });
     if (ok) await act(`${ladderUrl}/challenges/${challenge.fixture_id}/cancel`, "POST");
+  }
+
+  async function acceptFor(challenge: OpenChallenge | LadderQueueItem) {
+    const ok = await confirm({
+      title: msg("ladder.accept.title", { name: pairOf(challenge).opponent }),
+      body: plurals("ladder.accept.body", view.settings.playDays),
+      confirmLabel: msg("ladder.accept"),
+      cancelLabel: msg("editor.cancel"),
+      size: "touch",
+    });
+    if (ok) await act(`${ladderUrl}/challenges/${challenge.fixture_id}/accept`, "POST");
   }
 
   async function setAway({ entrant_id, name }: OrganiserLadderRung, away: boolean) {
@@ -262,6 +279,8 @@ export function LadderConsole({ stageId, view, matchHref, publicWords, draws, lo
     document.getElementById(`ladder-tab-${next}-${stageId}`)?.focus();
   }
 
+  // A challenge that waits for the organiser stands in the queue only.
+  const queued = new Set(queue?.map((item) => item.fixture_id));
   const counts = { challenges: view.challenges.length, ladder: view.rungs.length };
   const tabName = { challenges: msg("ladder.tab.challenges"), ladder: msg("ladder.tab.ladder") };
   const panel = (name: Tab) => ({
@@ -398,6 +417,28 @@ export function LadderConsole({ stageId, view, matchHref, publicWords, draws, lo
       <div className="min-w-0 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,23rem)] lg:items-start lg:gap-6">
         <div {...panel("ladder")}>{ladder}</div>
         <div {...panel("challenges")}>
+          {queue === null && (
+            <p role="alert" className="card p-4 text-sm text-slate-700">
+              {msg("ladder.queue.unreadable")}
+            </p>
+          )}
+          {queue !== null && queue.length > 0 && (
+            <section data-testid="ladder-queue" aria-labelledby={`ladder-queue-${stageId}`} className="min-w-0 space-y-3">
+              <h3 id={`ladder-queue-${stageId}`} className="text-sm font-semibold text-slate-900">
+                {msg("ladder.queue.title")} <span className="tabular-nums text-amber-800">{queue.length}</span>
+              </h3>
+              <DecisionQueue
+                items={queue}
+                rungs={view.rungs}
+                matchHref={matchHref}
+                speech={speech}
+                busy={busy}
+                onConfirm={editable ? ({ fixture_id, report }) => void act(`${ladderUrl}/challenges/${fixture_id}/confirm`, "POST", { score: report?.score }) : undefined}
+                onAccept={editable ? (item) => void acceptFor(item) : undefined}
+                onCancel={open ? (item) => void cancelChallenge(item) : undefined}
+              />
+            </section>
+          )}
           {/* On a phone the way to the form. On a desktop the form is on the page, and this takes the organiser there past a long list. */}
           {open && enough && (
             <button
@@ -412,11 +453,12 @@ export function LadderConsole({ stageId, view, matchHref, publicWords, draws, lo
           {open && !enough && <p className="text-sm text-slate-600">{msg("ladder.form.tooFew")}</p>}
           <h3 className="text-sm font-semibold text-slate-900">{msg("ladder.open.title")}</h3>
           <OpenChallenges
-            challenges={view.challenges}
+            challenges={view.challenges.filter((c) => !queued.has(c.fixture_id))}
             matchHref={matchHref}
             speech={speech}
             canScore={editable}
             busy={busy}
+            onAccept={editable ? (c) => void acceptFor(c) : undefined}
             onCancel={open ? (c) => void cancelChallenge(c) : undefined}
           />
           {/* One form on the page: here from `lg`, or in the sheet while that is open. */}

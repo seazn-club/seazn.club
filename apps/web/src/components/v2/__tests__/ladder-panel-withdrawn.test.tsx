@@ -17,7 +17,7 @@ describe("LadderPanel: a player who has left", () => {
   it("is offered by no picker, and is listed with the day they left and the way back", () => {
     const html = renderToStaticMarkup(
       <ConfirmProvider>
-        <LadderPanel stageId="s1" stageName="Club ladder" view={ladder()} matchHref={{}} publicWords={{}} draws locale="en" tz="Europe/London" canEdit viewerPlan="community" />
+        <LadderPanel stageId="s1" stageName="Club ladder" view={ladder()} queue={[]} matchHref={{}} publicWords={{}} draws locale="en" tz="Europe/London" canEdit viewerPlan="community" />
       </ConfirmProvider>,
     );
     const offered = [...html.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);

@@ -5,7 +5,7 @@ order: 2
 related: players/claim-your-profile, players/share-your-profile, players/rsvp-and-check-in, scheduling/officials
 ---
 
-A claimed player sees their own matches, answers **In**, **Maybe** or **Out**, and manages what is public about them. Every claimed player is one less person asking you when they play. Inviting is free on every plan.
+A claimed player sees their own matches, answers **In**, **Maybe** or **Out**, and manages what is public about them. On a [ladder](/help/divisions/ladder#what-players-do-themselves) they also challenge each other and report their own results. Every claimed player is one less person asking you when they play. Inviting is free on every plan.
 
 ![The window Invite Dana Whitfield to claim their profile: a line explaining the invite, an email field and the Send invite button.](/help/players/invite-window.webp "The window opens from Invite on a player's row, and from Invite to claim… on their page.")
 

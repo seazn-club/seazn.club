@@ -27,6 +27,7 @@
 //   officiating.ts           officiating portal and official assignment, schedule undo and versioning (checkpoints, locks, clear)
 //   ai-planning.ts           scheduling constraints v2 and AI: ScheduleShift, plan/repair, officials plan, joint multi-division (#350), parse preview (W5), OverrideStandings
 //   seeding-discipline.ts    seed proposals (D4a), ladder challenge, discipline and suspensions, official marks, match reports
+//   me-ladder.ts             a player on their own ladders (/me/ladder), and the organiser's queue of a ladder
 //   org-admin.ts             org news posts, duplicate review and merge (#404), venues and courts (D5), the Directory's summary
 //   public.ts                public fixture summary (GET /public/fixtures/{id}), PublicOrgLive, and a fixture's Seazn video (PublicFixtureVideo), the competition realtime door's answer (CompetitionRealtimeToken)
 //   quick-match.ts           quick match: the guest's one create (CreateQuickMatch)
@@ -208,6 +209,10 @@ export {
   DecideSuspension, Suspension, PutMarkBody, MarkSummary, IncidentKind, ReportIncident, PutReportBody, MatchReport,
   FixtureReport, FixtureSquadMember,
 } from "./seeding-discipline.ts";
+export {
+  LadderFinalScore, MyLadderChallengeRequest, MyLadderChallengeSent, MyLadderChallengeAccepted, LadderReport, LadderReported, LadderDispute,
+  LadderDisputed, LadderResultConfirm, LadderResultConfirmed, MyLadders, LadderQueue,
+} from "./me-ladder.ts";
 export {
   PostKind, PostStatus, CreatePost, PatchPost, OrgPost, MergeResult, DuplicateEvidence, DuplicateCandidates, MergeLog,
   DirectorySummary, CourtHoursRangeS, CourtExceptionS, Court, CourtWithCalendar, Venue, VenueWithCourts, CreateVenue, PatchVenue,

@@ -6,11 +6,16 @@
 // PostHog is mocked. The mixed cases are the ones where the answer differs from
 // "did a device link touch this match at all" and from "who started it".
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { sql } from "@/lib/db";
 import { captureServer } from "@/lib/posthog-server";
 import { EVENTS } from "@/lib/analytics-events";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { scoreEvent } from "../scoring";
 import { importEvents } from "../event-import";
+import { confirmResult, confirmResultAsOrganiser, confirmUnansweredResult } from "../ladder-selfserve";
+import { walkOverUnanswered } from "../ladder-selfserve/result";
+import { stubOutboxEnv } from "./_invite-mail";
+import { REPORTED, reportedChallenge, seedMailLadder, sendChallenge, type MailLadder } from "./_ladder-mail-rig";
 import { seedOrg } from "./_seed";
 import { deviceFor, fixturesOf, seedStage } from "./_sheets-rig";
 import { seedOrg as seedImportOrg, startedDivisionWithFixture, decidingStream } from "./_rig";
@@ -22,6 +27,7 @@ const HAS_DB = !!process.env.DATABASE_URL;
 afterAll(async () => {
   // _sheets-rig stubs DEVICE_LINK_KEK once, at import: unstub in afterAll only.
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   if (!HAS_DB) return;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
   const client = g._sql;
@@ -96,6 +102,32 @@ describe.skipIf(!HAS_DB)("result_entered carries the deciding append's source (f
     await decide(await deviceFor(owner, fixtureId), fixtureId);
     expect(sentFor(fixtureId).source).toBe("device_link");
   });
+
+  it("a ladder's result a player reported → player, whoever confirmed it; a walkover the hourly job gave → clock", async () => {
+    // A report counts by itself only when its mail was queued.
+    stubOutboxEnv();
+    let checked = 0;
+    const reported = async (confirmed: (r: MailLadder, fixtureId: string) => Promise<unknown>) => {
+      const r = await seedMailLadder();
+      const fixtureId = await reportedChallenge(r);
+      await confirmed(r, fixtureId);
+      expect(sentFor(fixtureId).source).toBe("player");
+      checked++;
+    };
+    await reported((r, fixtureId) => confirmResult(r.users[1]![0]!.id, fixtureId, REPORTED));
+    await reported((r, fixtureId) => confirmResultAsOrganiser(r.auth, r.stageId, fixtureId, REPORTED));
+    await reported(async (_r, fixtureId) => {
+      await sql`update ladder_challenges set reported_at = now() - interval '48 hours' where fixture_id = ${fixtureId}`;
+      await confirmUnansweredResult(fixtureId);
+    });
+    expect(checked).toBe(3);
+
+    const r = await seedMailLadder();
+    const fixtureId = await sendChallenge(r, 4, 2);
+    await sql`update ladder_challenges set reply_due_at = now() - interval '1 minute', told_at = now() - interval '3 days' where fixture_id = ${fixtureId}`;
+    expect(await walkOverUnanswered(fixtureId)).toBe("walkover");
+    expect(sentFor(fixtureId).source).toBe("clock");
+  }, 60_000);
 
   it("an import (the other result_entered emitter) → organiser", async () => {
     const { auth } = await seedImportOrg();

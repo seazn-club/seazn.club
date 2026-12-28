@@ -38,9 +38,8 @@ export interface LadderRefusal {
 /** The refusal as every ladder door throws it. */
 export const refused = ({ code, message, extra }: LadderRefusal, status = 422) => new HttpError(status, message, code, extra);
 
-/** A number of days as hours. The deadlines and the cooldown are lengths of time, and a calendar day is an hour short or long when the
- *  clocks change. */
-export const hoursOf = (days: number) => 24 * days;
+/** A number of days as hours. The cooldown is a length of time, and a calendar day is an hour short or long when the clocks change. */
+const hoursOf = (days: number) => 24 * days;
 
 const pairOf = (a: string, b: string) => (a < b ? `${a} ${b}` : `${b} ${a}`);
 

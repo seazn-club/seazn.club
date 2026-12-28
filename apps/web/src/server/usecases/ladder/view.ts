@@ -62,6 +62,11 @@ export interface OrganiserLadder {
     reply_due_at: string | null;
     /** The reply is late: the date has passed and nobody has accepted, or begun to play. */
     reply_overdue: boolean;
+    /** The last moment to play it; null until it is accepted. */
+    play_due_at: string | null;
+    /** The side that reported a result the other has not answered yet. Null when none waits, and once the other side disputes it: that one waits for
+     *  the organiser (`ladderQueue`). */
+    reported_by_entrant_id: string | null;
   }[];
   /** The players who have left the division, the latest first; `left_at` is null for one who left before the ladder started. */
   left: { entrant_id: string; name: string; status: string; left_at: string | null }[];
@@ -73,12 +78,14 @@ interface LadderSeat {
   rung: number | null;
 }
 
-const blockOf = (refusal: LadderRefusal | null): LadderBlock | null =>
+export const blockOf = (refusal: LadderRefusal | null): LadderBlock | null =>
   refusal && { code: refusal.code, extra: refusal.extra ?? null, side: sideOf(refusal.side) };
 const sideOf = (side: LadderSide | undefined): LadderBlock["side"] => (side === "defender" ? "opponent" : (side ?? null));
 
 /** The ladder as its organiser sees it. 404 for no such stage, 422 for one that is not a ladder. */
 export async function organiserLadder(auth: AuthCtx, stageId: string): Promise<OrganiserLadder> {
+  // At the call, never at module load: it reads through this folder.
+  const { reportLiveSql } = await import("../ladder-selfserve/challenge-row");
   return withTenant(auth.orgId, async (tx) => {
     const [stage] = await tx<{ kind: string; challenged: boolean; schedule_locked: boolean }[]>`
       select s.kind, d.schedule_locked, exists (select 1 from fixtures f where f.stage_id = s.id) as challenged
@@ -90,10 +97,11 @@ export async function organiserLadder(auth: AuthCtx, stageId: string): Promise<O
     const { known } = book.ladder.field;
     // By the match: one sent before V607 has no challenge row, and it is still the organiser's to play or cancel.
     const challenges = await tx<
-      { id: string; home: string | null; away: string | null; match_status: string; live_stale: boolean; status: "open" | "accepted" | null; issued_at: Date | null; reply_due_at: Date | null; overdue: boolean }[]
+      { id: string; home: string | null; away: string | null; match_status: string; live_stale: boolean; status: "open" | "accepted" | null; issued_at: Date | null; reply_due_at: Date | null; overdue: boolean; play_due_at: Date | null; reported_by: string | null }[]
     >`
       select f.id, f.home_entrant_id as home, f.away_entrant_id as away, f.status as match_status, ${liveStaleSql(tx)} as live_stale,
-             c.status, c.issued_at, c.reply_due_at, coalesce(c.status = 'open' and f.status = 'scheduled' and c.reply_due_at < now(), false) as overdue
+             c.status, c.issued_at, c.reply_due_at, coalesce(c.status = 'open' and f.status = 'scheduled' and c.reply_due_at < now(), false) as overdue,
+             c.play_due_at, case when ${reportLiveSql(tx)} and c.disputed_at is null then c.reported_by_entrant_id end as reported_by
         from fixtures f left join ladder_challenges c on c.fixture_id = f.id left join match_states m on m.fixture_id = f.id
        where f.stage_id = ${stageId} and f.outcome is null and f.status <> 'cancelled'
        order by overdue desc, c.reply_due_at nulls last, f.round_no, f.id`;
@@ -125,6 +133,8 @@ export async function organiserLadder(auth: AuthCtx, stageId: string): Promise<O
         issued_at: c.issued_at?.toISOString() ?? null,
         reply_due_at: c.reply_due_at?.toISOString() ?? null,
         reply_overdue: c.overdue,
+        play_due_at: c.play_due_at?.toISOString() ?? null,
+        reported_by_entrant_id: c.reported_by,
       })),
       left: leftOf(book),
     };

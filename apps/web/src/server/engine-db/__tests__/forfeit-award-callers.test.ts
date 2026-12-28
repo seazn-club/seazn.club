@@ -16,6 +16,7 @@
 //                                award by construction either (no `awardScoreKeys`) - pinned below, not assumed
 //   server/overlay/gallery-snapshots.ts   the staff gallery's scripted-state rig (G7): folds its own sample ledger, which has
 //                                no stage rule and so no award to offer
+//   lib/ladder/final-score.ts    does not: it folds the events a typed final score is made of, never a forfeit (W7b PR 2)
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -103,6 +104,11 @@ const LEDGER: Record<string, { folds: number; offering: number; why: string }> =
     folds: 2,
     offering: 0,
     why: "G7: the staff gallery's scripted-state rig folds its OWN sample ledger (the read of the module's point state, and the strict gate on each scripted event); a sample has no stage rule, so there is no award to offer",
+  },
+  "lib/ladder/final-score.ts": {
+    folds: 1,
+    offering: 0,
+    why: "W7b PR 2: checks a typed final score by folding only the events made from it, which never hold a forfeit; the append that records them offers",
   },
 };
 const ROOM_SNAPSHOT = "components/public-site/match-room/room-snapshot.ts";

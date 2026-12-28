@@ -22,8 +22,8 @@ const ENVS: readonly EnvName[] = ["stg", "prod"];
 const ids = (d: Date, cron = TRIGGER_CRON, env: string = "prod", jobs: readonly Job[] = JOBS) =>
   dueJobs(d, cron, env, jobs).map((j) => j.id);
 /** The every-firing rows of the hourly trigger, in table order. Quick match spec §7.8 (plan 3 Task 3) added the expiry sweep
- *  after `sponsor-deals`. Typed from the specs, never read from JOBS. */
-const HOURLY = ["registrations", "billing-events", "funnel-remind", "sponsor-deals", "quick-match-expiry"];
+ *  after `sponsor-deals`, and W7b PR 2 Task 3 the ladder's dates after that. Typed from the specs, never read from JOBS. */
+const HOURLY = ["registrations", "billing-events", "funnel-remind", "sponsor-deals", "quick-match-expiry", "ladder-deadlines"];
 /** Quick match spec C2: the reminder is queued once a match is within this many hours of its expiry (apps/web's
  *  QUICK_MATCH_REMINDER_HOURS_BEFORE; this workspace imports nothing from apps/web, so it is typed from the spec). */
 const QUICK_MATCH_REMINDER_WINDOW_H = 24;
@@ -86,6 +86,7 @@ describe("dueJobs on the hourly trigger", () => {
       "funnel-remind": 168,
       "sponsor-deals": 168,
       "quick-match-expiry": 168,
+      "ladder-deadlines": 168,
       "ai-previews": 7,
       "relay-sweep": 7,
       "billing-quantity": 7,
@@ -535,6 +536,7 @@ describe("JOBS table", () => {
       // Quick match plan 3 Task 3: the expiry sweep's QuickMatchSweepReport.failed (a row whose step threw: logged by id and
       // code, the other rows still run). `deferred` is NOT a failure (rows past a step's 200-row limit; the next hour reaches them).
       "quick-match-expiry": ["data.failed"],
+      "ladder-deadlines": ["data.failed"],
       // T17: the relay-sweep route's daily YouTube pass - YoutubeDailyResult.failed (a connection or leg that threw, a refresh batch
       // YouTube could not answer, a broadcast the end step can never settle), at data.youtube.failed. `reconnectNeeded` is NOT a failure.
       "relay-sweep": ["data.youtube.failed"],

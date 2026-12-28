@@ -80,6 +80,9 @@ export interface AppendInput {
    *  `reason: "withdrew"` and `core.abandon{expunge:true}` are the cascade's alone, `core.abandon{noResult:true}` the No
    *  result's alone (rebase ruling D3) - each refused from every other writer: the console, a device link, the API, the importer. */
   writer?: CascadeWriter;
+  /** Who gave the result, where neither a device link nor the organiser did (`ResultSource`). Set ONLY by a ladder's self-serve
+   *  (`ladder-selfserve/result.ts`), never a request field. */
+  source?: "player" | "clock";
 }
 
 /** The server writers that may record a writer-only event: the withdrawal cascade (PF-2) and the organiser's online No
@@ -389,8 +392,9 @@ function correctionVoidOf(
 
 /** Which door the DECIDING append came through (`result_entered.source`, fix
  *  batch 6b): a device link stamps `deviceLinkId` on its appends (scoring.ts,
- *  from the dl_ bearer door); everything else is the organiser side. */
-export type ResultSource = "device_link" | "organiser";
+ *  from the dl_ bearer door); a ladder says for itself when a player reported the result (`player`, whoever confirmed it) or
+ *  a date passed (`clock`, a walkover); everything else is the organiser side. */
+export type ResultSource = "device_link" | "organiser" | NonNullable<AppendInput["source"]>;
 
 export type FirstResult = { distinctId: string; sportKey: string; status: string; source: ResultSource };
 
@@ -914,7 +918,7 @@ export async function appendEventInTx(
           distinctId: candidate.recordedBy ?? `org:${orgId}`,
           sportKey: division.sport_key,
           status,
-          source: input.deviceLinkId ? "device_link" : "organiser",
+          source: input.source ?? (input.deviceLinkId ? "device_link" : "organiser"),
         }
       : null;
   // Also rewrite when a void erased a previously-stored outcome — otherwise

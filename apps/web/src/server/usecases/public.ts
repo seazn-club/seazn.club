@@ -76,6 +76,8 @@ import {
 } from "@/server/public-site/competition-hub-schema";
 import { routes } from "@/lib/routes";
 import { isoDateTime } from "@/lib/public-site";
+import { knownSummary } from "@/lib/ladder/reported-score";
+import { reportedSpanSql } from "./ladder/reported-span";
 import { clientIp, limiterSubject } from "@/lib/client-ip";
 
 // s-maxage=30 at the edge (doc 08 §6); Redis mirrors that window.
@@ -882,12 +884,14 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
         | "joint_winners_at"
         | "live_stale"
         | "ext_key"
+        | "reported_span"
       >[]
     >`
       select id, division_id, stage_id, pool_id, round_no, seq_in_round, home_entrant_id,
              away_entrant_id, home_slot_label, away_slot_label,
              scheduled_at, venue, court_label, status, outcome,
              summary, last_seq, stream_url, is_final, third_place, joint_winners_at, live_stale,
+             ${reportedSpanSql(sql, "public_fixtures_v")} as reported_span,
              -- W6 T11 fix round 2 (I1): the key that tells the grand-final reset (isIfNeededReset), which puts "If needed" on the match page's header. Not a column
              -- of the view, so it rides a fenced probe; without it every 15 s poll replaces the first paint with a header that has no marker.
              -- (No backticks in here: this is inside a tagged template.)
@@ -900,18 +904,19 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
     // needs only the row's own ids, so it reads alongside (T4).
     // W4 B5b (review I-2): the poll carries the final's own facts (`is_final`, `third_place`, `joint_winners_at`), or its
     // `match_centre` has no "Joint winners" line and the first settled poll wipes the one the page was served with.
-    // `ext_key` feeds the match centre's header only and is not part of the poll's documented body (`PublicFixtureSummary`), so it is taken off before the body is built.
+    // `ext_key` and `reported_span` feed the match centre only and are not part of the poll's documented body (`PublicFixtureSummary`), so they are taken off before the body is built.
     // `live_stale` (V585) IS part of it (#240): the page's live island reads it, or a match idle for a day would turn "Live" again on the first poll.
-    const { ext_key, ...rowBody } = row;
+    const { ext_key, reported_span, ...rowBody } = row;
     const [fixture, ctx] = await Promise.all([
       withCourtVenueName({ ...rowBody, joint_winners_at: rowBody.joint_winners_at == null ? null : isoDateTime(rowBody.joint_winners_at) }),
       loadFixtureMatchCentreCtx(row.division_id, row.stage_id),
     ]);
+    if (reported_span?.stands) fixture.summary = knownSummary(ctx.division.sportKey, fixture.summary);
     // Task 9 — the match-centre view model, built by the SAME loader
     // `getPublicFixture` (public-site/data.ts) uses. venue_name/court_name
     // must already be resolved on `fixture` before this call: the Info
     // tab's venue row reads them straight off the fixture object.
-    const match_centre = await loadMatchCentre(sql, { ...fixture, ext_key }, ctx);
+    const match_centre = await loadMatchCentre(sql, { ...fixture, ext_key, reported_span }, ctx);
     return { ...fixture, match_centre };
   });
 }

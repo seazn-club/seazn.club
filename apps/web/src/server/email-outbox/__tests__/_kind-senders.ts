@@ -37,8 +37,8 @@ export const KINDS_BEFORE_PHASE_3: readonly OutboxKind[] = ["magic_link", "chess
  *  and take nothing from that count (without this list `allowlistLengthFor` would go negative). Not phase-1 kinds either, so they get a
  *  list of their own. Sponsor deals Task 23 (plan 2026-11-07-sponsor-deals, D13): the owner's "a sponsor has paid" notice. The quick
  *  match design (docs/superpowers/specs/2026-11-03-quick-match-design.md §7.6, C2): its link mail and its reminder. Registration
- *  walk-fix F16: a waiting entry's promotion turn passed over (no Lichess link that plays). The contact page: its inbox mail, its acknowledgement and the staff alert for a request whose two mails could not be queued. Staff-set places: the payer's notice of a staff change of extra-organisation places, and the unrecorded-raise staff alert. */
-export const KINDS_BORN_ON_THE_OUTBOX: readonly OutboxKind[] = ["sponsor_deal_paid", "registration_paid", "registration_approved", "registration_expired", "registration_withdrawn", "registration_joined", "registration_rejected", "registration_promotion_lapsed", "quick_match_link", "quick_match_reminder", "registration_promotion_skipped", "trial_expired", "plan_activated", "renewal_failed", "renewal_upcoming", "renewal_paid", "subscription_changed", "renewal_action_required", "contact_request", "contact_request_ack", "staff_contact_request_unqueued", "extra_org_places_changed", "staff_billing_raise_unrecorded"];
+ *  walk-fix F16: a waiting entry's promotion turn passed over (no Lichess link that plays). The contact page: its inbox mail, its acknowledgement and the staff alert for a request whose two mails could not be queued. Staff-set places: the payer's notice of a staff change of extra-organisation places, and the unrecorded-raise staff alert. The ladder's four (W7b PR 2). */
+export const KINDS_BORN_ON_THE_OUTBOX: readonly OutboxKind[] = ["sponsor_deal_paid", "registration_paid", "registration_approved", "registration_expired", "registration_withdrawn", "registration_joined", "registration_rejected", "registration_promotion_lapsed", "quick_match_link", "quick_match_reminder", "registration_promotion_skipped", "trial_expired", "plan_activated", "renewal_failed", "renewal_upcoming", "renewal_paid", "subscription_changed", "renewal_action_required", "contact_request", "contact_request_ack", "staff_contact_request_unqueued", "extra_org_places_changed", "staff_billing_raise_unrecorded", "ladder_challenged", "ladder_result_reported", "ladder_result_disputed", "ladder_deadline_near"];
 
 /** Phase-3 kinds RETIRED from the code after they had moved: each was one of the spec's 49 (its sender left lib/email.ts when it
  *  moved), so it still counts as moved, though KIND_DIRECT_SENDER no longer names it: the extra-organisation allowance alert,
@@ -142,6 +142,11 @@ export const KIND_DIRECT_SENDER: Readonly<Record<OutboxKind, string | null>> = {
   // Staff-set places: born on the outbox.
   extra_org_places_changed: null,
   staff_billing_raise_unrecorded: null,
+  // The ladder's four: born on the outbox.
+  ladder_challenged: null,
+  ladder_result_reported: null,
+  ladder_result_disputed: null,
+  ladder_deadline_near: null,
 };
 
 /** How long the allowlist must be while `unmoved` kinds are still on their direct sender: the spec's 49, less one for every phase-3 kind

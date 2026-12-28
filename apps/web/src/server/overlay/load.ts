@@ -19,6 +19,8 @@ import { log } from "@/server/logger";
 import { venueTzForDivision } from "@/server/venue-tz";
 import { foldFrom, loadFoldInputs, type FoldedFixture, type FoldInputs } from "@/server/engine-db/fold";
 import { notReadyWalkoverSql } from "@/server/engine-db/recorded-abandon";
+import { isMadeUp, knownEvents, knownSummary, type ReportedMatch } from "@/lib/ladder/reported-score";
+import { reportedSpanSql } from "@/server/usecases/ladder/reported-span";
 import { HttpError } from "@/lib/errors";
 import type { OverlayLiveData, OverlaySource } from "@/components/public-site/live-score-data";
 import type { RecentDerived, RecentEvent, RecentPerson } from "@/lib/overlay-recent-types";
@@ -57,6 +59,8 @@ interface PublicRow {
    *  division in setup, `public_fixtures_v`), on both doors. */
   scheduled_at: Date | string | null;
   not_ready: boolean;
+  /** The score came from a player's report (`reportedSpanSql`): the overlay shows it alone, and what the organiser entered themselves. */
+  reported_span: ReportedMatch | null;
 }
 
 /** Folds once per (fixture, last_seq). The fold reads the whole ledger and
@@ -375,7 +379,8 @@ async function publicOverlayRow(fixtureId: string): Promise<PublicRow> {
   if (!/^[0-9a-f-]{36}$/i.test(fixtureId)) throw new HttpError(404, "fixture not found");
   const [row] = await sql<PublicRow[]>`
     select id, division_id, status, outcome, summary, last_seq, home_entrant_id, away_entrant_id, scheduled_at,
-           ${notReadyWalkoverSql(sql, "public_fixtures_v")} as not_ready
+           ${notReadyWalkoverSql(sql, "public_fixtures_v")} as not_ready,
+           ${reportedSpanSql(sql, "public_fixtures_v")} as reported_span
     from public_fixtures_v where id = ${fixtureId} limit 1`;
   if (!row) throw new HttpError(404, "fixture not found");
   return row;
@@ -390,7 +395,8 @@ async function relayFixtureRow(fixtureId: string): Promise<PublicRow> {
   const [row] = await sql<PublicRow[]>`
     select f.id, f.division_id, f.status, f.outcome, m.summary, m.last_seq, f.home_entrant_id, f.away_entrant_id,
            case when d.status = 'setup' then null else f.scheduled_at end as scheduled_at,
-           ${notReadyWalkoverSql(sql)} as not_ready
+           ${notReadyWalkoverSql(sql)} as not_ready,
+           ${reportedSpanSql(sql, "f")} as reported_span
     from fixtures f
     join divisions d on d.id = f.division_id
     left join match_states m on m.fixture_id = f.id
@@ -457,6 +463,31 @@ async function divisionSportKey(divisionId: string): Promise<string | null> {
   return row?.sport_key ?? null;
 }
 
+/** What the overlay may say of a match whose score came from a player's report: the score and the result, without the goals, periods, kicks, boards
+ *  or toss that were made up to carry it. What the organiser entered since stays. Every other match as it is. */
+function knownOnAir(row: PublicRow, sportKey: string | null, bundle: CachedOverlay): { row: PublicRow; bundle: CachedOverlay } {
+  const span = row.reported_span;
+  if (!span?.stands || sportKey === null) return { row, bundle };
+  const known = { ...row, summary: knownSummary(sportKey, row.summary) };
+  const { folded } = bundle;
+  const active = folded === null ? [] : knownEvents(sportKey, span, folded.active);
+  if (folded === null || active.length === folded.active.length) return { row: known, bundle };
+  // A report names no scorer and holds no card, so those of a match the organiser has added to are theirs.
+  const own = active.some((e) => e.seq > span.to && isMadeUp(sportKey, e.type));
+  const { footballCards, penaltyMinutes } = bundle.group1;
+  return {
+    row: known,
+    bundle: {
+      ...bundle,
+      folded: { ...folded, active },
+      group1: own ? { footballCards, penaltyMinutes } : {},
+      intermission: undefined,
+      scorerIds: own ? bundle.scorerIds : undefined,
+      cricket: { ...bundle.cricket, toss: null },
+    },
+  };
+}
+
 export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOptions = {}): Promise<OverlayLiveData> {
   const ns: FoldNamespace = opts.relay === true ? "relay" : "public";
   const row = ns === "relay" ? await relayFixtureRow(fixtureId) : await publicOverlayRow(fixtureId);
@@ -464,9 +495,10 @@ export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOp
   const [venueTz, sportKey] = await Promise.all([venueTzForDivision(row.division_id), divisionSportKey(row.division_id)]);
   const bundle: CachedOverlay = row.last_seq === null ? UNFOLDED : await foldOrNull(fixtureId, row.last_seq, ns);
   const personOf = await overlayPersonOf(row, bundle);
-  const window = recentOrEmpty(row, bundle, personOf);
+  const known = knownOnAir(row, sportKey, bundle);
+  const window = recentOrEmpty(row, known.bundle, personOf);
   const recent = window.recent;
-  const cricket = cricketBundleNamed(bundle, personOf);
+  const cricket = cricketBundleNamed(known.bundle, personOf);
   const sponsors = await sponsorPlanOrNull(fixtureId, bundle, row.last_seq, opts.sponsors ?? "record");
   const sponsorPlan = sponsors.plan;
   // R40 rule 4: every catch that fired on this read, once each, in `OverlaySource` order; set only when non-empty.
@@ -475,8 +507,8 @@ export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOp
   if (sponsors.fellBack) marked.add("plan");
   const fellBack = (["fold", "window", "cricket", "plan"] as const).filter((s) => marked.has(s));
   const live = projectOverlayLiveData({
-    row,
-    folded: bundle.folded,
+    row: known.row,
+    folded: known.bundle.folded,
     venueTz,
     sportKey,
     recent,
@@ -490,7 +522,7 @@ export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOp
     highlights: cricket.highlights,
     cricketInningsBreak: cricket.inningsBreak,
     serve: nameServe(bundle.serve, personOf),
-    group1: group1WireOf({ fold: bundle.group1, replay: bundle, personOf }),
+    group1: group1WireOf({ fold: known.bundle.group1, replay: known.bundle, personOf }),
   });
   // Always set, null included: one shape for "no cards", as `recent` is always set.
   return { ...live, sponsorPlan, ...(fellBack.length > 0 ? { fellBack } : {}) };

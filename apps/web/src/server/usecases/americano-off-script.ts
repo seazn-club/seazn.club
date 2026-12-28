@@ -10,9 +10,8 @@ import "server-only";
 // the one append path (`appendEventInTx`), and the new rows are written naming it (`forfeit_event_id`), all in the same transaction - a
 // forfeit the engine refuses (a walkover once play is recorded; scoring closed before the division's Start) writes no row, a row that
 // fails takes the forfeit back with it, and no window exists in which the forfeit stands without its rows. The after-commit work
-// `scoreEvent` runs for a decision runs once, after the commit (`afterNoShow`; the shape `void-lines.ts` set for a server write that is
-// not one scorer tap), with `appendEvent`'s own after-commit logs and RESULT_ENTERED capture for each append (`afterAppend`; a shared
-// after-append helper with append-event.ts is a follow-up).
+// `scoreEvent` runs for a decision runs once, after the commit (`afterResultWritten`, after-result.ts; the shape `void-lines.ts` set for a server write that is
+// not one scorer tap), with `appendEvent`'s own after-commit logs and RESULT_ENTERED capture for each append.
 //
 // Re-record (F3: "settled" is decided / finalized / cancelled - and abandoned, the withdrawal's expunge, R27): a match forfeited by an
 // earlier WALKOVER is not settled - a second call replaces the set. When the forfeiting side changes, the standing walkover is voided
@@ -36,16 +35,11 @@ import { ABSENCE_READ_STATUSES } from "@/lib/americano-standings";
 import { withTenant, type Tx } from "@/lib/db";
 import { DIVISION_GATE_REASON, divisionScoringClosed } from "@/lib/division-phase";
 import { HttpError } from "@/lib/errors";
-import { EVENTS } from "@/lib/analytics-events";
-import { captureServer } from "@/lib/posthog-server";
-import { divisionMessages, fixtureMessage, publishFixtureUpdate } from "@/lib/realtime";
 import { NoShowRequest } from "@/server/api-v1/schemas";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { appendEventInTx, type AppendResult, type FirstResult } from "@/server/engine-db/append-event";
+import { appendEventInTx } from "@/server/engine-db/append-event";
 import { lockStageSeats } from "@/server/engine-db/fed-seats";
-import { log } from "@/server/logger";
-import { broadcastWithMatchDay } from "./match-day-nudges";
-import { schedulePlayerStatsRefresh } from "./player-stats-refresh";
+import { afterResultWritten, type WrittenResult } from "./after-result";
 // Imported at the call, never at module load: americano.ts (reached by the public read's chain through the standings seam) imports this
 // file for `standingAbsencesSql`, and scoring.ts drags org-posts.ts's module-load `sql` in with it - a suite that mocks `@/lib/db` with no
 // exports (external-play-read-module-load, fetch-registrant-details) would fail to load.
@@ -108,19 +102,6 @@ async function standingForfeit(tx: Tx, fixtureId: string): Promise<{ id: string;
   return e ? { id: e.id, by: e.payload.by, reason: e.payload.reason } : null;
 }
 
-/** One append this writer made, as `appendEvent` would see it after its commit (its logs and its RESULT_ENTERED capture). */
-interface Appended {
-  appended: AppendResult;
-  firstResult: FirstResult | null;
-}
-
-interface Written {
-  divisionId: string;
-  /** The appends, in ledger order (a void of the replaced walkover, then the new walkover); empty for a rows-only re-record. */
-  appends: Appended[];
-  released: string[];
-}
-
 /**
  * Record the persons `absentPersonIds` absent from an americano (or mexicano) match: their rows replace the match's absence set, and
  * the match is forfeited as a walkover by the pair holding them, or by "both". Refused, nothing written: 400 (empty, a person named
@@ -137,7 +118,8 @@ export async function recordAmericanoNoShow(
   opts: { byCascade?: true } = {},
 ): Promise<NoShowResult> {
   const { absent } = NoShowRequest.parse({ absent: [...absentPersonIds] });
-  let written: Written;
+  // Its appends are a void of the replaced walkover, then the new walkover; none for a rows-only re-record.
+  let written: WrittenResult;
   try {
     written = await withTenant(auth.orgId, async (tx) => {
       const first = await readFixture(tx, fixtureId);
@@ -193,7 +175,7 @@ export async function recordAmericanoNoShow(
       }
       const [{ tip }] = await tx<{ tip: number }[]>`select coalesce(max(seq), 0)::int as tip from score_events where fixture_id = ${fixtureId}`;
       let seq = tip;
-      const appends: Appended[] = [];
+      const appends: WrittenResult["appends"] = [];
       if (standing !== null) {
         const voided = await appendEventInTx(tx, auth.orgId, fixtureId, seq, {
           type: "core.void",
@@ -223,90 +205,8 @@ export async function recordAmericanoNoShow(
     if (err instanceof EngineError && err.code !== "SEQ_CONFLICT") err.message = await (await scoring()).humanizeEngineMessage(auth.orgId, err.message);
     throw err;
   }
-  await afterNoShow(auth, fixtureId, written);
+  await afterResultWritten(auth, fixtureId, written, "no-show");
   return { fixture_id: fixtureId, status: "forfeited", absent };
-}
-
-/** The after-commit work of a no-show, once - what `scoreEvent` runs after a decision (scoring.ts): the player-stats refresh, the
- *  decision's hooks (`onDecided`: the table, the bracket, the stage's auto-advance), the discipline fold and the news draft, then the
- *  public caches and the pushes. A rows-only re-record moves no decision, so it only drops the caches and pushes. The write already
- *  stands: a hook that fails is logged by name, except `onDecided`'s own fill, which stays loud as it is for a score; the caches always
- *  go last (`finally`). */
-async function afterNoShow(auth: AuthCtx, fixtureId: string, written: Written): Promise<void> {
-  const { invalidatePublicCache, onDecided, refreshDiscipline, refreshNews } = await scoring();
-  for (const a of written.appends) await afterAppend(auth.orgId, fixtureId, a);
-  const ledgerMoved = written.appends.length > 0;
-  let advanced: readonly string[] = written.released;
-  try {
-    if (ledgerMoved) {
-      schedulePlayerStatsRefresh(auth.orgId, { fixtureId });
-      const filled = await onDecided(auth, fixtureId, { autoAdvance: true, standingsCause: "result" });
-      advanced = [...written.released, ...filled.filter((id) => !written.released.includes(id))];
-      try {
-        await refreshDiscipline(auth, fixtureId);
-      } catch (err) {
-        log.error({ err, event: "discipline_refresh_failed", fixtureId }, "no-show: the discipline fold did not run (the no-show stands)");
-      }
-      await refreshNews(auth, fixtureId);
-    }
-  } finally {
-    await invalidatePublicCache(
-      auth.orgId,
-      fixtureId,
-      ledgerMoved,
-      (scope) => {
-        broadcastWithMatchDay(
-          scope?.matchDay,
-          [fixtureMessage(fixtureId, "event"), ...(scope ? divisionMessages(scope.divisionId, "score") : []), ...advanced.map((id) => fixtureMessage(id, "schedule"))],
-          "score",
-        );
-      },
-      advanced,
-    ).catch((err: unknown) => {
-      log.error({ err, fixtureId, divisionId: written.divisionId }, "no-show: public cache invalidation failed (the no-show stands)");
-      void publishFixtureUpdate(fixtureId, "event");
-    });
-  }
-}
-
-/** `appendEvent`'s after-commit half for one append this writer made in its own transaction (append-event.ts, after its `withTenant`):
- *  the "scoring event appended" log, the "fixture decided" log, and the activation funnel's RESULT_ENTERED capture when the append is
- *  the fixture's first result - so a no-show that is a fixture's first decided result is counted exactly as a scorer's walkover is.
- *  Kept line for line with append-event.ts; a shared after-append helper is a follow-up (Task 7 review m1). */
-async function afterAppend(orgId: string, fixtureId: string, { appended, firstResult }: Appended): Promise<void> {
-  log.info(
-    {
-      fixtureId,
-      sportKey: appended.sportKey,
-      eventType: appended.event.type,
-      seq: appended.seq,
-      phase: (appended.state as { phase?: unknown }).phase ?? null,
-      status: appended.status,
-    },
-    "scoring event appended",
-  );
-  if (firstResult !== null) {
-    log.info(
-      {
-        fixtureId,
-        sportKey: firstResult.sportKey,
-        kind: (appended.outcome as { kind?: unknown }).kind ?? null,
-        method: (appended.outcome as { method?: unknown }).method ?? null,
-      },
-      "fixture decided",
-    );
-    await captureServer({
-      event: EVENTS.RESULT_ENTERED,
-      distinctId: firstResult.distinctId,
-      orgId,
-      properties: {
-        sport_key: firstResult.sportKey,
-        status: firstResult.status,
-        fixture_id: fixtureId,
-        source: firstResult.source,
-      },
-    });
-  }
 }
 
 /**

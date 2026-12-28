@@ -1,7 +1,7 @@
 // W7b T6: a ladder keeps no table, so the division page's Standings tab shows its rungs and the way to the Fixtures tab, and the Fixtures tab hands
 // the panel the ladder the server read, with the address of each open match. The page's data doors are doubled, as in the wiring tests beside this
 // one. Sport: generic, a ladder's rungs are the same in all of them.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tenantRunningPrelude, type TenantOpts } from "@/lib/__tests__/_with-tenant-mock";
 import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -28,12 +28,13 @@ const stagesSpies = vi.hoisted(() => ({
   divisionFormatLocked: vi.fn(async () => false),
 }));
 const qual = vi.hoisted(() => ({ listStageQualificationMeta: vi.fn(async () => new Map()), listPinnedStagePoints: vi.fn(async () => ({})) }));
-const { organiserLadder } = vi.hoisted(() => ({ organiserLadder: vi.fn() }));
+const { organiserLadder, ladderQueue } = vi.hoisted(() => ({ organiserLadder: vi.fn(), ladderQueue: vi.fn() }));
 
 vi.mock("@/server/page-auth", () => pageAuth);
 vi.mock("@/server/usecases/stages", () => stagesSpies);
 vi.mock("@/server/usecases/stage-qualification", () => qual);
 vi.mock("@/server/usecases/ladder", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/server/usecases/ladder")>()), organiserLadder }));
+vi.mock("@/server/usecases/ladder-selfserve", () => ({ ladderQueue }));
 
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: vi.fn(async () => "en") }));
 vi.mock("@/server/usecases/divisions", () => ({
@@ -95,7 +96,7 @@ vi.mock("@/lib/db", () => ({
 
 import DivisionPage from "./_division-page";
 import { LadderPanel, type LadderPanelProps } from "@/components/v2/ladder-panel";
-import { ladder, words } from "@/components/v2/__tests__/_ladder-fixture";
+import { ladder, queueItem, words } from "@/components/v2/__tests__/_ladder-fixture";
 
 function elements(node: unknown, out: ReactElement[] = []): ReactElement[] {
   if (Array.isArray(node)) {
@@ -113,6 +114,10 @@ async function page(tab: string) {
 }
 
 describe("the division page of a ladder", () => {
+  beforeEach(() => {
+    ladderQueue.mockResolvedValue({ items: [] });
+  });
+
   it("the Standings tab shows the rungs, and says where the challenges are", async () => {
     organiserLadder.mockResolvedValue(ladder());
     const section = (await page("standings")).find((e) => (e.props as Record<string, unknown>)["data-testid"] === "standings-ladder-lad")!;
@@ -129,7 +134,20 @@ describe("the division page of a ladder", () => {
     expect(read).toMatchObject({ stageName: "Club ladder", tz: "UTC", canEdit: true, draws: true, matchHref: { f1: "/o/org/c/comp/d/div/f/12" } });
     expect(read.view?.rungs).toHaveLength(7);
     expect(read.publicWords["ladder.how.lose"]).toBe("Lose and nobody moves.");
+    expect(read.queue).toEqual([]);
     organiserLadder.mockRejectedValue(new Error("no database"));
     expect((await panel()).view).toBeNull();
+  });
+
+  it("the Fixtures tab hands the panel what waits for the organiser; a queue that cannot be read leaves the ladder up", async () => {
+    organiserLadder.mockResolvedValue(ladder());
+    ladderQueue.mockResolvedValue({ items: [queueItem()] });
+    const panel = async () => (await page("fixtures")).find((e) => e.type === LadderPanel)!.props as LadderPanelProps;
+    expect((await panel()).queue).toEqual([queueItem()]);
+    expect(ladderQueue).toHaveBeenLastCalledWith(expect.objectContaining({ orgId: "org-1" }), "lad");
+    ladderQueue.mockRejectedValue(new Error("no database"));
+    const without = await panel();
+    expect(without.queue).toBeNull();
+    expect(without.view?.rungs).toHaveLength(7);
   });
 });

@@ -48,6 +48,6 @@ A referee gets a different page, **Claim your officiating profile**. A pending o
 
 ## What you get
 
-Your player home shows your matches and lets you answer **In**, **Maybe** or **Out**. See [RSVP and check in](/help/players/rsvp-and-check-in). Your stats, your photo and what is public are in [your stats, photo and privacy](/help/players/player-stats-and-photo). You can also [share your player profile](/help/players/share-your-profile): one public page with your results from every club where your name is public. It stays off until you turn it on.
+Your player home shows your matches and lets you answer **In**, **Maybe** or **Out**. See [RSVP and check in](/help/players/rsvp-and-check-in). If you play on a ladder, you [challenge other players and report your results](/help/players/rsvp-and-check-in#the-ladders-tab) there. Your stats, your photo and what is public are in [your stats, photo and privacy](/help/players/player-stats-and-photo). You can also [share your player profile](/help/players/share-your-profile): one public page with your results from every club where your name is public. It stays off until you turn it on.
 
 If the date of birth on your profile says you are under 16, an organiser manages your public name and photo settings until you turn 16, you cannot upload a photo, and you cannot share a public profile. Everything else on your player home works the same.

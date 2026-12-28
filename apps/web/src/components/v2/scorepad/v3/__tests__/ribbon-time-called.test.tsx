@@ -99,7 +99,7 @@ describe("X-AM-11 the pad's ribbon names the score Time was called at", () => {
     expect(src).toContain("const activeTimeCall = pipeline.facts.timeCall;");
     expect(src).toContain("const activeTimeId = useMemo(() => activeTimeCallEventId(pipeline.events), [pipeline.events]);");
     expect(src).toContain("() => timeCallDetailResolver(skinResolveDetail, activeTimeCall, activeTimeId),");
-    expect(src).toMatch(/const ribbon = buildTopRibbon\(activityEvents, \(id\) => personNames\[id\] \?\? id, t, resolveDetail\);/);
+    expect(src).toMatch(/ buildTopRibbon\(activityEvents, \(id\) => personNames\[id\] \?\? id, t, resolveDetail\);/);
     expect(src).toContain("resolveDetail={resolveDetail}");
   });
 

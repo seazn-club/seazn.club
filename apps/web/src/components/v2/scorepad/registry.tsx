@@ -19,6 +19,7 @@ import type { AnySportModule } from "@seazn/engine/sport";
 import type { MemberIn, SideInfo, LineupSlotIn } from "@/components/v2/fixture-console";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { entrantDisplayName } from "@/lib/entrant-name";
+import type { ReportedMatch } from "@/lib/ladder/reported-score";
 import type { MessageKey } from "@/lib/messages";
 import { resolveModuleClient } from "./module-client";
 import { deviceLinkTransport, sessionTransport, type PadAuthMode } from "./transport";
@@ -270,6 +271,8 @@ export interface ScorePadProps {
   screenScan?: boolean;
   /** Task 10b — forwarded to `PadHostV3.screenEntryIds`: only the device pad passes it. */
   screenEntryIds?: ReadonlySet<string>;
+  /** W7b PR 2 — forwarded to `PadHostV3.reportedSpan`: both mounts pass what the match's `/state` says. */
+  reportedSpan?: ReportedMatch;
   /** P0 (staging match #1) — opens the chrome's Lineup panel. Only the fixture console passes it, and only while a side's
    *  lineup can still be saved (`lineupSaveRefusal`, lib/lineup-late-save.ts); the pad then draws a button beside every
    *  "No roster available yet." (v3/no-roster-link.tsx). Absent (the device pad, a viewer, every lineup locked): no
@@ -366,6 +369,7 @@ export function ScorePad(props: ScorePadProps) {
       quickMatch={props.quickMatch}
       screenScan={props.screenScan}
       screenEntryIds={props.screenEntryIds}
+      reportedSpan={props.reportedSpan}
       entrantNames={entrantNames}
       sideWords={sideWords}
       fixtureId={props.fixtureId}

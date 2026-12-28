@@ -14,6 +14,22 @@ import { readLadderBook } from "./book";
 import type { OpenedLadder } from "./log";
 import type { LadderPlayer } from "./view";
 
+/** A player's last result as a ladder screen shows it. */
+export interface ShownLastResult {
+  fixture_id: string;
+  result: "won" | "lost" | "drawn";
+  /** Decided without being played: somebody did not turn up or withdrew. "drawn" is then a match neither side turned up for. */
+  walkover: boolean;
+  /** Null for an opponent whose entry was deleted. */
+  opponent: { entrant_id: string; name: string } | null;
+  /** Their own side first, as the player page prints it; null when the match holds no score, and for any forfeit: what a sport prints for
+   *  one is a scoreboard's code ("W/O") or a score nobody played. */
+  score: string | null;
+  at: string;
+  /** How many rungs that result took them: 3 is up 3, -1 down 1. */
+  moved: number;
+}
+
 /** The public page's ladder. No ids but entrants' and matches', which the page already links to. */
 export interface PublicLadder {
   stage_id: string;
@@ -22,20 +38,7 @@ export interface PublicLadder {
   rungs: (LadderPlayer & {
     away: boolean;
     /** Their last result on the ladder; null before the first. */
-    last: {
-      fixture_id: string;
-      result: "won" | "lost" | "drawn";
-      /** Decided without being played: somebody did not turn up or withdrew. "drawn" is then a match neither side turned up for. */
-      walkover: boolean;
-      /** Null for an opponent whose entry was deleted. */
-      opponent: { entrant_id: string; name: string } | null;
-      /** Their own side first, as the player page prints it; null when the match holds no score, and for any forfeit: what a sport prints for
-       *  one is a scoreboard's code ("W/O") or a score nobody played. */
-      score: string | null;
-      at: string;
-      /** How many rungs that result took them: 3 is up 3, -1 down 1. */
-      moved: number;
-    } | null;
+    last: ShownLastResult | null;
   })[];
   /** The challenges sent and not decided yet, oldest first. */
   challenges: { fixture_id: string; challenger: LadderPlayer; opponent: LadderPlayer; issued_at: string; in_play: boolean }[];
@@ -70,24 +73,9 @@ export async function publicLadder(stageId: string): Promise<PublicLadder | null
   const nameOf = new Map((await maskPublicEntrantNames(read.entrants, stage)).map((e) => [e.id, e.display_name]));
   const player = (id: string): LadderPlayer => ({ entrant_id: id, name: nameOf.get(id)!, rung: book.rungOf.get(id)! });
 
-  const lastOf = (id: string): PublicLadder["rungs"][number]["last"] => {
+  const lastOf = (id: string) => {
     const result = last.get(id);
-    const match = result && matchOf.get(result.fixtureId);
-    if (!match) return null;
-    const verdict = playerMatchResult(match.status, match.outcome, id);
-    const forfeit = forfeitTag(match.outcome, NO_LEDGER);
-    const opponent = nameOf.get(result.opponent);
-    return {
-      fixture_id: match.id,
-      // A match neither side turned up for has no winner and is no draw to the sport; on a ladder it moves nobody, as a draw does (RB7-D31).
-      result: verdict === "won" || verdict === "lost" ? verdict : "drawn",
-      // A player who retired or was disqualified did play: the line says who won, and calls it no walkover.
-      walkover: forfeit !== null && forfeit.kind !== "retired" && forfeit.kind !== "disqualified",
-      opponent: opponent === undefined ? null : { entrant_id: result.opponent, name: opponent },
-      score: forfeit !== null ? null : ownSideScoreLine({ ...match, my_entrant_id: id, sport_key: stage.sport_key, module_version: stage.module_version }),
-      at: result.at.toISOString(),
-      moved: result.moved,
-    };
+    return (result && shownLastResult(id, result, matchOf.get(result.fixtureId), nameOf, stage)) ?? null;
   };
   return {
     stage_id: stageId,
@@ -105,6 +93,31 @@ export async function publicLadder(stageId: string): Promise<PublicLadder | null
   };
 }
 
+/** Null when the match is not among those the caller may show. */
+export function shownLastResult(
+  id: string,
+  result: LastResult,
+  match: (Pick<OwnSideScoreRow, "id" | "outcome" | "summary" | "away_state" | "home_entrant_id"> & { status: string }) | undefined,
+  nameOf: ReadonlyMap<string, string>,
+  sport: { sport_key: string; module_version: string },
+): ShownLastResult | null {
+  if (!match) return null;
+  const verdict = playerMatchResult(match.status, match.outcome, id);
+  const forfeit = forfeitTag(match.outcome, NO_LEDGER);
+  const opponent = nameOf.get(result.opponent);
+  return {
+    fixture_id: match.id,
+    // A match neither side turned up for has no winner and is no draw to the sport; on a ladder it moves nobody, as a draw does (RB7-D31).
+    result: verdict === "won" || verdict === "lost" ? verdict : "drawn",
+    // A player who retired or was disqualified did play: the line says who won, and calls it no walkover.
+    walkover: forfeit !== null && forfeit.kind !== "retired" && forfeit.kind !== "disqualified",
+    opponent: opponent === undefined ? null : { entrant_id: result.opponent, name: opponent },
+    score: forfeit !== null ? null : ownSideScoreLine({ ...match, my_entrant_id: id, sport_key: sport.sport_key, module_version: sport.module_version }),
+    at: result.at.toISOString(),
+    moved: result.moved,
+  };
+}
+
 interface LastResult {
   fixtureId: string;
   opponent: string;
@@ -113,7 +126,7 @@ interface LastResult {
 }
 
 /** Everybody's last result since they last joined, and the rungs it moved them: the ladder played event by event, looked at before and after. */
-function lastResults({ from, log }: OpenedLadder): Map<string, LastResult> {
+export function lastResults({ from, log }: OpenedLadder): Map<string, LastResult> {
   const last = new Map<string, LastResult>();
   let order = [...from];
   for (const { event, fixtureId, at } of log) {

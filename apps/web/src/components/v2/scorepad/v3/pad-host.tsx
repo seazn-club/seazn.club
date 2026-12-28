@@ -123,6 +123,7 @@ import { FreshPanel } from "./phone/tap-guard";
 import type { PhoneAnswer, PhoneFollowUp } from "./phone/types";
 import { phoneUndoTarget } from "./phone/undo-target";
 import { usePhonePad } from "./phone/use-phone-pad";
+import { knownEvents, type ReportedMatch } from "@/lib/ladder/reported-score";
 import { isOrganiserOnlyEvent, ORGANISER_ONLY } from "@/lib/organiser-only-events";
 import { personAttributedEvents, quickMatchBandCeiling } from "@/lib/quick-match-pad";
 
@@ -2057,6 +2058,9 @@ export interface PadHostV3Props {
    *  match's guest and what a court screen's scan recorded; server link-void.ts). Offered and worded as such by the ledger,
    *  the ribbon and the ending prompt. Absent or empty: only its own rows, as before. */
   screenEntryIds?: ReadonlySet<string>;
+  /** W7b PR 2: the entries a player's report wrote (`reported_span` of the match's `/state`). Those made up to carry the score are not listed and the
+   *  ribbon does not name them; the fold, and what may be taken back, read them all. Absent: a match nobody reported. */
+  reportedSpan?: ReportedMatch;
   /** W2a fix round 1 (I2) — copied into `PadHostView.entrantNames`; see its doc (types.ts). */
   entrantNames: PadHostView["entrantNames"];
   /** G9 #110 — the name each side is called by where the pad says the side word, built by `ScorePad` (registry.tsx)
@@ -2441,6 +2445,7 @@ export function PadHostV3(props: PadHostV3Props) {
       // component's own ribbon reads (`pipeline.events`), never a second copy.
       events: pipeline.events,
       foldedEvents: pipeline.foldedEvents,
+      reportedSpan: props.reportedSpan,
       lineups: props.lineups,
       // G5: pending context-strip picks not yet reflected by the fold — see
       // types.ts's own doc on PadHostView.contextOverrides and this file's
@@ -2452,7 +2457,7 @@ export function PadHostV3(props: PadHostV3Props) {
       // S2-4 (cricket) review I2: see PadHostView.sheetOpen (types.ts).
       sheetOpen: openSheet !== null && openSheet.kind !== "action",
     }),
-    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, props.lineups, pipeline.events, pipeline.foldedEvents, openSheet, contextOverrides, clockAt],
+    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, props.lineups, props.reportedSpan, pipeline.events, pipeline.foldedEvents, openSheet, contextOverrides, clockAt],
   );
 
   // `sheets` is resolved BEFORE the tiles so the band filter below can read a
@@ -2801,6 +2806,14 @@ export function PadHostV3(props: PadHostV3Props) {
       })),
     [pipeline.events, props.screenEntryIds],
   );
+  const { reportedSpan } = props;
+  const listedEvents = useMemo(
+    () => (reportedSpan === undefined ? activityEvents : knownEvents(props.module.key, reportedSpan, activityEvents)),
+    [activityEvents, props.module.key, reportedSpan],
+  );
+  const reportedOnly = reportedSpan?.stands && listedEvents.length < activityEvents.length ? msg("score.reportedOnly") : null;
+  /** The newest entry is one that is not listed: whatever would name it says why it does not. */
+  const newestUnlisted = reportedOnly !== null && listedEvents.at(-1) !== activityEvents.at(-1);
 
   // W2e Task 30 (D3, D13) — the ending prompt. `endingModel` is the LEDGER's reading (the engine's one definition of
   // "pending", over the rows this pad shows, queued writes included); `endingPrompt` is what the screen shows. They differ
@@ -3319,7 +3332,7 @@ export function PadHostV3(props: PadHostV3Props) {
     publishPartial?.(isPartial);
   }, [publishPartial, isPartial]);
 
-  const ribbon = buildTopRibbon(activityEvents, (id) => personNames[id] ?? id, t, resolveDetail);
+  const ribbon = newestUnlisted ? { text: reportedOnly } : buildTopRibbon(activityEvents, (id) => personNames[id] ?? id, t, resolveDetail);
   // R7/C4 — see `ribbonUndoTarget`. Resolved next to the ribbon it belongs to
   // rather than inside the JSX so the rule is one named, testable function
   // instead of a condition buried in a `!`-asserted call site.
@@ -3635,7 +3648,8 @@ export function PadHostV3(props: PadHostV3Props) {
   const activityPanel = (collapsible: boolean, onAmend: (eventId: string) => void, titled = true) => (
     <ActivityPanel
       titled={titled}
-      events={activityEvents}
+      events={listedEvents}
+      footer={reportedOnly !== null && <p className="text-sm text-slate-600">{reportedOnly}</p>}
       ownEventIds={voidableIds}
       deviceLinkId={props.identity.deviceLinkId}
       personNames={personNames}
@@ -3709,7 +3723,8 @@ export function PadHostV3(props: PadHostV3Props) {
           onBack={phone.onBack}
           details={phone.details}
           activityTop={phone.activityTop}
-          spec={phoneSpec}
+          // A shoot-out's board names its last kick itself.
+          spec={newestUnlisted && phoneSpec !== null ? { ...phoneSpec, last: undefined } : phoneSpec}
           tiles={visibleTiles}
           phase={phase}
           t={t}

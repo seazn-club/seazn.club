@@ -1802,6 +1802,19 @@ describe.skipIf(!HAS_DB)("every input the fold reads is in the fold record's fin
         await sql`update persons set merged_into = ${s.ada} where id = ${twin}`;
       },
     },
+    {
+      table: "ladder_challenges",
+      what: "a played match that turns out to stand as a player reported it",
+      edit: (s) => sql`
+        insert into ladder_challenges (stage_id, org_id, fixture_id, challenger_entrant_id, defender_entrant_id, challenger_rung_at_issue,
+               defender_rung_at_issue, reply_due_at, accepted_at, status, closed_at, reported_result, reported_by_entrant_id, reported_at,
+               reported_seq, reported_rules_version, report_asked)
+        select f.stage_id, ${s.auth.orgId}, f.id, f.home_entrant_id, f.away_entrant_id, 2, 1, now(), now(), 'played', now(),
+               (select jsonb_build_object('events', jsonb_agg(jsonb_build_object('type', e.type, 'payload', e.payload) order by e.seq))
+                  from score_events e where e.fixture_id = f.id),
+               f.home_entrant_id, now(), 0, 0, true
+          from fixtures f where f.id = ${s.fixture("Reds", "Blues").id}`,
+    },
   ];
 
   it.each(EDITS)("$table: $what leaves the snapshot not covered, and owed", async ({ before: setup, edit }) => {
@@ -1823,7 +1836,8 @@ describe.skipIf(!HAS_DB)("every input the fold reads is in the fold record's fin
         apply(target, thisArg, args: unknown[]) {
           const strings = args[0] as { raw?: readonly string[] } | undefined;
           if (strings !== undefined && Array.isArray(strings.raw)) {
-            for (const [, table] of strings.raw.join(" ? ").matchAll(/\b(?:from|join)\s+([a-z_][a-z0-9_]*)/gi)) {
+            // A lateral join and a set-returning function read no table.
+            for (const [, table] of strings.raw.join(" ? ").matchAll(/\b(?:from|join)\s+(?!lateral\b)([a-z_][a-z0-9_]*)\b(?!\()/gi)) {
               read.add(table!.toLowerCase());
             }
           }

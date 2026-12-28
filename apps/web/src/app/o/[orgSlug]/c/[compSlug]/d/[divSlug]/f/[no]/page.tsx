@@ -414,6 +414,7 @@ export default async function FixturePage({
             summary: state.summary,
             state: state.state,
             outcome: state.outcome,
+            reported_span: state.reported_span,
           }}
           initialEvents={events.map((e) => ({
             id: e.id,

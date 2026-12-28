@@ -445,6 +445,28 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
     expect(new Set(seen.map((s) => s.key)).size, "one root key across the flip").toBe(1);
   });
 
+  it("which entries a player's report wrote reaches the host (W7b PR 2: the pad does not list those made up)", () => {
+    const reportedSpan = { from: 1, to: 4, stands: true };
+    const island = renderIsland<Parameters<typeof ScorePad>[0]>(ScorePad, {
+      fixtureId: "fx-1",
+      sportKey: "generic",
+      moduleVersion: "1.0.0",
+      resolvedConfig: genericConfig,
+      home,
+      away,
+      initialEvents: [],
+      auth: { kind: "session" },
+      identity: { recordedBy: "user-1", deviceLinkId: null },
+      entitlements: {},
+      stageKind: null,
+      rulesVersion: 1,
+      canOrganise: true,
+      reportedSpan,
+    });
+    const output = hostOf(island.tree()[0]);
+    expect((output?.props as { reportedSpan?: unknown }).reportedSpan).toBe(reportedSpan);
+  });
+
   it("a court screen's scan reaches the host verbatim (hall TV task 10 re-review: the pad then offers no ending)", () => {
     const marked = new Set(["ev-screen"]);
     const island = renderIsland(ScorePad, {

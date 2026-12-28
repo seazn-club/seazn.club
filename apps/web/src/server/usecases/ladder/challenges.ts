@@ -5,26 +5,30 @@ import type postgres from "postgres";
 import { HttpError } from "@/lib/errors";
 import { BOARD_SETTLED_REASON } from "@/server/email-outbox/cancel";
 import { cancelBoardInvites } from "../external-play/cancel-invites";
-import { hoursOf, refused, type LadderBook } from "./book";
+import { refused, type LadderBook } from "./book";
+import { dueInDays } from "./deadlines";
+import { noticeLadder } from "./notices";
 
 type Tx = postgres.TransactionSql;
 
 /** The row of a challenge that was sent, beside its match; returns when the reply is due (RB7-D16). The rungs are the places the two hold
- *  among the players still in the field. The play deadline (RB7-D17) starts when it is accepted. Nothing acts on either date yet. */
+ *  among the players still in the field. The play deadline (RB7-D17) starts when it is accepted. The hourly pass acts on both dates
+ *  (ladder-selfserve/deadline-sweep.ts). Whoever sent it, a player or the organiser for them, the player challenged is told here. */
 export async function recordChallenge(
   tx: Tx,
   stageId: string,
   { rungOf, settings }: LadderBook,
   sent: { fixtureId: string; challenger: string; defender: string },
 ): Promise<{ replyDueAt: string }> {
-  const [row] = await tx<{ reply_due_at: Date }[]>`
+  const replyDueAt = await dueInDays(tx, stageId, settings.replyDays);
+  await tx`
     insert into ladder_challenges (stage_id, org_id, fixture_id, challenger_entrant_id, defender_entrant_id,
                                    challenger_rung_at_issue, defender_rung_at_issue, issued_at, reply_due_at)
     select s.id, s.org_id, ${sent.fixtureId}, ${sent.challenger}, ${sent.defender}, ${rungOf.get(sent.challenger)!}, ${rungOf.get(sent.defender)!},
-           now(), now() + make_interval(hours => ${hoursOf(settings.replyDays)})
-      from stages s where s.id = ${stageId}
-    returning reply_due_at`;
-  return { replyDueAt: row!.reply_due_at.toISOString() };
+           now(), ${replyDueAt}
+      from stages s where s.id = ${stageId}`;
+  await noticeLadder(tx, { kind: "challenged", fixtureId: sent.fixtureId });
+  return { replyDueAt: replyDueAt.toISOString() };
 }
 
 /** Why a challenge ended with no result: a player left (D24, D26), a player is Away (D19), or the organiser cancelled it. */

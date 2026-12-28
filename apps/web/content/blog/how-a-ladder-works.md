@@ -2,7 +2,7 @@
 title: How does a ladder competition work?
 description: On a ladder you climb by challenging players above you. Win and you take their place, lose and nothing changes, and you can only reach so far up.
 date: 2026-11-23
-updated: 2026-12-25
+updated: 2026-12-28
 author: Seazn
 topic: ladder
 sports: all
@@ -36,6 +36,16 @@ Capping reach stops bottom players leaping to 1st off one upset and ensures top 
 | **Level match** (in a sport that allows a draw) | No change — the defender holds and nobody moves |
 | **Defender no-show** (e.g. {{fact:ladder-challenge.walkoverTarget}} vs {{fact:ladder-challenge.walkoverChallenger}}) | Challenger wins by walkover and takes the higher rung (stops leaders camping at #1 by refusing matches) |
 | **Neither shows up** (e.g. {{fact:ladder-challenge.bothChallenger}} vs {{fact:ladder-challenge.bothTarget}}) | Double walkover — both hold their rungs |
+
+## Who sets up the matches?
+
+On Seazn, players with an account do it themselves, from their own page:
+
+- **Challenge:** The player challenged has a few days to accept, and there is no button to decline. Somebody who was told in time and does not accept loses by walkover.
+- **Result:** After the match, either side types the final score and the other confirms it. With no answer for 48 hours, it counts by itself.
+- **Disagreement:** If the other side says the score is wrong, nobody moves until the organiser decides.
+
+The organiser can do every step for players without an account, and sets the days to reply and to play. See [run a ladder](/help/divisions/ladder).
 
 ## Starting seeds, late arrivals & withdrawals
 

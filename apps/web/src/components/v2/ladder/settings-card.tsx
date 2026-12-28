@@ -1,8 +1,8 @@
 "use client";
 
 // The ladder's six numbers (W7b T6; rulebook-W7 RB7-D14 to D18, D21). Open until the first challenge, then read-only, with the reason. A save sends
-// only what changed: a value the organiser did not touch is not theirs to write again. The reply and play days are dates on a challenge and
-// nothing more, so no line here promises that anything happens when one passes.
+// only what changed: a value the organiser did not touch is not theirs to write again. A reply that is late loses the
+// challenge by walkover, a match that is late waits for the organiser (W7b PR 2), and the two numbers' own lines say so.
 import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
 import { useMsgPlural } from "@/components/i18n/dict-provider";
