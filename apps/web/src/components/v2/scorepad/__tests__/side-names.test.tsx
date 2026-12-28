@@ -172,7 +172,7 @@ describe("a sheet step that asks about one side names it (G9 #110: \"Points — 
   it("every sport's sheets, at its default and every declared variant: each {side} title is reached and names its side", () => {
     // What must be reached: every sheet title the dictionary words with {side} — read off the copy, never typed here.
     const owed = Object.entries(en as Record<string, string>)
-      .filter(([key, value]) => key.includes(".sheet.") && value.includes("{side}"))
+      .filter(([key, value]) => key.includes(".sheet.") && key.endsWith(".title") && value.includes("{side}"))
       .map(([key]) => key);
     expect(owed.length, "anti-vacuity: the dictionary has {side} sheet titles").toBeGreaterThan(0);
     const reached = new Set<string>();
