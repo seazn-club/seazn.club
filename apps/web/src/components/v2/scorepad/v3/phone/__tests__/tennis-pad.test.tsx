@@ -150,6 +150,37 @@ describe("the keys that open a sheet of the phone's own", () => {
     expect(pad.line()).toBe("Medical time-out: Ines Carvalho · 2 min");
   });
 
+  it("a set score: both sides' games at once, then the tie-break they ask for, and one entry goes out", async () => {
+    const pad = await open();
+    // The rig gives the pad no words for its sides; on the page they are the entrants' names.
+    const up = async (label: string, times: number) => {
+      for (let i = 0; i < times; i++) await pad.tap("aria-label", `Increase ${label}`);
+    };
+    await pad.choose("data-key", "setScore");
+    expect(pad.sheet()).toBe("Set score");
+    await up("Games — Home", 7);
+    await up("Games — Away", 6);
+    await pad.confirm();
+    expect([pad.sheet(), pad.server.posts.length], "it asks for the tie-break first").toEqual(["Set score", 0]);
+    await pass(400);
+    await up("Tie-break points — Home", 7);
+    await up("Tie-break points — Away", 5);
+    await pad.confirm();
+    await pass(12_000);
+    expect(pad.server.standing()).toEqual([{ type: "tennis.set_summary", payload: { home: 7, away: 6, tb: { home: 7, away: 5 } } }]);
+    expect([pad.sheet(), pad.line()]).toEqual([null, "Set score: 7–6(5)"]);
+  });
+
+  it("Set score closes when another scorer's point starts the set", async () => {
+    const pad = await open();
+    await pad.choose("data-key", "setScore");
+    pad.server.theirs("tennis.point", { by: "A" });
+    await pad.refresh();
+    expect([pad.sheet(), pad.has("data-key", "setScore")]).toEqual([null, false]);
+    await pass(12_000);
+    expect(pad.server.posts).toEqual([]);
+  });
+
   it("Award game closes when another scorer's point starts a tie-break, where no game can be awarded", async () => {
     const pad = await open(SINGLES, [["core.start"], ...[..."HAHAHAHAHAHA"].flatMap((by) => Array.from({ length: 4 }, (): Spec => ["tennis.point", { by }])).slice(0, -1)]);
     await pad.choose("data-key", "gameAward");

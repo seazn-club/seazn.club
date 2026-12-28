@@ -1773,3 +1773,85 @@ describe("GuidedSheet — `step.context` (W2c Task 21 design pass)", () => {
     expect(contextLines(tree).map(lineText)).toEqual(["round away"]);
   });
 });
+
+// Several numbers on one step (`SheetNumbersStep`), as a set's games for both sides, with a second step the first one's numbers may ask for.
+describe("GuidedSheet: several numbers on one step", () => {
+  const field = (id: string, max: number) => ({ id, kind: "number" as const, title: K(`title.${id}`), initial: 0, min: 0, max });
+  const spec: GuidedSheetSpec = {
+    event: "x.set",
+    steps: [
+      { id: "games", kind: "numbers", title: K("title.games"), titleText: "Set 2", fields: [field("home", 7), field("away", 7)] },
+      { id: "breaker", kind: "numbers", title: K("title.breaker"), fields: [field("tbHome", 99), field("tbAway", 99)], when: ({ home, away }) => Number(home) + Number(away) === 13 },
+    ],
+    buildPayload: (answers) => ({ ...answers }),
+  };
+  const open = (onComplete: (event: unknown) => void = () => {}) => {
+    const island = renderIsland(GuidedSheet, { spec, views: numberViews, personNames: {}, t, onComplete });
+    const inputs = () => inputsOf(island.tree());
+    return {
+      island,
+      labels: () => inputs().map((el) => propsOf(el)["aria-label"]),
+      values: () => inputs().map((el) => propsOf(el).value),
+      type: (at: number, value: string) => (propsOf(inputs()[at]!).onChange as (e: { target: { value: string } }) => void)({ target: { value } }),
+      confirm: () => click(findByText(buttonsOf(island.tree()), "scorepad.action.confirm")),
+      back: () => click(findByText(buttonsOf(island.tree()), "pad.sheet.back")),
+    };
+  };
+
+  it("both fields stand under the step's own title, each with its name, its two buttons and its own bounds, over one Confirm", () => {
+    const sheet = open();
+    expect(sheet.island.text()).toContain("Set 2");
+    expect([sheet.labels(), sheet.values()]).toEqual([["title.home", "title.away"], [0, 0]]);
+    const buttons = buttonsOf(sheet.island.tree());
+    expect(buttons.map(textOf)).toEqual(["−", "+", "−", "+", "scorepad.action.confirm", "pad.sheet.cancel"]);
+    for (const button of buttons) expect(propsOf(button).style).toMatchObject({ minHeight: 44 });
+    sheet.type(0, "9");
+    sheet.type(1, "-1");
+    expect(sheet.values(), "held to 0 and 7").toEqual([7, 0]);
+  });
+
+  it("the buttons change their own field only, and a step nothing asks for is left out", () => {
+    let sent: unknown = null;
+    // This `t` gives the key back, so the four buttons are told apart by where they stand.
+    const sheet = open((event) => void (sent = event));
+    const stepper = (at: number) => click(buttonsOf(sheet.island.tree())[at]!);
+    for (let i = 0; i < 6; i++) stepper(1);
+    for (let i = 0; i < 5; i++) stepper(3);
+    stepper(2);
+    expect(sheet.values()).toEqual([6, 4]);
+    sheet.confirm();
+    expect(sent).toEqual({ type: "x.set", payload: { home: "6", away: "4" } });
+    expect(sheet.values(), "and the sheet starts afresh").toEqual([0, 0]);
+  });
+
+  it("the second step comes when the numbers ask for it. Back keeps them, and other numbers drop what the second one had", () => {
+    let sent: unknown = null;
+    const sheet = open((event) => void (sent = event));
+    sheet.type(0, "7");
+    sheet.type(1, "6");
+    sheet.confirm();
+    expect([sent, sheet.labels(), sheet.values()]).toEqual([null, ["title.tbHome", "title.tbAway"], [0, 0]]);
+    sheet.type(0, "7");
+    sheet.type(1, "5");
+    sheet.back();
+    expect(sheet.values()).toEqual([7, 6]);
+    sheet.confirm();
+    expect(sheet.labels()).toEqual(["title.tbHome", "title.tbAway"]);
+    sheet.type(0, "7");
+    sheet.type(1, "3");
+    sheet.confirm();
+    expect(sent).toEqual({ type: "x.set", payload: { home: "7", away: "6", tbHome: "7", tbAway: "3" } });
+
+    const first = answerStep(spec, initialSheetState(), { home: "7", away: "6" });
+    if (first.done) throw new Error("expected the second step");
+    const back = backStep(spec, { ...first.state, answers: { ...first.state.answers, tbHome: "7", tbAway: "3" } });
+    expect(answerStep(spec, back, { home: "7", away: "5" })).toEqual({ done: true, event: { type: "x.set", payload: { home: "7", away: "5" } } });
+  });
+
+  it("a tap in a field marks its number, so what is typed takes its place", () => {
+    const marked: string[] = [];
+    const [home] = inputsOf(open().island.tree());
+    (propsOf(home!).onFocus as (e: { currentTarget: { select: () => void } }) => void)({ currentTarget: { select: () => void marked.push("home") } });
+    expect(marked).toEqual(["home"]);
+  });
+});

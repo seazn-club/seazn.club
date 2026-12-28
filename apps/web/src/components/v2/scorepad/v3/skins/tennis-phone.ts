@@ -28,6 +28,7 @@ import {
   servingInfo,
   SET_SUMMARY_TYPE,
   setInProgressOf,
+  setScoreSheet,
   sideOfEntrant,
   SIDES,
   vocabKey,
@@ -122,26 +123,42 @@ function endingOf(view: PadHostView, state: State, t: TFn): string | null {
   return [ending.charAt(0).toUpperCase() + ending.slice(1), name].filter((part) => part !== undefined).join(" · ");
 }
 
-/** One row of equal keys. A key of its own stands for the skin's tiles of both sides and is there while they are; Set score is the skin's tile, which
- *  is gone from the first point of a set to its last. The row keeps its height: the halves would grow under the scorer's thumb. */
+/** One row of equal keys. A key stands for the skin's tiles, of both sides where there are two, and is there while they are: Set score is gone from the
+ *  first point of a set to its last. The row keeps its height: the halves would grow under the scorer's thumb. */
 function rowOf(view: PadHostView, state: State, t: TFn): PhoneRow {
   const offered = new Set(buildTiles(view).map(({ id }) => id));
-  const own = (id: string, type: string, tiles: readonly string[], label: string): { board: PhoneBoardKey }[] =>
-    tiles.some((tile) => offered.has(tile)) ? [{ board: { id, label: t(label), says: t(`pad.tennis.action.${id}`), press: { sheet: id }, covers: [...tiles, type] } }] : [];
+  const own = (id: string, type: string, tiles: readonly string[], label: string, sheet = id): { board: PhoneBoardKey }[] =>
+    tiles.some((tile) => offered.has(tile)) ? [{ board: { id, label: t(label), says: t(`pad.tennis.action.${id}`), press: { sheet }, covers: [...tiles, type] } }] : [];
   return {
     height: "action",
     keys: [
       ...own("sanction", SANCTION_TYPE, SIDES.map(sanctionSheetKey), "pad.tennis.phone.key.sanction"),
       ...own("interruption", INTERRUPTION_TYPE, ["interruption"], "pad.tennis.action.interruption"),
       ...own("gameAward", GAME_AWARD_TYPE, SIDES.map(gameAwardTileId), "pad.tennis.phone.key.gameAward"),
-      { tile: "setScore", look: "plain" },
+      // Not the name of the skin's sheet, which is always there: this one closes when another scorer's point starts the set.
+      ...own("setScore", SET_SUMMARY_TYPE, ["setScore"], "pad.tennis.action.setScore", "setGames"),
     ],
     ...(setInProgressOf(state) ? { stays: true } : {}),
   };
 }
 
-/** What the three keys of the board's own open. Each asks for the side first, where the wide pad has a tile for each. Only of the keys that are there:
- *  the pad closes the sheet of a key that goes, as Award game does when another scorer's point starts a tie-break. */
+/** The wide pad's set score, whose four numbers come one after the other, on two steps: both sides' games, and their tie-break points when the games are
+ *  a tie-break set's. What may be typed, when the tie-break is asked for and what is recorded are the wide pad's own. */
+function setScoreOf(view: PadHostView, state: State, t: TFn): GuidedSheetSpec {
+  const wide = setScoreSheet(view);
+  const fields = wide.steps.filter((step) => step.kind === "number");
+  const tiebreak = fields.filter(({ when }) => when !== undefined);
+  return {
+    ...wide,
+    steps: [
+      { id: "games", kind: "numbers", title: "pad.tennis.phone.setName", titleText: t("pad.tennis.phone.setName", { n: (state.sets ?? []).length + 1 }), fields: fields.filter(({ when }) => when === undefined) },
+      { id: "tiebreak", kind: "numbers", title: "pad.tennis.context.tiebreak", fields: tiebreak, when: tiebreak[0]!.when },
+    ],
+  };
+}
+
+/** What the keys of the row open. The first three ask for the side first, where the wide pad has a tile for each. Only of the keys that are there: the
+ *  pad closes the sheet of a key that goes, as Award game does when another scorer's point starts a tie-break. */
 function sheetsOf(view: PadHostView, state: State, t: TFn): Record<string, GuidedSheetSpec> {
   const nameOf = (side: Side) => sideNameOf(view.entrantNames, side, t);
   const sides: SheetChoiceOption[] = SIDES.map((side) => ({ id: side, label: SIDE_WORD_KEY[side], labelText: nameOf(side) }));
@@ -207,6 +224,7 @@ function sheetsOf(view: PadHostView, state: State, t: TFn): Record<string, Guide
       ],
       buildPayload: (answers) => ({ winner: by(answers) }),
     },
+    setGames: setScoreOf(view, state, t),
   };
 }
 
@@ -343,7 +361,7 @@ export function tennisPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | nu
   const result = live ? null : outcomeLine(view, state, t);
   const last = lastOf(view, state, t);
   const row = live ? rowOf(view, state, t) : null;
-  const ownKeys = (row?.keys ?? []).flatMap((key) => ("board" in key ? [key.board.id] : []));
+  const opened = (row?.keys ?? []).flatMap((key) => ("board" in key && key.board.press !== null && "sheet" in key.board.press ? [key.board.press.sheet] : []));
   return {
     board: {
       kind: "halves",
@@ -353,7 +371,7 @@ export function tennisPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | nu
       halves: [half("home"), half("away")],
     },
     rows: row === null ? [] : [row],
-    ...(live ? { sheets: () => Object.fromEntries(Object.entries(sheetsOf(view, state, t)).filter(([key]) => ownKeys.includes(key))) } : {}),
+    ...(live ? { sheets: () => Object.fromEntries(Object.entries(sheetsOf(view, state, t)).filter(([key]) => opened.includes(key))) } : {}),
     undo: "line",
     ...(last === undefined ? {} : { last }),
     question: null,

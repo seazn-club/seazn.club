@@ -11,7 +11,7 @@ import uiFr from "@/dictionaries/fr/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import type { MessageKey } from "@/lib/messages";
-import { answerStep, currentStep, initialSheetState } from "../../guided-sheet";
+import { answerStep, currentStep, initialSheetState, stepTitle } from "../../guided-sheet";
 import { dedicatedEventTypes, filterTilesByBand, moreActions } from "../../pad-host";
 import { boardKeys, coveredBy, placeKeys } from "../../phone/place-keys";
 import type { PhoneBoardSpec, PhoneHalf, PhoneHalvesBoard } from "../../phone/types";
@@ -363,7 +363,7 @@ describe("the keys", () => {
 
   it("a key has short words and says the whole of it", () => {
     const words = boardKeys(spec(viewOf([]))).map(({ label, says }) => [label, says]);
-    expect(words).toEqual([["Code violation", "Code violation"], ["Interruption", "Interruption"], ["Award game", "Award game"]]);
+    expect(words).toEqual([["Code violation", "Code violation"], ["Interruption", "Interruption"], ["Award game", "Award game"], ["Set score", "Set score"]]);
   });
 
   // The one thing a phone does not offer is the level Default of a code violation: it ends the match, which is the organiser's to do. It is a step of
@@ -487,7 +487,7 @@ describe("how a point was won", () => {
   });
 });
 
-/** The sheet behind a key, answered step by step; a number as typed. `asked`: every question, with what it offered and what stood under it. */
+/** The sheet behind a key, answered step by step; a number as typed, and two on one step as "7-6". `asked`: every question, with what it offered and what stood under it. */
 function record(before: Entry[], key: string, answers: readonly string[], over: Over = {}) {
   const view = viewOf(before, over);
   const sheet: GuidedSheetSpec = spec(view).sheets!(undefined)[key]!;
@@ -496,12 +496,12 @@ function record(before: Entry[], key: string, answers: readonly string[], over: 
   let entry: Entry | null = null;
   for (const answer of answers) {
     const step = currentStep(sheet, at)!;
-    const title = step.kind === "choice" && step.titleText !== undefined ? step.titleText : t(step.title);
+    const title = stepTitle(step, t);
     const offered: [id: string, label: string][] =
       step.kind === "choice" ? step.options.map(({ id, label, labelText }) => [id, labelText ?? t(label)]) : step.kind === "person" ? step.candidates!.map((id) => [id, NAMES[id as keyof typeof NAMES]]) : [];
-    const under = step.kind === "choice" ? (step.context?.(at.answers) ?? []).map(({ text }) => text) : step.kind === "number" ? [step.hintText!, `${step.min}-${step.max}, at first ${step.initial}`] : [];
+    const under = step.kind === "choice" ? (step.context?.(at.answers) ?? []).map(({ text }) => text) : step.kind === "number" ? [step.hintText!, `${step.min}-${step.max}, at first ${step.initial}`] : step.kind === "numbers" ? step.fields.map((field) => `${stepTitle(field, t)}, ${field.min}-${field.max}`) : [];
     asked.push({ title, options: offered.map(([, label]) => label), under });
-    const value = step.kind === "number" ? answer : offered.find(([, label]) => label === answer)?.[0];
+    const value = step.kind === "number" ? answer : step.kind === "numbers" ? Object.fromEntries(step.fields.map(({ id }, i) => [id, answer.split("-")[i]!])) : offered.find(([, label]) => label === answer)?.[0];
     expect(value, `"${answer}" in "${title}"`).toBeDefined();
     const next = answerStep(sheet, at, value!);
     if (next.done) entry = [next.event.type, next.event.payload as Record<string, unknown>];
@@ -573,6 +573,33 @@ describe("the sheets", () => {
     expect([TITLES(medical)[2], medical.entry[1]]).toEqual(["Who?", { kind: "medical", by: "H", person: "H2" }]);
     const heat = record([], "interruption", ["Heat rule", "Mara Lindqvist", "0"], pairs);
     expect([TITLES(heat)[2], heat.entry[1]]).toEqual(["How long (minutes)?", { kind: "heat", by: "H" }]);
+  });
+
+  // Owner, 2026-12-28: one sheet with both sides' games, as in the capture app. How much a field holds is the engine's to say.
+  it("a set score: both sides' games on one step, and nothing more when no tie-break decided the set", () => {
+    const { asked, entry, after } = record([], "setGames", ["6-4"]);
+    const most = tennisPadRules.gamesFieldBound(TOUR);
+    expect(asked).toEqual([{ title: "Set 1", options: [], under: [`Games — Home, 0-${most}`, `Games — Away, 0-${most}`] }]);
+    expect(entry).toEqual(["tennis.set_summary", { home: 6, away: 4 }]);
+    expect(after.state).toMatchObject({ sets: [{ home: 6, away: 4 }] });
+    expect(record(games(FIRST_SET), "setGames", ["5-7"])).toMatchObject({ asked: [{ title: "Set 2" }], entry: ["tennis.set_summary", { home: 5, away: 7 }] });
+  });
+
+  it("7-6 asks for both sides' tie-break points, on one step too", () => {
+    const { asked, entry, after } = record([], "setGames", ["6-7", "5-7"]);
+    const most = tennisPadRules.tiebreakFieldBound(TOUR);
+    expect(asked[1]).toEqual({ title: "Tie-break", options: [], under: [`Tie-break points — Home, 0-${most}`, `Tie-break points — Away, 0-${most}`] });
+    expect([asked.length, entry]).toEqual([2, ["tennis.set_summary", { home: 6, away: 7, tb: { home: 5, away: 7 } }]]);
+    expect(spec(after).last).toBe("Set score: 6–7(5)");
+    // To four games the tie-break comes at 3-3 (Fast4), and a match tie-break is no games score at all.
+    expect(record([], "setGames", ["4-3", "5-2"], { cfg: cfgOf("fast4") }).entry[1]).toEqual({ home: 4, away: 3, tb: { home: 5, away: 2 } });
+    expect(record([setScore(6, 4), setScore(4, 6)], "setGames", ["10-8"], { cfg: DOUBLES, lineups: PAIRS }).entry[1]).toEqual({ home: 10, away: 8 });
+  });
+
+  it("the wide pad still asks for one number at a time, and records the same", () => {
+    const wide = buildSheets(viewOf([]), t).setScore!;
+    expect(wide.steps.map(({ kind }) => kind)).toEqual(["number", "number", "number", "number"]);
+    expect(wide.buildPayload({ home: "7", away: "6", tbHome: "7", tbAway: "5" })).toEqual(record([], "setGames", ["7-6", "7-5"]).entry[1]);
   });
 
   it("the names this skin writes itself are the engine's", () => {

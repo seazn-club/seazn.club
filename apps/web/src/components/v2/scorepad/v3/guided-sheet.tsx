@@ -77,6 +77,7 @@ import { PhoneCard } from "./phone/phone-card";
 import { SIDE_WORD_KEY } from "./side-words";
 import { SPORT_TONE_CLASSES } from "./tokens";
 import type { SportTone } from "./sport-theme";
+import type { SheetNumbersStep } from "./types";
 
 export interface GuidedSheetState {
   readonly stepIndex: number;
@@ -252,8 +253,10 @@ function pruneAnswers(
   const pruned: Record<string, string> = {};
   for (const step of spec.steps) {
     if (!stepVisible(step, pruned)) continue;
-    const value = answers[step.id];
-    if (value !== undefined) pruned[step.id] = value;
+    for (const id of step.kind === "numbers" ? step.fields.map((field) => field.id) : [step.id]) {
+      const value = answers[id];
+      if (value !== undefined) pruned[id] = value;
+    }
   }
   return pruned;
 }
@@ -336,10 +339,11 @@ export type GuidedSheetAdvance = { done: false; state: GuidedSheetState } | { do
  * UI (see `backStep`'s doc for why the index can only ever sit in-range
  * there too).
  */
-export function answerStep(spec: GuidedSheetSpec, state: GuidedSheetState, value: string): GuidedSheetAdvance {
+export function answerStep(spec: GuidedSheetSpec, state: GuidedSheetState, value: string | Readonly<Record<string, string>>): GuidedSheetAdvance {
   const step = spec.steps[state.stepIndex];
   if (!step) return { done: false, state };
-  const raw = { ...state.answers, [step.id]: value };
+  // A step of several numbers answers with one for each of its fields.
+  const raw: Record<string, string> = { ...state.answers, ...(typeof value === "string" ? { [step.id]: value } : value) };
   // R6 W-1 (Back path). A step whose `initial` READS this answer must not
   // keep a number derived from the PREVIOUS one. Only fires on a real change,
   // so Back-and-forward that re-picks the same class stays lossless.
@@ -625,11 +629,11 @@ const numberFieldClass =
  *    something any sport module emits — same reason `pad.sheet.back`/
  *    `.cancel` were never in it either.
  */
-/** A step's title in words. A choice may carry its own pre-localised `titleText`. A step that asks about ONE side
+/** A step's title in words. A choice, or a step of several numbers, may carry its own pre-localised `titleText`. A step that asks about ONE side
  *  (`side`) fills its title's `{side}` with that side's word, through `t` — the pad's `t` says the entrant's name in its
  *  place (side-words.ts, G9 #110), so "Points — {side}" reads "Points — Red Bibs". */
 export function stepTitle(step: GuidedSheetStep, t: TFn): string {
-  if (step.kind === "choice" && step.titleText !== undefined) return step.titleText;
+  if ((step.kind === "choice" || step.kind === "numbers") && step.titleText !== undefined) return step.titleText;
   const side = "side" in step ? step.side : undefined;
   return side === undefined ? t(step.title) : t(step.title, { side: t(SIDE_WORD_KEY[side]) });
 }
@@ -641,51 +645,81 @@ function renderNumberStep(
   onChange: (value: number) => void,
   onConfirm: () => void,
 ) {
-  const title = stepTitle(step, t);
   return (
     <div className="flex flex-col gap-3">
       {step.hintText && <p className="text-sm text-slate-600">{step.hintText}</p>}
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          aria-label={t("pad.sheet.decrease", { title })}
-          onClick={() => onChange(clampNumberStep(value - 1, step))}
-          style={{ minHeight: 44, minWidth: 44 }}
-          className={stepperButtonClass}
-        >
-          −
-        </button>
-        <input
-          type="number"
-          data-testid="pad-sheet-number"
-          inputMode="numeric"
-          aria-label={title}
-          min={step.min}
-          max={step.max}
-          value={value}
-          style={{ minHeight: 44 }}
-          className={numberFieldClass}
-          onChange={(e) => {
-            const raw = e.target.value;
-            if (raw === "") return;
-            const n = Number(raw);
-            if (Number.isNaN(n)) return;
-            onChange(clampNumberStep(n, step));
-          }}
-        />
-        <button
-          type="button"
-          aria-label={t("pad.sheet.increase", { title })}
-          onClick={() => onChange(clampNumberStep(value + 1, step))}
-          style={{ minHeight: 44, minWidth: 44 }}
-          className={stepperButtonClass}
-        >
-          +
-        </button>
-      </div>
-      <button type="button" data-role="sheet-confirm" data-testid="pad-sheet-confirm" onClick={onConfirm} style={{ minHeight: 44 }} className={choiceButtonClass}>
-        {t("scorepad.action.confirm")}
+      <div className="flex items-center gap-3">{renderStepper(step, value, t, onChange)}</div>
+      {renderNumberConfirm(t, onConfirm)}
+    </div>
+  );
+}
+
+/** One number: less, the number itself to type in, more. `marks`: a tap in the field marks what is there, so typing replaces it. */
+function renderStepper(step: SheetNumberStep, value: number, t: TFn, onChange: (value: number) => void, marks = false) {
+  const title = stepTitle(step, t);
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={t("pad.sheet.decrease", { title })}
+        onClick={() => onChange(clampNumberStep(value - 1, step))}
+        style={{ minHeight: 44, minWidth: 44 }}
+        className={stepperButtonClass}
+      >
+        −
       </button>
+      <input
+        type="number"
+        data-testid="pad-sheet-number"
+        inputMode="numeric"
+        aria-label={title}
+        min={step.min}
+        max={step.max}
+        value={value}
+        style={{ minHeight: 44 }}
+        className={numberFieldClass}
+        {...(marks ? { onFocus: (e: { currentTarget: { select: () => void } }) => e.currentTarget.select() } : {})}
+        onChange={(e) => {
+          const raw = e.target.value;
+          if (raw === "") return;
+          const n = Number(raw);
+          if (Number.isNaN(n)) return;
+          onChange(clampNumberStep(n, step));
+        }}
+      />
+      <button
+        type="button"
+        aria-label={t("pad.sheet.increase", { title })}
+        onClick={() => onChange(clampNumberStep(value + 1, step))}
+        style={{ minHeight: 44, minWidth: 44 }}
+        className={stepperButtonClass}
+      >
+        +
+      </button>
+    </>
+  );
+}
+
+const renderNumberConfirm = (t: TFn, onConfirm: () => void) => (
+  <button type="button" data-role="sheet-confirm" data-testid="pad-sheet-confirm" onClick={onConfirm} style={{ minHeight: 44 }} className={choiceButtonClass}>
+    {t("scorepad.action.confirm")}
+  </button>
+);
+
+/** Several numbers, a line each: the name of the field, which wraps, and its stepper, which keeps its width. */
+function renderNumbersStep(step: SheetNumbersStep, values: Readonly<Record<string, number>>, t: TFn, onChange: (id: string, value: number) => void, onConfirm: () => void) {
+  return (
+    <div className="flex flex-col gap-3">
+      {step.fields.map((field) => (
+        <div key={field.id} className="flex items-center gap-3">
+          {/* The field says its own name to a screen reader. */}
+          <span aria-hidden="true" className="min-w-0 flex-1 break-words text-sm font-medium text-slate-700">
+            {stepTitle(field, t)}
+          </span>
+          <div className="flex w-40 shrink-0 items-center gap-2">{renderStepper(field, values[field.id] ?? 0, t, (value) => onChange(field.id, value), true)}</div>
+        </div>
+      ))}
+      {renderNumberConfirm(t, onConfirm)}
     </div>
   );
 }
@@ -803,12 +837,21 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
     setNumberEditStepId(step.id);
     setNumberEditValue(clampNumberStep(seeded, step));
   }
+  // The same for a step of several numbers.
+  const [numbersEdit, setNumbersEdit] = useState<{ stepId: string; values: Readonly<Record<string, number>> } | null>(null);
+  if (step && step.kind === "numbers" && step.id !== numbersEdit?.stepId) {
+    const seededOf = (field: SheetNumberStep) => clampNumberStep(state.answers[field.id] !== undefined ? Number(state.answers[field.id]) : resolveInitial(field, state.answers), field);
+    setNumbersEdit({ stepId: step.id, values: Object.fromEntries(step.fields.map((field) => [field.id, seededOf(field)])) });
+  }
+  const editNumber = (id: string, value: number) => setNumbersEdit((edit) => edit && { ...edit, values: { ...edit.values, [id]: value } });
+  const numbers = numbersEdit?.values ?? {};
 
-  const handleAnswer = (value: string) => {
+  const handleAnswer = (value: string | Readonly<Record<string, string>>) => {
     const outcome = answerStep(spec, state, value);
     if (outcome.done) {
       setState(initialSheetState());
       setNumberEditStepId(null);
+      setNumbersEdit(null);
       onComplete(outcome.event);
     } else {
       setState(outcome.state);
@@ -822,6 +865,7 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
   const handleCancel = () => {
     setState(initialSheetState());
     setNumberEditStepId(null);
+    setNumbersEdit(null);
     onCancel?.();
   };
 
@@ -854,6 +898,8 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
           ? renderChoiceRow(step.options, step.hintKey, t, handleAnswer, step.blocked?.(state.answers), step.layout)
           : step.kind === "number"
             ? renderNumberStep(step, numberEditValue, t, setNumberEditValue, () => handleAnswer(String(numberEditValue)))
+            : step.kind === "numbers"
+            ? renderNumbersStep(step, numbers, t, editNumber, () => handleAnswer(Object.fromEntries(Object.entries(numbers).map(([id, value]) => [id, String(value)]))))
             : step.kind === "confirm"
               ? renderConfirmStep(step, state.answers, t, () => handleAnswer("confirmed"), confirmExtra?.(spec.buildPayload(state.answers)) ?? null)
               : renderPersonStep(step, views[step.side], personNames, t, handleAnswer, emptyText)}

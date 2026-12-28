@@ -767,7 +767,7 @@ function gameAwardRefused(state: TennisStateShape): boolean {
  *  the set's tie-break score (`tiebreakAt+1 : tiebreakAt`, the one strict mode banks only with its `tb` points — never in an
  *  advantage set or a match tie-break decider) is the engine's `tiebreakSetScore` for the set about to be scored. All three
  *  read through `tennisPadRules` (pad wave P3.2). */
-function setScoreSheet(view: PadHostView): GuidedSheetSpec {
+export function setScoreSheet(view: PadHostView): GuidedSheetSpec {
   const gamesBound = tennisPadRules.gamesFieldBound(view.cfg);
   const tbBound = tennisPadRules.tiebreakFieldBound(view.cfg);
   const tbShape: StepPredicate = (answers) => {

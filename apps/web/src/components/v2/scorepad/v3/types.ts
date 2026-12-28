@@ -1021,7 +1021,21 @@ export interface SheetConfirmStep {
   /** The same quiet context block a choice step may carry (`SheetChoiceStep.context`): the read-back sits under who is White and who is Black. */
   context?(answers: Readonly<Record<string, string>>): readonly SheetContextLine[];
 }
-export type GuidedSheetStep = SheetChoiceStep | SheetPersonStep | SheetNumberStep | SheetConfirmStep;
+/**
+ * Several numbers on one step, over one Confirm: a set's games for both sides. Each field is a number step as it would stand alone, and its answer is kept
+ * under its own `id`, so `when` and `buildPayload` read the same answers either way. A field's own `when` and `hintText` are not read here, and no
+ * `resetOn` hears these answers.
+ */
+export interface SheetNumbersStep {
+  id: string;
+  kind: "numbers";
+  title: MessageKey;
+  /** As on a choice step: words no key can hold, "Set 2". */
+  titleText?: string;
+  fields: readonly SheetNumberStep[];
+  when?: StepPredicate;
+}
+export type GuidedSheetStep = SheetChoiceStep | SheetPersonStep | SheetNumberStep | SheetNumbersStep | SheetConfirmStep;
 export interface GuidedSheetSpec {
   event: string;
   steps: GuidedSheetStep[];
