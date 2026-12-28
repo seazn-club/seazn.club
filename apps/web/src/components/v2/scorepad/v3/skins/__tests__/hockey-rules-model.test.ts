@@ -10,7 +10,7 @@ import { IIHF, IIHF_KNOCKOUT, RECREATIONAL, iceBoard, type IceFormat } from "./_
 
 type Team = "H" | "A";
 type Clock = { period: string; elapsed: number } | null;
-const checked = { field: 0, table14: 0, goals: 0, table15: 0, ice: 0 };
+const checked = { field: 0, table14: 0, goals: 0, table15: 0, ice: 0, asked: 0 };
 
 /** "4:30" is 270. */
 const seconds = (text: string): number => {
@@ -610,6 +610,58 @@ describe("ice hockey: the shoot-out (Rule 84.4)", () => {
   inShootout("a penalty given now is to the end of it, also for one who is in the box (III)", [ice.card("A", "2", "OT 4:30", "A15")], [ice.card("H", "2", "SHOOTOUT 0:00", "H3"), ice.card("A", "10", "SHOOTOUT 0:00", "A15")], "H3 2 -", "A15 2 -, A15 10 -");
 });
 
+// What `icehockey-phone-rules.test.ts` asks beside the board. Team A is away.
+describe("ice hockey: what a goal would be, where the engine is known to differ, and who may not shoot", () => {
+  it.each<[name: string, penalties: string, at: string | null, home: "pp" | "sh" | null, inTheBox: string | null]>([
+    ["against a side that is short", "A15 2 3:00", "3:30", "pp", "5 v 4"],
+    ["by the side that is short", "B12 2 3:00", "3:30", "sh", "4 v 5"],
+    ["in the second the penalty was called: it was not there yet (S* in Table 14)", "A15 2 3:00", "3:00", null, "5 v 4"],
+    ["one each, called together: a substitute is on the ice for both", "A15 2 3:00, B12 2 3:00", "3:30", null, "4 v 4"],
+    ["behind two pairs that cancelled a minor still makes its side short", "A15 5 3:00, B12 5 3:00, A23 5 3:10, B14 5 3:10, A6 2 3:20", "3:30", "pp", "3 v 3"],
+    ["the penalty is over", "A15 2 3:00", "5:00", null, null],
+    ["a misconduct leaves nobody short", "A15 10 3:00", "3:30", null, null],
+    ["nobody reads the clock, so nobody can say whether it is over (the design, not the book)", "A15 2 3:00", null, null, "5 v 4"],
+  ])("a goal of home's, %s", (_name, penalties, at, home, inTheBox) => {
+    const { goal, boxed } = iceBoard([START, ...given(penalties)], IIHF, at === null ? null : time(`P1 ${at}`));
+    expect(goal).toEqual({ home, away: home === "pp" ? "sh" : home === "sh" ? "pp" : null });
+    expect(boxed && `${boxed.home} v ${boxed.away}`).toBe(inTheBox);
+    checked.asked += 1;
+  });
+
+  const TO_P3 = [START, ice.whistle("P2"), ice.whistle("P3")];
+  const TWO = [START, ...given("A15 2 3:00, B12 2 3:00"), ["icehockey.suspension.end", { by: "A", person: "A15", ...stamped("P1 3:30") }]] as const;
+  it.each<[name: string, entries: readonly RuleEntry[], limits: readonly string[]]>([
+    ["nowhere: two minors apart, one a side", [START, ...given("A15 2 3:00, B12 2 3:30"), ice.goal("H", "P1 4:00")], []],
+    ["nowhere: two that cancel", [START, ...given("A15 2+2 3:00, B12 2+2 3:00"), ice.goal("H", "P1 4:00")], []],
+    ["(a), G15", [START, ...given("A15 2+2 3:00, B12 2 3:00")], ["a"]],
+    ["(b), B1", [START, ...given("A15 5+2 3:00")], ["b"]],
+    ["(e)", [...TO_P3, ice.card("A", "2", "P3 16:00", "A15"), ice.card("H", "5", "P3 16:00", "H3")], ["e"]],
+    ["(f), and (a) from the first of the two minors on", [START, ...given("A15 2+2 3:00, B12 2 3:00, B14 2 3:00")], ["a", "f"]],
+    ["I1", [START, ...given("A15 2 1:40, A23 2 2:10, A6 2 2:30")], ["I1"]],
+    ["I2", [START, ...given("A15 2 3:00, A15 2 3:00")], ["I2"]],
+    ["I3", [START, ice.card("A", "2", "P1 20:00", "A15"), ice.whistle("P2"), ice.card("H", "2", "P2 0:00", "H3")], ["I3"]],
+    ["I6 only with a goal: until then the two boxes are the same", TWO, []],
+    ["I6", [...TWO, ice.goal("A", "P1 3:45")], ["I6"]],
+  ])("a difference: %s", (_name, entries, limits) => {
+    expect([...iceBoard(entries, IIHF, null).limits].sort()).toEqual(limits);
+    checked.asked += 1;
+  });
+
+  const TO_OT = [...TO_P3, ice.whistle("FT")];
+  it.each<[name: string, before: readonly RuleEntry[], since: readonly RuleEntry[], players: readonly string[]]>([
+    ["nobody without a penalty", [], [], []],
+    ["not completed when overtime ended", [ice.card("A", "2", "OT 3:01", "A15"), ice.card("H", "2", "OT 3:01", "H3")], [], ["A15", "H3"]],
+    ["completed with its last second", [ice.card("A", "2", "OT 3:00", "A15")], [], []],
+    ["whoever serves it as well", [ice.card("A", "2", "OT 4:00", "A1", { servedBy: "A15" }), ice.card("A", "bench", "OT 4:00", undefined, { servedBy: "A23" })], [], ["A1", "A15", "A23"]],
+    ["a misconduct, and one given in the shoot-out", [ice.card("A", "10", "OT 0:10", "A15")], [ice.card("H", "2", "SHOOTOUT 0:00", "H3", { servedBy: "H4" })], ["A15", "H3", "H4"]],
+    ["nobody can say it of one without a time", [ice.card("A", "2", null, "A15")], [], []],
+    ["ended early", [ice.card("A", "2", "OT 4:00", "A15"), ["icehockey.suspension.end", { by: "A", person: "A15", ...stamped("OT 4:10") }]], [], []],
+  ])("who may not shoot (84.4 III): %s", (_name, before, since, players) => {
+    expect([...iceBoard([...TO_OT, ...before, ice.whistle("FT"), ...since], IIHF, null).mayNotShoot].sort()).toEqual(players);
+    checked.asked += 1;
+  });
+});
+
 describe("what the models will not answer", () => {
   it("say so by name", () => {
     const refusals: readonly [() => unknown, RegExp][] = [
@@ -646,5 +698,5 @@ describe("what the models will not answer", () => {
 
 it("every example was checked", () => {
   console.log(`hockey rules by hand, checked: ${JSON.stringify(checked)}`);
-  expect(checked).toEqual({ field: 72, table14: 63, goals: 74, table15: 29, ice: 106 });
+  expect(checked).toEqual({ field: 72, table14: 63, goals: 74, table15: 29, ice: 106, asked: 26 });
 });

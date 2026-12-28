@@ -54,6 +54,8 @@ export interface RuleBoard {
   score: { home: number; away: number };
   /** The first to end first, then those without a time, then those for the rest of the match. None after the match. */
   marks: { home: readonly RuleMark[]; away: readonly RuleMark[] };
+  /** Whether a mark can show its time left (R1). */
+  timed: boolean;
   /** Players on the field or the ice. Null: nobody is short, or no teams are playing (shoot-out, over). */
   strength: { home: number; away: number } | null;
   /** `sudden`: the first series is level and over. */
@@ -136,6 +138,8 @@ export interface Card {
   minutes: number | undefined;
   at: number | null;
   moment: string | null;
+  /** Who is entered as serving it in his place. */
+  servedBy: string | null;
 }
 /** One piece of time to serve. `left` null: no time to count. Infinity: for the rest of the match. */
 export interface Part {
@@ -243,7 +247,8 @@ export interface Course {
   gives(card: Card, inShootout: boolean): void;
   concedes(side: Side, moment: string | null, kind: unknown): void;
   shootoutBegins(): void;
-  strength(inOvertime: boolean): { home: number; away: number } | null;
+  /** `moment`: now, as a card's `moment` says it. */
+  strength(inOvertime: boolean, moment: string): { home: number; away: number } | null;
 }
 
 interface Time {
@@ -371,8 +376,8 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
       if (stamp !== undefined) readHere = readEver = true;
       if (payload.running === true) stage = "play";
     } else if (name === "suspension.start") {
-      const { by, person, class: classKey, minutes } = payload as { by: string; person?: string; class: string; minutes?: number };
-      const card: Card = { side: sideOf(by), person: person ?? null, classKey, minutes, at: when, moment };
+      const { by, person, class: classKey, minutes, servedBy } = payload as { by: string; person?: string; class: string; minutes?: number; servedBy?: string };
+      const card: Card = { side: sideOf(by), person: person ?? null, classKey, minutes, at: when, moment, servedBy: servedBy ?? null };
       box.cards.push(card);
       course.gives(card, shootout);
     } else if (name === "goal") {
@@ -434,7 +439,8 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
     face: !running ? 0 : course.clockRuns === "up" ? elapsed : Math.max(0, lengthOf(at) - elapsed),
     score,
     marks: { home: box.marks("home", timed), away: box.marks("away", timed) },
-    strength: running ? course.strength(inOvertime) : null,
+    timed,
+    strength: running ? course.strength(inOvertime, `${period} ${box.now}`) : null,
     attempts: !shootout ? null : { ...attempts, next: stage === "over" ? null : nextUp(), sudden: taken > series || (taken === series && stage !== "over") },
     winner,
   };
