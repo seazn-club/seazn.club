@@ -284,6 +284,9 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     const glass = () => own.island.tree().find((e) => e.type === TapGuard)!.key;
     const buttons = () => [...section(own.html(), "phone-last").matchAll(/data-(?:role|key)="(phone-add-detail|phone-result-back|undo)"/g)].map(([, name]) => name);
     expect(buttons()).toEqual(["phone-add-detail", "undo"]);
+    own.island.rerender({ ...pad(), refusal: { text: "Not recorded", onDismiss: () => {} } });
+    expect(buttons(), "a refusal has the line, so Add detail is not there").toEqual(["phone-result-back", "undo"]);
+    own.island.rerender(pad());
     const before = glass();
     own.island.rerender({ ...pad(), held: null, detail: null });
     expect(buttons()).toEqual(["phone-result-back", "undo"]);

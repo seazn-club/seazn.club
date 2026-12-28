@@ -169,6 +169,15 @@ describe("a tennis set score that cannot happen", () => {
     for (const dict of [es, fr, nl]) expect(answer.says(dict)).toEqual(Array(2).fill(dict["engineError.SET_SCORE_UNREACHABLE"]));
   });
 
+  it("a score that can happen keeps the general sentence when something else is wrong with it: 7–6 without its tie-break, badminton's partial game", async () => {
+    const general = Array(2).fill("That entry isn't valid for this match. Check the details and try again.");
+    expect((await refused(tour, summary(2, { home: 7, away: 6 }))).says(en)).toEqual(general);
+    const partial = await v1(async () => foldMatchWithStoppage(badminton, cfg, lineups, [...started, makeEnvelope(2, { type: SUMMARY, payload: { ...FIFTEEN_FOURTEEN, away: 3, partial: true } })], { strictFromSeq: 2 }));
+    const { error } = await partial.json();
+    expect(error).toEqual({ code: "INVALID_EVENT", message: expect.stringContaining("partial") });
+    expect(scoringErrorText(error.code, error.message, m, "scorepad.rejection.fallback", error)).toBe(general[0]);
+  });
+
   it("an entry that is wrong for another reason keeps the general sentence", async () => {
     const answer = await refused(tour, summary(3, { home: 6, away: 4 }), [makeEnvelope(2, { type: "tennis.game.award", payload: { winner: defaultLineupPair(tennis.positions).home.entrantId } })]);
     expect(answer.says(en)).toEqual(Array(2).fill("That entry isn't valid for this match. Check the details and try again."));
