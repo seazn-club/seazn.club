@@ -138,6 +138,24 @@ const running = (page: Page, side: Side): Promise<string[]> =>
     .evaluateAll((lines) => lines.map((line) => [...line.querySelectorAll("span")].filter((el) => el.children.length === 0 && !el.classList.contains("sr-only")).map((el) => el.textContent).join(" ").trim()).filter((words) => words !== ""));
 const strength = (page: Page): Locator => phonePad(page).locator('[data-role="phone-clock-beside"]');
 const row = (page: Page, id: string): Locator => phoneSheet(page).locator(`[data-more="${id}"]`);
+/** The rows of More, in order, and how far down the screen each of them is, once the sheet has finished sliding in. */
+const rowPlaces = (page: Page): Promise<[string, number][]> =>
+  phoneSheet(page).evaluate(async (sheet) => {
+    await Promise.all(sheet.getAnimations().map((slide) => slide.finished));
+    return [...sheet.querySelectorAll("[data-more]")].map((el): [string, number] => [el.getAttribute("data-more")!, Math.round(el.getBoundingClientRect().top)]);
+  });
+/** Another scorer's card has reached this phone while More is open, and nothing in the list has moved from under the thumb: a tap already on its way meets
+ *  the row it was meant for. `side` had no card running. The card's own row is there when More is opened again. Gives the number of rows. */
+async function expectRowsHeld(page: Page, before: [string, number][], side: Side, added: string): Promise<number> {
+  expect(before.length, "premise: there were rows").toBeGreaterThan(0);
+  expect(before.map(([id]) => id), "premise: the card is new").not.toContain(added);
+  await expect.poll(() => running(page, side), { message: "the other scorer's card is on the board under More", timeout: LANDS_MS }).toHaveLength(1);
+  expect((await rowPlaces(page)).filter(([id]) => id !== added), "every row is where it was").toEqual(before);
+  await dismissPhoneSheet(page);
+  await openPhoneMore(page);
+  await expect(row(page, added), "the row of that card").toBeEnabled();
+  return before.length;
+}
 const sentence = (page: Page): Locator => phoneSheet(page).getByTestId("pad-sheet-context-line");
 const refused = (page: Page): Locator => phonePad(page).locator('[data-role="v3-rejection"]');
 const kicksCount = (page: Page): Locator => phonePad(page).locator('[data-role="phone-kicks-count"]');
@@ -610,9 +628,9 @@ test.describe("on a phone", () => {
     ]);
   });
 
-  test("two scorers: one ends the quarter while the other gives a card, and starts the next while the other records a goal", async ({ browser, request }) => {
+  test("two scorers: one ends the quarter while the other gives a card, starts the next while the other records a goal, and gives a card while the other has More open", async ({ browser, request }) => {
     only(WIDEST);
-    test.setTimeout(budget(18));
+    test.setTimeout(budget(24));
     const match = await seedMatch(request, `Phone hockey two ${TAG}-${projectTag()}`);
     const { home, away } = match.entrant;
     await post(request, match.fixtureId, "core.start", {});
@@ -649,6 +667,18 @@ test.describe("on a phone", () => {
       await expect(score(page, "away")).toHaveText("1", { timeout: LANDS_MS });
     }
     expect(types(await now())).toEqual(["core.start", "clock", "period.advance", "suspension.start", "clock", "goal"]);
+
+    // One has More open while the other gives a card. The list is short here, so there is room for one more row.
+    await openPhoneMore(first);
+    await phoneGuardGone(first);
+    expect(await running(first, "away")).toEqual([]);
+    const before = await rowPlaces(first);
+    await key(second, "card-away").tap();
+    await phoneOption(second, "yellow").tap();
+    await phonePerson(second, match.people.away[4]!).tap();
+    await answer(second, "dissent").tap();
+    await expect(phoneSheet(second)).toHaveCount(0);
+    console.log(`[phone-pad hockey two scorers] ${await expectRowsHeld(first, before, "away", "end-away-yellow-4")} rows of a short More held to their place`);
   });
 
   test("a card runs out: on the board no key moves, and in More its row stays, switched off, also when another scorer adds a card", async ({ browser, request }) => {
@@ -673,20 +703,15 @@ test.describe("on a phone", () => {
     await openPhoneMore(page);
     await phoneGuardGone(page);
     const [over, next] = ["end-away-green-1", "end-away-yellow-2"];
-    const ids = await phoneMoreIds(page);
-    expect(ids).toContain(over);
+    expect(await phoneMoreIds(page)).toContain(over);
     await expect(row(page, over), "premise: it still runs").toBeEnabled();
-    const places = () => phoneSheet(page).locator("[data-more]").evaluateAll((all) => all.map((el) => [el.getAttribute("data-more"), Math.round(el.getBoundingClientRect().top)] as const));
-    const before = await places();
+    const before = await rowPlaces(page);
     await expect(row(page, over), "its time is up").toBeDisabled({ timeout: 60_000 });
     await expect(row(page, next)).toBeEnabled();
-    expect(await places(), "every row is where it was").toEqual(before);
+    expect(await rowPlaces(page), "every row is where it was").toEqual(before);
     // Two minutes of green have gone since 0:30.
     await card("home", 3, "yellow", 150);
-    await expect(row(page, "end-home-yellow-3"), "the other scorer's card").toBeVisible({ timeout: LANDS_MS });
-    const after = await places();
-    expect(after.filter(([id]) => id !== "end-home-yellow-3").map(([id]) => id), "nothing else came or went").toEqual(ids);
-    console.log(`[phone-pad hockey runs out] ${ids.length} rows of More held to their place; the new row is number ${after.findIndex(([id]) => id === "end-home-yellow-3") + 1} of ${after.length}`);
+    console.log(`[phone-pad hockey runs out] ${await expectRowsHeld(page, before, "home", "end-home-yellow-3")} rows of a full More held to their place`);
     await dismissPhoneSheet(page);
     await expect.poll(() => running(page, "away")).toEqual([expect.stringMatching(/^#3 \d:\d\d$/)]);
     await keys.look("after More");

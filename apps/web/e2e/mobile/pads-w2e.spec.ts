@@ -17,8 +17,7 @@ import { consentedAnonymousState, dismissCookieBanner } from "../scorepad-a11y-k
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
 import { openConsolePanel } from "../helpers/console-panels";
-import { closePhonePad, dismissPhoneSheet, isPhoneWidth, openPhoneMore, openPhonePad, phoneHalf, phoneKey, phoneKeys, phonePad, phoneSheet } from "../helpers/phone-pad";
-import { V3_SKIN_CASES } from "../v3-skin-catalog";
+import { closePhonePad, dismissPhoneSheet, isPhoneWidth, onPhonePad, openPhoneMore, openPhonePad, phoneHalf, phoneKey, phoneKeys, phonePad, phoneSheet } from "../helpers/phone-pad";
 import { projectTag, assertTapFloor, projectViewport, assertV3PadHoldsAtThisWidth, padTile, v3Sheet } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
@@ -75,8 +74,7 @@ async function seedPendingEnding(request: APIRequestContext, sport: (typeof ENDI
   return fx;
 }
 
-/** Below `md` a sport with a phone pad asks the same question there, in a sheet over the board. */
-const onPhonePad = (page: Page, sportKey: string): boolean => isPhoneWidth(page) && V3_SKIN_CASES.some((skin) => skin.key === sportKey && skin.phonePad === true);
+// Below `md` a sport with a phone pad asks the same question there, in a sheet over the board (`onPhonePad`).
 /** The box the prompt is drawn in, for the clipping scan. */
 const promptScope = (page: Page, sportKey: string): string => (onPhonePad(page, sportKey) ? '[data-role="phone-sheet"]' : '[data-role="v3-ending"]');
 /** Nothing can be scored under the prompt: every tap would be refused by the write path. */
@@ -362,7 +360,8 @@ for (const sport of ENDING_SPORTS) {
 // and starts the soft-commit hold, which a width gate has no reason to pay for.
 //
 // Football's phone pad has the control in More, and its picker in a sheet: there "with the folds opened" is the pad opened again
-// over the page the folds are on.
+// over the page the folds are on. Field hockey's phone pad has no such row, by design: its teams change players as often as they like, so
+// one who is hurt simply comes off. There the tile is held from 768 up.
 //
 // One test per sport, each with its own roster of STARTERS: the control is offered only to a side with someone on the field,
 // and a lineup-less or all-bench side legitimately has no tile. The rosters are positioned with each sport's own
@@ -410,6 +409,7 @@ for (const sport of RETIREMENT_SPORTS) {
     page,
     request,
   }) => {
+    test.skip(sport.sportKey === "hockey" && isPhoneWidth(page), "field hockey's phone pad has no Injured (no sub), by design");
     test.setTimeout(120_000);
     const roster = (side: string, positions: readonly string[]) =>
       positions.map((positionKey, i) => ({ fullName: `Mobile ${sport.short} ${side}${i + 1} ${TAG}-${projectTag()}`, positionKey }));

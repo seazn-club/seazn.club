@@ -44,6 +44,7 @@
 // browser; DEMO_HOLD=<ms> keeps the window open at the end.
 import { test, expect, type Locator, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "../helpers";
+import { closePhonePad, onPhonePad, openPhonePad, PHONE_PAD_MARKER, phonePad } from "../helpers/phone-pad";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 
 test.describe.configure({ mode: "parallel" });
@@ -124,16 +125,27 @@ const PACE = Math.max(HUMAN_FASTEST_REPEAT_MS, Number(process.env.DEMO_PACE ?? 0
 const HOLD = Number(process.env.DEMO_HOLD ?? 0);
 
 let shotNo = 0;
+/** The state at three widths. The match is played on the wide pad. A sport with a phone pad has that one at 320, on a screen of its own: it is
+ *  opened from the page, held to the same bar, and closed again, so the page is as it was. */
 async function shot(page: Page, sportSlug: string, caption: string): Promise<void> {
   shotNo += 1;
   const n = String(shotNo).padStart(2, "0");
   for (const width of [1280, 768, 320]) {
     await page.setViewportSize({ width, height: 1100 });
     await expectNoHorizontalScroll(page);
+    const onPhone = onPhonePad(page, sportSlug);
+    if (onPhone) {
+      await page.setViewportSize({ width, height: 568 });
+      await openPhonePad(page);
+      await expect(phonePad(page).locator(PHONE_PAD_MARKER), `${caption}: the phone pad has its board`).toBeVisible({ timeout: 20_000 });
+      await expectNoHorizontalScroll(page);
+    }
     await page.screenshot({
       path: `e2e-artifacts/period-pair-${sportSlug}/${n}-${caption}-${width}.png`,
-      fullPage: true,
+      // The phone pad is the screen: a full-page picture would stretch it to the height of the page behind.
+      fullPage: !onPhone,
     });
+    if (onPhone) await closePhonePad(page);
   }
   await page.setViewportSize({ width: 1280, height: 1100 });
 }

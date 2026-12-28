@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { DOUBLE_TAP_MS } from "../../src/components/v2/scorepad/v3/phone/tap-guard";
+import { V3_SKIN_CASES } from "../v3-skin-catalog";
 
 // How a spec reaches the phone pad (components/v2/scorepad/v3/phone): the full-screen layout a sport with a `phoneBoard` takes below
 // `md`. Only how to get at a control is here; what must be true of it is each spec's own.
@@ -51,6 +52,8 @@ export const CRICKET_BALL_TILES = [
 
 /** Is this page wide enough for the pad it has always had? */
 export const isPhoneWidth = (page: Page): boolean => (page.viewportSize()?.width ?? PHONE_PAD_BELOW) < PHONE_PAD_BELOW;
+/** Is this sport scored on the phone pad at this width? The catalogue says which sports have one. */
+export const onPhonePad = (page: Page, sportKey: string): boolean => isPhoneWidth(page) && V3_SKIN_CASES.some((skin) => skin.key === sportKey && skin.phonePad === true);
 
 /** Taps by coordinate, and hit tests, land on whatever is there, and just after a sheet or a panel comes up that is the guard. Locator taps wait for
  *  it by themselves. Of the whole page: the panels of the wider pad and the toss at Start have one too. */
