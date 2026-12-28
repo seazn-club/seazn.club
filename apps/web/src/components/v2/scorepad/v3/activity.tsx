@@ -146,6 +146,10 @@ export function isVoidableEventType(type: string): boolean {
  * A substitution may be taken back too, but only as the newest entry that stands: with nothing after it, the match folds to what it was
  * before it (`substitution-take-back.test.ts`, every sport that takes one). An older one stays: a later entry may name the player who came
  * on. The other `core.*` types keep the rule above.
+ *
+ * That is the pad. The page of a device link has a button of its own, "Void my last entry" (`device-score-pad.tsx`), and that one offers the
+ * link's newest entry whatever it is: also a substitution with another scorer's entries after it. That is wanted (ruled for field hockey's
+ * phone pad), not something this rule missed.
  */
 const VOIDABLE_WHEN_NEWEST: ReadonlySet<string> = new Set(["core.lineup.substitution"]);
 
@@ -523,7 +527,7 @@ export interface ActivityPanelProps {
    * console — undoing a mistaken `core.abandon` from its own row still
    * works, and `scoring.spec.ts` pins that an abandon stays reversible.
    *
-   * `false` (the device link) keeps `isVoidableEventType`'s allowlist, and
+   * `false` (the device link) keeps `isVoidableEntry`'s allowlist, and
    * the reasoning for it is unchanged and still correct: that surface cannot
    * re-run the engine to answer "would voiding THIS break something later in
    * the ledger", it has no chrome to repair a mistake with, and a destructive

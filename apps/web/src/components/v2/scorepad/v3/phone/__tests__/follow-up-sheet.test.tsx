@@ -2419,6 +2419,14 @@ describe("an entry a skin has nothing to ask about, though its wide pad has a pa
     expect(other.unfinished("football.goal", GOAL), "the panel is there for it").toBe(true);
   });
 
+  it("is unfinished on the wide pad, which has the panel: the same entry, before and after the phone is turned", async () => {
+    const pad = await mount({ skin: silent() });
+    expect(pad.unfinished("football.goal", GOAL), "on the phone").toBe(false);
+    const wide = await pad.turn();
+    const { isPartial } = propsOf(wide.tree().find((e) => e.type === ActivityPanel)!) as unknown as { isPartial: (type: string, payload: Payload) => boolean };
+    expect([isPartial("football.goal", GOAL), isPartial("football.goal", { ...GOAL, scorer: SCORER })], "on the wide pad").toEqual([true, false]);
+  });
+
   it("two in a row are two entries, and Undo takes the last one back", async () => {
     const pad = await mount({ skin: silent() });
     pad.key("goal-home");
