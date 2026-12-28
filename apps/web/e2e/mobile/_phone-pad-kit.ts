@@ -52,6 +52,10 @@ export async function closeOpened(): Promise<void> {
   for (const close of opened.splice(0)) await close();
 }
 
+/** A new screen of the pad takes no tap for `DOUBLE_TAP_MS`, and nobody has read it by then. Playwright's own look at what lies over a key can miss
+ *  the glass, so every tap waits for it. The tests of a double tap use `touchscreen.tap`, which waits for nothing. */
+export const tapsWaitForTheGlass = (page: Page): Promise<void> => page.addLocatorHandler(page.locator('[data-role="phone-tap-guard"]').first(), async () => {});
+
 /** Open the match's courtside link on a phone of its own: signed out, touch, and the size asked for. Closed by the test's end. */
 export async function courtside(browser: Browser, request: APIRequestContext, fixtureId: string, size = viewport()): Promise<Page> {
   const link = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${fixtureId}/device-links`, "POST", { label: "Court 1" });
@@ -59,6 +63,7 @@ export async function courtside(browser: Browser, request: APIRequestContext, fi
   const phone = await browser.newContext({ viewport: size, hasTouch: true, isMobile: true, storageState: { cookies: [], origins: [] } });
   closeAfterTest(() => phone.close());
   const page = await phone.newPage();
+  await tapsWaitForTheGlass(page);
   await page.goto(`/score/${link.data!.secret}`, { waitUntil: "load" });
   return page;
 }

@@ -60,6 +60,7 @@ import {
   score,
   SIDES,
   standing,
+  tapsWaitForTheGlass,
   viewport,
   withoutTime,
   type Entry,
@@ -533,6 +534,7 @@ export function takesBack(page: Page, request: APIRequestContext, match: Match) 
  *  by the player with shirt 2. `tag`: what the page calls the first period. */
 export async function organiserWalk(page: Page, request: APIRequestContext, match: Match, { goal, payload, play, tag }: { goal: () => Promise<void>; payload: object; play: readonly string[]; tag: string }): Promise<void> {
   const { now } = recorder(request, match);
+  await tapsWaitForTheGlass(page);
   await page.goto(await fixturePath(request, match.fixtureId), { waitUntil: "load" });
   await expect(phoneDoor(page)).toHaveText("Start match", { timeout: 30_000 });
   await openPhonePad(page);
@@ -646,6 +648,7 @@ export async function scoringLinkWalk(
   const phone = await browser.newContext({ viewport: viewport(), hasTouch: true, isMobile: true, storageState: { cookies: [], origins: [] } });
   closeAfterTest(() => phone.close());
   const second = await phone.newPage();
+  await tapsWaitForTheGlass(second);
   await second.goto(page.url(), { waitUntil: "load" });
   await onThePad(second);
   expect(await running(second, "away")).toEqual([expect.stringMatching(mark)]);
