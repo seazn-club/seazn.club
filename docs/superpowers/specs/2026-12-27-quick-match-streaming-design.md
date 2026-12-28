@@ -118,11 +118,12 @@ and the stop after the result.
    home token returns the same shape through the organisation-scoped read, after the ownership check. The signed video
    addresses are short-lived and never cached, as today.
 5. **Score on the video.** The phone draws it, as it does for Seazn Hosted today. No server compositor.
-6. **Deleting.** The daily cleanup already removes hosted replays whose match was deleted (`purgeFixturelessReplays`), so no
-   new cleanup is built. The page is gone at once, and nobody new can open the video. The signed addresses it already gave out
-   last an hour, so someone who has the player open may go on watching for up to that long (corrected 2026-12-28). A recording
-   deleted within hours of its stream, before it was moved, stays at Cloudflare until its own 30-day limit; no new address is
-   given out for it.
+6. **Deleting.** The page is gone at once, and nobody new can open the video. The signed addresses it already gave out last an
+   hour, so someone who has the player open may go on watching for up to that long (corrected 2026-12-28). The daily cleanup
+   already removes hosted replays whose match was deleted (`purgeFixturelessReplays`). A recording that had not been moved yet is
+   removed from Cloudflare by the same cleanup, at its next pass, or the one after if it had not finished or its move had begun
+   (corrected 2026-12-28: it was held for the move, which never comes once the match is gone, so it filled the storage clubs
+   share until Cloudflare's own 30-day limit). This is for quick matches only: a club's recording is kept as before.
    Two additions: deleting a quick match stops its open stream first, and going live counts as activity, which restarts the
    7 days, so an unsaved match can never expire while streaming.
 7. **Migration.** One row: the "courts at once" override of 3 for the system organisation. Take the next free number at merge.

@@ -26,7 +26,8 @@ import "server-only";
 //      input this database owns (I1(c)), and the terminal inputs; videos
 //      BEFORE inputs (C2), inputs re-planned over what the pass actually deleted; a 409 is reported and retried tomorrow;
 //      a FULL page is flagged, never read as the whole set (A13). A Seazn session's programme recordings are HELD (Seazn
-//      Task 18), whatever the flags, and one past the promise is alerted once, ever.
+//      Task 18), whatever the flags, and one past the promise is alerted once, ever. A quick match's whose match is gone is not
+//      held: it goes in the first pass that finds it finished.
 //   5. VIDEO FACTS (ruling 13 item 5, Dd), 6. SUMMARIES, 7. SAMPLE RETENTION, 7b. PHONE-BEAT RETENTION (W10, 24 h),
 //   7c. CAPTURE-RECORD RETENTION (spec 2026-10-12 §9, 30 days), 7d. ORPHAN SPONSOR FRAMES (R4 S9, session end + 24 h),
 //   7e. SEAZN COST (Seazn-hosted video Task 31, SEAZN_HOSTED_COST only): every Seazn session's delivered minutes measured, then a
@@ -36,6 +37,7 @@ import "server-only";
 //       no org; counted and reported, never fatal,
 //   8. ONE storage snapshot.
 import { sql, type Tx } from "@/lib/db";
+import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { captureError } from "@/lib/sentry";
 import { log } from "@/server/logger";
 import { EST_COST_CURRENCY, MAX_DURATION_MINUTES, PHONE_BEAT_RETENTION_HOURS, SAMPLE_BEAT_SPAN_MAX_SECONDS, SAMPLE_RETENTION_DAYS, relayEnvironment, seaznHostedReplay } from "@/server/relay/config";
@@ -91,7 +93,8 @@ export interface SweepResult {
   videosListed: number; listingTruncated: boolean;
   videosDeleted: number; videosDeferred: number; inputsDeleted: number; inputsDeferred: number; retentionFailed: number;
   foreignVideosSkipped: number;    // I1(c): past retention, but traceable to no input this database owns — never deleted
-  seaznHeld: number;               // Seazn Task 18: listed recordings of a Seazn session's programme input — never deleted here
+  seaznHeld: number;               // Seazn Task 18: listed recordings of a Seazn session's programme input — not deleted here (a quick
+                                   //   match's whose match is gone is not held: it is in videosDeleted)
   seaznHeldPastPromise: number;    // Seazn Task 18: those of them past RECORDING_RETENTION_DAYS (each alerted once, ever)
   headroomMinutes: number;
   videosSeen: number; recordingsFinalised: number; summariesWritten: number; samplesDeleted: number;   // ruling 13 + Dd
@@ -576,13 +579,25 @@ export async function sweepStreamSessions(
   // hold only REMOVES from the owned set — it can never add a video to a delete. Its input stays named by a listed video, so
   // C2's rule below defers it. Keyed by the output row's uid: an input row keeps its uid while any recording names it (final
   // review M3 dropped a second arm on the session's own output uid, which this one already covered). Unscoped, as ownership is.
-  const heldBy = new Map(namedInputs.length === 0 ? [] : (await sql<{ uid: string; session_id: string }[]>`
-    select i.ingest_input_id as uid, s.id as session_id from fixture_stream_inputs i
+  const seaznInputs = namedInputs.length === 0 ? [] : await sql<{ uid: string; session_id: string; quick_match_gone: boolean }[]>`
+    select i.ingest_input_id as uid, s.id as session_id,
+           (s.org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and s.fixture_id is null) as quick_match_gone
+      from fixture_stream_inputs i
       join fixture_stream_sessions s on s.id = i.session_id
-     where s.destination_kind = 'seazn' and ${outputInputMatch(sql)} and i.ingest_input_id in ${sql(namedInputs)}`).map((r) => [r.uid, r.session_id] as const));
-  const isHeld = (v: RetainedVideo) => v.inputId !== null && heldBy.has(v.inputId);
-  const heldVideos = videos.filter((v) => isOwned(v) && isHeld(v));
-  const ownedVideos = videos.filter((v) => isOwned(v) && !isHeld(v));
+     where s.destination_kind = 'seazn' and ${outputInputMatch(sql)} and i.ingest_input_id in ${sql(namedInputs)}`;
+  const heldBy = new Map(seaznInputs.map((r) => [r.uid, r.session_id] as const));
+  // Quick match streaming, final review I1: the move finds a recording through its match, so one whose quick match was deleted first
+  // would be held for a move that never comes, 30 days in the storage pool every club shares. Nothing can play it either: it goes now,
+  // whatever its age. Quick matches only: a club's recording stays held. One the move took on before the delete is the mover's until its
+  // row is closed (`deleted`; step 7e closes a deleted match's): the mover is reading it, or deletes it itself behind its checked copy.
+  const goneInputs = new Set(seaznInputs.filter((r) => r.quick_match_gone).map((r) => r.uid));
+  const orphans = videos.filter((v) => v.inputId !== null && goneInputs.has(v.inputId)).map((v) => v.videoId);
+  const moving = new Set(orphans.length === 0 ? [] : (await sql<{ id: string }[]>`
+    select cf_video_id as id from fixture_video_replays where cf_video_id in ${sql(orphans)} and state <> 'deleted'`).map((r) => r.id));
+  const unwatchable = new Set(orphans.filter((id) => !moving.has(id)));
+  const isSeazn = (v: RetainedVideo) => v.inputId !== null && heldBy.has(v.inputId);
+  const heldVideos = videos.filter((v) => isOwned(v) && isSeazn(v) && !unwatchable.has(v.videoId));
+  const ownedVideos = videos.filter((v) => isOwned(v) && !isSeazn(v));
   out.seaznHeld = heldVideos.length;
   out.foreignVideosSkipped = retentionPlan(videos.filter((v) => !isOwned(v)), [], now).deleteVideos.length;
   if (out.foreignVideosSkipped > 0) {
@@ -595,7 +610,7 @@ export async function sweepStreamSessions(
     inputRowId: r.id, ingestInputId: r.ingest_input_id, sessionTerminal: isTerminal(r.state), sessionEndedAt: r.ended_at ? new Date(r.ended_at) : null,
   }));
   const gone = new Set<string>();
-  for (const videoId of retentionPlan(ownedVideos, inputs, now).deleteVideos) {
+  for (const videoId of [...unwatchable, ...retentionPlan(ownedVideos, inputs, now).deleteVideos]) {
     try {
       const res = await deps.drivers.ingest.deleteVideo(videoId);
       if (res === "deleted") { out.videosDeleted++; gone.add(videoId); }
