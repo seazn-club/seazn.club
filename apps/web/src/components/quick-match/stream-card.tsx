@@ -602,8 +602,9 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     : null;
   const part = (
     <>
-      {/* First, so the X is the card's own top right corner, where the folded row has its arrow, and never on the video. */}
-      <div className="min-w-0 px-1.5 pb-2.5 pt-1.5">{drawn.heading}</div>
+      {/* First, so the X is the card's own top right corner, where the folded row has its arrow, and never on the video. The X hangs 11px below its line:
+          less room than that under it, and the picture takes the taps on its last pixels. */}
+      <div className="min-w-0 px-1.5 pb-3 pt-1.5">{drawn.heading}</div>
       {replayPicker({
         choices: choices.map((id) => ({ fixtureId: id, label: matches[id]?.label ?? msg("quickMatch.stream.replay.untitled") })),
         shown: shownId, label: msg("quickMatch.stream.replay.untitled"), onPick: (id) => setPicked({ id, about: view.fixtureId }), className: "px-1.5 pb-3 pt-0.5",
