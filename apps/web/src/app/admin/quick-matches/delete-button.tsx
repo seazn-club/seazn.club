@@ -11,6 +11,7 @@ export function DeleteQuickMatchButton({ id, sides, live }: { id: string; sides:
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [leftRunning, setLeftRunning] = useState(false);
 
   async function remove() {
     const ok = await confirm({
@@ -25,12 +26,11 @@ export function DeleteQuickMatchButton({ id, sides, live }: { id: string; sides:
     setError("");
     try {
       const res = await fetch(`/api/admin/quick-matches/${id}`, { method: "DELETE" });
-      // 204, no body: only a refusal is worth parsing.
-      if (!res.ok) {
-        const d = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(d.error ?? `Failed (${res.status})`);
-      }
-      router.refresh();
+      const d = (await res.json().catch(() => ({}))) as { error?: string; data?: { streamLeftRunning: boolean } };
+      if (!res.ok) throw new Error(d.error ?? `Failed (${res.status})`);
+      // Not refreshed when the stream runs on: that would take the row away, and these words with it.
+      if (d.data?.streamLeftRunning) setLeftRunning(true);
+      else router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
     } finally {
@@ -38,6 +38,13 @@ export function DeleteQuickMatchButton({ id, sides, live }: { id: string; sides:
     }
   }
 
+  if (leftRunning) {
+    return (
+      <p role="alert" data-testid="qm-delete-left-running" className="text-xs text-amber-400">
+        This quick match is deleted. Its stream could not be stopped. It will end by itself at its time limit.
+      </p>
+    );
+  }
   return (
     <>
       <button

@@ -94,7 +94,7 @@ export interface QuickMatchAdminCounts {
 }
 
 export interface QuickMatchAdminRow {
-  /** The `quick_matches` row's id: what Delete names, never shown. */
+  /** The `quick_matches` row's id: what Delete names, and what a guest's "Report this video" mail carries. Not a credential. */
   id: string;
   createdAt: Date;
   sportKey: string | null;
@@ -222,10 +222,12 @@ export async function quickMatchAdminCounts(
   return counts;
 }
 
-/** The newest quick matches under `filter`, at most `limit` (see the header). */
+/** The newest quick matches under `filter`, at most `limit` (see the header); or, given an `id`, that one alone. */
 export async function listQuickMatchesForAdmin(
   opts: ScopeOptions & {
     filter?: QuickMatchAdminFilter;
+    /** The match a report names, whatever its age or `filter`. No quick match has it, or it is no id at all: no rows. */
+    id?: string;
     /** TEST ONLY: the cap. Production passes none (QUICK_MATCH_ADMIN_LIST_LIMIT). */
     limit?: number;
   } = {},
@@ -233,14 +235,17 @@ export async function listQuickMatchesForAdmin(
   await requireStaff();
   const filter = opts.filter ?? "all";
   const limit = opts.limit ?? QUICK_MATCH_ADMIN_LIST_LIMIT;
-  const filterSql =
-    filter === "played"
-      ? sql`and ${playedSql()}`
-      : filter === "never"
-        ? sql`and not ${playedSql()}`
-        : filter === "saved"
-          ? sql`and q.saved_by_user_id is not null`
-          : sql``;
+  if (opts.id !== undefined && !isUuid(opts.id)) return { rows: [], capped: false };
+  const whichSql =
+    opts.id !== undefined
+      ? sql`and q.id = ${opts.id}`
+      : filter === "played"
+        ? sql`and ${playedSql()}`
+        : filter === "never"
+          ? sql`and not ${playedSql()}`
+          : filter === "saved"
+            ? sql`and q.saved_by_user_id is not null`
+            : sql``;
   const found = await sql<{
     id: string; competition_id: string; created_at: Date; format: string; last_activity_at: Date; expires_at: Date | null;
     locale: string; saved: boolean; played: boolean; sport_key: string | null;
@@ -250,7 +255,7 @@ export async function listQuickMatchesForAdmin(
            ${playedSql()} as played,
            (select d.sport_key from divisions d where d.competition_id = q.competition_id order by d.id limit 1) as sport_key
       from quick_matches q
-     where ${scopeSql(opts.onlyIds)} ${filterSql}
+     where ${scopeSql(opts.onlyIds)} ${whichSql}
      order by q.created_at desc, q.id desc
      limit ${limit + 1}`;
   const capped = found.length > limit;
@@ -298,8 +303,9 @@ export async function listQuickMatchesForAdmin(
 /** Delete, for everyone, any quick match: staff's way to take a bad stream down. As the saver's Delete (quick-match-owner.ts): the
  *  running stream is stopped first (it loses its match with the delete, and nobody could stop it after), a stop that fails is logged
  *  and holds nothing back, then the hard delete. Audited, once, by the delete that removed it. 404 for an id that is no quick match, a
- *  second delete included. */
-export async function adminDeleteQuickMatch(quickMatchId: string, deps: () => SessionDeps): Promise<void> {
+ *  second delete included. `streamLeftRunning`: the match is gone, and a stream of it that could not be stopped is still on air until
+ *  its time limit, so staff who came for the stream must be told. */
+export async function adminDeleteQuickMatch(quickMatchId: string, deps: () => SessionDeps): Promise<{ streamLeftRunning: boolean }> {
   const staff = await requireStaff();   // before any lookup: anyone else gets one answer, whatever id they send
   const gone = () => new HttpError(404, "No quick match goes by that id. It may have been deleted already.");
   if (!isUuid(quickMatchId)) throw gone();
@@ -309,10 +315,13 @@ export async function adminDeleteQuickMatch(quickMatchId: string, deps: () => Se
       from quick_matches q
      where q.id = ${quickMatchId} and q.org_id = ${SYSTEM_ORG}`;
   if (!row) throw gone();
-  await stopQuickMatchStreams(row.competition_id, deps);
+  const { leftRunning } = await stopQuickMatchStreams(row.competition_id, deps);
   const { deleted } = await hardDeleteQuickMatchCompetition(row.competition_id);
   if (!deleted) throw gone();
   announceQuickMatchDeleted("staff", row.id, row, staff.id);
   // The competition's id is what its stream sessions keep after the delete, so a report about a stream can still be traced to this.
-  await logStaffAction(staff.id, "quick_match_delete", "quick_match", row.id, { competition_id: row.competition_id });
+  await logStaffAction(staff.id, "quick_match_delete", "quick_match", row.id, {
+    competition_id: row.competition_id, stream_left_running: leftRunning,
+  });
+  return { streamLeftRunning: leftRunning };
 }

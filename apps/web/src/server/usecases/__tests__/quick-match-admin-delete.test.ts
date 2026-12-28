@@ -4,6 +4,9 @@
 // fake one on an injected clock. In a file of its own beside quick-match-admin.test.ts: a test that starts a guest stream takes turns with
 // every other file that does (`takeGuestStreamTurn`), and that file's twenty seeded matches need no turn.
 //
+// And its two answers to a report about a video (controller additions, 2026-12-28): the match is found by the id the report's mail
+// carries, and a stop that failed is told to the staff who pressed Delete.
+//
 // Expected values come from the design (docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md §6: a stream that is starting
 // holds one of the three places) and from the ruling that the delete is audited and that no home token is ever written down.
 //
@@ -44,7 +47,7 @@ import type { QuickMatchRow } from "../quick-match-row";
 import { adminDeleteQuickMatch, listQuickMatchesForAdmin } from "../quick-match-admin";
 import { resolveQuickMatchToken } from "../quick-match-home";
 import { readGuestStream, showGuestStreamCode, startGuestStream, stopGuestStream } from "../quick-match-stream";
-import type { SessionDeps } from "../stream-sessions";
+import { tickSession, type SessionDeps } from "../stream-sessions";
 import { type GuestRelay, guestRelay, guestStreamEnv, matchesOf, phoneScans, streamRow, takeGuestStreamTurn } from "./_guest-stream-rig";
 
 registerCourtViewRig();
@@ -52,6 +55,7 @@ guestStreamEnv();
 takeGuestStreamTurn();
 
 const SEC = 1000;
+const MIN = 60 * SEC;
 const users: string[] = [];
 
 let r: GuestRelay;
@@ -130,6 +134,28 @@ describe.skipIf(!HAS_DB)("the list's streams and live", () => {
   });
 });
 
+describe.skipIf(!HAS_DB)("the match a report names", () => {
+  it("is found by its id alone, whatever its age and under any filter; an id that is no quick match finds nothing", async () => {
+    const [old, newer] = [await quickMatch(), await quickMatch()];
+    await sql`update quick_matches set created_at = now() - interval '400 days' where id = ${old.qm.id}`;
+    await signInAs(true);
+    const found = async (id: string, filter?: "saved") => (await listQuickMatchesForAdmin({ id, filter })).rows.map((x) => x.id);
+    const newest = await listQuickMatchesForAdmin({ onlyIds: [old.qm.id, newer.qm.id], limit: 1 });
+    expect(newest, "PREMISE: past the cap, the list itself does not show it").toMatchObject({ rows: [{ id: newer.qm.id }], capped: true });
+    expect(await found(old.qm.id)).toEqual([old.qm.id]);
+    expect(await found(old.qm.id, "saved"), "PREMISE: nobody saved it").toEqual([old.qm.id]);
+    expect(await found(old.qm.id.toUpperCase()), "as a mail client may spell it").toEqual([old.qm.id]);
+    let nothing = 0;
+    for (const id of [randomUUID(), "not-an-id", "", old.qm.competitionId]) {
+      expect(await listQuickMatchesForAdmin({ id }), id).toEqual({ rows: [], capped: false });
+      nothing++;
+    }
+    expect(nothing).toBe(4);
+    await signInAs(false);
+    for (const id of [old.qm.id, "not-an-id"]) expect(await refusalOf(listQuickMatchesForAdmin({ id })), id).toBeInstanceOf(AuthError);
+  });
+});
+
 describe.skipIf(!HAS_DB)("staff delete a quick match", () => {
   it("a live one: its stream ends, it is gone and its link opens nothing, audited once with no token; a second delete finds nothing", async () => {
     const bad = await quickMatch();
@@ -143,7 +169,7 @@ describe.skipIf(!HAS_DB)("staff delete a quick match", () => {
 
     // The id as a client may spell it: what is written down is the row's own.
     expect(bad.qm.id.toUpperCase(), "PREMISE: the upper-case spelling differs").not.toBe(bad.qm.id);
-    await adminDeleteQuickMatch(bad.qm.id.toUpperCase(), deps);
+    expect(await adminDeleteQuickMatch(bad.qm.id.toUpperCase(), deps)).toEqual({ streamLeftRunning: false });
     expect(await streamRow(sid), "stopped, not left running without its match").toMatchObject({ state: "completed", ended_at: expect.any(Date) });
     expect(await exists(bad.qm.id)).toBe(false);
     expect(await resolveQuickMatchToken(bad.token)).toBeNull();
@@ -152,7 +178,8 @@ describe.skipIf(!HAS_DB)("staff delete a quick match", () => {
 
     const record = await audited(bad.qm.id, bad.qm.id.toUpperCase());
     expect(record).toEqual([{
-      actor_id: staff, action: "quick_match_delete", target_type: "quick_match", target_id: bad.qm.id, detail: { competition_id: bad.qm.competitionId },
+      actor_id: staff, action: "quick_match_delete", target_type: "quick_match", target_id: bad.qm.id,
+      detail: { competition_id: bad.qm.competitionId, stream_left_running: false },
     }]);
     expect(deletedEvents()).toEqual([{
       event: "quick_match_deleted", distinctId: staff, orgId: QUICK_MATCH_SYSTEM_ORG_ID,
@@ -174,7 +201,8 @@ describe.skipIf(!HAS_DB)("staff delete a quick match", () => {
     const { qm } = await quickMatch();
     await signInAs(true);
     sink.logged.length = 0;   // the create logs its own scheduling
-    await adminDeleteQuickMatch(qm.id, () => { throw new Error("nothing to stop: the relay must not be built"); });
+    expect(await adminDeleteQuickMatch(qm.id, () => { throw new Error("nothing to stop: the relay must not be built"); }))
+      .toEqual({ streamLeftRunning: false });
     expect(await exists(qm.id)).toBe(false);
     expect(await audited(qm.id)).toHaveLength(1);
     expect(sink.logged).toEqual([]);
@@ -190,14 +218,32 @@ describe.skipIf(!HAS_DB)("staff delete a quick match", () => {
     expect(deletedEvents()).toHaveLength(1);
   });
 
-  it("a stop that fails does not hold the delete back, as for the saver's Delete: the stream left behind is named in the log", async () => {
+  it("a stop that fails does not hold the delete back, as for the saver's Delete: staff are told, the record and the log say so, and the stream ends at its own limit", async () => {
     const made = await quickMatch();
     const sid = await live(made, made.m[0]!);
     await signInAs(true);
     sink.logged.length = 0;
-    await adminDeleteQuickMatch(made.qm.id, () => { throw new Error("CLOUDFLARE_ACCOUNT_ID is not set"); });
+    expect(await adminDeleteQuickMatch(made.qm.id, () => { throw new Error("CLOUDFLARE_ACCOUNT_ID is not set"); })).toEqual({ streamLeftRunning: true });
     expect(await exists(made.qm.id)).toBe(false);
     expect(JSON.stringify(sink.logged)).toContain(sid);
+    expect(await audited(made.qm.id)).toMatchObject([{ detail: { competition_id: made.qm.competitionId, stream_left_running: true } }]);
+
+    // What the page then tells staff: it ends by itself, its match gone, at its time limit and not before.
+    const left = await streamRow(sid);
+    expect(left).toMatchObject({ state: "live", fixture_id: null, max_duration_minutes: 60 });
+    r.tick(61 * MIN);
+    await tickSession(sid, r.deps, "sweep");
+    expect(await streamRow(sid)).toMatchObject({ state: "completed", ended_at: expect.any(Date) });
+  });
+
+  it("a stream whose own match is already gone cannot be stopped: staff are told that too", async () => {
+    const made = await quickMatch();
+    const sid = await live(made, made.m[0]!);
+    await sql`delete from fixtures where id = ${made.m[0]!}`;
+    expect(await streamRow(sid), "PREMISE: on air, and its match is gone").toMatchObject({ state: "live", fixture_id: null });
+    await signInAs(true);
+    expect(await adminDeleteQuickMatch(made.qm.id, deps)).toEqual({ streamLeftRunning: true });
+    expect(await exists(made.qm.id)).toBe(false);
   });
 
   it("anyone else is refused before anything is looked up: the same answer for a real id, an unknown one and nonsense; nothing changes", async () => {

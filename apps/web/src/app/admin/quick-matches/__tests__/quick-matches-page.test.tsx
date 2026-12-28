@@ -73,7 +73,7 @@ vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex")); // every create 
 vi.stubEnv("AUTH_SECRET", "quick-matches-admin-page-test");
 
 import { DELETE } from "@/app/api/admin/quick-matches/[id]/route";
-import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { createSession } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { AuthError } from "@/lib/errors";
@@ -143,8 +143,10 @@ async function signInAs(staff: boolean): Promise<void> {
   await createSession(id);
 }
 
-const render = async (filter?: string | string[]): Promise<string> =>
-  renderToStaticMarkup(await AdminQuickMatchesPage({ searchParams: Promise.resolve(filter === undefined ? {} : { filter }) }));
+const render = async (filter?: string | string[], id?: string): Promise<string> =>
+  renderToStaticMarkup(await AdminQuickMatchesPage({
+    searchParams: Promise.resolve({ ...(filter === undefined ? {} : { filter }), ...(id === undefined ? {} : { id }) }),
+  }));
 
 const rowsIn = (html: string): number => html.split('data-testid="qm-row"').length - 1;
 /** Each listed row's Decided cell, in order. */
@@ -262,11 +264,73 @@ describe.skipIf(!HAS_DB)("staff take a bad stream down from the page (quick matc
       expect(refresh).toHaveBeenCalledTimes(1);
       expect(rowsIn(await render())).toBe(0);
       expect(await streamRow(sessionId)).toMatchObject({ state: "completed" });
+      expect(textOf(island.tree()), "stopped: nothing to warn about").not.toContain("could not be stopped");
     } finally {
       vi.unstubAllGlobals();
       setRelayDriversForTest(null);
       scope.ids = ids;
     }
+  });
+});
+
+describe.skipIf(!HAS_DB)("a stream that could not be stopped (controller addition, 2026-12-28)", () => {
+  guestStreamEnv();
+  takeGuestStreamTurn();
+
+  it("the match is deleted, and its row stays to say that the stream runs on to its limit", async () => {
+    const relay = guestRelay();
+    const made = await create(null, hashVisitorKey(mintVisitorKey()));
+    const qm = (await resolveQuickMatchToken(made.token))!;
+    const [match] = await matchesOf(made.competitionId);
+    await phoneScans((await showGuestStreamCode(qm, match!)).text, { at: relay.deps.now() });
+    await startGuestStream(qm, match!, () => relay.deps);
+    await signInAs(true);
+    setRelayDriversForTest({ ...relay.deps.drivers, get disabled(): never { throw new Error("the relay is down"); } });
+    refresh.mockClear();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) =>
+      DELETE(new Request(new URL(url, "https://qm-admin-page.test"), init), { params: Promise.resolve({ id: url.split("/").at(-1)! }) }));
+    try {
+      const island = renderIsland(DeleteQuickMatchButton, { id: made.id, sides: [PLAIN_SIDE], live: true });
+      await (propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "qm-delete")!).onClick as () => Promise<void>)();
+      expect(await resolveQuickMatchToken(made.token), "deleted all the same").toBeNull();
+      expect(textOf(island.tree())).toContain("This quick match is deleted. Its stream could not be stopped. It will end by itself at its time limit.");
+      expect(refresh, "a refresh would take the row away, and the words with it").not.toHaveBeenCalled();
+      expect(island.tree().some((e) => propsOf(e)["data-testid"] === "qm-delete"), "nothing left to press").toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      setRelayDriversForTest(null);
+    }
+  });
+});
+
+describe.skipIf(!HAS_DB)("Find by id (controller addition, 2026-12-28): the match a report email names", () => {
+  it("shows that one row, spaces around the id and a filter in the address or not; no filter is marked; blank is the list", async () => {
+    await signInAs(true);
+    for (const [filter, id] of [[undefined, ` ${S.played.id} `], ["saved", S.played.id]] as const) {
+      const html = await render(filter, id);
+      expect(rowsIn(html), `${filter} ${id}`).toBe(1);
+      expect(html, "it is the played one, never saved").toMatch(/>no<\/span>/);
+      expect(html).not.toContain('aria-current="page"');
+      expect(html, "the box keeps the id").toContain(`value="${S.played.id}"`);
+    }
+    expect(rowsIn(await render(undefined, "  "))).toBe(2);
+    const form = /<form[^>]*method="get"[^>]*>[\s\S]*?<\/form>/.exec(await render())?.[0];
+    expect(form).toContain('name="id"');
+    expect(form).toContain("Find by id");
+    expect(form).toContain("the id in a report email");
+  });
+
+  it("a malformed id, or one with no row, says that no quick match has it", async () => {
+    await signInAs(true);
+    let checked = 0;
+    for (const id of ["not-an-id", randomUUID()]) {
+      const html = await render(undefined, id);
+      expect(rowsIn(html), id).toBe(0);
+      expect(html, id).toContain("No quick match has that id.");
+      checked++;
+    }
+    expect(checked).toBe(2);
+    expect(await render(), "the list itself never says it").not.toContain("No quick match has that id.");
   });
 });
 

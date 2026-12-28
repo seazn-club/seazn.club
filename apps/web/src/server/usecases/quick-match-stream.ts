@@ -218,17 +218,24 @@ async function videosOf(qm: QuickMatchRow, now: Date): Promise<Pick<GuestStream,
 
 /** End every stream of the quick match, before it is deleted: a stream loses its match with the delete, and `stopSession` can no longer
  *  find it. A stop that fails is logged and holds nothing back: the stream ends by its own clock. `deps` is built only when there is a
- *  stream to stop, and a relay that cannot be built is a stop that failed. */
-export async function stopQuickMatchStreams(competitionId: string, deps: () => SessionDeps): Promise<void> {
-  const running = await sql<{ id: string; fixture_id: string }[]>`
+ *  stream to stop, and a relay that cannot be built is a stop that failed. `leftRunning`: a stream was not stopped. */
+export async function stopQuickMatchStreams(competitionId: string, deps: () => SessionDeps): Promise<{ leftRunning: boolean }> {
+  const running = await sql<{ id: string; fixture_id: string | null }[]>`
     select id, fixture_id from fixture_stream_sessions
-     where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${competitionId}
-       and fixture_id is not null and state in ${sql([...ACTIVE_STATES])}`;
+     where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${competitionId} and state in ${sql([...ACTIVE_STATES])}`;
+  let leftRunning = false;
   for (const s of running) {
+    // Its own match is already gone, so there is nothing to stop it by.
+    if (s.fixture_id === null) {
+      leftRunning = true;
+      continue;
+    }
     try {
       await stopSession(systemAuth(), s.fixture_id, s.id, deps());
     } catch (err) {
+      leftRunning = true;
       log.error({ err, competitionId, sessionId: s.id }, "quick match stream: a stream was not stopped before its quick match was deleted");
     }
   }
+  return { leftRunning };
 }
