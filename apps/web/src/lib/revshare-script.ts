@@ -71,8 +71,9 @@ export function shouldLoadRevshare({ href, referrer }: { href: string; referrer:
   if (referrer === "") return true;
   const from = parse(referrer);
   if (!from) return false;
-  // Our own referrer arrives whole, so it must be a page the script could have run on. Another site's cannot be held to
-  // our routes: it is refused for what it carries.
+  // Our own referrer must be a page the script could have run on. It arrives whole, except from a page whose Referrer-Policy
+  // cuts it (next.config.js): a quick match (`/q/<token>`) sends our origin alone, which reads as the home page and is let
+  // through, since it holds nothing to refuse. Another site's cannot be held to our routes: it is refused for what it carries.
   return from.origin === url.origin ? mayBeSeen(from) : !carriesSecret(referrer);
 }
 

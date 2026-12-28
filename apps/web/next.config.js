@@ -197,6 +197,14 @@ const nextConfig = {
         ],
       },
       {
+        // A guest's quick match (`/q/<home token>`): whoever holds the address can score the match, so a request the page makes, one
+        // to this site included, is told our origin and never the path. Not `no-referrer`, which sends `Origin: null` on the page's
+        // own form posts. After the catch-all with the same key, so it REPLACES that value.
+        // quick-match-referrer-headers.test.ts pins it.
+        source: "/q/:path*",
+        headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+      },
+      {
         // The marketing clips and posters (public/media): without a rule Next serves them `max-age=0`, so Cloudflare asked this
         // server again on every view. A browser keeps one for a day, Cloudflare for 30 days. The names are not hashed: a clip
         // replaced under the same name stays old until Cloudflare is purged (the production release does that), and up to a day

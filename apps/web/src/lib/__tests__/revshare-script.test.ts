@@ -241,6 +241,10 @@ describe("the load decision", () => {
     ["a credential path", `${ORIGIN}/claim/pc_${"a".repeat(43)}?ref=aff_1`, "", false],
     // Same origin, not a public page, nothing credential-looking in it: only the same-origin path rule refuses it.
     ["a same-origin signed-in referrer", `${ORIGIN}/?ref=aff_1`, `${ORIGIN}/dashboard`, false],
+    // A quick match's page is served `Referrer-Policy: strict-origin` (ruling R14, 2026-12-28): its link never arrives, only our origin,
+    // which holds nothing to refuse. Accepted: the script may load. The link itself, arriving whole, is still refused.
+    ["a quick match's referrer, cut to our origin", `${ORIGIN}/?ref=aff_1`, `${ORIGIN}/`, true],
+    ["a quick match's referrer, whole", `${ORIGIN}/?ref=aff_1`, `${ORIGIN}/q/qm_${"a".repeat(43)}`, false],
     // Cross-origin: only the predicate can refuse these.
     ["a cross-origin credential referrer", `${ORIGIN}/?ref=aff_1`, `https://stg.seaznsports.com/magic-link?token=abc`, false],
     ["a same-origin allowed page with a secret in its query", `${ORIGIN}/?ref=aff_1`, `${ORIGIN}/pricing?token=abc`, false],
