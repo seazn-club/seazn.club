@@ -655,7 +655,9 @@ export async function sendOne(
   // often it is lost, and says nothing against the entry. The next pass starts at the number just named, so it needs one round trip and
   // not three. A 409 at the very number the server had named, or one that names none, is no race.
   if (second.kind === "conflict" && second.currentSeq !== null && second.currentSeq > resolution.expectedSeq) {
-    await renegotiateExpectedSeq(store, event.idempotencyKey, second.currentSeq);
+    // Not for one that is only for what nobody has recorded: that number takes it past entries nobody has asked about. It keeps the place it was
+    // asked about, which the server refuses, and `notSent` above asks again.
+    if (event.unlessRecorded === undefined) await renegotiateExpectedSeq(store, event.idempotencyKey, second.currentSeq);
     await recordAttempt(store, event.idempotencyKey, { attempts: attemptsAsLoaded + 1, lastError: "outrun by another device, twice in one pass" });
     return { kind: "stayed-queued", ...base, reason: "outrun" };
   }

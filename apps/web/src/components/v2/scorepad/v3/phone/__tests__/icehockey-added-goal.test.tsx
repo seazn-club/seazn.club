@@ -174,6 +174,30 @@ describe("the other scorer has recorded this goal, and this pad has not heard of
     expect([pad.goals().length, pad.score(), pad.said()]).toEqual([1, "1–1", there ? ALREADY : "Pressed twice. Counted once."]);
   });
 
+  // Each list is what the other phone writes in front of one request for our goal, the next list in front of the next.
+  const RACES = [["note", "goal"], ["note", "note+goal"], ["note", "note", "goal"], ["note", "note", "note", "goal"], ["note", "note", "note", "note+goal"]];
+  const RACED = EACH_WAY.flatMap((way) => SHOTS.flatMap((row) => THEIRS.flatMap((theirs) => RACES.flatMap((race) => [true, false].map((there) => ({ way, row, ...theirs, race, there }))))));
+  it.each(RACED)("our goal loses its place each time, $way, $row, $who, to $race (theirs is there: $there)", async ({ way, row, goal, race, there }) => {
+    const pad = await mount(WAYS[way].opened("A"));
+    await pad.shoot(row);
+    await pass(2_000);
+    let lost = 0;
+    pad.server.refusing = (post) => {
+      if (post.type !== GOAL || lost === race.length) return false;
+      for (const entry of race[lost++]!.split("+")) {
+        if (entry === "note") pad.server.theirs("core.note", { text: "theirs" });
+        else if (there) pad.server.theirs(GOAL, { ...goal, ...WAYS[way].time(pad.shotAt() + 2) });
+      }
+      return false;
+    };
+    await pad.add();
+    await pad.settle();
+    await pass(20_000);
+    await pad.refresh();
+    expect(lost, "rig: it lost its place as often as it was to").toBeGreaterThanOrEqual(race.length - 1);
+    expect([pad.goals().length, pad.score(), pad.said()]).toEqual([1, "1–1", there ? ALREADY : null]);
+  });
+
   it("the word stays until the scorer has read it, and is not said of the next goal", async () => {
     const pad = await mount(WAYS["without a clock"].opened(""));
     await pad.shoot();
