@@ -121,8 +121,8 @@ describe("the breaks", () => {
     expect(checked).toBe(12);
     expect(said).toEqual({
       en: ["Intermission", "Start 2nd period", "Overtime", "Start overtime"],
-      es: ["Descanso", "Empezar el 2.º periodo", "Prórroga", "Empezar la prórroga"],
-      fr: ["Entracte", "Commencer la 2e période", "Prolongation", "Commencer la prolongation"],
+      es: ["Descanso", "Iniciar el 2.º periodo", "Prórroga", "Iniciar la prórroga"],
+      fr: ["Entracte", "Démarrer la 2e période", "Prolongation", "Démarrer la prolongation"],
       nl: ["Pauze", "Start 2e periode", "Verlenging", "Start verlenging"],
     });
   });

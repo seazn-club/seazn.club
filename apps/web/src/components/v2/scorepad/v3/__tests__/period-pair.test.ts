@@ -2562,6 +2562,23 @@ describe("the last line names the team and says what was recorded", () => {
   /** The same for both sports: the squads' own entry, and no team's name in it but the side's. */
   const SUBSTITUTION: Spec = [SWAP_TYPE, { side: "H", off: "H-p2", on: { personId: "H-b1", slot: "starting", orderNo: 12 } }];
 
+  /** A quarter, a half, a period and overtime, each with the right gender. */
+  const ENDED: Record<Locale, Record<string, string>> = {
+    en: { Q1: "1st quarter ended", Q2: "2nd quarter ended", Q3: "3rd quarter ended", Q4: "4th quarter ended", H1: "1st half ended", H2: "2nd half ended", P1: "1st period ended", P2: "2nd period ended", P3: "3rd period ended", OT: "Overtime ended" },
+    es: {
+      ...{ Q1: "1.er cuarto finalizado", Q2: "2.º cuarto finalizado", Q3: "3.er cuarto finalizado", Q4: "4.º cuarto finalizado", H1: "1.ª parte finalizada", H2: "2.ª parte finalizada" },
+      ...{ P1: "1.er periodo finalizado", P2: "2.º periodo finalizado", P3: "3.er periodo finalizado", OT: "Prórroga finalizada" },
+    },
+    fr: {
+      ...{ Q1: "Fin du 1er quart-temps", Q2: "Fin du 2e quart-temps", Q3: "Fin du 3e quart-temps", Q4: "Fin du 4e quart-temps", H1: "Fin de la 1re mi-temps", H2: "Fin de la 2e mi-temps" },
+      ...{ P1: "Fin de la 1re période", P2: "Fin de la 2e période", P3: "Fin de la 3e période", OT: "Fin de la prolongation" },
+    },
+    nl: {
+      ...{ Q1: "1e kwart afgelopen", Q2: "2e kwart afgelopen", Q3: "3e kwart afgelopen", Q4: "4e kwart afgelopen", H1: "1e helft afgelopen", H2: "2e helft afgelopen" },
+      ...{ P1: "1e periode afgelopen", P2: "2e periode afgelopen", P3: "3e periode afgelopen", OT: "Verlenging afgelopen" },
+    },
+  };
+
   const upTo = (sport: Sport, ...labels: string[]): Spec[] => [["core.start"], ...labels.map((to): Spec => [`${sport.key}.period.advance`, { to }])];
   /** By whistles alone, level, into the shoot-out. */
   function toShootout(sport: Sport, cfg: unknown): Spec[] {
@@ -2603,12 +2620,12 @@ describe("the last line names the team and says what was recorded", () => {
         { after: shootout, entry: ["hockey.shootout.attempt", { by: "H", scored: false, void: true }], reads: "Attempt recorded" + D + "Westbrook · Retake" },
         { entry: SUBSTITUTION, reads: "Substitution recorded" + D + "Westbrook · Kaya for Moss" },
         // The period that ended, not the one that comes.
-        { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3", ...at("Q2", 900) }], reads: "Period ended" + D + "Q2" },
-        { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3" }], reads: "Period ended" + D + "Q2" },
-        { entry: ["hockey.period.advance", { to: "Q2" }], reads: "Period ended" + D + "Q1" },
+        { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3", ...at("Q2", 900) }], reads: "2nd quarter ended" },
+        { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3" }], reads: "2nd quarter ended" },
+        { entry: ["hockey.period.advance", { to: "Q2" }], reads: "1st quarter ended" },
         // The end of the last one, with the word of the key that ends it (B34).
-        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT", ...at("Q4", 900) }], reads: "Period ended" + D + "Q4 · Full time" },
-        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT" }], reads: "Period ended" + D + "Q4 · Full time" },
+        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT", ...at("Q4", 900) }], reads: "4th quarter ended" + D + "Full time" },
+        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT" }], reads: "4th quarter ended" + D + "Full time" },
       ];
     }
     return [
@@ -2631,14 +2648,14 @@ describe("the last line names the team and says what was recorded", () => {
       { after: shootout, entry: ["icehockey.shootout.attempt", { by: "A", scored: false }], reads: "Attempt recorded" + D + "Eastfield · Missed" },
       { after: shootout, entry: ["icehockey.shootout.attempt", { by: "H", scored: false, void: true }], reads: "Attempt recorded" + D + "Westbrook · Retake" },
       { entry: SUBSTITUTION, reads: "Substitution recorded" + D + "Westbrook · Kaya for Moss" },
-      { entry: ["icehockey.period.advance", { to: "P2", ...at("P1", 1200) }], reads: "Period ended" + D + "P1" },
-      { entry: ["icehockey.period.advance", { to: "P2" }], reads: "Period ended" + D + "P1" },
-      { after: upTo(sport, "P2"), entry: ["icehockey.period.advance", { to: "P3" }], reads: "Period ended" + D + "P2" },
+      { entry: ["icehockey.period.advance", { to: "P2", ...at("P1", 1200) }], reads: "1st period ended" },
+      { entry: ["icehockey.period.advance", { to: "P2" }], reads: "1st period ended" },
+      { after: upTo(sport, "P2"), entry: ["icehockey.period.advance", { to: "P3" }], reads: "2nd period ended" },
       // Level: the third period and overtime end with the same key, and each line says which one it was.
-      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT", ...at("P3", 1200) }], reads: "Period ended" + D + "P3 · Full time" },
-      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "Period ended" + D + "P3 · Full time" },
-      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT", ...at("OT", 300) }], reads: "Period ended" + D + "OT · Full time" },
-      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "Period ended" + D + "OT · Full time" },
+      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT", ...at("P3", 1200) }], reads: "3rd period ended" + D + "Full time" },
+      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "3rd period ended" + D + "Full time" },
+      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT", ...at("OT", 300) }], reads: "Overtime ended" + D + "Full time" },
+      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "Overtime ended" + D + "Full time" },
     ];
   }
 
@@ -2672,9 +2689,13 @@ describe("the last line names the team and says what was recorded", () => {
       const [first, next] = sport.key === "hockey" ? ["Q1", "Q2"] : ["P1", "P2"];
       expect(read({ to: next }), sport.key).toBeUndefined();
       expect(read({ to: "FT" }), sport.key).toBe("Full time");
-      // The pairs: a time names it, and so do the entries before it.
-      expect(read({ to: next, ...at(first, 60) }), sport.key).toBe(first);
-      expect(read({ to: next }, []), sport.key).toBe(first);
+      // The pairs: a time names it, and so do the entries before it. Then it is a sentence, which stands in the place of "Period ended".
+      const line = sport.key === "hockey" ? "1st quarter ended" : "1st period ended";
+      expect(read({ to: next, ...at(first, 60) }), sport.key).toEqual({ line });
+      expect(read({ to: next }, []), sport.key).toEqual({ line });
+      expect(read({ to: "FT" }, []), sport.key).toEqual({ line, detail: "Full time" });
+      // One the pad has no name for.
+      expect(read({ to: next, ...at("OT2", 60) }), sport.key).toBe("OT2");
       checked += 1;
     }
     expect(checked).toBe(2);
@@ -2696,11 +2717,31 @@ describe("the last line names the team and says what was recorded", () => {
         const ended: Spec[] = [...STARTED, [`${sport.key}.suspension.start`, { by: "A", class: card }], [`${sport.key}.suspension.end`, { by: "A", class: card }]];
         expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, ended), ended, locale).split(D)[0], `${locale} ${sport.key}`).toBe(cardEnded);
         const over: Spec[] = [...upTo(sport, ...before), [`${sport.key}.period.advance`, { to: "FT" }]];
-        expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, over), over, locale).split(D)[1], `${locale} ${sport.key}`).toBe(`${last} · ${matchEnded}`);
+        expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, over), over, locale), `${locale} ${sport.key}`).toBe(ENDED[locale][last] + D + matchEnded);
         checked += 1;
       }
     }
     expect(checked).toBe(8);
+  });
+
+  it("every period a match of either sport can have, in the four languages: which one ended", () => {
+    const checked: string[] = [];
+    // Halves are a setting of the organiser's, so no variant has them. They go without the rule about a match abandoned in the fourth quarter.
+    for (const [sport, periods, labels] of [[SPORTS[0]!, 4, ["Q1", "Q2", "Q3", "Q4"]], [SPORTS[0]!, 2, ["H1", "H2"]], [SPORTS[1]!, 3, ["P1", "P2", "P3", "OT"]]] as const) {
+      const { cfg: usual } = shootoutCfgOf(sport.module);
+      const cfg = periodCfg(sport.module, { ...(usual as object), periods: { ...(usual as { periods: object }).periods, count: periods }, ...(periods === 2 ? { abandonPolicy: "replay" } : {}) });
+      const ledger: Spec[] = [["core.start"]];
+      for (const label of labels) {
+        const state = foldPeriod(sport.module, cfg, ledger);
+        expect(state.phase, "premise").toBe(label);
+        ledger.push([`${sport.key}.period.advance`, { to: nextAdvanceOf(sport.module, state) }]);
+        for (const locale of LOCALES) {
+          expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, ledger), ledger, locale).split(D)[0], `${locale} ${label}`).toBe(ENDED[locale][label]);
+          checked.push(`${locale} ${label}`);
+        }
+      }
+    }
+    expect(new Set(checked).size).toBe(10 * 4);
   });
 
   it("a substitution, in the four languages: who comes on stands first", () => {

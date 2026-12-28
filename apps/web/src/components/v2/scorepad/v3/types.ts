@@ -1260,6 +1260,12 @@ export interface ActivityHistory extends ReadonlyArray<{ type: string; payload: 
 }
 
 /**
+ * What a skin says of one entry, beside the line its type has ("Goal recorded"). A string follows that line, after a dash. With `line` the sport has a
+ * sentence of its own for this very entry ("1st quarter ended"), which stands in that line's place.
+ */
+export type EntryWords = string | { readonly line: string; readonly detail?: string };
+
+/**
  * R2b-cricket-over review fix (item 1): the single object `SkinDefV3.
  * activityDetail` takes, replacing what had grown to seven positional
  * parameters. Field-for-field the same information the removed positional
@@ -1497,7 +1503,7 @@ export interface SkinDefV3<View = unknown> {
    * object makes every field self-naming at the call site instead. See
    * `ActivityDetailContext`'s own doc for what each field means.
    */
-  activityDetail?(ctx: ActivityDetailContext): string | undefined;
+  activityDetail?(ctx: ActivityDetailContext): EntryWords | undefined;
   /**
    * Declares this skin's swap-sheet integration (design §2.7) — EVERY slot
    * currently offerable, each addressed by a `TileSpec.action = {swap: id}`.

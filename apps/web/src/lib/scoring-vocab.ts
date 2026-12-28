@@ -1556,7 +1556,7 @@ export interface DecidedOutcomeTemplates {
  * not it had a sport in hand, and this is a copy nuance, not a contract.
  */
 /** The sports whose shoot-out is SKATED, not a penalty shoot-out — they take
- *  "in the shootout" wording rather than football's "on penalties".
+ *  "in the shoot-out" wording rather than football's "on penalties".
  *
  *  Exported because `server/public-site/match-centre.ts` declared its own
  *  verbatim copy: two sets, one fact, and a third skated sport would have

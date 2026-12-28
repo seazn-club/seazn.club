@@ -147,7 +147,7 @@ function resultByTheBook({ winner, score, attempts }: RuleBoard): string | null 
   if (winner === null) return null;
   if (winner === "level") return "Draw";
   const goals = (side: Side) => (attempts === null ? score[side] : attempts[side].filter(Boolean).length);
-  return `${TEAM[winner]} won ${goals(winner)}–${goals(other(winner))}${attempts === null ? "" : " in the shootout"}`;
+  return `${TEAM[winner]} won ${goals(winner)}–${goals(other(winner))}${attempts === null ? "" : " in the shoot-out"}`;
 }
 
 function clockByTheBook(name: FormatName, entries: readonly RuleEntry[], clock: Time | null, rules: RuleBoard) {

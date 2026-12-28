@@ -359,7 +359,7 @@ describe("the sequences around an own goal", () => {
     for (const sport of SPORTS) {
       const view = viewOf(sport, [START], sport.lineups, 2);
       const say = (entry: Entry, person: string): string[] =>
-        (
+        String(
           sport.skin.activityDetail!({
             t: T,
             eventType: entry.type,
@@ -367,7 +367,7 @@ describe("the sequences around an own goal", () => {
             personNames: { [person]: "J. Smith" },
             cfg: view.cfg,
             state: view.state,
-          } as never) ?? ""
+          } as never) ?? "",
         ).split(" · ");
       for (const side of ["home", "away"] as const) {
         const tapped = tapGoal(sport, view, side);

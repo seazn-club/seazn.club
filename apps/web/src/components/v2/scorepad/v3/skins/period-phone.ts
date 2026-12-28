@@ -936,7 +936,7 @@ function cardsToEnd(pad: Pad): readonly EndRow[] {
 
 /** R4. A row for each of these cards that can be ended now, sent at its tap. One that has to wait for another has none (O3): the row of that other
  *  one names it, by its class, which is all there is, because only a card without a player can wait. */
-export function endKeys(pad: Pad, cards: readonly EndRow[]): readonly PhoneBoardKey[] {
+function endKeys(pad: Pad, cards: readonly EndRow[]): readonly PhoneBoardKey[] {
   const { spec, facts, view, t } = pad;
   const type = eventTypesOf(spec).suspEnd;
   const shirts = shirtNumbersOf(view.squads);

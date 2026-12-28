@@ -691,7 +691,7 @@ describe("a period ended by mistake, a card in that break, then the whistle take
         { state: "and the other one", entries: [...twoCards, ["core.void", {}, 650, 4], ["core.void", {}, 655, 5]], clock: true, newest: "Entry undone", hint: false },
         { state: "a second scorer's card arrives after the undo", entries: [...running, mistake, ["core.void", {}, 630, 3], late("H", 635)], clock: false, newest: `${recorded} \u2014 Home · ${card} · `, hint: true },
         { state: "a second scorer's Start arrives after the undo", entries: [...running, mistake, ["core.void", {}, 630, 3], clock(sport, true, at(sport.second, 0), 635)], clock: false, newest: "Clock updated \u2014 ", hint: true },
-        { state: "the period ended again instead", entries: [...stranded, whistle(sport, undefined, 660)], clock: true, newest: `Period ended \u2014 ${sport.first}`, hint: false },
+        { state: "the period ended again instead", entries: [...stranded, whistle(sport, undefined, 660)], clock: true, newest: sport.key === "hockey" ? "1st quarter ended" : "1st period ended", hint: false },
         { state: "an entry of this period taken back", entries: [...running, goal(sport, at(sport.first, 600), 605), ["core.void", {}, 606, 3]], clock: true, newest: "Entry undone", hint: false },
         // No clock there anyway, so nothing to get back.
         { state: "Start match taken back", entries: [start, startCard(sport, { by: "H", class: sport.card, at: at(sport.first, 0) }, 10), ["core.void", {}, 20, 0]], clock: false, newest: "Entry undone", hint: false },

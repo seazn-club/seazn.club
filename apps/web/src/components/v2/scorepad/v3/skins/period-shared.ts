@@ -53,6 +53,7 @@ import {
   type CandidateMeta,
   type DockChip,
   type DockSpec,
+  type EntryWords,
   type GuidedSheetSpec,
   type GuidedSheetStep,
   type PadHostView,
@@ -1888,10 +1889,22 @@ function clockGone(ctx: ActivityDetailContext, advance: string): boolean {
   return asState(ctx.state).periods?.length === whistles + 1 && ofLaterPhase(ctx.state, standing).length > 0;
 }
 
-/** The words after "Goal recorded", "Card recorded" and the rest, in the last line and in the list of entries. While the pad has no
- *  clock, the newest entry also says how to get it back. */
-export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | undefined {
-  return join([wordsOf(spec, ctx), clockGone(ctx, eventTypesOf(spec).advance) ? ctx.t(`pad.${spec.key}.ribbon.clockGone`) : undefined]);
+/** The periods with a sentence for their end. Each is written out whole: a quarter, a half and a period have not the same gender in every language. */
+const ENDS_BY_NAME: ReadonlySet<string> = new Set(["Q1", "Q2", "Q3", "Q4", "H1", "H2", "P1", "P2", "P3", "P4", "OT"]);
+
+/** The words after "Goal recorded", "Card recorded" and the rest, in the last line and in the list of entries. The end of a period has a line of its own,
+ *  which names it. While the pad has no clock, the newest entry also says how to get it back. */
+export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailContext): EntryWords | undefined {
+  const { t, eventType, payload } = ctx;
+  const { advance } = eventTypesOf(spec);
+  const gone = clockGone(ctx, advance) ? t(`pad.${spec.key}.ribbon.clockGone`) : undefined;
+  if (eventType !== advance || typeof payload.to !== "string") return join([wordsOf(spec, ctx), gone]);
+  // The period that ended, never the one that comes. The end of play, or of overtime, says that as well.
+  const ended = endedPeriod(ctx, advance);
+  const over = payload.to === FULL_TIME ? phaseLabel(spec, FULL_TIME, t) : undefined;
+  if (ended === undefined || !ENDS_BY_NAME.has(ended)) return join([ended, over, gone]);
+  const detail = join([over, gone]);
+  return { line: t(`pad.ribbon.ended.${ended}`), ...(detail === undefined ? {} : { detail }) };
 }
 
 /** What the entry itself says: the team first, a player with the shirt number. A side that cannot be resolved is left out, never a raw id. */
@@ -1930,12 +1943,6 @@ function wordsOf(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | und
       named(payload.person),
       vocabText("reason", payload.reason, t),
     ]);
-  }
-  if (eventType === e.advance) {
-    if (typeof payload.to !== "string") return undefined;
-    // The period that ended, never the one that comes. The end of play, or of overtime, says that as well.
-    const ended = endedPeriod(ctx, e.advance);
-    return join([ended === undefined ? undefined : phaseLabel(spec, ended, t), payload.to === FULL_TIME ? phaseLabel(spec, FULL_TIME, t) : undefined]);
   }
   if (eventType === e.attempt) {
     // A retake goes out as not scored, and is no miss.

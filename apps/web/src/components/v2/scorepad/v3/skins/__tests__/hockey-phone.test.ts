@@ -765,7 +765,7 @@ describe("when there is no match to score", () => {
     const attempt = (by: "H" | "A", scored: boolean): Entry => ["hockey.shootout.attempt", { by, scored }];
     const taken = [attempt("H", false), attempt("A", true), attempt("H", true), attempt("A", true), attempt("H", false), attempt("A", true), attempt("H", false)];
     const spec = makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(viewOf([...level, ...taken], { cfg: SHOOTOUT }), t)!;
-    expect([spec.result, "title" in spec.board && spec.board.title]).toEqual(["Eastfield won 3–1 in the shootout", "Shoot-out, match score 1–1"]);
+    expect([spec.result, "title" in spec.board && spec.board.title]).toEqual(["Eastfield won 3–1 in the shoot-out", "Shoot-out, match score 1–1"]);
   });
 
   it("abandoned, awarded and closed: the words every sport has for it", () => {
@@ -819,8 +819,8 @@ it("no board has a field without a value, or a player's id anywhere in it", () =
 it("the period that starts or ends is said in each language's own grammar", () => {
   const LANGUAGES = {
     en: [uiEn, "Start the 3rd quarter", "Start the 2nd half", "End the 1st half?", "Its time starts with the 3rd quarter."],
-    es: [uiEs, "Empezar el 3.er cuarto", "Empezar la 2.ª parte", "¿Terminar la 1.ª parte?", "Su tiempo empieza con el 3.er cuarto."],
-    fr: [uiFr, "Commencer le 3e quart-temps", "Commencer la 2e mi-temps", "Terminer la 1re mi-temps ?", "Son temps commence avec le 3e quart-temps."],
+    es: [uiEs, "Iniciar el 3.er cuarto", "Iniciar la 2.ª parte", "¿Terminar la 1.ª parte?", "Su tiempo empieza con el 3.er cuarto."],
+    fr: [uiFr, "Démarrer le 3e quart-temps", "Démarrer la 2e mi-temps", "Terminer la 1re mi-temps ?", "Son temps commence avec le 3e quart-temps."],
     nl: [uiNl, "Start het 3e kwart", "Start de 2e helft", "Wil je de 1e helft beëindigen?", "De tijd begint met het 3e kwart."],
   } as const;
   let checked = 0;

@@ -177,17 +177,17 @@ describe("the console's list says a hockey entry as the pad's last line does", (
       [field, "hockey.set_piece", { by: field.H, kind: "stroke", outcome: "scored" }, "Westbrook · Penalty stroke · Scored"],
       [field, "hockey.shot", { by: field.H, outcome: "saved", person: "h2" }, "Westbrook · Saved · Hughes"],
       [field, "hockey.shootout.attempt", { by: field.H, scored: false, void: true }, "Westbrook · Retake"],
-      [field, "hockey.period.advance", { to: "Q3", at: { period: "Q2", elapsed: 900 } }, "Q2"],
-      [field, "hockey.period.advance", { to: "FT", at: { period: "Q4", elapsed: 900 } }, "Q4 · Full time"],
+      [field, "hockey.period.advance", { to: "Q3", at: { period: "Q2", elapsed: 900 } }, { line: "2nd quarter ended" }],
+      [field, "hockey.period.advance", { to: "FT", at: { period: "Q4", elapsed: 900 } }, { line: "4th quarter ended", detail: "Full time" }],
       [ice, "icehockey.goal", { by: ice.H, person: "h1", assists: ["h2"], kind: "pp" }, "Westbrook · Silva · assists Hughes · Power play"],
       [ice, "icehockey.suspension.start", { by: ice.A, class: "minor", person: "a2" }, "Eastfield · Minor · Reid"],
       [ice, "icehockey.suspension.end", { by: ice.A, class: "minor", person: "a2" }, "Eastfield · Minor · Reid"],
       [ice, "icehockey.set_piece", { by: ice.H, kind: "ps", outcome: "saved", person: "h2" }, "Westbrook · Saved · Hughes"],
       [ice, "icehockey.shot", { by: ice.H, outcome: "saved", person: "h2" }, "Westbrook · Saved · Hughes"],
       [ice, "icehockey.shootout.attempt", { by: ice.H, scored: true, person: "h1" }, "Westbrook · Scored · Silva"],
-      [ice, "icehockey.period.advance", { to: "FT", at: { period: "P3", elapsed: 1200 } }, "P3 · Full time"],
+      [ice, "icehockey.period.advance", { to: "FT", at: { period: "P3", elapsed: 1200 } }, { line: "3rd period ended", detail: "Full time" }],
     ] as const) {
-      expect(read(type, payload, []), `${type} ${JSON.stringify(payload)}`).toBe(says);
+      expect(read(type, payload, []), `${type} ${JSON.stringify(payload)}`).toEqual(says);
       checked += 1;
     }
     expect(checked).toBe(16);

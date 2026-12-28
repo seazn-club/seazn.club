@@ -331,7 +331,7 @@ describe("a whole match", () => {
         () => expect(look(pad).kicks).toEqual(marks(home, away)),
       );
     }
-    await step(pad, "the last attempt, and the result", async () => (await pad.key("missed"), pass(400)), () => expect(look(pad).result).toEqual(["Westbrook won 3–0 in the shootout"]));
+    await step(pad, "the last attempt, and the result", async () => (await pad.key("missed"), pass(400)), () => expect(look(pad).result).toEqual(["Westbrook won 3–0 in the shoot-out"]));
   }));
 });
 

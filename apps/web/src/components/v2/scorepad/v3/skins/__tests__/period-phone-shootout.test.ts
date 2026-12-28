@@ -666,9 +666,9 @@ describe("the panel about an attempt", () => {
 
 describe("the result", () => {
   it.each([
-    ["Westbrook", "+ - + - + -", ["3", "0"], "Westbrook won 3–0 in the shootout"],
-    ["Westbrook, with an attempt left", "+ + + - + - +", ["4", "1"], "Westbrook won 4–1 in the shootout"],
-    ["Eastfield, its attempts first", "- + + + - + -", ["1", "3"], "Eastfield won 3–1 in the shootout"],
+    ["Westbrook", "+ - + - + -", ["3", "0"], "Westbrook won 3–0 in the shoot-out"],
+    ["Westbrook, with an attempt left", "+ + + - + - +", ["4", "1"], "Westbrook won 4–1 in the shoot-out"],
+    ["Eastfield, its attempts first", "- + + + - + -", ["1", "3"], "Eastfield won 3–1 in the shoot-out"],
   ])("%s: the winner's attempts first, and the match score stays level", (_name, line, scores, result) => {
     const { board, spec } = new Phone({ before: [["hockey.goal", { by: "H", kind: "fg" }], ["hockey.goal", { by: "A", kind: "fg" }]] }).theirs(line);
     expect([spec.result, board.rows.map(({ score }) => score), board.title]).toEqual([result, scores, "Shoot-out, match score 1–1"]);
@@ -679,13 +679,13 @@ describe("the result", () => {
 
   it("won 3–2 with the last attempt, and lost by it", () => {
     const won = new Phone().theirs("+ + + + + - - - -").theirs("-");
-    expect([won.phase, won.spec.result, won.board.rows.map(({ score }) => score)]).toEqual(["done", "Westbrook won 3–2 in the shootout", ["3", "2"]]);
-    expect(new Phone().theirs("+ + + + - + - - -").spec.result).toBe("Eastfield won 3–2 in the shootout");
+    expect([won.phase, won.spec.result, won.board.rows.map(({ score }) => score)]).toEqual(["done", "Westbrook won 3–2 in the shoot-out", ["3", "2"]]);
+    expect(new Phone().theirs("+ + + + - + - - -").spec.result).toBe("Eastfield won 3–2 in the shoot-out");
   });
 
   it("in sudden death: the first series, and after the line the last two rounds, on the result too", () => {
     const { board, spec } = new Phone().theirs("+ + + - - + + + + + + + - - + -");
-    expect([spec.result, board.count, board.rows.map(({ score }) => score)]).toEqual(["Eastfield won 6–5 in the shootout", null, ["5", "6"]]);
+    expect([spec.result, board.count, board.rows.map(({ score }) => score)]).toEqual(["Eastfield won 6–5 in the shoot-out", null, ["5", "6"]]);
     expect(drawn({ board } as Phone)).toEqual([marks("++-++|--"), marks("+-+++|-+")]);
   });
 
@@ -703,7 +703,7 @@ describe("the result", () => {
 
   it("the deciding attempt without a taker: the result is there at once, and Add detail still opens the list", () => {
     const phone = new Phone().theirs("-1 +1 -2 +2 -3").press("scored");
-    expect([phone.phase, phone.spec.result, phone.spec.rows, phone.held]).toEqual(["done", "Eastfield won 3–0 in the shootout", [], true]);
+    expect([phone.phase, phone.spec.result, phone.spec.rows, phone.held]).toEqual(["done", "Eastfield won 3–0 in the shoot-out", [], true]);
     expect(phone.question).toMatchObject({ title: "Who took it?", note: "Scored, Eastfield", onRequest: true });
     const rows = phone.question!.groups.flatMap((group) => group.rows);
     expect(rows.map(({ lead, note }) => [lead, note].filter(Boolean).join(" ")).slice(-3)).toEqual(["13", "1 Has taken one", "2 Has taken one"]);
@@ -711,7 +711,7 @@ describe("the result", () => {
     const named = rows.find(({ lead }) => lead === "3")!.answer(phone.entry);
     // Left open or answered late, the attempt counts already. Answered, it is taken back and recorded again with the name.
     phone.undo().record("hockey.shootout.attempt", named);
-    expect([phone.phase, phone.spec.result, phone.spec.last]).toEqual(["done", "Eastfield won 3–0 in the shootout", "Scored · Eastfield · #3 Eastfield 3"]);
+    expect([phone.phase, phone.spec.result, phone.spec.last]).toEqual(["done", "Eastfield won 3–0 in the shoot-out", "Scored · Eastfield · #3 Eastfield 3"]);
   });
 
   it("abandoned in the middle: its attempts, no keys, and the words every sport has for it", () => {
@@ -837,7 +837,7 @@ it("whole shoot-outs with retakes, takers and Undo, five and three each: the boa
       const where = `match ${match}, step ${step}`;
       const won = winner();
       expect([board.rows.map(({ score }) => Number(score)), board.taken], where).toEqual([SIDES.map(goals), paper.length]);
-      expect(spec.result, where).toBe(won === null ? null : `${NAMES[won]} won ${goals(won)}–${goals(other(won))} in the shootout`);
+      expect(spec.result, where).toBe(won === null ? null : `${NAMES[won]} won ${goals(won)}–${goals(other(won))} in the shoot-out`);
       seen.looks++;
       if (won !== null) {
         // The deciding attempt taken back once in a while, and played again.

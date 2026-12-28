@@ -49,7 +49,7 @@ import { ClientTime } from "@/components/client-time";
 import { isWicketBehindLaterBall, voidBackIds } from "@/lib/cricket-wicket-void";
 import { describeEvent, type EventDescription } from "@/lib/event-copy";
 import { buildRibbon, type MsgFn } from "./ribbon";
-import type { ActivityHistory } from "./types";
+import type { ActivityHistory, EntryWords } from "./types";
 
 /** The subset of the pipeline's event envelope this panel reads. Deliberately
  *  structural rather than importing `EventEnvelope`: the panel needs four
@@ -595,7 +595,7 @@ export type ActivityDetailResolver = (
   history?: ActivityHistory,
   /** The row's own event id (W7a app PR B Task 10: the one Time row that stands names its score, a voided one does not). */
   eventId?: string,
-) => string | undefined;
+) => EntryWords | undefined;
 
 /**
  * The detail for the NEWEST row — the one the TOP RIBBON shows.
@@ -613,7 +613,7 @@ export type ActivityDetailResolver = (
 export function latestRowDetail(
   events: readonly ActivityEvent[],
   resolveDetail: ActivityDetailResolver | undefined,
-): string | undefined {
+): EntryWords | undefined {
   if (resolveDetail === undefined) return undefined;
   const rows = orderedActivity(events);
   const newest = rows[0];
