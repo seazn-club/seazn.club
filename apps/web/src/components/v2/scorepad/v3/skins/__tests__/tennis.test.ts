@@ -1699,6 +1699,7 @@ describe("tennisDetail", () => {
     ["the player, on the other's serve", { by: "A", server: "H", scorer: "A" }, NAMES.A],
     ["how it was won, and by whom", { by: "H", server: "H", scorer: "H", meta: { kind: "ace" } }, `${t("kind.ace")} · ${NAMES.H}`],
     ["the one of a pair who won it", { by: "A", server: "H-first", scorer: "A-second", meta: { kind: "winner" } }, `${t("kind.winner")} · ${NAMES["A-second"]}`],
+    ["an ace of a pair without a scorer, as a computer records it: its server won it", { by: "H", server: "H-first", meta: { kind: "ace" } }, `${t("kind.ace")} · ${NAMES["H-first"]}`],
     ["a pair of whom nobody is named: the side", { by: "A", server: "H-first" }, t("scorepad.attribution.away")],
     // The one point that is told of who lost it: "Double fault" beside the winner's name would say that she served it.
     ["a double fault: who served it", { by: "A", server: "H", scorer: "A", meta: { kind: "double_fault" } }, `${t("kind.double_fault")} · ${NAMES.H}`],

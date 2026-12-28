@@ -1179,11 +1179,12 @@ function join(parts: (string | undefined)[]): string | undefined {
   return kept.length > 0 ? kept.join(" · ") : undefined;
 }
 
-/** Who a point is told of, on the phone's last line and in Activity: the side that won it, and its player where the entry names one. Only a double
- *  fault is told of the one who served it, who lost the point. */
+/** Who a point is told of, on the phone's last line and in Activity: the side that won it, and its player where the entry names one. An ace is won by
+ *  its server, whom a computer names without asking for the scorer. Only a double fault is told of the one who served it, who lost the point. */
 export function pointAbout(side: Side, payload: Readonly<Record<string, unknown>>): { side: Side; person: unknown } {
-  if (!isRecord(payload.meta) || payload.meta.kind !== "double_fault") return { side, person: payload.scorer };
-  return { side: side === "home" ? "away" : "home", person: payload.server };
+  const kind = isRecord(payload.meta) ? payload.meta.kind : undefined;
+  if (kind === "double_fault") return { side: side === "home" ? "away" : "home", person: payload.server };
+  return { side, person: payload.scorer ?? (kind === "ace" ? payload.server : undefined) };
 }
 
 export function tennisDetail(ctx: ActivityDetailContext): string | undefined {
