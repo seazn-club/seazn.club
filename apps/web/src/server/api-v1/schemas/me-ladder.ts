@@ -2,7 +2,7 @@
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`.
 import { z } from "zod";
-import { DISPUTE_NOTE_MAX } from "../../../lib/ladder/self-serve.ts";
+import { DISPUTE_NOTE_MAX, REPORT_CHANGES_MAX } from "../../../lib/ladder/self-serve.ts";
 import { Uuid } from "./common.ts";
 import { LadderSettingsInForce } from "./generation.ts";
 import { LadderBlock } from "./seeding-discipline.ts";
@@ -152,6 +152,9 @@ export const MyLadders = z.object({
           report: ReportedResult.nullable(),
           can: z.object({ accept: z.boolean(), report: z.boolean(), answer: z.boolean(), change: z.boolean() }).meta({
             description: "The steps open to you now; `answer` is confirm and dispute, `change` is a report that replaces your side's own.",
+          }),
+          change_limit_reached: z.boolean().meta({
+            description: `Your side reported the score that waits, and the score has been changed ${REPORT_CHANGES_MAX} times on this challenge, the most there may be: so \`can.change\` is false.`,
           }),
           score_form: LadderScoreForm.nullable().meta({ description: "Null before it is accepted, and where only the organiser can enter this format's result." }),
         }),

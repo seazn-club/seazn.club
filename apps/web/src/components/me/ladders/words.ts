@@ -5,10 +5,12 @@ import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict
 import { ApiV1Error } from "@/lib/client-v1";
 import { ladderErrorMessage } from "@/lib/ladder-error";
 import type { FinalScoreForm } from "@/lib/ladder/final-score";
+import type { SelfServeRefusalCode } from "@/lib/ladder/self-serve";
 import { formatPublicInstant, intlLocaleFor } from "@/lib/public-date-locale";
 import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
 import type { MyLadderBlock } from "@/server/usecases/ladder-selfserve";
 
+const CHANGE_LIMIT: SelfServeRefusalCode = "LADDER_REPORT_CHANGE_LIMIT";
 const DAY: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" };
 const MOMENT: Intl.DateTimeFormatOptions = { ...DAY, hour: "2-digit", minute: "2-digit" };
 
@@ -29,6 +31,8 @@ export function useLadderWords(tz: string) {
     day,
     /** "Tue 29 Dec, 10:15". */
     moment,
+    /** Why a score that waits offers no change any more: the words the write refuses one with. */
+    changeLimit: ladderErrorMessage(locale, CHANGE_LIMIT, undefined, msg("ladder.failed")),
 
     /** Why a write was refused. `form`: the score form it answered, so a refused score names its game. */
     refusal(err: unknown, form?: FinalScoreForm): string {

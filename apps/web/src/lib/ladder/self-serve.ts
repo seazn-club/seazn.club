@@ -4,6 +4,10 @@
 /** A reported result nobody has confirmed or disputed counts after this long (RB7-D10). */
 export const REPORT_STANDS_AFTER_HOURS = 48;
 
+/** How often a side may change the score it reported, over the whole challenge (owner, 2026-12-28; `ladder_challenges.report_changes`, V608). The first
+ *  report is no change. */
+export const REPORT_CHANGES_MAX = 3;
+
 /** The most a player may write when they dispute a result (`ladder_challenges.dispute_note`, V608). */
 export const DISPUTE_NOTE_MAX = 500;
 
@@ -19,6 +23,7 @@ export const SELF_SERVE_REFUSALS = {
   LADDER_REPORT_DISPUTED: { status: 409, en: "This result is disputed: the organiser decides it." },
   LADDER_NO_REPORT: { status: 409, en: "No reported result waits on this challenge." },
   LADDER_REPORT_CHANGED: { status: 409, en: "The reported score has changed since you opened this page." },
+  LADDER_REPORT_CHANGE_LIMIT: { status: 409, en: `The score of this match has already been changed ${REPORT_CHANGES_MAX} times, so it cannot be changed again.` },
   LADDER_OWN_REPORT: { status: 403, en: "The other side confirms or disputes a result you reported." },
   LADDER_REPORT_TOO_NEW: { status: 409, en: "The other side still has time to answer this result." },
   LADDER_NOBODY_TO_ANSWER: { status: 409, en: "Nobody on the other side can answer this result: the organiser decides it." },

@@ -42,6 +42,7 @@ export function challenge(from: string, to: string, over: Partial<MyLadderChalle
     organiser_decides: false,
     report: null,
     can: { accept: !sent, report: false, answer: false, change: false },
+    change_limit_reached: false,
     score_form: null,
     ...over,
   };

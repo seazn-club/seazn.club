@@ -64,6 +64,7 @@
   "ladder.LADDER_REPORT_DISPUTED": "Este resultado está en disputa, así que decide el organizador.",
   "ladder.LADDER_NO_REPORT": "En este reto no hay ningún resultado que responder.",
   "ladder.LADDER_REPORT_CHANGED": "El resultado ha cambiado desde que abriste la página. Comprueba primero el nuevo.",
+  "ladder.LADDER_REPORT_CHANGE_LIMIT": "El resultado de este partido ya se ha cambiado {max} veces, así que no puedes volver a cambiarlo.",
   "ladder.LADDER_OWN_REPORT": "Este resultado lo envió tu lado, así que responde el otro.",
   "ladder.LADDER_REPORT_TOO_NEW": "El otro lado aún tiene tiempo para responder a este resultado.",
   "ladder.LADDER_NOBODY_TO_ANSWER": "Nadie del otro lado puede responder a este resultado, así que decide el organizador.",

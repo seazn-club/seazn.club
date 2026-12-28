@@ -7,7 +7,7 @@ import { EngineError } from "@seazn/engine/core";
 import type { Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { finalScoreEvents, type FinalScoreEvent, type FinalScoreInput, type FinalScoreOnTopOf } from "@/lib/ladder/final-score";
-import { REPORT_STANDS_AFTER_HOURS } from "@/lib/ladder/self-serve";
+import { REPORT_CHANGES_MAX, REPORT_STANDS_AFTER_HOURS } from "@/lib/ladder/self-serve";
 import { publishFixtureUpdate } from "@/lib/realtime";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { appendEventInTx, type AppendInput } from "@/server/engine-db/append-event";
@@ -102,7 +102,8 @@ function reportingSide(c: ChallengeRow, sides: ReadonlySet<string>, replaces: Fi
 }
 
 /** Either side of an accepted challenge reports its final score (RB7-D9). It waits on the challenge for the other side; the match is untouched.
- *  `replaces`: the waiting score that this one corrects. The changed score is a new report in every way: its 48 hours, its mail and who was asked. */
+ *  `replaces`: the waiting score that this one corrects. The changed score is a new report in every way: its 48 hours, its mail and who was asked. So
+ *  it may be done `REPORT_CHANGES_MAX` times on one challenge: nobody puts off the 48 hours for good, or mails the other side without end. */
 export async function reportResult(
   userId: string,
   fixtureId: string,
@@ -120,6 +121,7 @@ export async function reportResult(
     if (!c.started) throw selfServeRefusal("LADDER_NOT_STARTED");
     const side = reportingSide(c, sides, replaces);
     if (replaces !== undefined && isDeepStrictEqual(score, replaces)) return { ...c.reported_result!, ledgerMoved: false };
+    if (replaces !== undefined && c.report_changes >= REPORT_CHANGES_MAX) throw selfServeRefusal("LADDER_REPORT_CHANGE_LIMIT");
     const toss = await standingToss(tx, fixtureId);
     const built = finalScoreEvents(c.sport_key, cfg, score, { home: c.challenger, away: c.defender }, { recordedToss: toss === null || toss.madeUp ? null : toss.payload });
     if (!built.ok) {
@@ -135,7 +137,8 @@ export async function reportResult(
     await tx`
       update ladder_challenges
          set reported_result = ${tx.json(reported as never)}, reported_by_entrant_id = ${side}, reported_by_user_id = ${userId}, reported_at = now(),
-             reported_seq = ${tip}, reported_rules_version = ${c.rules_version}, report_asked = false, disputed_by_user_id = null, disputed_at = null, dispute_note = null
+             reported_seq = ${tip}, reported_rules_version = ${c.rules_version}, report_asked = false,
+             report_changes = report_changes + ${replaces === undefined ? 0 : 1}, disputed_by_user_id = null, disputed_at = null, dispute_note = null
        where fixture_id = ${fixtureId}`;
     const mails = await noticeLadder(tx, { kind: "reported", fixtureId, changed: replaces !== undefined });
     const sent = { ...c, reported_by_entrant_id: side, reported_by_user_id: userId };

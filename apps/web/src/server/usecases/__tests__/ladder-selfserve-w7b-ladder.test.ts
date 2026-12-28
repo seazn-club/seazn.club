@@ -297,6 +297,64 @@ describe("W7b PR 2: a ladder its players run", () => {
     expect(await order(r), "the player challenged won, so nobody moves").toBe("1234");
   });
 
+  it.skipIf(!HAS_DB)("a reported score may be changed three times: the fourth is refused, writes nothing, mails nobody and leaves the 48 hours alone", async () => {
+    const r = await ladder();
+    const fixtureId = await accepted(r);
+    const [four, two] = [as(account(r, 4)), as(account(r, 2))];
+    const wins = (home: number) => ({ kind: "totals", home, away: 11 });
+    const change = (from: number, to: number) => four.report(fixtureId, { score: wins(to), replaces: wins(from) });
+    const shown = async (who: typeof four) => (await who.list()).ladders[0]!.challenges[0]!;
+    const stored = async () => ({
+      challenge: await sql`select * from ladder_challenges where fixture_id = ${fixtureId}`,
+      mails: await sql`select id, kind, status from email_outbox where ref_type = 'ladder_challenge' and ref_id = ${fixtureId} order by id`,
+      ledger: await ledger(fixtureId),
+    });
+
+    expect((await four.report(fixtureId, { score: wins(21) })).status, "the first report is no change").toBe(200);
+    expect((await change(21, 21)).status, "nor is the same score again").toBe(200);
+    expect((await four.report(fixtureId, { score: { kind: "winner", winner: "home" }, replaces: wins(21) })).status, "nor one that is refused").toBe(422);
+    let changed = 0;
+    for (const [from, to] of [[21, 22], [22, 23], [23, 24]] as const) {
+      expect(await shown(four), `before change ${changed + 1}`).toMatchObject({ can: { change: true }, change_limit_reached: false });
+      expect((await change(from, to)).status).toBe(200);
+      changed++;
+    }
+    expect(changed).toBe(3);
+
+    expect(await shown(four)).toMatchObject({ can: { change: false }, change_limit_reached: true, report: { score: wins(24) } });
+    expect(await shown(two), "it is said to the side that reported").toMatchObject({ can: { answer: true, change: false }, change_limit_reached: false });
+    const before = await stored();
+    expect(before.mails.filter((m) => m.kind === "ladder_result_reported").length, "premise: every report was mailed").toBe(4);
+    expect(await change(24, 25)).toMatchObject({ status: 409, code: "LADDER_REPORT_CHANGE_LIMIT" });
+    expect(await stored()).toEqual(before);
+    expect((await two.confirm(fixtureId, { score: wins(24) })).status, "the third change still counts").toBe(200);
+    expect(await order(r)).toBe("1423");
+  });
+
+  it.skipIf(!HAS_DB)("two last changes at once are one, and a report made again on the same challenge has none left", async () => {
+    const r = await ladder();
+    const fixtureId = await accepted(r);
+    const four = as(account(r, 4));
+    const [a, b] = [WON_BY_CHALLENGER.score, WON_BY_DEFENDER.score];
+    await four.report(fixtureId, { score: a });
+    await four.report(fixtureId, { score: b, replaces: a });
+    await four.report(fixtureId, { score: a, replaces: b });
+    // The second is good on top of the first: only the count stops it.
+    const both = await Promise.all([four.report(fixtureId, { score: b, replaces: a }), four.report(fixtureId, { score: a, replaces: b })]);
+    expect(both.map((x) => x.status).sort()).toEqual([200, 409]);
+    // Read from the row: whichever call took the lock first, the count stops at three.
+    const [counted] = await sql<{ report_changes: number }[]>`select report_changes from ladder_challenges where fixture_id = ${fixtureId}`;
+    expect(counted!.report_changes).toBe(3);
+
+    // The organiser starts the match and takes it back, so the report is dead and the match is reported from the beginning.
+    await scoreEvent(r.auth, fixtureId, { expected_seq: 0, type: "core.start", payload: {} } as never);
+    const [start] = await sql<{ id: string }[]>`select id from score_events where fixture_id = ${fixtureId}`;
+    await scoreEvent(r.auth, fixtureId, { expected_seq: 1, type: "core.void", payload: { event_id: start!.id } } as never);
+    expect((await four.report(fixtureId, { score: a })).status).toBe(200);
+    expect((await four.list()).ladders[0]!.challenges[0]!).toMatchObject({ can: { change: false }, change_limit_reached: true });
+    expect(await four.report(fixtureId, { score: b, replaces: a })).toMatchObject({ status: 409, code: "LADDER_REPORT_CHANGE_LIMIT" });
+  });
+
   it.skipIf(!HAS_DB)("a disputed score is the organiser's, so its reporter cannot change it", async () => {
     const r = await ladder();
     const fixtureId = await accepted(r);

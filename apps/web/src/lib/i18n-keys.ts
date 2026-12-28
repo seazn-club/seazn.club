@@ -5534,6 +5534,7 @@ export type DictionaryKey =
   | "ladder.LADDER_PLAYER_NOT_ON_LADDER"
   | "ladder.LADDER_REMATCH_COOLDOWN"
   | "ladder.LADDER_REPORT_CHANGED"
+  | "ladder.LADDER_REPORT_CHANGE_LIMIT"
   | "ladder.LADDER_REPORT_DISPUTED"
   | "ladder.LADDER_REPORT_TOO_NEW"
   | "ladder.LADDER_RUNG_OUT_OF_RANGE"

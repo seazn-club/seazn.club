@@ -31,7 +31,7 @@ export function ChallengeBand({ ladder, challenge: c, words, now, busy, readOnly
   readOnly: boolean;
   write: WriteChallenge;
 }) {
-  const { msg, plural, day, moment, refusal } = words;
+  const { msg, plural, day, moment, refusal, changeLimit } = words;
   const id = useId();
   const [open, setOpen] = useState<"report" | "dispute" | null>(null);
   /** The score the reader is changing, as it stood when they opened the form: the change replaces that one and no other. */
@@ -39,8 +39,8 @@ export function ChallengeBand({ ladder, challenge: c, words, now, busy, readOnly
   const [problem, setProblem] = useState<string | null>(null);
 
   const step = stepOf(ladder, c);
-  // The card moved on while the form was open: a report that waits later is another one.
-  if (changes !== null && step !== "reported") setChanges(null);
+  // The card moved on while the form was open: a report that waits later is another one, and the last change may have been made meanwhile.
+  if (changes !== null && (step !== "reported" || !c.can.change)) setChanges(null);
   const them = themOf(c);
   const name = them.name;
   const rung = c.opponent.rung ?? "—";
@@ -176,6 +176,11 @@ export function ChallengeBand({ ladder, challenge: c, words, now, busy, readOnly
       {!changing && table}
       {result !== null && step !== "disputed" && !changing && <p className="min-w-0 text-sm font-medium text-slate-800 [overflow-wrap:anywhere]">{result}</p>}
       {note !== undefined && !changing && <p className="min-w-0 whitespace-pre-line text-[13px] leading-relaxed text-slate-600 [overflow-wrap:anywhere]">{note}</p>}
+      {c.change_limit_reached && (
+        <p data-testid="ladder-change-limit" className="min-w-0 text-[13px] leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
+          {changeLimit}
+        </p>
+      )}
       {!readOnly && act && <div className="mt-0.5 flex flex-wrap gap-2">{act}</div>}
       {!readOnly && step === "play" && open === "report" && c.score_form !== null && (
         <ScoreForm

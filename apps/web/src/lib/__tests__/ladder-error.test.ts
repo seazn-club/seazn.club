@@ -153,6 +153,7 @@ describe("W7b PR 2: a player's own steps - every refusal in words, all 4 locales
       for (const words of said) {
         expect(words, code).not.toBe("SERVER ENGLISH");
         expect(words.startsWith("ladder."), `${code} has no words`).toBe(false);
+        expect(words, `${code} has a hole`).not.toMatch(/\{\w+\}/);
         checked++;
       }
     }

@@ -26,7 +26,7 @@ import nl from "@/dictionaries/nl/errors.json";
 import { DEFAULT_LOCALE, type Dict, type Locale } from "@/lib/i18n-constants";
 import { t, type TKey } from "@/lib/i18n-runtime";
 import type { FinalScoreRefusal } from "@/lib/ladder/final-score";
-import { SELF_SERVE_REFUSALS, type SelfServeRefusalCode } from "@/lib/ladder/self-serve";
+import { REPORT_CHANGES_MAX, SELF_SERVE_REFUSALS, type SelfServeRefusalCode } from "@/lib/ladder/self-serve";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 
 const BY_LOCALE: Record<Locale, Dict> = { en, es, fr, nl };
@@ -138,7 +138,7 @@ export function ladderErrorMessage(
   fallback: string,
 ): string {
   const dict = BY_LOCALE[locale] ?? BY_LOCALE[DEFAULT_LOCALE];
-  if (isSelfServeCode(code)) return t(dict, (code === "LADDER_SCORE_INVALID" && scoreWords(extra?.reason)) || `ladder.${code}`);
+  if (isSelfServeCode(code)) return t(dict, (code === "LADDER_SCORE_INVALID" && scoreWords(extra?.reason)) || `ladder.${code}`, { max: REPORT_CHANGES_MAX });
   if (!isLadderErrorCode(code)) return fallback;
   const vars = varsOf(code, extra, locale);
   return vars === null ? fallback : t(dict, `ladder.${code}`, vars);

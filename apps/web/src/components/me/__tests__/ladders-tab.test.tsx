@@ -142,6 +142,14 @@ describe("a challenge, step by step", () => {
     expect(buttons(band(accepted(ME, KHAN, { report: report(ME), can: { ...NONE, change: true } })))).toEqual(["Change score"]);
   });
 
+  const LIMIT = "The score of this match has already been changed 3 times, so you cannot change it again.";
+  it("a score changed as often as it may be has no Change score button, and the card says why; before that it says nothing of a limit", () => {
+    const spent = accepted(ME, KHAN, { report: report(ME), can: NONE, change_limit_reached: true });
+    expect(words(band(spent)).endsWith(`it counts on Tue 29 Dec, 10:15. ${LIMIT}`), words(band(spent))).toBe(true);
+    expect(buttons(band(spent))).toEqual([]);
+    expect(words(band(accepted(ME, KHAN, { report: report(ME), can: { ...NONE, change: true } })))).not.toMatch(/changed|3 times/);
+  });
+
   it("a staff member looking at somebody's page sees the same without a button", () => {
     const html = draw([myLadder({ challenges: [challenge(FRASER, ME)] })], true);
     expect(words(html)).toContain("Fraser & Sato challenges you");
@@ -249,6 +257,21 @@ describe("what is sent", () => {
     const changed = { kind: "sets", sets: [{ home: 21, away: 18 }, { home: 19, away: 21 }, { home: 21, away: 17 }] };
     expect(h.apiV1.mock.calls).toEqual([[`/api/v1/me/ladder/challenges/${c.fixture_id}/report`, { method: "POST", json: { score: changed, replaces: SCORE } }]]);
     expect(text(card.tree())).toContain("New score sent.");
+  });
+
+  it("the other player of the pair made the last change meanwhile: once the page is read again the form is closed, and the card shows theirs and says why", () => {
+    const sent = accepted(ME, KHAN, { report: report(ME), can: { ...NONE, change: true } });
+    const { card } = open(sent);
+    const props = part(card.tree() as Node[], ChallengeBand);
+    const it_ = renderIsland(ChallengeBand, props);
+    button(it_.tree(), "ladder-change").onClick();
+    const forms = () => (it_.tree() as Node[]).filter((el) => el.type === ScoreForm).length;
+    expect(forms()).toBe(1);
+    const theirs = { kind: "sets" as const, sets: [{ home: 21, away: 5 }, { home: 21, away: 6 }] };
+    it_.rerender({ ...props, challenge: { ...sent, report: report(ME, { score: theirs }), can: NONE, change_limit_reached: true } });
+    expect(forms()).toBe(0);
+    expect(text(it_.tree())).toContain("You 21 21 Khan & Ellis 5 6");
+    expect(text(it_.tree())).toContain("The score of this match has already been changed 3 times, so you cannot change it again.");
   });
 
   it("Change score is closed once the card has moved on: when the card waits for an answer again, it shows the score that was sent then", () => {

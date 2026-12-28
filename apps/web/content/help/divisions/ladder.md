@@ -50,7 +50,7 @@ To set the captain, open the team's row on the **Entrants** tab, tick **captain*
 
 If the other side does nothing, the result counts by itself after 48 hours. This happens only if they were asked: they had an account when the result was reported, and they were emailed about it. If they were not, the result waits for you.
 
-Whoever reported a wrong score can press **Change score** on the same card while it waits. The new score takes the place of the old one, the other side gets a new email, and the 48 hours start again. After the other side has answered, it can no longer be changed.
+Whoever reported a wrong score can press **Change score** on the same card while it waits. The new score takes the place of the old one, the other side gets a new email, and the 48 hours start again. A score can be changed three times on one challenge. After the other side has answered, it can no longer be changed.
 
 Players cannot challenge or report until you press **Start division**.
 

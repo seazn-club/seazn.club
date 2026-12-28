@@ -7,7 +7,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { divisionScoringClosed } from "@/lib/division-phase";
 import { finalScoreForm, type FinalScoreForm, type FinalScoreInput } from "@/lib/ladder/final-score";
-import { REPORT_STANDS_AFTER_HOURS } from "@/lib/ladder/self-serve";
+import { REPORT_CHANGES_MAX, REPORT_STANDS_AFTER_HOURS } from "@/lib/ladder/self-serve";
 import type { LadderSettings } from "@/lib/ladder/settings";
 import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
 import { resolveVenueTz } from "@/lib/tz";
@@ -78,6 +78,8 @@ export interface MyLadderChallenge {
   report: ShownReport | null;
   /** The steps open to the reader now. */
   can: { accept: boolean; report: boolean; answer: boolean; change: boolean };
+  /** The reader's side could change the score that waits, had it not done so as often as it may (`REPORT_CHANGES_MAX`). */
+  change_limit_reached: boolean;
   /** How to ask for the score, home the challenger. Null: this sport or format is the organiser's to enter. */
   score_form: FinalScoreForm | null;
 }
@@ -191,10 +193,10 @@ async function myLadder(userId: string, stageId: string, seats: readonly LadderS
     const shown = ids.flatMap((id) => last.get(id)?.fixtureId ?? []);
     const entrants = await tx<{ id: string; kind: string; display_name: string }[]>`
       select e.id, e.kind, e.display_name from entrants e join stages s on s.division_id = e.division_id where s.id = ${stageId}`;
-    const challenges = await tx<(OpenChallengeRow & Pick<ChallengeRow, "tip" | "told_in_time"> & { reply_late: boolean })[]>`
+    const challenges = await tx<(OpenChallengeRow & Pick<ChallengeRow, "tip" | "told_in_time" | "report_changes"> & { reply_late: boolean })[]>`
       select c.fixture_id, c.challenger_entrant_id as challenger, c.defender_entrant_id as defender, c.status, f.status as match_status, c.issued_at,
              c.reply_due_at, c.play_due_at, ${reportLiveSql(tx)} as report_live, c.reported_result, c.reported_by_entrant_id, c.reported_by_user_id,
-             c.reported_at, c.report_asked, c.disputed_at, c.dispute_note, c.status = 'open' and c.reply_due_at < now() as reply_late,
+             c.reported_at, c.report_asked, c.report_changes, c.disputed_at, c.dispute_note, c.status = 'open' and c.reply_due_at < now() as reply_late,
              ${toldInTimeSql(tx)} as told_in_time, (select coalesce(max(e.seq), 0)::int from score_events e where e.fixture_id = f.id) as tip
         from ladder_challenges c join fixtures f on f.id = c.fixture_id
        where c.stage_id = ${stageId} and c.status in ('open', 'accepted') and f.outcome is null and f.status <> 'cancelled'
@@ -250,6 +252,8 @@ async function myLadder(userId: string, stageId: string, seats: readonly LadderS
         const [sender, receiver] = [mine.includes(c.challenger), mine.includes(c.defender)];
         const open = state !== "finished" && c.match_status === "scheduled";
         const own = c.reported_by_user_id === userId || mine.includes(c.reported_by_entrant_id ?? "");
+        const changeable = open && started && c.report_live && mine.includes(c.reported_by_entrant_id!) && c.disputed_at === null && form !== null;
+        const spent = c.report_changes >= REPORT_CHANGES_MAX;
         return {
           fixture_id: c.fixture_id,
           entrant_id: sender ? c.challenger : c.defender,
@@ -267,8 +271,9 @@ async function myLadder(userId: string, stageId: string, seats: readonly LadderS
             accept: open && receiver && c.status === "open",
             report: open && started && c.status === "accepted" && !c.report_live && form !== null,
             answer: open && started && c.report_live && !own && c.disputed_at === null,
-            change: open && started && c.report_live && mine.includes(c.reported_by_entrant_id!) && c.disputed_at === null && form !== null,
+            change: changeable && !spent,
           },
+          change_limit_reached: changeable && spent,
           score_form: form,
         };
       }),

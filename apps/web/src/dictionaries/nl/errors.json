@@ -64,6 +64,7 @@
   "ladder.LADDER_REPORT_DISPUTED": "Deze uitslag wordt betwist, dus de organisator beslist.",
   "ladder.LADDER_NO_REPORT": "Er is bij deze uitdaging geen uitslag om op te antwoorden.",
   "ladder.LADDER_REPORT_CHANGED": "De score is gewijzigd sinds je de pagina opende. Controleer eerst de nieuwe.",
+  "ladder.LADDER_REPORT_CHANGE_LIMIT": "De score van deze wedstrijd is al {max} keer gewijzigd, dus je kunt hem niet meer wijzigen.",
   "ladder.LADDER_OWN_REPORT": "Jouw kant heeft deze uitslag gestuurd, dus de andere kant antwoordt.",
   "ladder.LADDER_REPORT_TOO_NEW": "De andere kant heeft nog tijd om op deze uitslag te antwoorden.",
   "ladder.LADDER_NOBODY_TO_ANSWER": "Niemand aan de andere kant kan op deze uitslag antwoorden, dus de organisator beslist.",

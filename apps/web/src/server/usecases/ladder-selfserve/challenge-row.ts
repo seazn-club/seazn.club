@@ -52,6 +52,8 @@ export interface ChallengeRow {
   report_live: boolean;
   /** Somebody on the other side was asked about the report when it was sent (V608). */
   report_asked: boolean | null;
+  /** How often a reported score was changed on this challenge, over all its reports (V608). */
+  report_changes: number;
   disputed_at: Date | null;
   /** `toldInTimeSql`. */
   told_in_time: boolean;
@@ -129,8 +131,8 @@ export async function onChallenge<T>(home: { orgId: string; divisionId: string }
       select c.fixture_id, c.stage_id, c.org_id, f.division_id, d.sport_key, d.status as division_status, s.status = 'complete' as finished,
              c.challenger_entrant_id as challenger, c.defender_entrant_id as defender, c.status, f.status as match_status,
              f.outcome is not null as decided, (select coalesce(max(e.seq), 0)::int from score_events e where e.fixture_id = f.id) as tip, f.rules_version,
-             c.reported_result, c.reported_by_entrant_id, c.reported_by_user_id, c.reported_at, ${reportLiveSql(tx)} as report_live, c.report_asked, c.disputed_at,
-             ${toldInTimeSql(tx)} as told_in_time
+             c.reported_result, c.reported_by_entrant_id, c.reported_by_user_id, c.reported_at, ${reportLiveSql(tx)} as report_live, c.report_asked, c.report_changes,
+             c.disputed_at, ${toldInTimeSql(tx)} as told_in_time
         from ladder_challenges c
         join fixtures f on f.id = c.fixture_id
         join stages s on s.id = c.stage_id

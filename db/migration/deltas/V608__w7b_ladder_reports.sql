@@ -17,10 +17,13 @@
 --                            ledger overtook: the players report again under the rules that stand.
 --   report_asked             somebody on the other side was asked about it when it was sent: a mail to an account that could answer it. False: it
 --                            never counts by itself, whoever is linked to that side later, for it would rest on one side's word.
+--   report_changes           how often a reported score was changed on this challenge, over all its reports; a first report is no change. The most is
+--                            REPORT_CHANGES_MAX (lib/ladder/self-serve.ts; owner, 2026-12-28). It never goes down: not when a report is overtaken
+--                            and the match is reported again, nor by whoever reports it.
 --   disputed_*               the other side says it is wrong: the organiser decides. `dispute_note` is what they wrote, if anything.
 --
--- Columns only, each null on every row there is: no backfill. The row's policies and grants (V607) cover them. No index: a ladder's few open
--- challenges are found by the indexes V607 made.
+-- Columns only, null on every row there is and the count 0, which is right for them: no backfill. The row's policies and grants (V607) cover them.
+-- No index: a ladder's few open challenges are found by the indexes V607 made.
 
 set local lock_timeout = '5s';
 
@@ -32,6 +35,7 @@ alter table ladder_challenges
   add column reported_seq           int         null check (reported_seq >= 0),
   add column reported_rules_version int         null check (reported_rules_version >= 0),
   add column report_asked           boolean     null,
+  add column report_changes         int         not null default 0 check (report_changes >= 0),
   add column disputed_by_user_id    uuid        null references users(id) on delete set null,
   add column disputed_at            timestamptz null,
   add column dispute_note           text        null check (char_length(dispute_note) between 1 and 500),
