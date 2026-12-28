@@ -48,6 +48,7 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
   // A green is always its two minutes; a yellow is five or more.
   minutesChange: ["yellow"],
   servedByOf: [],
+  neverServes: null,
   // "Injured, no sub" (H6): the pad from 768 up keeps it.
   leftOut: [RETIREMENT_TYPE],
   breakIs: "word",
@@ -63,9 +64,10 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
     endOf: (phase, t) => t("pad.phone.periodEnd", { period: phase }),
     endAsk: (phase, t) => (isQuarter(phase) ? t("pad.hockey.phone.end.quarter") : t("pad.phone.end.period", { period: thePeriod(phase, t) })),
     hasCard: (t) => t("pad.hockey.phone.greenBefore"),
-    offForRest: (t) => t("pad.hockey.phone.offForRest"),
+    thePeriod,
+    cardRecorded: (t) => t("pad.phone.note.cardRecorded"),
     noGoalAdded: (t) => t("pad.hockey.phone.noGoalAdded"),
-    endEarly: (t) => t("pad.hockey.phone.endEarly"),
+    endEarly: { named: false, label: (_who, t) => t("pad.hockey.phone.endEarly") },
     extraAttempts: (t) => t("pad.phone.shootout.suddenDeath"),
     hasTaken: (t) => t("pad.phone.shootout.hasTaken"),
     outOfShootout: (t) => t("pad.hockey.phone.hasYellow"),

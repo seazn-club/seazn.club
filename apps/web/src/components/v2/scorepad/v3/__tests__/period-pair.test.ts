@@ -1473,8 +1473,11 @@ describe("a player in the words of an entry", () => {
         expect(line, sport.key).toBe(`scorepad.attribution.home · ${reads}`);
         checked++;
       }
+      const injured = sport.factory(T).activityDetail!({ t: T, eventType: "core.lineup.retirement", payload: { side: "H", personId: "a" }, cfg, state, personNames: { a: "Reid" }, shirtNumbers: { a: "7" } });
+      expect(injured, sport.key).toBe("scorepad.attribution.home · #7 Reid");
+      checked++;
     }
-    expect(checked).toBe(12 + 4);
+    expect(checked).toBe(12 + 4 + 2);
   });
 });
 

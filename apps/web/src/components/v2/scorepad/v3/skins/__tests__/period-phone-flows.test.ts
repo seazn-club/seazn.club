@@ -8,10 +8,10 @@
 // NOT IN HERE, because it is the pad's and nothing is wired yet: the hold and what happens when it runs out, the guard against a double tap, and
 // that a sheet is closed on the screen once its key is gone (here only that the key is gone).
 //
-// Field hockey, because these are its flows. "A sport that saves the penalty first" gives the same builder ice hockey's way of asking.
+// Field hockey, because these are its flows. Ice hockey saves a penalty first and asks after it: icehockey-phone-flows.test.ts.
 import { describe, expect, it } from "vitest";
 import { foldMatch, initSquads, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
-import { hockeyPadRules, icehockeyPadRules } from "@seazn/engine/pad";
+import { hockeyPadRules } from "@seazn/engine/pad";
 import type { AnySportModule, FidelityBand } from "@seazn/engine/sport";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import uiEn from "@/dictionaries/en/ui.json";
@@ -24,10 +24,9 @@ import { answerStep, backStep, currentStep, initialSheetState, resolveInitial, s
 import { claimPadClockDedicated, dedicatedEventTypes, isPartialDockAnswer, moreActions } from "../../pad-host";
 import { withSideWords } from "../../side-words";
 import type { GuidedSheetSpec, GuidedSheetStep, PadHostView } from "../../types";
-import { hockey, icehockey, lineupsFor, periodCfg, shippedVariantCfgs, shootoutCfgOf, summaryOf, type PeriodStateLike } from "../../__tests__/_period-fold";
+import { hockey, lineupsFor, periodCfg, shippedVariantCfgs, shootoutCfgOf, summaryOf, type PeriodStateLike } from "../../__tests__/_period-fold";
 import { hockeySpec } from "../hockey";
 import { hockeyPhoneFacts } from "../hockey-phone";
-import { icehockeySpec } from "../icehockey";
 import type { PhoneAsks, PhoneFollowUp } from "../../phone/types";
 import { makePeriodPhone, type PeriodBoardSpec, type PeriodPhoneFacts } from "../period-phone";
 import { buildClock, buildSwap, makePeriodSkin, type PeriodSkinSpec, type Side, type TFn } from "../period-shared";
@@ -61,12 +60,12 @@ const CALLED: Readonly<Record<Side, Readonly<Record<number, string>>>> = {
   away: { 7: "Reid", 10: "Costa", 12: "Novak" },
 };
 /** The shirt number is the place in the list. An id is in "~", which is in no word of a pad, so one that gets there is seen wherever it stands. */
-function teams(sport: Sport, cfg: unknown): LineupPair {
-  const { home, away } = lineupsFor(sport.module, cfg);
+function teams(cfg: unknown): LineupPair {
+  const { home, away } = lineupsFor(FIELD.module, cfg);
   const numbered = (side: typeof home) => ({ ...side, slots: side.slots.map((slot, i) => ({ ...slot, personId: `~${slot.personId}~`, squadNumber: i + 1 })) });
   return { home: numbered(home), away: numbered(away) };
 }
-const TEAMS = teams(FIELD, OUTDOOR);
+const TEAMS = teams(OUTDOOR);
 const without = (side: Side): LineupPair => ({ ...TEAMS, [side]: { ...TEAMS[side], slots: [] } });
 const called = (side: Side, shirt: number) => CALLED[side][shirt] ?? `${side === "home" ? "Westbrook" : "Eastfield"} ${shirt}`;
 /** The id of a player by his name. */
@@ -80,7 +79,6 @@ interface Match {
   cfg?: unknown;
   band?: FidelityBand;
   lineups?: LineupPair;
-  sport?: Sport;
 }
 
 const at = (period: string, elapsed: number): GameTimeShape => ({ period, elapsed });
@@ -92,7 +90,6 @@ const RUNNING: readonly Entry[] = [START, clock(true, at("Q1", 0))];
 /** One scorer's phone. It does what `pad-host.tsx` does with a key, a sheet and a question, in the same order and with the same functions, but holds
  *  nothing back: an entry is recorded at its tap, and what the question adds is put into it. */
 class Phone {
-  private readonly sport: Sport;
   private readonly cfg: unknown;
   private readonly band: FidelityBand;
   private readonly lineups: LineupPair;
@@ -104,19 +101,18 @@ class Phone {
   private open: { key: string; pressedAt: GameTimeShape | undefined; state: GuidedSheetState } | null = null;
   private about: { place: number; type: string; payload: Payload } | null = null;
 
-  constructor(entries: readonly Entry[], { sport = FIELD, cfg = sport === FIELD ? OUTDOOR : periodCfg(sport.module), band = 3, lineups = teams(sport, cfg) }: Match = {}) {
-    this.sport = sport;
+  constructor(entries: readonly Entry[], { cfg = OUTDOOR, band = 3, lineups = teams(cfg) }: Match = {}) {
     this.cfg = cfg;
     this.band = band;
     this.lineups = lineups;
-    this.made = makePeriodPhone(sport.spec, sport.facts);
+    this.made = makePeriodPhone(FIELD.spec, FIELD.facts);
     for (const [type, payload = {}] of entries) this.record(type, payload, true);
   }
 
   // ---- The match
 
   private fold(events: readonly EventEnvelope[]): PeriodStateLike {
-    return foldMatch(this.sport.module as never, this.cfg as never, this.lineups, events, { strictFromSeq: 0 }) as PeriodStateLike;
+    return foldMatch(FIELD.module as never, this.cfg as never, this.lineups, events, { strictFromSeq: 0 }) as PeriodStateLike;
   }
   private record(type: string, payload: Payload, mine: boolean): void {
     // Frozen: an answer that changes the entry in place, not a copy of it, throws.
@@ -124,7 +120,7 @@ class Phone {
     this.fold([...this.ledger, event]);
     this.ledger.push(event);
     if (mine) this.own.add(event.id);
-    this.clock = reconcileClock(this.clock, buildClock(this.view), latestClockAnchor(this.ledger, `${this.sport.module.key}.clock`, this.own), 0);
+    this.clock = reconcileClock(this.clock, buildClock(this.view), latestClockAnchor(this.ledger, `${FIELD.module.key}.clock`, this.own), 0);
   }
   /** The last match folded and its board, kept until an entry, a second or the clock changes: one tap reads both many times. */
   private seen: { readonly events: readonly EventEnvelope[]; readonly seconds: number; readonly clock: PadClock | null; readonly view: PadHostView; board?: PeriodBoardSpec } | null = null;
@@ -144,7 +140,7 @@ class Phone {
     return {
       cfg: this.cfg,
       state,
-      summary: summaryOf(this.sport.module, state),
+      summary: summaryOf(FIELD.module, state),
       phase: "live",
       band: this.band,
       entitlements: {},
@@ -283,9 +279,9 @@ class Phone {
     const { board, view } = this;
     const { started, button } = board.board.clock;
     const covered = coveredBy(board);
-    const skin = makePeriodSkin(this.sport.spec)(t);
+    const skin = makePeriodSkin(FIELD.spec)(t);
     const tiles = skin.tiles(view);
-    const pad = this.sport.module.padSpec!(this.cfg);
+    const pad = FIELD.module.padSpec!(this.cfg);
     const reached = claimPadClockDedicated(dedicatedEventTypes(tiles, skin.sheets!(view), skin.swap!(view), skin.scorebug(view)), skin, pad.fidelity);
     const actions = moreActions(pad, { state: view.state, summary: view.summary, phase: view.phase, band: this.band }, reached, new Set(skin.refusedEventTypes!(view)));
     return [
@@ -312,7 +308,7 @@ class Phone {
   private send(type: string, payload: Payload): void {
     const spec = buildClock(this.view);
     const floor = spec?.seed === undefined ? undefined : { period: spec.period, elapsed: spec.seed };
-    const stamped = stampPayload(payload, stampOf(this.clock, this.seconds * 1000, floor), this.sport.module.eventSchemas?.[type]) as Payload;
+    const stamped = stampPayload(payload, stampOf(this.clock, this.seconds * 1000, floor), FIELD.module.eventSchemas?.[type]) as Payload;
     this.record(type, stamped, true);
     this.about = { place: this.ledger.length - 1, type, payload: this.ledger.at(-1)!.payload as Payload };
   }
@@ -338,7 +334,7 @@ class Phone {
     return question!;
   }
   get skin() {
-    return makePeriodSkin(this.sport.spec)(t);
+    return makePeriodSkin(FIELD.spec)(t);
   }
   /** The names in the pad's own panel about the entry, without the word that says who sits on the bench. It opens where there is no question. */
   get panel(): readonly string[] {
@@ -1374,94 +1370,8 @@ describe("the question before a period ends", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Another sport
+// Nothing to ask
 // ---------------------------------------------------------------------------
-
-describe("a sport that saves the penalty first and asks after it", () => {
-  // Ice hockey's way of asking (design section 6), with stand-in facts: its real ones, its own words, and what follows a Don't know come with the
-  // ice pad.
-  const ICE: Sport = {
-    module: icehockey as AnySportModule,
-    spec: icehockeySpec,
-    facts: {
-      ...hockeyPhoneFacts,
-      module: icehockey as AnySportModule,
-      direction: "down",
-      small: ["card"],
-      goal: { kindFirst: false, switches: [] },
-      cardSavedAt: "class",
-      sendsOff: ["match"],
-      noMoreCards: [],
-      minutesChange: "all",
-      servedByOf: ["bench_minor"],
-    },
-  };
-  const P1_5 = at("P1", 300);
-  const start: readonly Entry[] = [START, ["icehockey.clock", { running: true, at: at("P1", 0) }]];
-  const ice = (match: Match = {}) => new Phone(start, { sport: ICE, ...match }).wait(300);
-  const iceId = (name: string) => {
-    const lineups = teams(ICE, periodCfg(ICE.module));
-    return lineups.away.slots.find(({ squadNumber }) => called("away", squadNumber!) === name)!.personId;
-  };
-
-  it("one step on the sheet; then who, then what for, with the minutes of every class that has any", () => {
-    const phone = ice().press("card-away");
-    expect(phone.title).toBe("Which penalty?");
-    phone.pick("Minor · 2 min");
-    expect(phone.entry, "saved at the penalty").toEqual({ by: "A", class: "minor", at: P1_5 });
-    expect(phone.question).toMatchObject({ title: "Who was penalised?", skip: "Don't know" });
-    phone.wait(20).answer("Reid");
-    expect(phone.question).toMatchObject({ title: "What for?", stepper: { value: 2, max: icehockeyPadRules.suspensionMinutes(periodCfg(ICE.module)).max } });
-    phone.minutes(1).answer("Tripping");
-    expect(phone.done().entry).toEqual({ by: "A", class: "minor", at: P1_5, person: iceId("Reid"), minutes: 3, reason: "tripping" });
-    expect(phone.question).toBeNull();
-  });
-
-  it("a penalty of the whole team asks who serves it, in place of who it was", () => {
-    const phone = ice().press("card-away").pick("Bench minor · 2 min");
-    expect(phone.question?.title).toBe("Served by");
-    phone.answer("Reid");
-    expect(phone.entry).toEqual({ by: "A", class: "bench_minor", at: P1_5, servedBy: iceId("Reid") });
-    expect(phone.question?.title).toBe("What for?");
-    phone.done();
-  });
-
-  it("a player sent off can get another penalty where the sport says so, and is asked about nowhere else", () => {
-    const phone = ice();
-    const lists = () => {
-      const carded = phone.press("card-away").pick("Minor · 2 min").answers;
-      const serves = phone.press("card-away").pick("Bench minor · 2 min").answers;
-      const scored = phone.press("goal-away").answers;
-      return [carded, serves, scored].map((names) => names.some((name) => name.startsWith("7 Reid")));
-    };
-    expect(lists()).toEqual([true, true, true]);
-    phone.press("card-away").pick("Match penalty · 5 min").answer("Reid").done();
-    expect(lists()).toEqual([true, false, false]);
-  });
-
-  it("whoever the question offers is one the pad's panel has too, also from the bench", () => {
-    let checked = 0;
-    for (const name of ice().press("card-away").pick("Minor · 2 min").answers.filter((one) => !one.startsWith("["))) {
-      const phone = ice().press("card-away").pick("Minor · 2 min").answer(name.replace(/^\d+ /, ""));
-      expect([phone.partial, phone.panel.includes(name.replace(/^\d+ /, ""))], name).toEqual([false, true]);
-      checked++;
-    }
-    const slots = teams(ICE, periodCfg(ICE.module)).away.slots.length;
-    expect([checked, slots > 6], "all of the team, more than the six on the ice").toEqual([slots, true]);
-  });
-
-  it("without a line-up, or below level 2, nobody is asked for", () => {
-    expect(ice({ lineups: { ...teams(ICE, periodCfg(ICE.module)), away: { ...TEAMS.away, slots: [] } } }).press("card-away").pick("Minor · 2 min").question?.title).toBe("What for?");
-    expect(ice({ band: 1 }).press("card-away").pick("Minor · 2 min").question).toMatchObject({ title: "Minutes", groups: [] });
-  });
-
-  it("a goal sent at its tap opens the question about it, and has no sheet", () => {
-    const phone = ice().press("goal-away");
-    expect(phone.entry).toEqual({ by: "A", at: P1_5 });
-    expect(phone.question).toMatchObject({ title: "Who scored?", switches: [] });
-    expect(Object.keys(phone.board.sheets!(P1_5)).filter((key) => key.startsWith("goal"))).toEqual([]);
-  });
-});
 
 describe("what the phone does not ask, the pad's own panel does not ask either", () => {
   it.each<[string, (phone: Phone) => Phone, Match]>([

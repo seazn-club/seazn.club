@@ -44,7 +44,7 @@ import type { SportTone } from "../sport-theme";
 import type { PadClockSpec } from "../clock";
 import { ownGoalPayload } from "./own-goal";
 import type { PeriodPhone } from "./period-phone";
-import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
+import { RETIREMENT_TYPE, retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
 import { numberedName } from "../shirt-numbers";
 import {
   MORE_SHEET_KEY,
@@ -1974,6 +1974,7 @@ function wordsOf(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | und
     const on = named((payload.on as { personId?: unknown } | undefined)?.personId);
     return join([team(sideOfEntrant(asState(ctx.state), payload.side)), off === undefined || on === undefined ? undefined : t("pad.ribbon.sub.pair", { on, off })]);
   }
+  if (eventType === RETIREMENT_TYPE) return join([team(sideOfEntrant(asState(ctx.state), payload.side)), named(payload.personId)]);
   return undefined;
 }
 

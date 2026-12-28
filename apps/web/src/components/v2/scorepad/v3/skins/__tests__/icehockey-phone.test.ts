@@ -285,7 +285,7 @@ describe("the keys", () => {
     const ids = ([0, 1, 2, 3] as const).map((band) => keysOf(after(5, [], { band }).board).map((key) => key.id));
     const [goals, cards] = [["goal-home", "goal-away", "period-end"], ["goal-home", "card-home", "goal-away", "card-away", "period-end"]];
     const shots = ["penalty-shot-home", "penalty-shot-away"];
-    const swaps = ["swap-home", "swap-away"];
+    const swaps = ["swap-home", "swap-away", "injured-home", "injured-away"];
     expect(ids).toEqual([goals, cards, [...cards, ...shots, ...swaps], [...cards, ...shots, "shot-home", "shot-away", ...swaps]]);
   });
 
@@ -300,10 +300,11 @@ describe("the keys", () => {
       const { board, more = [], hidden: gone = [] } = match.board;
       expect(board.columns.map(({ side, note }) => (note === null ? [] : [side])).flat()).toEqual(nobody);
       expect([...gone].sort()).toEqual(hidden);
-      expect(more.filter((row) => row.id.startsWith("swap")).map((row) => row.id)).toEqual((["home", "away"] as const).filter((side) => !nobody.includes(side)).map((side) => `swap-${side}`));
+      const entered = (["home", "away"] as const).filter((side) => !nobody.includes(side));
+      for (const one of ["swap", "injured"]) expect(more.filter((row) => row.id.startsWith(one)).map((row) => row.id)).toEqual(entered.map((side) => `${one}-${side}`));
       expect(more.filter((row) => row.press === null), "no grey row").toEqual([]);
       const tiles = placeKeys(match.board.rows, skinOf().tiles(match.view).filter((tile) => !gone.includes(tile.id)), coveredBy(match.board)).more;
-      expect(tiles.map((tile) => [tile.id, tile.disabled ?? false])).toEqual((["home", "away"] as const).filter((side) => !nobody.includes(side)).map((side) => [`retire-${side}`, false]));
+      expect(tiles, "no tile of the wide pad is left over").toEqual([]);
     }
   });
 
@@ -329,6 +330,7 @@ describe("against today's pad", () => {
       ["penalty-shot-", ["set-piece", "icehockey.set_piece"]],
       ["shot-", ["icehockey.shot"]],
       ["swap-", [`sub-${side}`, "core.lineup.substitution"]],
+      ["injured-", [`retire-${side}`, "core.lineup.retirement"]],
       ["end-", ["release", "icehockey.suspension.end"]],
       ["period-end", ["advance", "icehockey.period.advance"]],
       // Each is for whichever team is next. Before the first shot the names of the teams are in the place of two of them.
@@ -422,7 +424,7 @@ describe("against today's pad", () => {
     }
     console.info(`[icehockey-phone] boards: ${seen.views}; placed once: ${seen.placed}; in More as they are: ${[...seen.inMore].join(" ")}; hidden: ${JSON.stringify(seen.hidden)}; phases: ${[...seen.phases].join(" ")}`);
     expect(seen.views).toBeGreaterThan(100);
-    expect([...seen.inMore].sort(), "Injured has no row of its own yet").toEqual(["retire-away", "retire-home"]);
+    expect([...seen.inMore], "each has a key or a row of this pad's own").toEqual([]);
     expect(Object.entries(seen.hidden).filter(([, times]) => times === 0), "each reason was met").toEqual([]);
     expect([...seen.phases].sort()).toEqual(["OT", "P1", "P2", "P3", "SHOOTOUT", "done", "pre"]);
   });

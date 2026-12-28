@@ -1,18 +1,21 @@
 // What a tap on ice hockey's phone board records, and what is asked after it: a goal that knows by itself whether it was a power play, its assists, an
-// own goal, and the goal that goes with a scored shot. Driven as a scorer does it (`_ice-phone.ts`), and folded by the engine after every tap.
+// own goal, the goal that goes with a scored shot, a penalty and who serves it, and what is in More. Driven as a scorer does it (`_ice-phone.ts`), and folded by the engine after every tap.
 //
 // The entries and the questions are typed from the phone pad's hockey design (section 6, B14 and B28) and the rulebook (IIHF 16.2: a minor ends when the
 // other team scores with more players on the ice; not from a penalty shot, and not while both teams are equally short).
 //
 // Ice hockey only, because these are its facts. Field hockey's own flows, and what both share, are in `period-phone-flows.test.ts`.
 import { describe, expect, it } from "vitest";
+import type { LineupPair } from "@seazn/engine/core";
+import { icehockeyPadRules } from "@seazn/engine/pad";
 import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
 import uiFr from "@/dictionaries/fr/ui.json";
 import uiNl from "@/dictionaries/nl/ui.json";
-import { periodCfg } from "../../__tests__/_period-fold";
+import type { MessageKey } from "@/lib/messages";
+import { icehockey, periodCfg } from "../../__tests__/_period-fold";
 import type { Side } from "../period-shared";
-import { IIHF, MODULE, Phone, RUNNING, START, TEAMS, TO_OVERTIME, at, called, clock, goal, id, penalty, spokenIn, whistle, without, type Entry, type Match } from "./_ice-phone";
+import { IIHF, MODULE, Phone, RECREATIONAL, RUNNING, START, TEAMS, TO_OVERTIME, at, called, clock, goal, id, penalty, skinOf, spokenIn, whistle, without, type Entry, type Match } from "./_ice-phone";
 
 const NOW = at("P1", 300);
 const minor = (side: Side, shirt: number, elapsed: number) => penalty(side, "minor", shirt, at("P1", elapsed));
@@ -387,6 +390,296 @@ describe("a shot", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// A penalty
+// ---------------------------------------------------------------------------
+
+const [WHO, SERVES, REASON] = ["Who was penalised?", "Who serves it?", "What for?"];
+/** Eastfield has a second goalkeeper, on the bench. A player on the bench has no position in the squad: only the line-up says it (B30). */
+const TWO_KEEPERS: LineupPair = { ...TEAMS, away: { ...TEAMS.away, slots: TEAMS.away.slots.map((slot, i) => (i === 7 ? { ...slot, positionKey: "G" } : slot)) } };
+const KEEPER = called("away", 1);
+const given = (classWords: string, match?: Match, entries?: readonly Entry[]) => atFive(entries, match).press("card-away").pick(classWords);
+/** Through the questions: a name or a reason, null for the way out, a number for the minutes. Gives what was asked, in order. */
+function through(pad: Phone, taps: readonly (string | number | null)[]): readonly string[] {
+  const asked: string[] = [];
+  for (const tap of taps) {
+    const { title, skip } = pad.question!;
+    if (asked.at(-1) !== title) asked.push(title);
+    if (tap === null) pad.skip(skip);
+    else if (typeof tap === "number") pad.step(tap);
+    else pad.answer(tap);
+  }
+  return asked;
+}
+
+describe("a penalty", () => {
+  it("counts from its class on, before anybody is named", () => {
+    const pad = atFive().press("card-away");
+    expect(pad.title).toBe("Which penalty?");
+    expect([...pad.offers].sort()).toEqual(["Bench minor · 2 min", "Double minor · 4 min", "Game misconduct · Rest of match", "Major · 5 min", "Match penalty · 5 min", "Minor · 2 min", "Misconduct · 10 min"]);
+    pad.wait(10).pick("Minor · 2 min");
+    expect([pad.entry, pad.strength, pad.marks("away")]).toEqual([{ by: "A", class: "minor", at: NOW }, "5 v 4", ["2 min 1:50"]]);
+    expect(pad.question).toMatchObject({ title: WHO, note: "Minor, Eastfield. The penalty is recorded.", skip: "Don't know", switches: [] });
+    expect(pad.answers).toEqual(list("away"));
+    expect(pad.answer("Reid").question).toMatchObject({ title: REASON, note: "Minor, Reid. The penalty is recorded.", skip: "No reason" });
+    expect(pad.done().marks("away")).toEqual(["2 min #3 1:50"]);
+  });
+
+  // The rows of the plan's table, and the ways out of each question.
+  const ROWS: readonly { name: string; classWords: string; taps: readonly (string | number | null)[]; asked: readonly string[]; entry: Record<string, unknown> }[] = [
+    { name: "a minor", classWords: "Minor · 2 min", taps: ["Reid", "Tripping"], asked: [WHO, REASON], entry: { class: "minor", person: id("Reid"), reason: "tripping" } },
+    { name: "a bench minor", classWords: "Bench minor · 2 min", taps: ["Novak", "Too many men"], asked: [SERVES, REASON], entry: { class: "bench_minor", servedBy: id("Novak"), reason: "too_many_men" } },
+    { name: "a bench minor, nobody known", classWords: "Bench minor · 2 min", taps: [null, null], asked: [SERVES, REASON], entry: { class: "bench_minor" } },
+    { name: "a goalkeeper's minor", classWords: "Minor · 2 min", taps: [KEEPER, "Novak", "Tripping"], asked: [WHO, SERVES, REASON], entry: { class: "minor", person: id(KEEPER), servedBy: id("Novak"), reason: "tripping" } },
+    { name: "a goalkeeper's minor, nobody known to serve it", classWords: "Minor · 2 min", taps: [KEEPER, null, null], asked: [WHO, SERVES, REASON], entry: { class: "minor", person: id(KEEPER) } },
+    { name: "a minor, nobody known", classWords: "Minor · 2 min", taps: [null, "Novak", "Tripping"], asked: [WHO, SERVES, REASON], entry: { class: "minor", servedBy: id("Novak"), reason: "tripping" } },
+    { name: "a minor of three minutes, nobody known at all", classWords: "Minor · 2 min", taps: [null, null, 1, "Tripping"], asked: [WHO, SERVES, REASON], entry: { class: "minor", minutes: 3, reason: "tripping" } },
+    { name: "a major of four minutes", classWords: "Major · 5 min", taps: ["Reid", -1, null], asked: [WHO, REASON], entry: { class: "major", person: id("Reid"), minutes: 4 } },
+    { name: "a game misconduct", classWords: "Game misconduct · Rest of match", taps: ["Reid", null], asked: [WHO, REASON], entry: { class: "game_misconduct", person: id("Reid") } },
+    { name: "a game misconduct, nobody known: there is no time to serve", classWords: "Game misconduct · Rest of match", taps: [null, null], asked: [WHO, REASON], entry: { class: "game_misconduct" } },
+    { name: "a goalkeeper's game misconduct: the same", classWords: "Game misconduct · Rest of match", taps: [KEEPER, null], asked: [WHO, REASON], entry: { class: "game_misconduct", person: id(KEEPER) } },
+    { name: "a goalkeeper's misconduct", classWords: "Misconduct · 10 min", taps: [KEEPER, "Novak", null], asked: [WHO, SERVES, REASON], entry: { class: "misconduct", person: id(KEEPER), servedBy: id("Novak") } },
+  ];
+  it.each(ROWS)("$name", ({ classWords, taps, asked, entry }) => {
+    const pad = given(classWords);
+    expect(through(pad, taps)).toEqual(asked);
+    expect([pad.question, pad.done().entry]).toEqual([null, { by: "A", ...entry, at: NOW }]);
+  });
+
+  it("a major of four minutes is over at 9:00", () => {
+    const pad = given("Major · 5 min").answer("Reid").step(-1).done();
+    expect([pad.wait(239).strength, pad.marks("away")]).toEqual(["5 v 4", ["5 min #3 0:01"]]);
+    expect([pad.wait(1).strength, pad.marks("away")]).toEqual([undefined, []]);
+  });
+
+  it("the minutes: What for? stays open at each tap, and the player is not asked again", () => {
+    const pad = given("Minor · 2 min").skip("Don't know").skip("Don't know");
+    for (const [by, minutes, usual] of [[1, 3, "Usually 2 min"], [1, 4, "Usually 2 min"], [-2, undefined, "The usual time"]] as const) {
+      pad.step(by);
+      expect([pad.question?.title, pad.question?.stepper?.usual, pad.entry.minutes]).toEqual([REASON, usual, minutes]);
+    }
+  });
+
+  it("no goalkeeper serves, nor one from the bench, nor the player himself, nor one sent off", () => {
+    expect([TWO_KEEPERS.away.slots[0]!.positionKey, icehockey.positions.groups.find(({ key }) => key === "G")?.name], "premise").toEqual(["G", "Goaltender"]);
+    const match = { lineups: TWO_KEEPERS };
+    expect(given("Bench minor · 2 min", match).answers).toEqual(list("away", 1, 8));
+    expect(given("Minor · 2 min", match).skip("Don't know").answers).toEqual(list("away", 1, 8));
+    const benched = given("Minor · 2 min", match).answer(called("away", 8));
+    expect([benched.question?.title, benched.answers], "the bench goalkeeper's own").toEqual([SERVES, list("away", 1, 8)]);
+    expect(given("Bench minor · 2 min", match, [penalty("away", "match", 5, at("P1", 200))]).answers).toEqual(list("away", 1, 5, 8));
+    expect(given("Minor · 2 min").answer(called("away", 8)).question?.title, "without his position in the line-up he is a player as any other").toBe(REASON);
+  });
+
+  it("Add detail asks a penalty without its player for him, and does not offer who serves it", () => {
+    const pad = given("Minor · 2 min");
+    through(pad, [null, "Novak", "Tripping"]);
+    expect([pad.done().partial, pad.addDetail().question?.title, pad.answers]).toEqual([true, WHO, list("away", 7)]);
+    expect([pad.answer("Reid").question, pad.silent, pad.partial]).toEqual([null, true, false]);
+  });
+
+  it("no line-up: what for, at once; below level 2 the minutes alone, and nothing for one without any", () => {
+    for (const classWords of ["Minor · 2 min", "Bench minor · 2 min"]) {
+      expect(given(classWords, { lineups: without("away") }).question, classWords).toMatchObject({ title: REASON, stepper: { value: 2 } });
+      expect(given(classWords, { band: 1 }).question, classWords).toMatchObject({ title: "Minutes", groups: [], stepper: { value: 2 }, skip: "Done" });
+    }
+    const rest = given("Game misconduct · Rest of match", { band: 1 });
+    expect([rest.question, rest.silent]).toEqual([null, true]);
+  });
+
+  it("one that ends his match says so", () => {
+    const notes = ["Minor · 2 min", "Misconduct · 10 min", "Game misconduct · Rest of match", "Match penalty · 5 min"].map((classWords) => given(classWords).question!.note);
+    expect(notes).toEqual([
+      "Minor, Eastfield. The penalty is recorded.",
+      "Misconduct, Eastfield. The penalty is recorded.",
+      "Game misconduct, Eastfield. The penalty is recorded. Off for the rest of the match.",
+      "Match penalty, Eastfield. The penalty is recorded. Off for the rest of the match.",
+    ]);
+  });
+
+  it("a player sent off can get another penalty, and is in no other list", () => {
+    for (const classWords of ["Game misconduct · Rest of match", "Match penalty · 5 min"]) {
+      const pad = given(classWords).answer("Reid").done();
+      const lists: Record<string, readonly string[]> = {
+        serves: pad.press("card-away").pick("Bench minor · 2 min").answers,
+        scored: pad.press("goal-away").answers.filter((name) => !name.startsWith("Own goal")),
+        assists: pad.answer("Costa").answers,
+        shot: pad.press("shot-away").pick("Saved").answers,
+      };
+      expect(lists, classWords).toEqual({ serves: list("away", 1, 3), scored: list("away", 3), assists: list("away", 3, 5), shot: list("away", 3) });
+      const onIce = [1, 2, 4, 5, 6].map((shirt) => `${shirt} ${called("away", shirt)}`);
+      expect([pad.press("swap-away").offers, pad.press("injured-away").offers], classWords).toEqual([onIce, onIce]);
+      expect(pad.press("card-away").pick("Minor · 2 min").answers, classWords).toEqual(list("away"));
+    }
+  });
+
+  it("whoever a question offers, the pad's own panel has too", () => {
+    let checked = 0;
+    for (const word of list("away").filter((one) => !one.startsWith("["))) {
+      const pad = given("Minor · 2 min").answer(word.replace(/^\d+ /, ""));
+      expect(pad.partialOnWide, word).toBe(false);
+      checked++;
+    }
+    expect(checked).toBe(TEAMS.away.slots.length);
+  });
+
+  it("in an intermission it starts with the period that comes, and the sheet says so", () => {
+    const pad = new Phone([...RUNNING, clock(false, at("P1", 1200)), whistle("P2", at("P1", 1200))]).wait(30).press("card-away");
+    expect(pad.says).toEqual(["Its time starts with the 2nd period."]);
+    expect(pad.pick("Minor · 2 min").entry).toEqual({ by: "A", class: "minor", at: at("P2", 0) });
+    const minute = (elapsed: number) => pad.theirs(clock(true, at("P2", elapsed))).strength;
+    expect([minute(0), minute(119), minute(120)]).toEqual(["5 v 4", "5 v 4", undefined]);
+    expect(new Phone([...TO_OVERTIME]).press("card-away").says).toEqual(["Its time starts with overtime."]);
+    expect(atFive().press("card-away").says, "in play there is nothing to say").toEqual([]);
+  });
+
+  it("the minutes of every class of both formats: untouched, another number, and back", () => {
+    const seen = { classes: 0, minutes: 0, forGood: 0 };
+    for (const [name, cfg] of Object.entries({ IIHF, RECREATIONAL })) {
+      const { classes } = (cfg as { suspensions: { classes: Record<string, { minutes: number | null }> } }).suspensions;
+      const { min, max } = icehockeyPadRules.suspensionMinutes(cfg);
+      for (const [index, [classKey, { minutes: usual }]] of Object.entries(classes).entries()) {
+        const pad = atFive([], { cfg }).press("card-away");
+        expect(pad.offers.length, name).toBe(Object.keys(classes).length);
+        const word = pad.offers.find((one) => atFive([], { cfg }).press("card-away").pick(one).entry.class === classKey)!;
+        pad.pick(word);
+        while (pad.question!.title !== REASON) pad.skip("Don't know");
+        const where = `${name}, ${classKey} (${index})`;
+        expect(pad.entry, where).toEqual({ by: "A", class: classKey, at: NOW });
+        seen.classes++;
+        if (usual === null) {
+          expect(pad.question!.stepper, where).toBeUndefined();
+          seen.forGood++;
+          continue;
+        }
+        expect(pad.question!.stepper, where).toMatchObject({ value: usual, min, max });
+        for (let minutes = min; minutes <= max; minutes++) {
+          pad.step(minutes - pad.question!.stepper!.value);
+          expect(pad.entry, `${where}, ${minutes}`).toEqual({ by: "A", class: classKey, ...(minutes === usual ? {} : { minutes }), at: NOW });
+          seen.minutes++;
+        }
+        expect(pad.step(usual - max).done().entry, `${where}, back`).toEqual({ by: "A", class: classKey, at: NOW });
+      }
+    }
+    console.info(`[icehockey-phone-flows] minutes: ${JSON.stringify(seen)}`);
+    // The pad's rule is up to twice the longest of the match: 20 for the six of the IIHF, 4 for the two of a recreational match.
+    expect(seen).toEqual({ classes: 9, minutes: 6 * 20 + 2 * 4, forGood: 1 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// More
+// ---------------------------------------------------------------------------
+
+describe("a line change", () => {
+  it("who comes off, who goes on, at the time of the first tap", () => {
+    const pad = atFive().press("swap-home");
+    expect([pad.title, pad.offers]).toEqual(["Coming off", [1, 2, 3, 4, 5, 6].map((shirt) => `${shirt} ${called("home", shirt)}`)]);
+    pad.wait(10).pick("3 Silva");
+    expect([pad.title, pad.offers]).toEqual(["Going on", ["7 Kaya", `8 ${called("home", 8)}`]]);
+    pad.wait(10).pick("7 Kaya");
+    expect([pad.type, pad.entry]).toEqual(["core.lineup.substitution", { side: "H", off: id("Silva"), on: { personId: id("Kaya"), slot: "starting", orderNo: 7, positionKey: TEAMS.home.slots[2]!.positionKey }, at: NOW }]);
+    expect(pad.question).toBeNull();
+    expect(pad.press("goal-home").answers.filter((name) => !name.startsWith("Own goal"))).toEqual(["[On the ice]", ...[1, 2, 4, 5, 6, 7].map((shirt) => `${shirt} ${called("home", shirt)}`), "[Bench]", "3 Silva", `8 ${called("home", 8)}`]);
+  });
+});
+
+describe("an injured player", () => {
+  it("leaves the ice at the time of the tap, and nobody comes on", () => {
+    const pad = atFive().press("injured-away");
+    expect([pad.title, pad.offers]).toEqual(["Who is injured and can't be replaced?", [1, 2, 3, 4, 5, 6].map((shirt) => `${shirt} ${called("away", shirt)}`)]);
+    pad.wait(20).pick("3 Reid");
+    expect([pad.type, pad.entry, pad.question]).toEqual(["core.lineup.retirement", { side: "A", personId: id("Reid"), reason: "injured", at: NOW }, null]);
+    expect(pad.press("injured-away").offers).not.toContain("3 Reid");
+    expect(pad.undo().press("injured-away").offers, "taken back").toContain("3 Reid");
+  });
+
+  it("is the entry today's pad makes", () => {
+    const pad = atFive();
+    const slot = skinOf().swap!(pad.view).find(({ id: one }) => one === "retire-away")!;
+    const { type, payload } = slot.buildEvent(id("Reid"), "");
+    pad.press("injured-away").pick("3 Reid");
+    expect([pad.type, pad.entry]).toEqual([type, { ...(payload as object), at: NOW }]);
+  });
+});
+
+describe("More", () => {
+  const rows = (pad: Phone) => (pad.board.more ?? []).map(({ id: row, label, note }) => [row.replace(/-\d+$/, ""), label, note]);
+  const ended = (pad: Phone) => rows(pad).filter(([row]) => row!.startsWith("end"));
+  const end = (pad: Phone, label: string) => {
+    const found = pad.board.more!.filter((row) => row.label === label);
+    expect(found, label).toHaveLength(1);
+    return pad.press(found[0]!.id);
+  };
+
+  it("has its rows in this order, each with its team", () => {
+    const pad = atFive([minor("home", 4, 230), minor("away", 3, 240)]);
+    expect(rows(pad)).toEqual([
+      ["penalty-shot-home", "Penalty shot", "Westbrook"], ["penalty-shot-away", "Penalty shot", "Eastfield"],
+      ["shot-home", "Shot", "Westbrook"], ["shot-away", "Shot", "Eastfield"],
+      ["swap-home", "Line change", "Westbrook"], ["swap-away", "Line change", "Eastfield"],
+      ["injured-home", "Injured, no sub", "Westbrook"], ["injured-away", "Injured, no sub", "Eastfield"],
+      ["end-home-minor", "End early: #4 Hughes", "Minor, Westbrook"], ["end-away-minor", "End early: #3 Reid", "Minor, Eastfield"],
+    ]);
+  });
+
+  it("a penalty is ended early at one tap, with the time of it; one for good has no row", () => {
+    const pad = atFive([minor("away", 3, 240), penalty("away", "game_misconduct", 5, at("P1", 250))]);
+    expect(ended(pad)).toEqual([["end-away-minor", "End early: #3 Reid", "Minor, Eastfield"]]);
+    end(pad, "End early: #3 Reid");
+    expect([pad.type, pad.entry, pad.strength, ended(pad)]).toEqual(["icehockey.suspension.end", { by: "A", class: "minor", person: id("Reid"), at: NOW }, undefined, []]);
+  });
+
+  it("one without a player has its class in the row; behind another minor it waits, and that one's row says so", () => {
+    const nameless = penalty("away", "minor", null, at("P1", 260));
+    expect(ended(atFive([nameless]))).toEqual([["end-away-minor", "End early: Minor", "Eastfield"]]);
+    const pad = atFive([minor("away", 3, 240), nameless]);
+    expect(ended(pad)).toEqual([["end-away-minor", "End early: #3 Reid", "Minor, Eastfield. Then: Minor"]]);
+    end(pad, "End early: #3 Reid");
+    expect([ended(pad), pad.strength]).toEqual([[["end-away-minor", "End early: Minor", "Eastfield"]], "5 v 4"]);
+    expect(end(pad, "End early: Minor").strength).toBeUndefined();
+  });
+
+  it("one behind a minor whose time is up says that it may need a second tap", () => {
+    const pad = atFive([penalty("away", "minor", null, at("P1", 100)), penalty("away", "minor", null, at("P1", 210))]).wait(0);
+    expect([pad.held.length, ended(pad)], "premise: the engine still holds the first").toEqual([2, [["end-away-minor", "End early: Minor", "Eastfield. If it stays, end it again"]]]);
+    end(pad, "End early: Minor");
+    if (pad.strength !== undefined) end(pad, "End early: Minor");
+    expect([pad.held, ended(pad)]).toEqual([[], []]);
+  });
+
+  it("a double minor and a goal: two minutes are left, and the row stays; the second goal ends it", () => {
+    const pad = atFive([penalty("away", "double_minor", 3, at("P1", 240))]).press("goal-home").done();
+    expect([pad.entry.kind, pad.marks("away"), ended(pad)]).toEqual(["pp", ["4 min #3 2:00"], [["end-away-double_minor", "End early: #3 Reid", "Double minor, Eastfield"]]]);
+    pad.wait(10).press("goal-home").done();
+    expect([pad.entry.kind, pad.marks("away"), ended(pad)]).toEqual(["pp", [], []]);
+  });
+});
+
+describe("the time of the first tap", () => {
+  /** Every key that asks before it saves. `ends` alone has to say which period it is about, with a clock or without. */
+  const FLOWS: readonly { name: string; key: string; picks: readonly string[] }[] = [
+    { name: "a penalty", key: "card-away", picks: ["Minor · 2 min"] },
+    { name: "a game misconduct", key: "card-away", picks: ["Game misconduct · Rest of match"] },
+    { name: "a line change", key: "swap-home", picks: ["3 Silva", "7 Kaya"] },
+    { name: "an injured player", key: "injured-away", picks: ["3 Reid"] },
+    { name: "a penalty shot", key: "penalty-shot-home", picks: ["Saved"] },
+    { name: "a shot", key: "shot-away", picks: ["Saved"] },
+  ];
+  const answered = (pad: Phone, picks: readonly string[]) => {
+    for (const word of picks) pad.wait(20 / picks.length).pick(word);
+    return pad.entry.at;
+  };
+  const shot = (time?: ReturnType<typeof at>): Entry => ["icehockey.shot", { by: "A", outcome: "saved", ...(time === undefined ? {} : { at: time }) }];
+  it.each(FLOWS)("$name", ({ key, picks }) => {
+    expect(answered(atFive().press(key), picks), "not at an answer").toEqual(NOW);
+    expect(answered(atFive().press(key).wait(10).theirs(shot(at("P1", 310))), picks), "never before what another scorer recorded meanwhile").toEqual(at("P1", 310));
+    const unread = () => new Phone([START, shot()]).press(key);
+    expect(answered(unread(), picks), "nobody reads a clock").toBeUndefined();
+    expect(answered(unread().theirs(clock(true, at("P1", 0))), picks), "a clock another scorer starts meanwhile is not the time of the tap").toEqual(at("P1", 0));
+  });
+});
+
 it("every question has its words in the four languages, and no player's id in it", () => {
   const said: Record<string, string[]> = {};
   for (const [language, dictionary] of Object.entries({ en: uiEn, es: uiEs, fr: uiFr, nl: uiNl })) {
@@ -400,11 +693,22 @@ it("every question has its words in the four languages, and no player's id in it
     const shot = atFive([], { t: words }).press("shot-home").pick(words("outcome.scored")).answer("Silva");
     const { title, note, adds, skip } = shot.question!;
     titles.push(title, note!, adds!.label, skip);
+    const word = (classKey: string) => words(`pad.icehockey.class.${classKey}` as MessageKey);
+    const penalised = (entries: readonly Entry[], classKey: string) => {
+      const sheet = new Phone(entries, { t: words }).press("card-away");
+      return [sheet.says, sheet.pick(sheet.offers.find((one) => one.startsWith(`${word(classKey)} ·`))!)] as const;
+    };
+    const [says, inOvertime] = penalised(TO_OVERTIME, "game_misconduct");
+    titles.push(...says, inOvertime.question!.note!);
+    const [, bench] = penalised(RUNNING, "bench_minor");
+    titles.push(bench.question!.title);
+    titles.push(...atFive([minor("away", 3, 240)], { t: words }).board.more!.slice(-1).map(({ label }) => label));
     expect(titles.join(" "), language).not.toMatch(/~|pad\.|\{/);
     said[language] = titles;
   }
   expect(new Set(Object.values(said).map((titles) => titles.join())).size, "four languages").toBe(4);
-  expect(said.en).toEqual(["Who scored?", "On the ice", "Bench", "First assist?", "Second assist?", "Silva scored, first assist Hughes.", "No second assist", "Add the goal too?", "A shot adds no goal by itself.", "Add the goal", "Not now"]);
+  expect(said.en).toEqual(["Who scored?", "On the ice", "Bench", "First assist?", "Second assist?", "Silva scored, first assist Hughes.", "No second assist", "Add the goal too?", "A shot adds no goal by itself.", "Add the goal", "Not now",
+    "Its time starts with overtime.", "Game misconduct, Away. The penalty is recorded. Off for the rest of the match.", "Who serves it?", "End early: #3 Reid"]);
 });
 
 it("every pair of penalties, one for each team: the kind goes by which of them leave a team short", () => {

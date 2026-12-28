@@ -154,6 +154,7 @@ export class Phone {
       squads: (state.squads ?? initSquads(this.lineups)) as PadHostView["squads"],
       events,
       foldedEvents: events,
+      lineups: this.lineups,
       contextOverrides: {},
       stageKind: null,
       canOrganise: true,
@@ -244,23 +245,24 @@ export class Phone {
     if (this.open === null) return undefined;
     return this.board.sheets?.(stampStillGood(this.open.pressedAt, buildClock(this.view)))[this.open.key];
   }
-  private get step(): GuidedSheetStep {
+  private get asking(): GuidedSheetStep {
     const step = this.sheet === undefined ? null : currentStep(this.sheet, this.open!.state);
     expect(step, "a step to answer").not.toBeNull();
     return step!;
   }
   get title(): string {
-    return stepTitle(this.step, this.t);
+    return stepTitle(this.asking, this.t);
   }
   /** The lines under the title. */
   get says(): readonly string[] {
-    const { step } = this;
+    const step = this.asking;
     return "context" in step ? (step.context?.(this.open!.state.answers) ?? []).map(({ text }) => text) : [];
   }
   private get options(): readonly { text: string; value: string }[] {
-    const { step } = this;
-    if (step.kind !== "choice") throw new Error(`a ${step.kind} step`);
-    return step.options.map(({ id: value, label, labelText }) => ({ text: labelText ?? this.t(label), value }));
+    const [step, view] = [this.asking, this.view];
+    if (step.kind === "choice") return step.options.map(({ id: value, label, labelText }) => ({ text: labelText ?? this.t(label), value }));
+    if (step.kind !== "person") throw new Error(`a ${step.kind} step`);
+    return step.groups!.flatMap(({ ids }) => ids).map((value) => ({ text: [step.candidateMeta?.[value]?.lead, view.personNames[value]].filter(Boolean).join(" "), value }));
   }
   get offers(): readonly string[] {
     return this.options.map(({ text }) => text);
@@ -339,6 +341,16 @@ export class Phone {
   /** The switches that are on. */
   get on(): readonly string[] {
     return this.asked.switches.filter(({ on }) => on).map(({ label }) => label);
+  }
+  /** One of the two keys beside a number, so many times. The question stays. */
+  step(by: number): this {
+    for (let tap = 0; tap < Math.abs(by); tap++) {
+      const { stepper } = this.asked;
+      const value = stepper!.value + Math.sign(by);
+      expect(value >= stepper!.min && value <= stepper!.max, `${value} can be reached`).toBe(true);
+      this.put(stepper!.answer(value)(this.entry));
+    }
+    return this;
   }
   toggle(word: string): this {
     const found = this.asked.switches.find(({ label }) => label === word);
