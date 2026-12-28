@@ -1696,6 +1696,9 @@ function peopleChips(spec: PeriodSkinSpec, view: PadHostView, side: Side, ids: r
   });
 }
 
+/** The kind of a goal from a penalty shot, and of the shot itself. */
+const PENALTY_SHOT = "ps";
+
 export function buildDock(
   spec: PeriodSkinSpec,
   eventType: string,
@@ -1745,7 +1748,7 @@ export function buildDock(
     const required = spec.rules.goalKindRequired;
     const ownGoal = payload?.kind === "og";
     const chips: DockChip[] = [];
-    // HOW it was scored, from the cfg's own list. `fg` is the default and needs
+    // HOW it was scored, from the cfg's own list, and so a flag: with it or without it, the scorer is still to be named. `fg` is the default and needs
     // no chip; `og` is the own-goal FLAG below, because it does not describe the
     // shot, it says the other side put it in (`applyGoal` credits the opponent
     // of `by`, so the flag turns `by` too). A sport that REQUIRES the type answered it on the choice
@@ -1757,6 +1760,7 @@ export function buildDock(
       chips.push({
         id: `kind:${kind}`,
         label: `pad.${spec.key}.kind.${kind}`,
+        kind: "flag",
         mutate: (p) => ({ ...p, kind }),
       });
     }
@@ -1793,7 +1797,9 @@ export function buildDock(
       typeof payload?.person === "string" && payload.kind !== "og" && cfg.assists === true
         ? `pad.${spec.key}.dock.goal.assist.title`
         : `pad.${spec.key}.dock.goal.title`;
-    return { title: t(titled), chips };
+    // A goal from a penalty shot has a scorer and no assist (IIHF).
+    const complete = payload?.kind === PENALTY_SHOT && typeof payload.person === "string";
+    return { title: t(titled), chips, ...(complete ? { optional: true } : {}) };
   }
 
   if (eventType === e.suspStart) {
@@ -1865,7 +1871,7 @@ function join(parts: (string | undefined)[]): string | undefined {
 }
 
 /** The set piece a sport's own line already says ("Penalty shot recorded"), so the words after it do not say it again. */
-const SET_PIECE_IN_LINE: Readonly<Partial<Record<PeriodSkinSpec["key"], string>>> = { icehockey: "ps" };
+const SET_PIECE_IN_LINE: Readonly<Partial<Record<PeriodSkinSpec["key"], string>>> = { icehockey: PENALTY_SHOT };
 
 /** The period a whistle ended. Its time names it. One without a time was sent after a whistle was taken back, or by an older pad: the
  *  engine lists the periods in the order they were played, and each older whistle that stands ended one of them. */

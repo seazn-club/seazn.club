@@ -193,6 +193,37 @@ describe("the assists", () => {
   });
 });
 
+// How a goal was scored says nothing of who scored it, so it changes nothing here.
+describe("a goal reads Partial while somebody is still to be named", () => {
+  const cases: readonly [name: string, entries: readonly Entry[], more: (pad: Phone) => Phone, goal: object][] = [
+    ["even strength", [], (pad) => pad, {}],
+    ["a power play", [minor("away", 3, 240)], (pad) => pad, { kind: "pp" }],
+    ["short-handed", [minor("home", 5, 240)], (pad) => pad, { kind: "sh" }],
+    ["into an empty net", [], (pad) => pad.toggle("Empty net"), { emptyNet: true }],
+    ["a power play, into an empty net", [minor("away", 3, 240)], (pad) => pad.toggle("Empty net"), { kind: "pp", emptyNet: true }],
+  ];
+  const reads = ({ partial, partialOnWide }: Phone) => [partial, partialOnWide];
+  for (const [name, entries, more, goal] of cases) {
+    it(`${name}: with no scorer and with no assist, and not with both`, () => {
+      const tapped = (match?: Match) => more(atFive(entries, match).press("goal-home").addDetail());
+      const pad = tapped();
+      expect(pad.entry).toEqual({ by: "H", ...goal, at: NOW });
+      expect(reads(pad), "no scorer").toEqual([true, true]);
+      expect(reads(pad.answer("Silva")), "no assist").toEqual([true, true]);
+      expect(reads(pad.answer("Hughes")), "one assist").toEqual([false, false]);
+      expect(reads(tapped({ band: 1 })), "a match that takes no names").toEqual([false, false]);
+      expect(reads(tapped({ lineups: without("home") })), "nobody to name").toEqual([false, false]);
+    });
+  }
+
+  it("a penalty shot and an own goal: with no name, and never for want of an assist", () => {
+    const shot = atFive().press("goal-home").toggle("Penalty shot");
+    expect([reads(shot), reads(shot.answer("Silva"))]).toEqual([[true, true], [false, false]]);
+    const own = atFive().press("goal-home").answer("Own goal, by Eastfield");
+    expect([reads(own), reads(own.answer("Costa"))]).toEqual([[true, true], [false, false]]);
+  });
+});
+
 describe("an own goal", () => {
   it("stays with the team whose key was tapped, and asks who put it in; kind, empty net and assists are gone from it", () => {
     const pad = atFive([minor("away", 3, 240)]).press("goal-home").toggle("Empty net").answer("Own goal, by Eastfield");

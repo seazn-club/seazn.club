@@ -311,7 +311,11 @@ export class Phone {
   }
   /** What the list of entries says of it, as the host on a phone works it out. */
   get partial(): boolean {
-    return !this.silent && isPartialDockAnswer(skinOf(this.t), this.type, this.entry, this.view);
+    return !this.silent && this.partialOnWide;
+  }
+  /** What it says on a wide pad, which has no questions of its own to be done with. */
+  get partialOnWide(): boolean {
+    return isPartialDockAnswer(skinOf(this.t), this.type, this.entry, this.view);
   }
   private get asked(): PhoneFollowUp {
     const { question } = this;
