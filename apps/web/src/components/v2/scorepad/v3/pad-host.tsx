@@ -2739,6 +2739,11 @@ export function PadHostV3(props: PadHostV3Props) {
     [othersHere, pipeline.queueStore],
   );
   const heldId = held?.id ?? null;
+  /** On the phone the scorer has gone on to the next entry. The one still on hold would be what Undo and *Add detail* are about, beside words about the
+   *  new one, and would keep that one waiting behind it. Call it after `pipeline.submit`, which reads the press. The wide pad's panel stays open. */
+  const endHold = useCallback((): void => {
+    if (phoneAsks && heldId !== null) void releaseHeld(pipeline.queueStore, heldId);
+  }, [phoneAsks, heldId, pipeline.queueStore]);
   /** `quiet`: nothing is asked about it. */
   const record = useCallback(
     async (type: string, payload: unknown, quiet: boolean): Promise<void> => {
@@ -2759,9 +2764,7 @@ export function PadHostV3(props: PadHostV3Props) {
         const taken = padEvents.tapped(type);
         try {
           const sent = pipeline.submit(type, payload);
-          // On the phone the scorer has gone on to the next entry. The one still on hold would be what Undo and *Add detail* are about, beside words
-          // about this one, and would keep this one waiting behind it. After the call, which reads the press. The wide pad's panel stays open.
-          if (phoneAsks && heldId !== null) void releaseHeld(pipeline.queueStore, heldId);
+          endHold();
           await sent;
         } finally {
           taken();
@@ -2774,7 +2777,7 @@ export function PadHostV3(props: PadHostV3Props) {
       if (opens) setAsking({ id: entry.heldId, eventType: type, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
       if (sendUnlessAlone(entry.heldId, tap) && !opens) setUnasked({ id: entry.heldId, eventType: type, tapped: tap, payload: tap });
     },
-    [heldSubmit, props.skin, asksFirst, asksAbout, sendUnlessAlone, view, pipeline, padEvents, phoneAsks, heldId],
+    [heldSubmit, props.skin, asksFirst, asksAbout, sendUnlessAlone, view, pipeline, padEvents, endHold],
   );
   // Adapted rather than passed raw: `SkinDispatch` promises `Promise<void>`, and
   // a skin has no business seeing a held id.
@@ -3057,7 +3060,7 @@ export function PadHostV3(props: PadHostV3Props) {
       const type = `${props.module.key}.clock`;
       if (props.module.eventSchemas?.[type] === undefined) return;
       try {
-        await pipeline.submit(type, {
+        const sent = pipeline.submit(type, {
           // Floored like a tap (S2-5 ruling 107, `stampFor`): a shared clock's
           // Start, Pause or Correct never records an `at` under the fold's
           // `asOf`. A clock that has never been told the time (an unmoved
@@ -3065,12 +3068,14 @@ export function PadHostV3(props: PadHostV3Props) {
           at: stampOf(next, now, floor) ?? { period: next.period, elapsed: elapsedOf(next, now) },
           running: next.runningSince !== null,
         });
+        endHold();
+        await sent;
       } catch (err: unknown) {
         console.error("scorepad v3: clock publish failed", type, err);
         setDispatchRefusal(msg("scorepad.rejection.fallback"));
       }
     },
-    [pipeline, props.module, msg, floor],
+    [pipeline, props.module, msg, floor, endHold],
   );
 
   const toggleClockNow = useCallback(() => {
