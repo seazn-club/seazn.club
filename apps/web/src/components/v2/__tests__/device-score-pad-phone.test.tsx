@@ -536,6 +536,7 @@ describe("scoring and the result", () => {
     expect(within(details).some((el) => el.type === TimeCallControl), "no time call in cricket").toBe(false);
     expect(rowIn(details, "device-void-mine")).toBeUndefined();
     expect(rowIn(activityTop, "device-void-mine")).toBeDefined();
+    expect(String(propsOf(rowIn(activityTop, "device-void-which")!).className), "the line that names a player stays out of a replay").toContain("ph-no-capture");
     expect(within(activityTop).some((el) => el.type === OpenInAppRow)).toBe(false);
 
     accept("cricket.ball");

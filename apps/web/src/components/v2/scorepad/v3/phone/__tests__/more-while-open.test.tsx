@@ -137,6 +137,51 @@ describe("another scorer records while More is open", () => {
     expect(on.length, "and some of the old one are off by then").toBeLessThan(all);
     expect(rowsOf(pad.html()).on, "what still took a tap is there to be tapped now").toEqual(expect.arrayContaining(on));
   });
+
+  /** The rows that take a tap: a tile and a form of the engine's can have the same name. */
+  const live = (html: string) =>
+    [...bodyOf(html).matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].filter(([, tag]) => !tag!.includes('disabled=""')).map(([, tag, inside]) => `${/data-more="([^"]*)"/.exec(tag!)?.[1] ?? "form"}: ${plain(inside!)}`);
+  /** The list opens on the match, he records these, and it is closed and opened again: what went off in the open one, and what takes a tap in the new one. */
+  const through = async (sport: string, theirs: readonly Spec[]) => {
+    const { match } = MATCHES[sport]!;
+    const pad = await mount(match);
+    const open = async () => {
+      pad.fromHost().onOpenSheet(MORE_SHEET_KEY);
+      await pass(400);
+      return live(pad.html());
+    };
+    const first = await open();
+    for (const [type, payload] of theirs) pad.server.theirs(type, payload as Payload);
+    await pad.refresh();
+    const held = live(pad.html());
+    await pad.outside();
+    const now = await open();
+    return { off: first.filter((row) => !held.includes(row)), now };
+  };
+
+  it.each(Object.keys(MATCHES).flatMap((sport) => MATCHES[sport]!.theirs.map((_, i) => ({ sport, n: i + 1 }))))("$sport, after $n of his entries: a row that is off had to be, there is no such row now", async ({ sport, n }) => {
+    const { off, now } = await through(sport, MATCHES[sport]!.theirs.slice(0, n));
+    expect(off.filter((row) => now.includes(row))).toEqual([]);
+  });
+
+  // The one case where the same words are another tap: the side that bats has changed.
+  it("cricket: Penalty and Swap strike stay on through every ball of his, and not into the next innings", async () => {
+    const [close, one] = [["cricket.innings.close", { reason: "other" }] as Spec, ballSeq()("cricket.ball", { striker: "A-1", nonStriker: "A-2", bowler: "H-11" }) as Spec];
+    const both = expect.arrayContaining(["extra-penalty: Penalty", "swapStrike: Swap strike"]);
+    expect(await through("cricket", MATCHES.cricket!.theirs.slice(0, 2))).toEqual({ off: [], now: both });
+    expect(await through("cricket", [close, one])).toEqual({ off: both, now: both });
+  });
+
+  it("cricket: Penalty tapped in the list that was open during his ball is recorded for the ball it is now", async () => {
+    const pad = await mount(MATCHES.cricket!.match);
+    pad.fromHost().onOpenSheet(MORE_SHEET_KEY);
+    await pass(400);
+    pad.server.theirs(...(MATCHES.cricket!.theirs[0] as [string, Payload]));
+    await pad.refresh();
+    await pad.tap("data-more", "extra-penalty");
+    await pass(HOLD_MS * 2);
+    expect(pad.server.standing().slice(-1).map(({ type, payload }) => [type, payload.over, payload.ballInOver, payload.runs])).toEqual([["cricket.ball", 0, 3, { bat: 0, extras: { kind: "penalty", runs: 5 } }]]);
+  });
 });
 
 describe("the rows of an open list, one by one", () => {
@@ -228,6 +273,8 @@ describe("the rows of an open list, one by one", () => {
     expect(pad.rows()).toEqual(["-a", "-b", "clock", "-on", "x", "y", "-off"]);
     pad.show({ tiles: [tile("on", { sublabelText: "Second half" }), tile("off", { disabled: true })] });
     expect(pad.rows()).toEqual(["a", "b", "clock", "-on", "x", "y", "-off"]);
+    pad.show({ tiles: [tile("on", { action: goal("z"), means: "a goal" }), tile("off", { disabled: true })] });
+    expect(pad.rows(), "and what a tile means goes before its entry").toEqual(["a", "b", "clock", "-on", "x", "y", "-off"]);
     pad.show({ more: [row("a", { press: goal("a", { at: at("H1", 9) }) }), row("b")] });
     expect(pad.rows()).toEqual(OPENED);
     pad.press("a");

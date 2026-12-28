@@ -371,11 +371,11 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   );
 
   const boardRow = (key: PhoneBoardKey): MoreRow => ({ id: key.id, label: key.label, note: key.note, says: key.says, does: key.press, off: isOff(key), tap: () => pressKey(key) });
-  const tileRow = (tile: TileSpec): MoreRow => ({ id: tile.id, label: tileLabel(tile, t), note: tileSublabel(tile, t) ?? null, does: tile.action, off: tile.disabled === true, tap: () => tapTile(tile) });
+  const tileRow = (tile: TileSpec): MoreRow => ({ id: tile.id, label: tileLabel(tile, t), note: tileSublabel(tile, t) ?? null, does: tile.means ?? tile.action, off: tile.disabled === true, tap: () => tapTile(tile) });
   const extraRow = (extra: (typeof extraActions)[number]): MoreRow =>
     "question" in extra
       ? { id: extra.id, label: extra.label, does: extra.question.id, off: false, tap: () => setAskingFor(extra.question.id) }
-      : { id: extra.id, label: extra.label, does: extra.select, off: false, tap: () => props.onSelect(extra.select.slotId, extra.select.personId) };
+      : { id: extra.id, label: extra.label, does: extra.means ?? extra.select, off: false, tap: () => props.onSelect(extra.select.slotId, extra.select.personId) };
   // The board's own rows keep the order it gives them. Then what can be tapped now comes first. What is off for the moment is still there, so nobody
   // has to wonder where it went.
   const moreAsItIs: MoreList = {

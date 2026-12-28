@@ -835,6 +835,8 @@ export function DeviceScorePad({
       onCall={() => send(TIME_CALLED_EVENT, {})}
     />
   );
+  // The entry's name alone is in the `title`: analytics is sent the attributes of a button that is pressed, and the rest of it names a player. The line
+  // under it has the rest, and `ph-no-capture` keeps that out of a replay.
   const voidLast = (className: string) =>
     lastVoidable && (
       <button
@@ -843,7 +845,7 @@ export function DeviceScorePad({
         disabled={busy || padSyncing}
         onClick={() => send("core.void", { event_id: lastVoidable.id })}
         className={className}
-        title={msg("score.voidLastTitle", { type: entryWords(lastVoidable, home, away, msg, padLine), seq: lastVoidable.seq })}
+        title={msg("score.voidLastTitle", { type: describeEvent(lastVoidable.type, lastVoidable.payload, {}, msg).label, seq: lastVoidable.seq })}
       >
         <span aria-hidden className="text-base leading-none">⟲</span>
         {msg(voidsScreenEntry ? "device.undoScreen" : "device.undoMine")}
@@ -902,7 +904,7 @@ export function DeviceScorePad({
     !padUndoes && (
       <div className="flex min-w-0 flex-col gap-1">
         {voidLast(`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border-2 px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${className}`)}
-        <p data-testid="device-void-which" className="break-words text-sm">
+        <p data-testid="device-void-which" className="ph-no-capture break-words text-sm">
           {msg("device.undoWhich", { seq: lastVoidable.seq, entry: entryWords(lastVoidable, home, away, msg, padLine) })}
         </p>
       </div>
@@ -1182,7 +1184,7 @@ export function DeviceScorePad({
         <div className="flex flex-wrap gap-2">
           {voidLast("flex h-12 items-center justify-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-6 text-sm font-semibold text-amber-300 transition hover:border-amber-400/60 hover:bg-amber-500/20 active:scale-[0.98] disabled:opacity-50")}
           {voidWhich !== null && (
-            <p data-testid="device-void-which" className="w-full break-words text-sm text-slate-400">
+            <p data-testid="device-void-which" className="ph-no-capture w-full break-words text-sm text-slate-400">
               {voidWhich}
             </p>
           )}

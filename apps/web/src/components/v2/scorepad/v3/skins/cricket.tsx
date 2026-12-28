@@ -798,6 +798,10 @@ export function bowlerBlockReason(
   return eligibleBowlers([people.bowler], fine, cfg.maxOversPerBowler, bpo).length > 0 ? null : "quota";
 }
 
+/** Which innings it is, and whose: one that is due counts as begun. */
+export const inningsId = ({ state, scoring, people }: { state: CricketStateShape; scoring: CricketInningsShape | null; people: ResolvedPeople }): string =>
+  `${state.superOver ? "so" : "in"}${(state.superOver?.innings ?? state.innings ?? []).length + (scoring === null ? 1 : 0)}-${people.battingSide}`;
+
 function basePayload(state: CricketStateShape, cfg: CricketCfgShape, overrides: Readonly<Record<string, string>>): Record<string, unknown> {
   // R2b-next: `scoringInnings`, not `currentInnings` — closed + another due
   // reads as `null` here, so `legalBalls` falls to 0 and over/ballInOver
@@ -1612,6 +1616,8 @@ export function buildTiles(view: PadHostView, t: TFn = (key) => key): TileSpec[]
         kind: "minor",
         phases: ["live"],
         action,
+        // Its ball and the players in it are the next one's after every ball. It stays five runs to the side that bats.
+        ...("event" in action ? { means: `penalty ${inningsId({ state, scoring, people })}` } : {}),
       }));
     }
   }

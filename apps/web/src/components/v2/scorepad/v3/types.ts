@@ -345,6 +345,9 @@ export interface TileSpec {
   /** With `disabled`: off for as long as this part of the match lasts, whatever the scorer taps. The phone pad leaves such a tile out
    *  (owner, 2026-12-23: hide what is disabled); the grid greys it like any other. */
   offForLong?: true;
+  /** What a tap on it is for, where its entry holds more than that: a ball also says when it was bowled and by whom. A list that stays open while others
+   *  record goes by this, and keeps the tile on. The same words must mean the same tap. */
+  means?: string;
 }
 
 export interface DockChip {

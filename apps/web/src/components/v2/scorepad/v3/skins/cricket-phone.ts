@@ -23,6 +23,7 @@ import {
   currentInnings,
   foldFreeHitPending,
   inningsFidelity,
+  inningsId,
   nextOverNumber,
   overDots,
   oversText,
@@ -271,9 +272,6 @@ function freeFor(slots: readonly ContextSlot[], id: string): string[] {
   return (slot?.candidates ?? []).filter((person) => slot?.blocked?.[person] === undefined);
 }
 
-/** The innings a question is asked in, for its id. */
-const inningsId = ({ state, scoring, people }: Read) => `${state.superOver ? "so" : "in"}${(state.superOver?.innings ?? state.innings ?? []).length + (scoring === null ? 1 : 0)}-${people.battingSide}`;
-
 function bowlerQuestion(seen: Read, t: TFn): PhoneQuestion {
   const done = nextOverNumber(seen.scoring, seen.bpo) - 1;
   const title = done === 0 ? t("pad.cricket.phone.question.firstBowler", { innings: inningsName(seen.state, seen.scoring, t) }) : t("pad.cricket.phone.question.bowler", { over: done });
@@ -328,10 +326,10 @@ function question(view: PadHostView, seen: Read, t: TFn): PhoneQuestion | null {
 }
 
 /** Today's hand swap of the two ends (the strip's striker chip), as a row of its own. Tapped again it swaps them back. */
-function swapStrike(view: PadHostView, { state, scoring, byBall }: Read, t: TFn): PhoneBoardSpec["extraActions"] {
+function swapStrike(view: PadHostView, { state, scoring, people, byBall }: Read, t: TFn): PhoneBoardSpec["extraActions"] {
   if (!byBall || (swapCandidates(scoring, "striker", state.phase) ?? []).length === 0) return [];
   const personId = buildContext(view, t)?.slots.find(({ id }) => id === "striker")?.candidates?.[0];
-  return personId === undefined ? [] : [{ id: "swapStrike", label: t("pad.cricket.phone.swapStrike"), select: { slotId: "striker", personId } }];
+  return personId === undefined ? [] : [{ id: "swapStrike", label: t("pad.cricket.phone.swapStrike"), means: `swap ${inningsId({ state, scoring, people })}`, select: { slotId: "striker", personId } }];
 }
 
 /** Who won, in the words of the fixture list, and both scores on a line of their own. With no innings played there is no score:

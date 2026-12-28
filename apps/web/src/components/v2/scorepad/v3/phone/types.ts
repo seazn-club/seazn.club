@@ -315,8 +315,8 @@ export interface PhoneBoardSpec {
   /** The last entry in the line beside Undo, where the history's own sentence is too long for it. What must not be cut off comes first. */
   last?: string;
   /** Rows More shows beside tiles and engine actions: a pick that is not a tile, or a question of the pad's own to answer again. That
-   *  one records nothing and can be closed without an answer. The skin gives it only while an answer still counts. */
-  extraActions: readonly ({ id: string; label: string } & ({ select: { slotId: string; personId: string } } | { question: PhoneQuestion }))[];
+   *  one records nothing and can be closed without an answer. The skin gives it only while an answer still counts. `means`: as a tile's. */
+  extraActions: readonly ({ id: string; label: string; means?: string } & ({ select: { slotId: string; personId: string } } | { question: PhoneQuestion }))[];
   players: readonly { heading: string; people: readonly PhonePerson[] }[] | null;
   /** More's first rows, in this order. Under them comes whatever no key and no row covers. */
   more?: readonly PhoneBoardKey[];
