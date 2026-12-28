@@ -1,7 +1,9 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   dismissPhoneSheet,
+  openPhoneActivity,
   openPhoneMore,
+  openPhonePad,
   phoneBack,
   phoneGuardGone,
   phoneLineUndo as undo,
@@ -50,6 +52,7 @@ import {
   score,
   SHORT,
   SIDES,
+  tapsWaitForTheGlass,
   viewport,
   withoutTime,
   type Side,
@@ -97,6 +100,7 @@ import {
   wordFits,
   type PeriodSport,
 } from "./_phone-pad-period-kit";
+import { fixturePath } from "../helpers";
 import { projectTag } from "./_shared";
 
 // The phone layout of the scoring pad with ice hockey: a clock that counts down over a column for each team, a goal that is saved at its tap and asked about
@@ -829,6 +833,111 @@ test.describe("on a phone", () => {
       play: PLAY,
       tag: "P1",
     });
+  });
+
+  test(`two scorers record the goal of one penalty shot at ${named(NARROW)}: one goal counts, and the phone that left its own out says so`, async ({ browser, request }) => {
+    only(NARROW.width);
+    test.setTimeout(budget(10) + LANDS);
+    const match = await seedMatch(request, ICE, labelled("ice hockey one goal"));
+    const { home, away } = match.entrant;
+    await post(request, match.fixtureId, "core.start", {});
+    await clockTo(request, match, "P1", 5 * 60, true);
+    const [first, second] = [await openPad(browser, request, match), await openPad(browser, request, match)];
+    const { now } = recorder(request, match);
+    const goals = async () => ofType(await now(), "icehockey.goal").map(withoutTime);
+
+    await openPhoneMore(first);
+    await row(first, "penalty-shot-away").tap();
+    await phoneOption(first, "scored").tap();
+    await answer(first, player(4)).tap();
+    await expect(asked(first)).toContainText("Add the goal too?");
+    await expect.poll(async () => types(await now()).at(-1), { timeout: LANDS }).toBe("set_piece");
+    // The first phone has no signal, so it still asks when the other scorer has recorded the goal.
+    await first.context().setOffline(true);
+    await key(second, "goal-away").tap();
+    await skip(second);
+    await expect.poll(goals, { message: "premise: theirs is in the ledger", timeout: LANDS }).toEqual([{ by: away }]);
+    const places = await boxes(first);
+    await addGoal(first).tap();
+    await sheetGone(first);
+    await first.context().setOffline(false);
+    await expect(refused(first)).toContainText("The goal was already recorded.", { timeout: LANDS });
+    expect(await boxes(first), "the words move no key").toEqual(places);
+    for (const page of [first, second]) await expect(score(page, "away")).toHaveText("1", { timeout: LANDS_MS });
+    expect(await goals()).toEqual([{ by: away }]);
+    // The next goal is another one.
+    await phonePad(first).getByTestId("pad-rejection-dismiss").tap();
+    await expect(refused(first)).toHaveCount(0);
+    await key(first, "goal-home").tap();
+    await skip(first);
+    await expect.poll(goals, { timeout: LANDS }).toEqual([{ by: away }, { by: home }]);
+  });
+
+  test(`Activity at ${named(NARROW)}: one entry has no fade, and with twelve one box scrolls under a whole Close, for the keyboard too`, async ({ page, request }) => {
+    only(NARROW.width);
+    test.setTimeout(budget(4));
+    const match = await seedMatch(request, ICE, labelled("ice hockey activity"));
+    await post(request, match.fixtureId, "core.start", {});
+    // The organiser may void every entry, so each row has a key of its own.
+    await tapsWaitForTheGlass(page);
+    await page.goto(await fixturePath(request, match.fixtureId), { waitUntil: "load" });
+    await openPhonePad(page);
+    await expect(board(page)).toBeVisible({ timeout: 30_000 });
+    const looks = () =>
+      phoneSheet(page).evaluate((sheet) => {
+        const scrolls = [sheet, ...sheet.querySelectorAll<HTMLElement>("*")].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY));
+        const box = scrolls[0]!;
+        const close = [...sheet.querySelectorAll("button")].find((button) => button.textContent === "Close")!;
+        const foot = close.closest(".phone-foot")!;
+        const { left, right, top, bottom } = close.getBoundingClientRect();
+        const spots = [left + 12, (left + right) / 2, right - 12].flatMap((x) => [top + 4, (top + bottom) / 2, bottom - 4].map((y): [number, number] => [x, y]));
+        const rows = [...sheet.querySelectorAll('[data-role="v3-activity-row"]')];
+        const focused = document.activeElement!;
+        const spot = focused.getBoundingClientRect();
+        return {
+          sheet: {
+            boxes: scrolls.length,
+            rows: rows.length,
+            more: box.scrollHeight - box.scrollTop - box.clientHeight > 2,
+            fades: getComputedStyle(foot, "::before").content !== "none",
+            closeFree: spots.filter(([x, y]) => close.contains(document.elementFromPoint(x, y))).length,
+            lastAboveClose: rows.at(-1)!.getBoundingClientRect().bottom <= foot.getBoundingClientRect().top,
+          },
+          on: focused === close ? "close" : focused === box ? "list" : focused.getAttribute("data-role"),
+          focusedWhole: spot.top >= box.getBoundingClientRect().top && spot.bottom <= foot.getBoundingClientRect().top,
+        };
+      });
+    const sheet = async () => (await looks()).sheet;
+    const whole = { boxes: 1, closeFree: 9 };
+    await openPhoneActivity(page);
+    await phoneGuardGone(page);
+    await expect.poll(sheet).toEqual({ ...whole, rows: 1, more: false, fades: false, lastAboveClose: true });
+    await phoneSheet(page).getByRole("button", { name: "Close" }).click();
+    await sheetGone(page);
+
+    for (let n = 1; n <= 11; n++) await post(request, match.fixtureId, "icehockey.shot", { by: match.entrant[SIDES[n % 2]!], outcome: "missed", at: at("P1", n * 60) });
+    await openPhoneActivity(page);
+    await phoneGuardGone(page);
+    await expect.poll(sheet, { message: "the entries of the other page are read", timeout: LANDS_MS }).toEqual({ ...whole, rows: 12, more: true, fades: true, lastAboveClose: false });
+
+    // The keyboard: to the list, through every key in it, and on to Close. None is behind the row of Close, which stays whole.
+    for (let n = 0; n < 6 && (await looks()).on !== "list"; n++) await page.keyboard.press("Tab");
+    expect((await looks()).on, "Tab comes to the list").toBe("list");
+    const keys = phoneSheet(page).locator('[data-role="v3-activity-row"] button');
+    const all = await keys.count();
+    expect(all, "premise: the rows have keys").toBeGreaterThanOrEqual(11);
+    for (let n = 1; n <= all; n++) {
+      await page.keyboard.press("Tab");
+      const now = await looks();
+      expect(now.on, `Tab ${n}`).toBe("v3-activity-void");
+      expect(now.focusedWhole, `the key of Tab ${n} is whole above Close`).toBe(true);
+      expect(now.sheet.closeFree, `Close at Tab ${n}`).toBe(9);
+    }
+    await page.keyboard.press("Tab");
+    expect((await looks()).on, "and Close is next").toBe("close");
+    await phoneSheet(page).locator('[role="group"]').press("End");
+    await expect.poll(sheet, { message: "at its end" }).toEqual({ ...whole, rows: 12, more: false, fades: false, lastAboveClose: true });
+    console.log(`[phone-pad icehockey activity] ${all} keys, each whole above Close`);
   });
 
   test("on a scoring link: Back is the start screen and no further, the clock runs down meanwhile, the match in words, and a penalty taken back on another phone", async ({ browser, request }) => {
