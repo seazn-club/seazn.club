@@ -35,7 +35,7 @@ import type { PublicFixtureVideo, StreamSessionState } from "@/server/api-v1/sch
 import { log } from "@/server/logger";
 import { isTerminal } from "@/server/relay/domain/session";
 import { seaznOfferable } from "@/server/relay/seazn-offerable";
-import { seaznFixtureVideoForOrg, seaznReplayPartNosForOrg } from "@/server/video/seazn-video";
+import { seaznFixtureVideoForOrg, seaznReplaySessionIdsForOrg } from "@/server/video/seazn-video";
 import type { QuickMatchRow } from "./quick-match-row";
 import { ensureStreamCode, startModeFor } from "./stream-codes";
 import { streamPhone } from "./stream-phone";
@@ -193,25 +193,29 @@ async function phoneOf(fixtureId: string | null, now: Date): Promise<GuestStream
 
 /** What there is to watch, and what is coming. The match to play is the one whose stream went live last and still has something to play: it
  *  is live, or a recording of it is ready. A replay is COMING for the newest stream that went live, once it is over (stopped or failed: both
- *  may have a recording), for as long after its end as the match page waits for one (`SEAZN_RECORDING_SHOWN_BY_MS`). */
+ *  may have a recording), until its own recording plays or none can come any more (`SEAZN_RECORDING_SHOWN_BY_MS` after its end, as the
+ *  match page has it). It may be the match that plays: a match streamed twice has a replay from before. */
 async function videosOf(qm: QuickMatchRow, now: Date): Promise<Pick<GuestStream, "videoFixtureId" | "replayComingFixtureId">> {
-  const streamed = await sql<{ fixture_id: string; state: StreamSessionState; ended_at: Date | null }[]>`
-    select fixture_id, state, ended_at from (
-      select distinct on (fixture_id) fixture_id, state, ended_at, started_at
+  const streamed = await sql<{ id: string; fixture_id: string; state: StreamSessionState; ended_at: Date | null }[]>`
+    select id, fixture_id, state, ended_at from (
+      select distinct on (fixture_id) id, fixture_id, state, ended_at, started_at
         from fixture_stream_sessions
        where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${qm.competitionId}
          and fixture_id is not null and started_at is not null
        order by fixture_id, started_at desc) newest
      order by started_at desc`;
+  const [last] = streamed;
   let videoFixtureId: string | null = null;
+  let lastPlays = false;
   for (const f of streamed) {
-    if (f.state === "live" || (await seaznReplayPartNosForOrg(QUICK_MATCH_SYSTEM_ORG_ID, f.fixture_id, now)).length > 0) {
+    const recorded = f.state === "live" ? [] : await seaznReplaySessionIdsForOrg(QUICK_MATCH_SYSTEM_ORG_ID, f.fixture_id, now);
+    if (f === last) lastPlays = recorded.includes(f.id);
+    if (f.state === "live" || recorded.length > 0) {
       videoFixtureId = f.fixture_id;
       break;
     }
   }
-  const [last] = streamed;
-  const coming = last !== undefined && last.fixture_id !== videoFixtureId && last.ended_at !== null
+  const coming = last !== undefined && !lastPlays && last.ended_at !== null
     && now.getTime() < new Date(last.ended_at).getTime() + SEAZN_RECORDING_SHOWN_BY_MS;
   return { videoFixtureId, replayComingFixtureId: coming ? last.fixture_id : null };
 }

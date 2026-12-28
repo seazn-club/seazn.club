@@ -157,17 +157,20 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   const ownTap = useRef(false);
   /** What is being sent right now: `busy`, for a second tap that comes before the page is drawn again. */
   const sending = useRef({ start: false, stop: false });
-  const reads = useRef<{ asked: number; shown: number; /** The last stream a read showed. */ stream: string | null }>({ asked: 0, shown: 0, stream: null });
+  const reads = useRef<{ asked: number; shown: number; /** The last stream a read showed. */ stream: GuestStream["active"] }>({ asked: 0, shown: 0, stream: null });
   const doors = useMemo(() => streamDoors(base), [base]);
 
   /** Read the state and show it, unless a read asked later has already been shown. `move`: the card goes to its place at once. */
   const read = useCallback(async (fixtureId: string | null, { signal, move = false }: { signal?: AbortSignal; move?: boolean } = {}) => {
     const mine = ++reads.current.asked;
     const askedAt = Date.now();
-    const next = await doors.state(fixtureId, signal);
+    const next = await doors.state(fixtureId, signal).catch((err: unknown) => {
+      if (err instanceof StreamDoorError && err.status === 404) dispatch({ type: "gone" });
+      throw err;
+    });
     if (mine > reads.current.shown) {
       reads.current.shown = mine;
-      reads.current.stream = next.active?.sessionId ?? reads.current.stream;
+      reads.current.stream = next.active ?? reads.current.stream;
       dispatch({ type: "read", stream: next, askedAt });
       if (move) setFirst(streamCardView({ stream: next, upNext: null, setupOpen: false }).first);
     }
@@ -187,6 +190,11 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   useEffect(() => {
     if (found !== null) keepStartedStream(found);
   }, [found]);
+  // Kept by its match until now, and that for a minute only.
+  const known = active !== null && active.fixtureId === startedHere ? active.sessionId : null;
+  useEffect(() => {
+    if (known !== null) keepStartedStream(known);
+  }, [known]);
 
   // ── the code to scan ──
   // Asked for where it is drawn, and once: a code asked for spends one of the taps that Go live needs.
@@ -280,11 +288,13 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   };
   const goLive = () => {
     const fixtureId = view.fixtureId!;
+    const before = reads.current.stream;
+    if (!sending.current.start) dispatch({ type: "setup", open: true });   // a new try: what was said about the last one goes
     return send("start", () => doors.start(fixtureId), async (answer) => {
       if (typeof answer === "string") {
         keepStartedStream(answer);
         // A slow yes can come after the loop has shown this stream, or even its end: the card then knows more than the answer.
-        if (answer !== reads.current.stream) {
+        if (answer !== reads.current.stream?.sessionId) {
           reads.current.shown = reads.current.asked;   // what was asked before this answer knew nothing of the stream
           dispatch({ type: "started", fixtureId, sessionId: answer });
           setFirst(true);
@@ -292,9 +302,13 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
         await readAfter(fixtureId);
         return;
       }
-      if (answer.unanswered) {
-        dispatch({ type: "unanswered", fixtureId, until: Date.now() + UNANSWERED_START_MS });
-        keepStartedStream(fixtureId);   // by its match, until a read finds its id
+      // No answer, but the loop may have seen the stream since the tap, or even its end.
+      const seen = reads.current.stream;
+      if (answer.unanswered && seen !== null && seen.fixtureId === fixtureId && seen.sessionId !== before?.sessionId) keepStartedStream(seen.sessionId);
+      else if (answer.unanswered) {
+        const until = Date.now() + UNANSWERED_START_MS;
+        dispatch({ type: "unanswered", fixtureId, until, left: stream.left });
+        keepStartedStream(fixtureId, until);   // by its match, until a read finds its id
       }
       const after = await readAfter(fixtureId);
       if (!answer.unanswered || after?.active) refuse(streamRefusal(answer.code, after, fixtureId), after);
@@ -328,7 +342,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   const about = view.fixtureId === null ? undefined : matches[view.fixtureId];
   const onAir = active !== null && active.endsAt !== null;
   const playing = (step === "live" && onAir) || step === "preparing" || step === "replay" || (step === "used" && view.fixtureId !== null);
-  const refusal = notice !== null && notice.step === step ? notice.refusal : settingUp !== null && unanswered?.over ? "generic" : null;
+  const refusal = notice !== null && notice.step === step ? notice.refusal : step === "ready" && unanswered?.over ? "generic" : null;
   const phoneSilent = phone.standing === "silent" && (step === "setup" || (step === "live" && control));
   const shownCode = code !== null && code.fixtureId === settingUp ? code : null;
   const appHref = shownCode?.loaded && canOpenApp ? streamAppLink(clientOrigin() ?? "", shownCode.loaded.text) : null;
@@ -525,7 +539,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
       body: (
         <>
           {heading(msg("quickMatch.stream.preparing.title"), replayAside)}
-          {body(msg("quickMatch.stream.preparing.body"))}
+          {body(msg(stream.videoFixtureId === view.fixtureId ? "quickMatch.stream.preparing.again" : "quickMatch.stream.preparing.body"))}
           {openButton}
         </>
       ),

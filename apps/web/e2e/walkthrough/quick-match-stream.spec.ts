@@ -2,8 +2,8 @@
 // match, walked through a real production server on the fake relay drivers. Three journeys, each with a quick match of its own:
 //
 //   1. the whole trial: Live Stream, the code, a phone pairs, Go live, somebody with the link watches, a point is scored and the guest comes
-//      back still the one filming, Stop, the replay, folded away and opened again; two more streams; then the free ones are used and Create
-//      your club opens the wizard;
+//      back still the one filming, Stop, the replay, folded away and opened again; two more streams of the same match, each with a replay of
+//      its own on the way while the first one plays; the last one's replay; then the free ones are used and Create your club opens the wizard;
 //   2. a Go live the server answers too late: the browser gives up, the guest cancels, the stream starts all the same and the card shows it;
 //   3. a video is reported: staff find the quick match by the id in the report, delete it while it is live, and its link is dead.
 //
@@ -156,6 +156,23 @@ async function askingEveryMs(page: Page): Promise<number> {
 /** What this tab keeps of the stream it started. */
 const keptHere = (page: Page) => page.evaluate(() => sessionStorage.getItem("seazn.quick-match.stream"));
 
+/** The camera of the match's newest stream, as the fake ingest knows it. */
+async function newestCamera(m: Match): Promise<{ id: string; uid: string }> {
+  const [camera] = await withDb((sql) => sql<{ id: string; uid: string }[]>`
+    select i.id, i.ingest_input_id as uid from fixture_stream_inputs i join fixture_stream_sessions s on s.id = i.session_id
+     where s.competition_id = ${m.competitionId} and i.role = 'camera' order by s.created_at desc limit 1`);
+  expect(camera, "the stream's camera").toBeTruthy();
+  return camera!;
+}
+/** The fake ingest finishes that camera's recording, and it is locked. The recording's id. */
+async function finishRecording(page: Page, camera: { id: string; uid: string }): Promise<string> {
+  const recorded = await page.request.post(`/api/internal/relay/fake-ingest/${camera.uid}`, { data: { recording: "ready" } });
+  expect(recorded.status(), "the fake ingest finished a recording (RELAY_DRIVERS=fake, ENV_NAME local or ci)").toBe(200);
+  const { videoId } = ((await recorded.json()) as { data: { videoId: string } }).data;
+  await withDb((sql) => sql`insert into seazn_locked_videos (cf_video_id, input_row_id, locked_at, ready_at) values (${videoId}, ${camera.id}, now(), now())`);
+  return videoId;
+}
+
 /** The card's player is on the server's own signed address for `videoId`. A yes or a no, so a red one never prints the address. */
 const plays = (page: Page, videoId: string) => async () => {
   const src = await page.getByTestId("qm-stream-player").locator("iframe").getAttribute("src", { timeout: 1_000 }).catch(() => null);
@@ -192,12 +209,9 @@ test("a guest films three streams with no account: the phone pairs, Go live reac
   await watcher.goto(match.path);
   await expect(streamCard(watcher), "the link is all a watcher needs").toHaveAttribute("data-step", "live", { timeout: NAV_MS });
   expect(await cardAboveMatch(watcher)).toBe(true);
-  const [camera] = await withDb((sql) => sql<{ id: string; uid: string }[]>`
-    select i.id, i.ingest_input_id as uid from fixture_stream_inputs i join fixture_stream_sessions s on s.id = i.session_id
-     where s.competition_id = ${match.competitionId} and i.role = 'camera'`);
-  expect(camera, "the stream's camera").toBeTruthy();
+  const camera = await newestCamera(match);
   for (const [who, p] of [["guest", page], ["watcher", watcher]] as const) {
-    await expect.poll(plays(p, camera!.uid), { message: `the ${who}'s page plays the camera`, timeout: PLAYER_MS }).toBe(true);
+    await expect.poll(plays(p, camera.uid), { message: `the ${who}'s page plays the camera`, timeout: PLAYER_MS }).toBe(true);
     await expectNoHorizontalScroll(p);
   }
 
@@ -228,10 +242,7 @@ test("a guest films three streams with no account: the phone pairs, Go live reac
   expect(await watcher.evaluate(() => document.activeElement === document.body), "a watcher's focus is left alone").toBe(true);
 
   // The recording is ready: it plays on both pages, in the player that was there for the live.
-  const recorded = await page.request.post(`/api/internal/relay/fake-ingest/${camera!.uid}`, { data: { recording: "ready" } });
-  expect(recorded.status(), "the fake ingest finished a recording (RELAY_DRIVERS=fake, ENV_NAME local or ci)").toBe(200);
-  const { videoId } = ((await recorded.json()) as { data: { videoId: string } }).data;
-  await withDb((sql) => sql`insert into seazn_locked_videos (cf_video_id, input_row_id, locked_at, ready_at) values (${videoId}, ${camera!.id}, now(), now())`);
+  const videoId = await finishRecording(page, camera);
   await releaseStreamSlot();
   for (const [who, p] of [["guest", page], ["watcher", watcher]] as const) {
     await expect(streamCard(p), `the ${who}'s card turns to the replay`).toHaveAttribute("data-step", "replay", { timeout: WATCH_MS });
@@ -250,17 +261,23 @@ test("a guest films three streams with no account: the phone pairs, Go live reac
   await row.click();
   await expect.poll(plays(watcher, videoId), { message: "opened again, the replay plays", timeout: PLAYER_MS }).toBe(true);
 
-  // ── The second and the third: the phone is still there ──
+  // ── The second and the third, of the same match: the phone is still there. The first replay plays on, and the new one is on its way. ──
   await takeStreamSlot(POOL_HOLD);
   for (let n = 2; n <= FREE_STREAMS; n += 1) {
     await page.getByTestId("qm-stream-open").click();
     await expect(streamCard(page), `stream ${n}: nothing to scan again`).toHaveAttribute("data-step", "ready", { timeout: CALL_MS });
     await goLive(page);
     await stop(page, match);
+    await expect(streamCard(page), `stream ${n}: over`).toHaveAttribute("data-step", "preparing");
+    await expect(streamCard(page), "the video above is not its replay").toContainText(ui("quickMatch.stream.preparing.again"));
+    await expect.poll(plays(page, videoId), { message: "the first replay plays meanwhile", timeout: PLAYER_MS }).toBe(true);
   }
 
+  await releaseStreamSlot();
+
   // ── Used ──
-  await expect(streamCard(page)).toHaveAttribute("data-step", "used", { timeout: CALL_MS });
+  await finishRecording(page, await newestCamera(match));
+  await expect(streamCard(page), "its own replay ends the wait").toHaveAttribute("data-step", "used", { timeout: WATCH_MS });
   const used = page.getByTestId("qm-stream-used");
   await expect(used).toContainText(uiCount("quickMatch.stream.used.title", FREE_STREAMS));
   await expect(page.getByTestId("qm-stream-open"), "no fourth is offered").toHaveCount(0);

@@ -221,6 +221,27 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     expect(await coming()).toEqual({ plays: m2, coming: null });
   });
 
+  it("a second stream of the same match has a replay of its own on the way, while the first one's still plays", async () => {
+    const { qm, m } = await quickMatch();
+    const m1 = m[0]!;
+    const seen = async () => {
+      const { videoFixtureId, replayComingFixtureId } = await storedGuestStream(qm, null, r.deps.now());
+      const { replay } = await guestFixtureVideo(qm, m1, r.deps.now());
+      return { plays: videoFixtureId, coming: replayComingFixtureId, parts: replay.length };
+    };
+    const first = await live(qm, m1);
+    await stopGuestStream(qm, m1, first, deps);
+    await seedReplay(first);
+    expect(await seen(), "the first one's").toEqual({ plays: m1, coming: null, parts: 1 });
+    r.tick(MIN);
+    const second = await live(qm, m1);
+    expect(await seen(), "on air again: a stream is not a replay on its way").toEqual({ plays: m1, coming: null, parts: 1 });
+    await stopGuestStream(qm, m1, second, deps);
+    expect(await seen(), "the new one is on its way, and the old one still plays").toEqual({ plays: m1, coming: m1, parts: 1 });
+    await seedReplay(second);
+    expect(await seen(), "both are there").toEqual({ plays: m1, coming: null, parts: 2 });
+  });
+
   it("it stops being named when no recording can come any more, and is never named for a stream that never went live", async () => {
     const { qm, m } = await quickMatch();
     const [m1, m2] = m as [string, string];

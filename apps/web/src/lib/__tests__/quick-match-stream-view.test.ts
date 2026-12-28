@@ -175,8 +175,8 @@ describe("what the page remembers between two reads", () => {
   // Fix round 2, N1: a Go live with no answer is neither a yes nor a no until a read says which.
   describe("a Go live that got no answer", () => {
     const setup = streamCardReducer(start({ phone: READY }), { type: "setup", open: true });
-    const asked = streamCardReducer(setup, { type: "unanswered", fixtureId: M1, until: 1_000 });
-    const waiting = { fixtureId: M1, until: 1_000, over: false };
+    const asked = streamCardReducer(setup, { type: "unanswered", fixtureId: M1, until: 1_000, left: 3 });
+    const waiting = { fixtureId: M1, until: 1_000, left: 3, over: false };
 
     it("stays unknown while reads show nothing, through Cancel too, until one asked at its time or later", () => {
       expect(asked).toEqual({ ...setup, unanswered: waiting });
@@ -204,6 +204,32 @@ describe("what the page remembers between two reads", () => {
       const over = read(asked, { phone: READY }, 1_000);
       for (const open of [false, true]) expect(streamCardReducer(over, { type: "setup", open }).unanswered).toBeNull();
       expect(streamCardReducer(asked, { type: "started", fixtureId: M1, sessionId: SESSION }).unanswered).toBeNull();
+    });
+
+    // N6: the page was away while the stream ran.
+    it("a stream that came and went meanwhile ends the wait with no word, and closes the set-up; an older replay, or another match's, does not (counted)", () => {
+      const over = read(asked, { phone: READY }, 1_000);
+      const rows: [why: string, now: Partial<GuestStream>, ran: boolean][] = [
+        ["its replay is on its way", { left: 2, replayComingFixtureId: M1 }, true],
+        ["its replay is here already", { left: 2, videoFixtureId: M1 }, true],
+        ["an earlier stream of this match still waits for its replay: no place was taken since", { replayComingFixtureId: M1 }, false],
+        ["an earlier replay of this match", { videoFixtureId: M1 }, false],
+        ["another match's stream ran", { left: 2, replayComingFixtureId: M2, videoFixtureId: M2 }, false],
+        ["a place is taken, and nothing says by which match", { left: 2 }, false],
+      ];
+      for (const [why, now, ran] of rows) {
+        expect(read(asked, now, 500), why).toMatchObject(ran ? { unanswered: null, setupOpen: false, found: null } : { unanswered: waiting, setupOpen: true });
+        expect(read(over, now, 2_000), `${why}, after the word`).toMatchObject(ran ? { unanswered: null, setupOpen: false } : { unanswered: { over: true }, setupOpen: true });
+      }
+      expect(rows).toHaveLength(6);
+    });
+
+    // N7.
+    it("a match or a quick match that is gone is an answer: it did not start; with the set-up closed, or nothing asked, nothing changes", () => {
+      const gone = (was: StreamCardState) => streamCardReducer(was, { type: "gone" });
+      expect(gone(asked)).toEqual({ ...asked, unanswered: { ...waiting, over: true } });
+      expect(gone(streamCardReducer(asked, { type: "setup", open: false })).unanswered, "nobody is waiting for the word").toBeNull();
+      expect(gone(setup)).toEqual(setup);
     });
   });
 });

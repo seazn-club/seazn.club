@@ -117,10 +117,11 @@ export function streamDoors(base: string) {
  *  scoring credential, and is not kept. */
 const STARTED_KEY = "seazn.quick-match.stream";
 
-/** This tab started that stream. Going to Score and back is a new page, and the person filming still runs their stream on it. */
-export function keepStartedStream(id: string): void {
+/** This tab started that stream. Going to Score and back is a new page, and the person filming still runs their stream on it. `until` (ms):
+ *  for a match, whose next stream is only theirs while their start may still be going through. */
+export function keepStartedStream(id: string, until?: number): void {
   try {
-    sessionStorage.setItem(STARTED_KEY, id);
+    sessionStorage.setItem(STARTED_KEY, until === undefined ? id : `${id}|${until}`);
   } catch {
     // A browser that keeps nothing forgets it: the card then treats them as one more viewer until they touch a control.
   }
@@ -129,7 +130,8 @@ export function keepStartedStream(id: string): void {
 /** The stream this tab started last, or its match (see `STARTED_KEY`), or null. */
 export function startedStream(): string | null {
   try {
-    return sessionStorage.getItem(STARTED_KEY);
+    const [id = "", until] = (sessionStorage.getItem(STARTED_KEY) ?? "").split("|");
+    return id === "" || (until !== undefined && Date.now() >= Number(until)) ? null : id;
   } catch {
     return null;
   }

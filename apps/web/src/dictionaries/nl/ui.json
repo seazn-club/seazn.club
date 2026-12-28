@@ -10777,6 +10777,7 @@
   "quickMatch.stream.reportSubject": "Melding van een video van snelle wedstrijd {id}",
   "quickMatch.stream.preparing.title": "Je herhaling komt eraan",
   "quickMatch.stream.preparing.body": "Hij verschijnt hier zodra hij klaar is.",
+  "quickMatch.stream.preparing.again": "Deze video is van de vorige stream. De nieuwe verschijnt hier zodra hij klaar is.",
   "quickMatch.stream.replay.title": "Herhaling: {match}",
   "quickMatch.stream.replay.untitled": "Herhaling",
   "quickMatch.stream.replay.kept": "Blijft bewaard zolang deze snelle wedstrijd bestaat.",

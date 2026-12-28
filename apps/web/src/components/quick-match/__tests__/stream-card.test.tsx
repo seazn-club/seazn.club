@@ -647,9 +647,129 @@ describe("going live, watching, stopping", () => {
       const c = mount({ initial: { ...warming, phone: SILENT } });
       expect(said(c)).toContain(LINE);
       c.unmount();
-      const other = mount({ initial: { ...warming, active: onAir(M2), phone: SILENT } });
+      const other = mount({ initial: { ...warming, active: { ...onAir(M2)!, sessionId: "00000000-0000-4000-9000-000000000002" }, phone: SILENT } });
       expect(said(other), "another match's stream is not theirs").not.toContain(LINE);
       other.unmount();
+    });
+
+    // N8.
+    it("back from Score, the stream they started stays theirs for all of it; once the minute is over with no stream, the next one on that match is somebody else's", async () => {
+      (await unanswered()).unmount();
+      const back = mount({ initial: { ...warming, phone: SILENT } });
+      expect(said(back), "PREMISE").toContain(LINE);
+      server.state = { ...warming, phone: SILENT };
+      await pass(120 * SEC);
+      expect(said(back), "its match was kept for a minute, the stream is theirs for longer").toContain(LINE);
+      back.unmount();
+
+      kept.clear();
+      server.state = stream({ phone: READY });
+      const none = await unanswered();
+      await pass(60 * SEC);
+      expect(said(none), "PREMISE: it did not start").toContain(NO);
+      none.unmount();
+      sent = [];
+      const next = { ...warming, active: { ...warming.active!, sessionId: "00000000-0000-4000-9000-000000000002" }, phone: SILENT };
+      server.state = next;
+      const other = mount({ initial: next });
+      expect(said(other)).not.toContain(LINE);
+      await pass(15 * SEC);
+      expect(states(), "a watcher's pace").toHaveLength(1);
+      other.unmount();
+    });
+
+    // N5.
+    it("that it did not start is said where Go live is, and no longer than until it is tapped again", async () => {
+      const c = await unanswered();
+      await pass(60 * SEC);
+      expect(said(c), "PREMISE").toContain(NO);
+      server.state = stream({ phone: SILENT });
+      await pass(5 * SEC);
+      expect(step(c)).toBe("setup");
+      expect(said(c), "the phone's own line is the one to act on").toContain(LINE);
+      expect(said(c)).not.toContain(NO);
+      server.state = stream({ phone: READY });
+      await pass(5 * SEC);
+      expect([step(c), said(c).includes(NO)]).toEqual(["ready", true]);
+      await tap(c, "qm-stream-go");
+      expect(has(c, "qm-stream-alert"), "a new try, on its way").toBe(false);
+      expect(step(c)).toBe("ready");
+      c.unmount();
+    });
+
+    // N6.
+    it("the stream that the loop saw and the person stopped, before the start was given up: nothing is waited for, and the next set-up starts clean", async () => {
+      server.state = stream({ phone: READY });
+      const c = await open({ initial: server.state });
+      slow = (door) => (door.endsWith("/start") ? Infinity : 0);
+      await tap(c, "qm-stream-go");
+      server.state = stream({ left: 2, active: onAir(), phone: READY, videoFixtureId: M1 });
+      await pass(5 * SEC);
+      server.after = () => void (server.state = stream({ left: 2, replayComingFixtureId: M1, phone: READY }));
+      await tap(c, "qm-stream-stop");
+      await tap(c, "qm-stream-stop-yes");
+      await pass(15 * SEC);
+      expect(step(c), "PREMISE: the start was given up by now").toBe("preparing");
+      expect([...kept.values()], "the stream's id, not its match").toEqual([SESSION]);
+      await tap(c, "qm-stream-open");
+      expect(step(c)).toBe("ready");
+      expect(said(c)).toContain("Go live when you are ready");
+      await pass(120 * SEC);
+      expect(has(c, "qm-stream-alert"), "nobody tapped Go live").toBe(false);
+      expect(said(c)).not.toContain("Starting the stream");
+      c.unmount();
+    });
+
+    it("a match this page has seen streamed before: that stream is not taken for the new try, which is waited for", async () => {
+      server.state = stream({ left: 2, active: onAir(), phone: READY, videoFixtureId: M1 });
+      const c = mount({ initial: server.state });
+      await pass(15 * SEC);
+      server.state = stream({ left: 2, phone: READY });
+      await pass(15 * SEC);
+      await tap(c, "qm-stream-open");
+      slow = (door) => (door.endsWith("/start") ? Infinity : 0);
+      await tap(c, "qm-stream-go");
+      await pass(15 * SEC);
+      expect(step(c)).toBe("ready");
+      expect(said(c)).toContain("Starting the stream");
+      expect([...kept.values()], "the match, not the stream that is over").toEqual([expect.stringMatching(`^${M1}\\|\\d+$`)]);
+      c.unmount();
+    });
+
+    it("the page was hidden while the stream ran and ended: it says that the replay is on its way, not that nothing started", async () => {
+      const c = await unanswered();
+      page.hidden = true;
+      page.dispatchEvent(new Event("visibilitychange"));
+      await pass(120 * SEC);
+      server.state = stream({ left: 2, replayComingFixtureId: M1, phone: READY });
+      page.hidden = false;
+      page.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+      expect(step(c)).toBe("preparing");
+      expect(has(c, "qm-stream-alert")).toBe(false);
+      c.unmount();
+    });
+
+    // N7.
+    it("the quick match is gone: the wait is over at once, and after Cancel the page stops asking", async () => {
+      const c = await unanswered();
+      server.state = [404, "not_found"];
+      await pass(5 * SEC);
+      expect(said(c)).toContain(NO);
+      expect(said(c)).not.toContain("Starting the stream");
+      await tap(c, "qm-stream-cancel");
+      sent = [];
+      await pass(120 * SEC);
+      expect(sent).toEqual([]);
+      c.unmount();
+
+      // A server that is down has said nothing about the stream.
+      server.state = stream({ phone: READY });
+      const down = await unanswered();
+      server.state = [503, "stream_unavailable"];
+      await pass(30 * SEC);
+      expect(said(down)).toContain("Starting the stream");
+      down.unmount();
     });
 
     it("another match's stream is on instead: said at once", async () => {
@@ -882,7 +1002,7 @@ describe("going live, watching, stopping", () => {
       server.state = stream({ left: 2, active: onAir(M2), videoFixtureId: M2 });
       await pass(15 * SEC);
       expect(step(lost)).toBe("live");
-      expect([...kept.values()], "the match they asked for, not the stream of the other").toEqual([M1]);
+      expect([...kept.values()], "the match they asked for, not the stream of the other").toEqual([expect.stringMatching(`^${M1}\\|\\d+$`)]);
       lost.unmount();
     });
   });
@@ -965,6 +1085,28 @@ describe("going live, watching, stopping", () => {
     await pass(5 * 60 * SEC);
     expect(sent, "nothing left to wait for").toHaveLength(asked);
     c.unmount();
+  });
+
+  // N3.
+  it("a second stream of the same match: the card says that the new replay is on its way, and that the video above it is the earlier one", async () => {
+    const EARLIER = "This video is from the earlier stream. The new one appears here when it is ready.";
+    const c = mount({ initial: stream({ left: 1, active: onAir(), videoFixtureId: M1 }), upNext: M2 });
+    server.state = stream({ left: 1, videoFixtureId: M1, replayComingFixtureId: M1 });
+    await pass(15 * SEC);
+    expect(step(c)).toBe("preparing");
+    expect(said(c)).toContain("Your replay is on its way");
+    expect(said(c)).toContain(EARLIER);
+    expect(has(c, "the-player")).toBe(true);
+    server.state = stream({ left: 1, videoFixtureId: M1 });
+    await pass(15 * SEC);
+    expect(step(c)).toBe("replay");
+    expect(said(c)).not.toContain(EARLIER);
+    c.unmount();
+    // Another match's replay plays elsewhere: this one's place is still empty.
+    const other = mount({ initial: stream({ left: 1, videoFixtureId: M2, replayComingFixtureId: M1 }) });
+    expect(said(other)).toContain("It appears here when it is ready.");
+    expect(said(other)).not.toContain(EARLIER);
+    other.unmount();
   });
 
   it("a replay that never comes: the server stops naming it, the card stops saying it, and the page stops asking", async () => {

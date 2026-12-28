@@ -10777,6 +10777,7 @@
   "quickMatch.stream.reportSubject": "Denuncia de un vídeo del partido rápido {id}",
   "quickMatch.stream.preparing.title": "Tu repetición está en camino",
   "quickMatch.stream.preparing.body": "Aparecerá aquí cuando esté lista.",
+  "quickMatch.stream.preparing.again": "Este vídeo es de la emisión anterior. El nuevo aparecerá aquí cuando esté listo.",
   "quickMatch.stream.replay.title": "Repetición: {match}",
   "quickMatch.stream.replay.untitled": "Repetición",
   "quickMatch.stream.replay.kept": "Se guarda mientras exista este partido rápido.",

@@ -78,6 +78,8 @@ export interface StreamCardState {
     fixtureId: string;
     /** A read asked at this time or later (ms) that shows no stream means it did not start. */
     until: number;
+    /** The free streams left when it was tapped. */
+    left: number;
     /** One did, and the set-up says so. */
     over: boolean;
   } | null;
@@ -95,12 +97,15 @@ export type StreamCardEvent =
   /** This person's Go live was answered yes. The card is live from then on; the read that follows only fills it in. */
   | { type: "started"; fixtureId: string; sessionId: string }
   /** It was not answered at all. */
-  | { type: "unanswered"; fixtureId: string; until: number };
+  | { type: "unanswered"; fixtureId: string; until: number; left: number }
+  /** A read was told that there is no such match, or no such quick match any more. */
+  | { type: "gone" };
 
 export function streamCardReducer(was: StreamCardState, event: StreamCardEvent): StreamCardState {
   const { unanswered } = was;
   if (event.type === "setup") return { ...was, setupOpen: event.open, unanswered: unanswered?.over ? null : unanswered };
-  if (event.type === "unanswered") return { ...was, unanswered: { fixtureId: event.fixtureId, until: event.until, over: false } };
+  if (event.type === "unanswered") return { ...was, unanswered: { fixtureId: event.fixtureId, until: event.until, left: event.left, over: false } };
+  if (event.type === "gone") return { ...was, unanswered: didNotStart(unanswered, was.setupOpen) };
   if (event.type === "started") {
     const { fixtureId, sessionId } = event;
     return {
@@ -118,9 +123,18 @@ export function streamCardReducer(was: StreamCardState, event: StreamCardEvent):
   if (active !== null) {
     return { stream: event.stream, setupOpen, unanswered: null, found: active.fixtureId === unanswered.fixtureId ? active.sessionId : was.found };
   }
+  // It ran and is over already (the page was hidden, or offline): a place is gone, and this match has the replay.
+  const { left, replayComingFixtureId, videoFixtureId } = event.stream;
+  if (left < unanswered.left && (replayComingFixtureId ?? videoFixtureId) === unanswered.fixtureId) {
+    return { ...was, stream: event.stream, setupOpen: false, unanswered: null };
+  }
   if (event.askedAt < unanswered.until) return { ...was, stream: event.stream, setupOpen };
-  return { ...was, stream: event.stream, setupOpen, unanswered: setupOpen ? { ...unanswered, over: true } : null };
+  return { ...was, stream: event.stream, setupOpen, unanswered: didNotStart(unanswered, setupOpen) };
 }
+
+/** The wait is over with no stream: the set-up says so, and with it closed nobody is waiting for the word. */
+const didNotStart = (unanswered: StreamCardState["unanswered"], setupOpen: boolean): StreamCardState["unanswered"] =>
+  unanswered !== null && setupOpen ? { ...unanswered, over: true } : null;
 
 /** What a refused tap is told, or null when the card already says it. */
 export type StreamRefusal = "full" | "otherMatch" | "phoneSilent" | "generic";

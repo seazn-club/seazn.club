@@ -10777,6 +10777,7 @@
   "quickMatch.stream.reportSubject": "Video report for quick match {id}",
   "quickMatch.stream.preparing.title": "Your replay is on its way",
   "quickMatch.stream.preparing.body": "It appears here when it is ready.",
+  "quickMatch.stream.preparing.again": "This video is from the earlier stream. The new one appears here when it is ready.",
   "quickMatch.stream.replay.title": "{match} replay",
   "quickMatch.stream.replay.untitled": "Replay",
   "quickMatch.stream.replay.kept": "Kept for as long as this quick match is.",

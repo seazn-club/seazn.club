@@ -57,18 +57,18 @@ export function quickMatchStreamClock(fakeConnectMs: number): QuickMatchStreamCl
   const TEARDOWN_MS = 2 * CALL_MS + END_MS;
 
   // The journey's two holds. 1: on air; the watcher's page; both players; the trip to the pad (three page loads and one point, held and
-  // sent); the Stop; the watcher learning it; the recording. 2: two more streams.
+  // sent); the Stop; the watcher learning it; the recording. 2: two more streams, the first replay on the player after each.
   const HOLD_1_MS = ON_AIR_MS + NAV_MS + PLAYER_MS + 3 * NAV_MS + PAD_HOLD_MS + CALL_MS + STOP_MS + WATCH_MS + CALL_MS;
-  const HOLD_2_MS = 2 * (CALL_MS + ON_AIR_MS + STOP_MS);
+  const HOLD_2_MS = 2 * (CALL_MS + ON_AIR_MS + STOP_MS + PLAYER_MS);
   // The start held back past the browser's limit, let go, and on air.
   const SLOW_HOLD_MS = DOOR_GIVES_UP_MS + 2 * CALL_MS + UNANSWERED_START_MS + LIVE_WAIT_MS;
   // The staff sign-in, the two staff pages and the dead link, with the stream on air all the while.
   const STAFF_HOLD_MS = ON_AIR_MS + 4 * NAV_MS + 2 * CALL_MS;
 
-  // Between the holds, both pages turning to the replay, and the watcher folding it away over a reload; after them, a fresh page and the
-  // club wizard.
+  // Between the holds, both pages turning to the replay, and the watcher folding it away over a reload; after them, the last replay, a
+  // fresh page and the club wizard.
   const FOLD_MS = NAV_MS + PLAYER_MS;
-  const JOURNEY_WORK_MS = PAIRED_MS + HOLD_1_MS + PLAYER_MS + WATCH_MS + FOLD_MS + HOLD_2_MS + 2 * NAV_MS + TEARDOWN_MS;
+  const JOURNEY_WORK_MS = PAIRED_MS + HOLD_1_MS + PLAYER_MS + WATCH_MS + FOLD_MS + HOLD_2_MS + CALL_MS + WATCH_MS + 2 * NAV_MS + TEARDOWN_MS;
   const SLOW_WORK_MS = PAIRED_MS + SLOW_HOLD_MS + TEARDOWN_MS;
   const STAFF_WORK_MS = PAIRED_MS + STAFF_HOLD_MS + TEARDOWN_MS;
   return {

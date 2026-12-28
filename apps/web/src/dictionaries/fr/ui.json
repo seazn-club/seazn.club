@@ -10777,6 +10777,7 @@
   "quickMatch.stream.reportSubject": "Signalement d'une vidéo du match rapide {id}",
   "quickMatch.stream.preparing.title": "Votre replay arrive",
   "quickMatch.stream.preparing.body": "Il apparaîtra ici dès qu'il sera prêt.",
+  "quickMatch.stream.preparing.again": "Cette vidéo vient de la diffusion précédente. La nouvelle apparaîtra ici dès qu'elle sera prête.",
   "quickMatch.stream.replay.title": "Replay : {match}",
   "quickMatch.stream.replay.untitled": "Replay",
   "quickMatch.stream.replay.kept": "Conservé aussi longtemps que ce match rapide.",

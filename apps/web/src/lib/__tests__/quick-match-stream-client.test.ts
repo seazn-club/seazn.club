@@ -5,7 +5,7 @@
 // Retry-After), fix round 1 (every request is given up after 15 s) and the routes' contract (task-2-report.md), never read from the module.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
-import { StreamDoorError, keepFold, keptFold, startStreamPoll, streamDoors } from "../quick-match-stream-client";
+import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedStream, streamDoors } from "../quick-match-stream-client";
 
 const BASE = `/q/qm_${"T".repeat(43)}/stream`;
 const M1 = "00000000-0000-4000-8000-000000000001";
@@ -175,6 +175,30 @@ describe("the doors", () => {
       expect(await failure(doors.start(M1)), what).toMatchObject({ unanswered });
     }
     expect(rows).toHaveLength(8);
+  });
+});
+
+// N8.
+describe("the stream this tab started", () => {
+  it("is kept by its id for good; a match, while the start has no answer, only until then", () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const tab = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => void tab.set(k, v) });
+    try {
+      expect(startedStream(), "the empty case").toBeNull();
+      keepStartedStream(M1, 1_060_000);
+      expect(startedStream()).toBe(M1);
+      vi.setSystemTime(1_059_999);
+      expect(startedStream(), "its last moment").toBe(M1);
+      vi.setSystemTime(1_060_000);
+      expect(startedStream(), "it did not start").toBeNull();
+      keepStartedStream(SESSION);
+      vi.setSystemTime(1_060_000 + 24 * 60 * 60_000);
+      expect(startedStream()).toBe(SESSION);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });
 
