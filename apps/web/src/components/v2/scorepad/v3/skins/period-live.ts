@@ -51,7 +51,7 @@ export interface RunningCard {
  *
  * Null where a card's time left can not be shown, by the rule the strip of the pad from 768 up asks too (`showsTimeLeft`): no clock
  * entry with a time stands in the match (R1), play is on in a period nobody has read a clock in, outside play, and after a whistle
- * is taken back while an entry of that break still stands.
+ * is taken back while an entry of that break still stands. A card can be over then too: `heldCards`.
  */
 export function nowOf(view: PadHostView): GameTimeShape | null {
   if (readPhase(view.state) === SHOOTOUT_PHASE) return { period: SHOOTOUT_PHASE, elapsed: 0 };
@@ -92,7 +92,7 @@ type Suspension = NonNullable<ReturnType<typeof asState>["suspensions"]>[number]
 interface Held {
   readonly suspension: Suspension;
   readonly card: RunningCard;
-  /** Its time is up at `now`. The engine lets it go at its next entry with a time. */
+  /** Its time is up. The engine lets it go at its next entry with a time, but a substitution's time is not one of those. */
   readonly over: boolean;
   /** For the order on the board, compared from the left: for good or not, the phase it ends in, the second. */
   readonly ends: readonly number[];
@@ -101,12 +101,14 @@ interface Held {
 function heldCards(view: PadHostView, module: PeriodModule, now: GameTimeShape | null): readonly Held[] {
   const order = module.playPhases?.(view.cfg) ?? [];
   const lengths = periodLengths(view.cfg, order);
+  // Nobody can say how much time is left, and still an entry can say how far play is at least. Never the pad's own clock: nobody has read it.
+  const played = now ?? whistleAt(view, undefined);
   const twins = new Map<string, number>();
   return (asState(view.state).suspensions ?? []).flatMap((suspension) => {
     const { side, classKey, person = null, permanent = false, startedAt, minutes, expiresAt } = suspension;
     if ((side !== "home" && side !== "away") || classKey === undefined) return [];
     // Of a card given after the clock ran past the period's length this is more than its minutes: that is when the engine ends it.
-    const left = now === null ? null : timeLeft(expiresAt, now, order, lengths);
+    const left = played === undefined ? null : timeLeft(expiresAt, played, order, lengths);
     // Two cards of one class without a player differ in when they started and in minutes changed by hand. Where those are the same
     // too, nobody can tell them apart. Not `expiresAt`: a goal can move it.
     const kind = [side, classKey, person ?? "", startedAt?.period ?? "", startedAt?.elapsed ?? "", minutes ?? ""].join(":");
@@ -115,7 +117,7 @@ function heldCards(view: PadHostView, module: PeriodModule, now: GameTimeShape |
     const due = expiresAt === undefined ? -1 : order.indexOf(expiresAt.period);
     return {
       suspension,
-      card: { id: `${kind}:${twin}`, side, classKey, person, permanent, left: permanent ? null : left },
+      card: { id: `${kind}:${twin}`, side, classKey, person, permanent, left: permanent || now === null ? null : left },
       over: left === 0,
       ends: [permanent ? 1 : 0, due < 0 ? order.length : due, expiresAt?.elapsed ?? 0],
     };

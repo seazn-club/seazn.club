@@ -612,6 +612,16 @@ describe.each(SPORTS)("$key: runningCards", (s) => {
     ]);
   });
 
+  it("without a clock entry a card goes when a substitution's time says that it is played out, and not a second before", () => {
+    // Start, a card at 0:00, a substitution, and then the clock's Start is taken back: nobody reads a clock, and the engine holds on to the card. The pad's
+    // own clock is ten minutes on by then, and is not asked.
+    const view = (seconds: number) => padOf(s, [...running(s), card(s, s.short, at(s.first, 0), { person: "H-p5" }), swap(s, at(s.first, seconds)), undo(1)], at(s.first, seconds + 600));
+    const [before, after] = [view(119), view(120)];
+    expect([before, after].map((one) => [nowOf(one), heldBy(one).length])).toEqual([[null, 1], [null, 1]]);
+    expect([shown(cardsIn(s, before)), strengthIn(s, before), rowsIn(s, before).length], "one second before: no time to show").toEqual([[[s.short, "H-p5", null]], { home: s.full - 1, away: s.full }, 1]);
+    expect([cardsIn(s, after), strengthIn(s, after), rowsIn(s, after)], "played out").toEqual([[], null, []]);
+  });
+
   it("follows an early end and a card taken back", () => {
     const given = [...running(s), card(s, long, at(first, 60), { person: "H-p4" }), card(s, long, at(first, 60), { person: "H-p5" })];
     const [four, five] = cardsIn(s, padOf(s, given, at(first, 70)));

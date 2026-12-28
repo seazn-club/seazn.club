@@ -6,9 +6,8 @@
 //
 // NOT IN HERE. The places where the model says, by name, that the engine or the approved board differs from the book: a second card for a player who is
 // still off (F1), a card in the shoot-out (F2), a red with minutes (F3), a card given after the end of its period and, while a card runs, an entry after
-// the end of the last one (F5). F4 is a card in the shoot-out as well, and that board shows none. One place where the board is wrong, which has a test of
-// its own, marked as failing (`onlyBySwap`). And what no pad can be asked about, or no match is without: `lost`, `canGo` and, for an attempt taken back,
-// `shootOutByChance` say what. Where the two are compared, nothing is left out.
+// the end of the last one (F5). F4 is a card in the shoot-out as well, and that board shows none. And what no pad can be asked about, or no match is
+// without: `lost`, `canGo` and, for an attempt taken back, `shootOutByChance` say what. Where the two are compared, nothing is left out.
 //
 // A normal run checks every fifth match. All of them, from apps/web:
 //   PAD_RULES_FULL=1 DATABASE_URL= ../../node_modules/.bin/vitest run src/components/v2/scorepad/v3/skins/__tests__/hockey-phone-rules.test.ts --testTimeout=600000
@@ -458,7 +457,7 @@ function known(entries: readonly RuleEntry[]) {
     /** Moments no pad can be asked about. An entry of a period that has not begun, after its whistle was taken back: no clock on the board. And a clock
      *  that stopped before the newest entry, because its Start after that was taken back: every pad's then stands behind the match (`clock.ts`). */
     lost: times.some(({ place }) => place > period) || (clock?.running === false && own.some(({ elapsed }) => elapsed > clock.elapsed)),
-    /** The board is known to be wrong then: "a card that a substitution's time says is over", below. */
+    /** Nobody has read a clock in this period, and a substitution alone says how far play is: "a card that a substitution's time says is over", below. */
     onlyBySwap: clock === undefined && own.some(({ type, elapsed }) => type === "core.lineup.substitution" && own.every((one) => one.type === type || one.elapsed < elapsed)),
   };
 }
@@ -571,10 +570,7 @@ function matchOfCards(i: number): Match {
   }
 
   const looks = [1 + int(entries.length), 1 + int(entries.length), entries.length]
-    .filter((after) => {
-      const { lost, onlyBySwap } = known(entries.slice(0, after));
-      return !lost && !onlyBySwap;
-    })
+    .filter((after) => !known(entries.slice(0, after)).lost)
     .sort((a, b) => a - b)
     .map((after): Look => {
       const { ended, read, runs, period, now } = known(entries.slice(0, after));
@@ -688,6 +684,7 @@ describe("the phone board says what the rulebook says", () => {
         "a player's second card": new Set(carded).size < carded.length,
         "a card ended early": stands.some(({ type }) => type === "hockey.suspension.end"),
         "a substitution": stands.some(({ type }) => type === "core.lineup.substitution"),
+        "only a substitution says how far play is": known(entries).onlyBySwap,
         "a goal saved after the whistle": stands.some(({ type, payload: { at }, place }) => type === "hockey.goal" && at !== undefined && (at as Time).period !== PERIODS[known(entries.slice(0, place)).period]),
         "an older entry taken back": back.some(({ older }) => older),
         "a whistle blown again": back.some(({ type, then }) => type === "hockey.period.advance" && then === type),
@@ -696,21 +693,20 @@ describe("the phone board says what the rulebook says", () => {
     expect(checked).toEqual(
       FULL
         ? {
-            ...{ matches: 2000, different: 2000, looks: 5940, play: 4081, break: 1269, over: 505, shootout: 85, "a time left": 1391, "no time left to say": 1693 },
-            ...{ "more than two in a team": 1071, "a card in a break": 741, "a card and the clock past the end": 167, "a player's second card": 1617, "a card ended early": 1822 },
-            ...{ "a substitution": 3631, "a goal saved after the whistle": 1682, "an older entry taken back": 3045, "a whistle blown again": 1642 },
+            ...{ matches: 2000, different: 2000, looks: 5943, play: 4082, break: 1271, over: 505, shootout: 85, "a time left": 1391, "no time left to say": 1693 },
+            ...{ "more than two in a team": 1071, "a card in a break": 741, "a card and the clock past the end": 167, "a player's second card": 1617, "a card ended early": 1823 },
+            ...{ "a substitution": 3634, "only a substitution says how far play is": 3, "a goal saved after the whistle": 1683, "an older entry taken back": 3048, "a whistle blown again": 1643 },
           }
         : {
-            ...{ matches: 400, different: 400, looks: 1188, play: 818, break: 262, over: 91, shootout: 17, "a time left": 297, "no time left to say": 329 },
+            ...{ matches: 400, different: 400, looks: 1189, play: 819, break: 262, over: 91, shootout: 17, "a time left": 297, "no time left to say": 329 },
             ...{ "more than two in a team": 224, "a card in a break": 152, "a card and the clock past the end": 37, "a player's second card": 282, "a card ended early": 374 },
-            ...{ "a substitution": 737, "a goal saved after the whistle": 314, "an older entry taken back": 579, "a whistle blown again": 300 },
+            ...{ "a substitution": 738, "only a substitution says how far play is": 1, "a goal saved after the whistle": 314, "an older entry taken back": 580, "a whistle blown again": 300 },
           },
     );
   });
 
-  // Finding: `nowOf` (period-live.ts) gives no time where nobody has read a clock in the period, and the engine ends no card at a substitution, so the
-  // green stays on the board and the team one short, though the substitution at 3:20 says that its two minutes are played.
-  it.fails("a card that a substitution's time says is over, once the clock's Start is taken back", () => {
+  // Nobody has read a clock in the period, and the engine ends no card at a substitution. The one at 3:20 still says that the two minutes are played.
+  it("a card that a substitution's time says is over, once the clock's Start is taken back", () => {
     check({
       format: "4 x 15",
       entries: [
