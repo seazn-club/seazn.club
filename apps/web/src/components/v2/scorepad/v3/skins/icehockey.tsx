@@ -63,6 +63,8 @@ export const icehockeySpec: PeriodSkinSpec = {
   key: "icehockey",
   classes: ICEHOCKEY_CLASSES,
   rules: icehockeyPadRules,
+  // A penalty shot is the only one it has, and `pad.icehockey.ribbon.set_piece` names it.
+  setPieceInLine: "ps",
 };
 
 export const icehockeySkinV3: (t: TFn) => SkinDefV3<PadHostView> = makePeriodSkin(icehockeySpec, makePeriodPhone(icehockeySpec, icehockeyPhoneFacts));

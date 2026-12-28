@@ -207,6 +207,9 @@ export interface PeriodSkinSpec {
    * payload carries a kind, the dock is the ordinary enrichment dock without the kind chips.
    */
   readonly rules: PeriodPadRules;
+  /** The kind of set piece that this sport's own line for one already names ("Penalty shot recorded"), so the words after it do not say it
+   *  again. Absent: the line does not say which kind it was, and the words do. */
+  readonly setPieceInLine?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -1870,9 +1873,6 @@ function join(parts: (string | undefined)[]): string | undefined {
   return kept.length > 0 ? kept.join(" · ") : undefined;
 }
 
-/** The set piece a sport's own line already says ("Penalty shot recorded"), so the words after it do not say it again. */
-const SET_PIECE_IN_LINE: Readonly<Partial<Record<PeriodSkinSpec["key"], string>>> = { icehockey: PENALTY_SHOT };
-
 /** The period a whistle ended. Its time names it. One without a time was sent after a whistle was taken back, or by an older pad: the
  *  engine lists the periods in the order they were played, and each older whistle that stands ended one of them. */
 function endedPeriod(ctx: ActivityDetailContext, advance: string): string | undefined {
@@ -1958,7 +1958,7 @@ function wordsOf(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | und
   if (eventType === e.setPiece) {
     return join([
       team(by),
-      typeof payload.kind === "string" && payload.kind !== SET_PIECE_IN_LINE[spec.key]
+      typeof payload.kind === "string" && payload.kind !== spec.setPieceInLine
         ? t(`pad.${spec.key}.setPiece.${payload.kind}`)
         : undefined,
       vocabText("outcome", payload.outcome, t),
