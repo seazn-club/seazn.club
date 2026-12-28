@@ -337,8 +337,10 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   const replayAside = view.next === null ? null : left;
   const replayTitle = about === undefined ? msg("quickMatch.stream.replay.untitled") : msg("quickMatch.stream.replay.title", { match: about.label });
 
+  // With the close button, the row runs 6px into the padding beside it, so that the X ends nearer the card's edge. The row and not the button:
+  // a button past its row is content cut off. So a heading stands right inside the padded box, never in a box of its own.
   const heading = (text: string, aside: string | null) => (
-    <div className="flex min-w-0 items-start gap-x-1">
+    <div className={`flex min-w-0 items-start gap-x-1 ${streamCardFolds(step) ? "-mr-1.5" : ""}`}>
       <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <h2 ref={title} id={titleId} tabIndex={-1} data-testid="qm-stream-title" className={`min-w-0 text-base font-semibold leading-snug text-cream [overflow-wrap:anywhere] ${FOCUS}`}>
           {text}
@@ -356,7 +358,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
           aria-expanded
           aria-controls={partId}
           onClick={() => fold(true)}
-          className={`relative -my-[11px] -mr-1.5 grid min-h-11 w-11 flex-none place-items-center rounded-lg text-[#b7aede] hover:text-cream ${FOCUS}`}
+          className={`relative -my-[11px] grid min-h-11 w-11 flex-none place-items-center rounded-lg text-[#b7aede] hover:text-cream ${FOCUS}`}
         >
           <X aria-hidden="true" className="h-5 w-5" strokeWidth={2} />
         </button>
@@ -558,7 +560,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
           </Link>
         </>
       );
-      if (view.fixtureId === null) return { title: usedTitle, picture: null, body: <div data-testid="qm-stream-used">{heading(usedTitle, null)}{over}</div> };
+      if (view.fixtureId === null) return { title: usedTitle, picture: null, body: <>{heading(usedTitle, null)}<div data-testid="qm-stream-used">{over}</div></> };
       return {
         title: replayTitle,
         picture: null,
