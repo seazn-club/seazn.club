@@ -4,8 +4,8 @@
 // fake one on an injected clock. In a file of its own beside quick-match-admin.test.ts: a test that starts a guest stream takes turns with
 // every other file that does (`takeGuestStreamTurn`), and that file's twenty seeded matches need no turn.
 //
-// And its two answers to a report about a video (controller additions, 2026-12-28): the match is found by the id the report's mail
-// carries, and a stop that failed is told to the staff who pressed Delete.
+// And its two answers to a report about a video (controller additions, 2026-12-28): the match is found by the video link the
+// report's mail carries, or by its id, and a stop that failed is told to the staff who pressed Delete.
 //
 // Expected values come from the design (docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md §6: a stream that is starting
 // holds one of the three places) and from the ruling that the delete is audited and that no home token is ever written down.
@@ -156,24 +156,31 @@ describe.skipIf(!HAS_DB)("the list's streams and live", () => {
 });
 
 describe.skipIf(!HAS_DB)("the match a report names", () => {
-  it("is found by its id alone, whatever its age and under any filter; an id that is no quick match finds nothing", async () => {
+  it("is found by its id or its video link alone, whatever its age and under any filter; one that is no quick match's finds nothing", async () => {
     const [old, newer] = [await quickMatch(), await quickMatch()];
     await sql`update quick_matches set created_at = now() - interval '400 days' where id = ${old.qm.id}`;
     await signInAs(true);
-    const found = async (id: string, filter?: "saved") => (await listQuickMatchesForAdmin({ id, filter })).rows.map((x) => x.id);
+    const found = async (named: string, filter?: "saved") => (await listQuickMatchesForAdmin({ named, filter })).rows.map((x) => x.id);
     const newest = await listQuickMatchesForAdmin({ onlyIds: [old.qm.id, newer.qm.id], limit: 1 });
     expect(newest, "PREMISE: past the cap, the list itself does not show it").toMatchObject({ rows: [{ id: newer.qm.id }], capped: true });
     expect(await found(old.qm.id)).toEqual([old.qm.id]);
     expect(await found(old.qm.id, "saved"), "PREMISE: nobody saved it").toEqual([old.qm.id]);
     expect(await found(old.qm.id.toUpperCase()), "as a mail client may spell it").toEqual([old.qm.id]);
+    let byLink = 0;
+    for (const pasted of [`https://seazn.example/watch/${old.qm.watchCode}`, old.qm.watchCode]) {
+      expect(await found(pasted), pasted).toEqual([old.qm.id]);
+      expect(await found(pasted, "saved"), pasted).toEqual([old.qm.id]);
+      byLink++;
+    }
+    expect(byLink).toBe(2);
     let nothing = 0;
-    for (const id of [randomUUID(), "not-an-id", "", old.qm.competitionId]) {
-      expect(await listQuickMatchesForAdmin({ id }), id).toEqual({ rows: [], capped: false });
+    for (const named of [randomUUID(), "not-an-id", "", old.qm.competitionId, "A".repeat(22), old.token]) {
+      expect(await listQuickMatchesForAdmin({ named }), named).toEqual({ rows: [], capped: false });
       nothing++;
     }
-    expect(nothing).toBe(4);
+    expect(nothing).toBe(6);
     await signInAs(false);
-    for (const id of [old.qm.id, "not-an-id"]) expect(await refusalOf(listQuickMatchesForAdmin({ id })), id).toBeInstanceOf(AuthError);
+    for (const named of [old.qm.id, old.qm.watchCode, "not-an-id"]) expect(await refusalOf(listQuickMatchesForAdmin({ named })), named).toBeInstanceOf(AuthError);
   });
 });
 

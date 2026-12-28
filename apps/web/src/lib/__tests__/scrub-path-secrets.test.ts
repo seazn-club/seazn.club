@@ -20,9 +20,8 @@
 // Sport: not applicable — invites and check-in are sport-agnostic.
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { ReactNode } from "react";
-import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { CaptureResult } from "posthog-js";
 import type { Event } from "@sentry/nextjs";

@@ -290,6 +290,22 @@ const UI_KEYS = [
   "quickMatch.stream.refused.otherMatch",
   "quickMatch.stream.refused.phoneSilent",
   "quickMatch.stream.refused.generic",
+  // The video link: Share video on the card, and the page behind it.
+  "quickMatch.stream.share.button",
+  "quickMatch.stream.share.hint",
+  "quickMatch.stream.share.copied",
+  "quickMatch.stream.share.field",
+  "quickMatch.watch.meta.title",
+  "quickMatch.watch.meta.description",
+  "quickMatch.watch.waiting.title",
+  "quickMatch.watch.waiting.body",
+  "quickMatch.watch.starting.title",
+  "quickMatch.watch.starting.body",
+  "quickMatch.watch.preparing.title",
+  "quickMatch.watch.over.title",
+  "quickMatch.watch.over.body",
+  "quickMatch.watch.gone.title",
+  "quickMatch.watch.gone.body",
 ] as const;
 
 /** Every `quickMatch.*` key of one file in one locale, sorted. */
@@ -722,7 +738,7 @@ describe("quick match guest copy: the camera card (quick match streaming, Task 3
       ["quickMatch.stream.uses.other", ["count", "duration", "n"]],
       ["quickMatch.stream.step", ["n", "total"]],
       ["quickMatch.stream.match", ["n"]],
-      ["quickMatch.stream.reportSubject", ["id"]],
+      ["quickMatch.stream.reportSubject", []],   // the video link is put after it (lib/quick-match-report.ts)
     ];
     let checked = 0;
     for (const locale of LOCALES) {
@@ -749,7 +765,7 @@ describe("quick match guest copy: the camera card (quick match streaming, Task 3
     expect(plural(ui, "quickMatch.stream.used.body", 5, "en")).toBe(
       "Create your club to keep streaming. Community is free and includes 5 Seazn credits every month.",
     );
-    expect(ui["quickMatch.stream.notice"]).toBe("Anyone with this quick match link can watch. Make sure the people you film are happy with that.");
+    expect(ui["quickMatch.stream.notice"]).toBe("Anyone with this quick match link or the video link can watch. Make sure the people you film are happy with that.");
     expect([ui["quickMatch.stream.preparing.title"], ui["quickMatch.stream.preparing.body"]]).toEqual(["Your replay is on its way", "It appears here when it is ready."]);
   });
 });
