@@ -97,6 +97,21 @@ export interface SetPieceRow {
   title: (t: TFn) => string;
 }
 
+export interface AssistFacts {
+  /** Kinds of goal without any, beside an own goal. */
+  notFor: readonly string[];
+  /** One question for each, in order. `none`: the way out of it. `named`: the scorer, then the assists so far. */
+  ask: readonly { title: (t: TFn) => string; note: (named: readonly string[], t: TFn) => string; none: (t: TFn) => string }[];
+}
+
+export interface AddGoalFacts {
+  title: (t: TFn) => string;
+  /** That it is not counted yet. `setPiece`: which one it was, null for a shot. */
+  note: (setPiece: string | null, t: TFn) => string;
+  add: (t: TFn) => string;
+  notNow: (t: TFn) => string;
+}
+
 export interface PeriodPhoneFacts {
   /** The sport's engine module: `PadHostView` has none. The strength at this second comes from its own `summary`, and how a shot or a set piece can
    *  end from its `padSpec`. */
@@ -112,8 +127,16 @@ export interface PeriodPhoneFacts {
   /** How a running card of a class is drawn. `word`: in front of the shirt number, for a sport whose classes are words. `minutes`: the class's own
    *  in this match, null for one that has none. */
   mark: (classKey: string, minutes: number | null, t: TFn) => Pick<PhoneMark, "look" | "shape"> & { word: string | null };
-  /** `kindFirst`: Goal asks what kind it was before anything is saved. Otherwise the tap is the goal. `switches`: beside *Who scored?*. */
-  goal: { kindFirst: boolean; switches: readonly "emptyNet"[] };
+  /** `kindFirst`: Goal asks what kind it was before anything is saved. Otherwise the tap is the goal, and an own goal is told with the scorer.
+   *  `switches`: beside *Who scored?*, in this order. `emptyNet` is a field of the entry. Any other is a kind of goal: one of them at most is on, and one
+   *  this match does not record is not there. */
+  goal: { kindFirst: boolean; switches: readonly string[] };
+  /** The kinds a goal has by the strength alone: for the team with more players, and for the one with fewer. The key records it. Null: the scorer says it. */
+  strengthKinds: { more: string; fewer: string } | null;
+  /** Who set the goal up, asked once its scorer is named, where the match records it. Null: never. */
+  assists: AssistFacts | null;
+  /** The goal that goes with a scored shot or set piece, offered after it. Null: the scorer taps Goal too (`noGoalAdded`). */
+  addGoal: AddGoalFacts | null;
   /** What saves a card: its player, who is asked on the sheet, or its class. Then the player is asked after it. */
   cardSavedAt: "person" | "class";
   /** Classes whose player is not offered again in this match: he scores, takes and serves nothing, and does not come on. */
@@ -144,6 +167,8 @@ export interface PeriodPhoneFacts {
     endOf: (phase: string, t: TFn) => string;
     /** The question before this phase ends. One that ends play has a question every sport shares. */
     endAsk: (phase: string, t: TFn) => string;
+    /** Over the players who are in play now, where a list has the bench too. Absent: only the bench has a heading. */
+    playing?: (t: TFn) => string;
     /** Beside a player who has a card already, where the engine says so (`escalatingOf`). Absent in a sport where a second card is no worse than a first. */
     hasCard?: (t: TFn) => string;
     /** After a card for good. */
@@ -325,12 +350,22 @@ function column(pad: Pad, side: Side): PhoneColumn {
     main: !offers(pad, types.goal)
       ? null
       : {
-          ...key("goal", t(`pad.${spec.key}.action.goal`), facts.goal.kindFirst ? { sheet: `goal:${side}` } : { event: { type: types.goal, payload: { by } } }),
+          ...key("goal", t(`pad.${spec.key}.action.goal`), facts.goal.kindFirst ? { sheet: `goal:${side}` } : { event: { type: types.goal, payload: { by, ...strengthKind(pad, side, nowOf(view)) } } }),
           covers: [`goal-${side}`],
         },
     small,
     note: isOver(pad) || hasLineup(pad, side) ? null : t("pad.phone.noLineup"),
   };
+}
+
+/** What a goal of this team is by the strength at `now`, before the goal ends anybody's penalty. Nothing between even teams, nor in a match that does not
+ *  record that kind. */
+function strengthKind({ spec, facts, view }: Pad, side: Side, now: GameTimeStamp | null): { kind?: string } {
+  if (facts.strengthKinds === null) return {};
+  const strength = strengthNow(view, facts.module, now);
+  const more = strength === null ? 0 : strength[side] - strength[otherSide(side)];
+  const kind = more > 0 ? facts.strengthKinds.more : facts.strengthKinds.fewer;
+  return more !== 0 && spec.rules.goalKinds(view.cfg).includes(kind) ? { kind } : {};
 }
 
 /** Whether a set piece of this kind can be recorded now. */
@@ -948,31 +983,35 @@ function squadOf(pad: Pad, side: Side, without: readonly string[] = pad.facts.se
   return { playing: listed(onFieldOf(pad.view, side)), bench: listed(benchOf(pad.view, side)) };
 }
 
-/** Those who play, then the bench under its heading. None below the level that records players, and none for a team without a line-up. */
+/** Those who play, then the bench, under their headings. None below the level that records players, and none for a team without a line-up. */
 function peopleOf(pad: Pad, side: Side, without?: readonly string[]): readonly CandidateGroup[] {
   if (pad.view.band < 2) return [];
   const { playing, bench } = squadOf(pad, side, without);
-  const groups: readonly CandidateGroup[] = [{ ids: playing }, { heading: pad.t("pad.phone.bench"), ids: bench }];
+  const heading = pad.facts.words.playing?.(pad.t);
+  const groups: readonly CandidateGroup[] = [{ ...(heading === undefined ? {} : { heading }), ids: playing }, { heading: pad.t("pad.phone.bench"), ids: bench }];
   return groups.filter(({ ids }) => ids.length > 0);
 }
 
 /** Each player's place in the squad. The id of a row gets into the page, so it is made of this and never of his own id. */
 const placesOf = (view: PadHostView, side: Side): ReadonlyMap<string, number> => new Map(view.squads[side].members.map(({ personId }, i) => [personId, i]));
 
-/** The same, as the answers of a question. */
-function peopleRows(pad: Pad, side: Side, field: "person" | "servedBy", without?: readonly string[]): PhoneFollowUp["groups"] {
+/** The same, as the answers of a question. `except`: who is in the entry already. */
+function peopleRows(pad: Pad, side: Side, field: "person" | "servedBy" | "assists", { without, except = [] }: { without?: readonly string[]; except?: readonly string[] } = {}): PhoneFollowUp["groups"] {
   const { view } = pad;
   const shirts = shirtNumbersOf(view.squads);
   const place = placesOf(view, side);
-  return peopleOf(pad, side, without).map(({ heading, ids }) => ({
+  const groups = peopleOf(pad, side, without).map(({ heading, ids }) => ({
     ...(heading === undefined ? {} : { heading }),
-    rows: ids.map((id): PhoneFollowUpRow => ({
-      id: `player-${place.get(id)}`,
-      label: nameOf(pad, id),
-      ...(shirts[id] === undefined ? {} : { lead: shirts[id] }),
-      answer: (given) => ({ ...given, [field]: id }),
-    })),
+    rows: ids
+      .filter((id) => !except.includes(id))
+      .map((id): PhoneFollowUpRow => ({
+        id: `player-${place.get(id)}`,
+        label: nameOf(pad, id),
+        ...(shirts[id] === undefined ? {} : { lead: shirts[id] }),
+        answer: (given) => ({ ...given, [field]: field === "assists" ? [...assistsOf(given), id] : id }),
+      })),
   }));
+  return groups.filter(({ rows }) => rows.length > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -991,41 +1030,106 @@ function followUpOf(pad: Pad, eventType: string, payload: Record<string, unknown
 }
 
 /** `side` is the entry's: the one that scored, or the one that put it in. */
-function goalQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneFollowUp | null {
-  const { spec, facts, t } = pad;
+function goalQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneAsks {
+  const { spec, facts, view, t } = pad;
+  const { kindFirst } = facts.goal;
+  if (payload.person !== undefined) return assistQuestion(pad, side, payload);
   // A goal that still needs its kind is for the pad's own panel, which asks for that and nothing else.
-  if (payload.person !== undefined || (spec.rules.goalKindRequired && payload.kind === undefined)) return null;
-  const groups = peopleRows(pad, side, "person");
-  if (groups.length === 0) return null;
+  if (spec.rules.goalKindRequired && payload.kind === undefined) return null;
+  const people = peopleRows(pad, side, "person");
   const skip = t("pad.phone.ask.dontKnow");
   if (payload.kind === OWN_GOAL) {
-    return { id: "own-goal", title: t("pad.phone.ask.whoPutItIn"), note: t("pad.phone.note.goalFor", { team: teamOf(pad, otherSide(side)) }), switches: [], groups, skip };
+    if (people.length === 0) return kindFirst ? null : "nothing";
+    return { id: "own-goal", title: t("pad.phone.ask.whoPutItIn"), note: t("pad.phone.note.goalFor", { team: teamOf(pad, otherSide(side)) }), switches: [], groups: people, skip };
   }
-  return {
-    id: "scorer",
-    title: t("pad.phone.ask.whoScored"),
+  if (kindFirst && people.length === 0) return null;
+  const kinds = spec.rules.goalKinds(view.cfg);
+  const own = kindFirst || !kinds.includes(OWN_GOAL) ? [] : [{ rows: [ownGoalRow(pad, side)] }];
+  const shared = {
     note: `${teamOf(pad, side)}. ${t("pad.phone.note.goalRecorded")}`,
-    switches: facts.goal.switches.map((field) => ({
-      id: field,
-      label: t(`pad.${spec.key}.action.goal.field.${field}`),
-      on: payload[field] === true,
-      answer: ({ [field]: on, ...rest }) => (on === true ? rest : { ...rest, [field]: true }),
-    })),
-    groups,
-    skip,
+    switches: facts.goal.switches.filter((one) => one === EMPTY_NET || kinds.includes(one)).map((one) => goalSwitch(pad, one, payload)),
+    groups: [...people, ...own],
   };
+  // Nobody to name: what is left to say about it is not worth a question by itself.
+  if (people.length === 0) return { ...shared, id: "goal", title: t(`pad.${spec.key}.action.goal`), skip: t("pad.phone.clock.done"), onRequest: true };
+  return { ...shared, id: "scorer", title: t("pad.phone.ask.whoScored"), skip };
+}
+
+const EMPTY_NET = "emptyNet";
+
+function goalSwitch({ spec, t }: Pad, one: string, payload: Record<string, unknown>): PhoneFollowUp["switches"][number] {
+  const [label, field, value] = one === EMPTY_NET ? [`pad.${spec.key}.action.goal.field.${one}`, one, true] : [`pad.${spec.key}.kind.${one}`, "kind", one];
+  return { id: one, label: t(label), on: payload[field] === value, answer: ({ [field]: on, ...rest }) => (on === value ? rest : { ...rest, [field]: value }) };
+}
+
+/** The last of the names, for a goal that was saved as one of the team whose key was tapped. */
+function ownGoalRow(pad: Pad, side: Side): PhoneFollowUpRow {
+  const state = asState(pad.view.state);
+  const sides = { home: entrantOf(state, "home"), away: entrantOf(state, "away") };
+  return {
+    id: "own-goal",
+    label: pad.t("pad.phone.ownGoalBy", { team: teamOf(pad, otherSide(side)) }),
+    answer: (given) => ownGoalPayload(given, sides, { kind: OWN_GOAL }, ["person", "assists", EMPTY_NET]),
+  };
+}
+
+const assistsOf = ({ assists }: Record<string, unknown>): readonly string[] => (Array.isArray(assists) ? assists : []);
+
+/** The next assist of a goal whose scorer is named. */
+function assistQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): PhoneAsks {
+  const { spec, facts, view, t } = pad;
+  if (facts.assists === null) return null;
+  const given = assistsOf(payload);
+  const ask = given.length < spec.rules.assistsMax ? facts.assists.ask[given.length] : undefined;
+  if (ask === undefined || asCfg(view.cfg).assists !== true || [OWN_GOAL, ...facts.assists.notFor].some((kind) => kind === payload.kind)) return "nothing";
+  const named = [String(payload.person), ...given];
+  const groups = peopleRows(pad, side, "assists", { except: named });
+  if (groups.length === 0) return "nothing";
+  return { id: `assist-${given.length + 1}`, title: ask.title(t), note: ask.note(named.map((id) => nameOf(pad, id)), t), switches: [], groups, skip: ask.none(t) };
 }
 
 /** Nothing about one that is recorded without how it ended, such as a corner. The pad's own panel has the other team's goalkeepers, whom this pad never
  *  asks for, so it does not take the place of a question about nobody. */
-function takerQuestion(pad: Pad, side: Side, type: string, { kind, outcome, person }: Record<string, unknown>): PhoneAsks {
+function takerQuestion(pad: Pad, side: Side, type: string, payload: Record<string, unknown>): PhoneAsks {
   const { t } = pad;
-  if (typeof outcome !== "string" || person !== undefined) return "nothing";
-  const groups = peopleRows(pad, side, "person");
-  if (groups.length === 0) return "nothing";
+  const { kind, outcome, person } = payload;
+  if (typeof outcome !== "string") return "nothing";
+  const goal = addGoalQuestion(pad, side, type, payload);
+  const groups = person === undefined ? peopleRows(pad, side, "person") : [];
+  if (groups.length === 0) return goal ?? "nothing";
   const note = t("pad.phone.note.attemptRecorded", { what: attemptName(pad, type, kind), outcome: enumLabel("outcome", outcome, t).toLowerCase() });
-  return { id: "taker", title: t("pad.phone.ask.whoTookIt"), note, switches: [], groups, skip: t("pad.phone.ask.dontKnow") };
+  return {
+    id: "taker",
+    title: t("pad.phone.ask.whoTookIt"),
+    note,
+    switches: [],
+    groups,
+    skip: t("pad.phone.ask.dontKnow"),
+    ...(goal === null ? {} : { afterSkip: (given, view) => addGoalQuestion({ ...pad, view }, side, type, given) }),
+  };
 }
+
+/** The goal of a scored one, with its player and its time. Its kind is the set piece's own, or goes by the strength at that time as on the Goal key. */
+function addGoalQuestion(pad: Pad, side: Side, type: string, payload: Record<string, unknown>): PhoneFollowUp | null {
+  const { spec, facts, view, t } = pad;
+  const { by, kind, outcome, person, at: shotAt } = payload;
+  const { goal, shot } = eventTypesOf(spec);
+  if (facts.addGoal === null || outcome !== SCORED || !offers(pad, goal)) return null;
+  const at = pressStamp(view, shotAt as GameTimeStamp | undefined);
+  const own = typeof kind === "string" && spec.rules.goalKinds(view.cfg).includes(kind) ? { kind } : strengthKind(pad, side, at ?? nowOf(view));
+  return {
+    id: "add-goal",
+    title: facts.addGoal.title(t),
+    note: facts.addGoal.note(type === shot ? null : String(kind), t),
+    switches: [],
+    groups: [],
+    adds: { label: facts.addGoal.add(t), event: { type: goal, payload: withStamp({ by, ...own, ...(person === undefined ? {} : { person }) }, at) }, asks: person === undefined },
+    skip: facts.addGoal.notNow(t),
+  };
+}
+
+/** The engine's name for the end of a shot or a set piece that went in. */
+const SCORED = "scored";
 
 /**
  * Who took an attempt of the shoot-out, once it is recorded without him: the list there was before it. It does not open by itself, because the next
@@ -1060,7 +1164,7 @@ function cardQuestion(pad: Pad, side: Side, payload: Record<string, unknown>): P
 
   if (facts.cardSavedAt === "class" && person === undefined && servedBy === undefined) {
     const serves = facts.servedByOf.includes(classKey);
-    const groups = serves ? peopleRows(pad, side, "servedBy") : peopleRows(pad, side, "person", facts.noMoreCards);
+    const groups = serves ? peopleRows(pad, side, "servedBy") : peopleRows(pad, side, "person", { without: facts.noMoreCards });
     const title = t(serves ? `pad.${spec.key}.action.suspensionStart.field.servedBy` : `pad.${spec.key}.dock.suspension.title`);
     if (groups.length > 0) return { id: serves ? "servedBy" : "person", title, note, switches: [], groups, skip: t("pad.phone.ask.dontKnow") };
   }

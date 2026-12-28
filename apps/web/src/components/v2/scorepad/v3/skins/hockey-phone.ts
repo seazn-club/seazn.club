@@ -36,6 +36,9 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
   mark: (classKey) => ({ ...(CARDS[classKey] ?? { look: "plain" }), word: null }),
   // The engine asks for the kind of every goal: level teams are ranked by their field goals.
   goal: { kindFirst: true, switches: ["emptyNet"] },
+  strengthKinds: null,
+  assists: null,
+  addGoal: null,
   cardSavedAt: "person",
   sendsOff: ["red"],
   noMoreCards: ["red"],

@@ -32,7 +32,21 @@ export const icehockeyPhoneFacts: PeriodPhoneFacts = {
     // One an organiser added has its own name.
     return { look: "plain", word: minutes !== null && icehockeyPadRules.suspensionClassKeys.includes(classKey) ? t("pad.phone.minutes.time", { n: minutes }) : null };
   },
-  goal: { kindFirst: false, switches: [] },
+  goal: { kindFirst: false, switches: ["pp", "sh", "ps", "emptyNet"] },
+  strengthKinds: { more: "pp", fewer: "sh" },
+  assists: {
+    notFor: ["ps"],
+    ask: [
+      { title: (t) => t("pad.icehockey.phone.assist.first"), note: ([scorer = ""], t) => t("pad.phone.note.scoredBy", { name: scorer }), none: (t) => t("pad.phone.ask.noAssist") },
+      { title: (t) => t("pad.icehockey.phone.assist.second"), note: ([scorer = "", first = ""], t) => t("pad.icehockey.phone.assist.firstWas", { scorer, name: first }), none: (t) => t("pad.icehockey.phone.assist.noSecond") },
+    ],
+  },
+  addGoal: {
+    title: (t) => t("pad.icehockey.phone.addGoal.title"),
+    note: (setPiece, t) => t(setPiece === null ? "pad.icehockey.phone.addGoal.shot" : "pad.icehockey.phone.addGoal.penaltyShot"),
+    add: (t) => t("pad.icehockey.phone.addGoal.add"),
+    notNow: (t) => t("pad.icehockey.phone.addGoal.notNow"),
+  },
   cardSavedAt: "class",
   sendsOff: ["game_misconduct", "match"],
   noMoreCards: [],
@@ -50,6 +64,7 @@ export const icehockeyPhoneFacts: PeriodPhoneFacts = {
     startOf: (next, t) => (next === OVERTIME ? t("pad.icehockey.phone.startOvertime") : t("pad.icehockey.phone.start", { period: periodName(next, t), thePeriod: thePeriod(next, t) })),
     endOf: (phase, t) => (phase === OVERTIME ? t("pad.icehockey.phone.endOvertime") : t("pad.phone.periodEnd", { period: phase })),
     endAsk: (phase, t) => t("pad.phone.end.period", { period: thePeriod(phase, t) }),
+    playing: (t) => t("pad.icehockey.phone.onTheIce"),
     offForRest: (t) => `${t("pad.icehockey.strip.permanent")}.`,
     endEarly: (t) => t("pad.icehockey.action.suspensionEnd"),
     extraAttempts: (t) => t("pad.phone.shootout.suddenDeath"),
