@@ -8,6 +8,11 @@
 --
 -- The database makes it, with every row: 122 random bits (a version 4 uuid) as 22 url-safe characters. So the rows already here get
 -- theirs now, one written by a server that does not know the column yet has one too, and no page ever has to write to show the link.
+
+-- A random default writes every row again, under an ACCESS EXCLUSIVE lock. The table is small, so that is quick; the wait for the lock is
+-- not bounded by itself, and every scoring page and hall screen reads this table: they must not queue behind a long transaction (V594).
+set local lock_timeout = '5s';
+
 alter table quick_matches
   add column watch_code text not null
     default translate(rtrim(encode(uuid_send(gen_random_uuid()), 'base64'), '='), '+/', '-_')
