@@ -347,7 +347,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
         </h2>
         {aside === null ? null : <p className="text-[13px] font-medium text-[color:var(--mk-lime)]">{aside}</p>}
       </div>
-      {/* In the title's line, never over the video and its own buttons. The margins centre its 44px on that line without making it taller;
+      {/* In the title's line, above the video and never over it. The margins centre its 44px on that line without making it taller;
           `relative` keeps all of it above the text that starts under it. */}
       {streamCardFolds(step) ? (
         <button
@@ -399,15 +399,15 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     : null;
 
   // Plain functions, not components, as home.tsx's parts are: the card's own tree holds what it draws.
-  // `aside` is what a step that folds says at the right of its title, for the row.
-  const steps: Record<Exclude<StreamCardStep, "hidden">, () => { title: string; aside?: string | null; picture: ReactNode; body: ReactNode }> = {
+  // `heading` is drawn above the picture. `aside` is what a step that folds says at the right of its title, for the row.
+  const steps: Record<Exclude<StreamCardStep, "hidden">, () => { title: string; aside?: string | null; heading: ReactNode; picture: ReactNode; body: ReactNode }> = {
     idle: () => ({
       title: msg("quickMatch.stream.idle.title"),
       aside: left,
+      heading: heading(msg("quickMatch.stream.idle.title"), left),
       picture: streamFrame(about, msg("quickMatch.stream.preview.title"), msg("quickMatch.stream.preview.body")),
       body: (
         <>
-          {heading(msg("quickMatch.stream.idle.title"), left)}
           {body(msg("quickMatch.stream.idle.body", { duration }))}
           {openButton}
         </>
@@ -415,10 +415,10 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     }),
     setup: () => ({
       title: msg("quickMatch.stream.setup.title"),
+      heading: heading(msg("quickMatch.stream.setup.title"), stepOf(1)),
       picture: streamFrame(about, msg("quickMatch.stream.setup.waiting"), msg("quickMatch.stream.setup.waitingHint")),
       body: (
         <>
-          {heading(msg("quickMatch.stream.setup.title"), stepOf(1))}
           <div className="mt-3 grid min-w-0 gap-x-5 gap-y-3 @md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] @md:items-center">
             <div className="mx-auto w-full max-w-[24rem] rounded-xl bg-white p-3">
               {shownCode?.loaded ? (
@@ -470,11 +470,11 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     }),
     ready: () => ({
       title: readyTitle,
+      heading: heading(readyTitle, stepOf(2)),
       picture: streamFrame(about, msg("quickMatch.stream.ready.phone"),
         phone.model === null ? null : phone.battery === null ? phone.model : msg("quickMatch.stream.ready.battery", { model: phone.model, battery: phone.battery })),
       body: (
         <>
-          {heading(readyTitle, stepOf(2))}
           {body(msgPlural("quickMatch.stream.uses", QUICK_MATCH_STREAM_MAX, { n: 1, duration }))}
           <button type="button" data-testid="qm-stream-go" aria-disabled={busy.start || undefined} onClick={() => void goLive()} className={`${quickMatchHeroButton("lime")} mt-3`}>
             {msg("quickMatch.stream.goLive")}
@@ -489,10 +489,10 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
       const now = msg(onAir ? "quickMatch.stream.live.title" : ENDING.has(active?.state ?? "") ? "quickMatch.stream.live.stopping" : "quickMatch.stream.live.starting");
       return {
         title: now,
+        heading: heading(now, left),
         picture: streamFrame(about, videoLabels.startingLive),
         body: (
           <>
-            {heading(now, left)}
             {/* The match above may have moved on to the next one: say whose this is. */}
             {about !== undefined && view.fixtureId !== upNext ? body(about.sides) : null}
             {asking ? (
@@ -525,10 +525,11 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     },
     preparing: () => ({
       title: msg("quickMatch.stream.preparing.title"),
+      aside: replayAside,
+      heading: heading(msg("quickMatch.stream.preparing.title"), replayAside),
       picture: null,
       body: (
         <>
-          {heading(msg("quickMatch.stream.preparing.title"), replayAside)}
           {body(msg(stream.videoFixtureId === view.fixtureId ? "quickMatch.stream.preparing.again" : "quickMatch.stream.preparing.body"))}
           {shareVideo}
           {openButton}
@@ -538,10 +539,10 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     replay: () => ({
       title: replayTitle,
       aside: replayAside,
+      heading: heading(replayTitle, replayAside),
       picture: null,
       body: (
         <>
-          {heading(replayTitle, replayAside)}
           {body(msg("quickMatch.stream.replay.kept"))}
           {shareVideo}
           {quietReport}
@@ -560,13 +561,13 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
           </Link>
         </>
       );
-      if (view.fixtureId === null) return { title: usedTitle, picture: null, body: <>{heading(usedTitle, null)}<div data-testid="qm-stream-used">{over}</div></> };
+      if (view.fixtureId === null) return { title: usedTitle, heading: heading(usedTitle, null), picture: null, body: <div data-testid="qm-stream-used">{over}</div> };
       return {
         title: replayTitle,
+        heading: heading(replayTitle, null),
         picture: null,
         body: (
           <>
-            {heading(replayTitle, null)}
             {body(msg("quickMatch.stream.replay.kept"))}
             {shareVideo}
             {quietReport}
@@ -585,8 +586,10 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     : null;
   const part = (
     <>
+      {/* First, so the X is the card's own top right corner, where the folded row has its arrow, and never on the video. */}
+      <div className="min-w-0 px-1.5 pb-2.5 pt-1.5">{drawn.heading}</div>
       {player ?? drawn.picture}
-      <div className={`min-w-0 px-1.5 ${playing || drawn.picture !== null ? "pt-3" : "pt-1.5"}`}>
+      <div className={`min-w-0 px-1.5 ${playing || drawn.picture !== null ? "pt-2" : ""}`}>
         {drawn.body}
         {alertText === null ? null : (
           <p role="alert" data-testid="qm-stream-alert" className="mt-3 rounded-xl border border-[rgb(239_68_68/0.55)] bg-[rgb(239_68_68/0.14)] px-3 py-2.5 text-sm leading-snug text-cream [overflow-wrap:anywhere]">

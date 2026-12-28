@@ -43,7 +43,7 @@ If something is wrong with a video, **Report this video** under it writes to Sea
 
 ## Stop, and the replay
 
-Press **Stop stream** and confirm. A stream also stops by itself 15 minutes after the match's result, or after 1 hour, whichever comes first. The replay appears in the same place on both pages when it is ready.
+Press **Stop stream** and confirm. A stream also stops by itself 1 minute after the match's result, or after 1 hour, whichever comes first. If no picture arrives within 5 minutes, the stream is cancelled. The replay appears in the same place on both pages when it is ready.
 
 The replay is kept for as long as the quick match is. A quick match nobody saves is deleted 7 days after it was last scored or streamed, and its page says when. Both its links stop working then, and the replay goes with them: the video link reads **This video is not available**. Someone already watching may be able to finish. Save the quick match to an account to keep both.
 

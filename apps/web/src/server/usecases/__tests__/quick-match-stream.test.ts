@@ -510,12 +510,12 @@ describe.skipIf(!HAS_DB)("Stop is always there for the stream that is running", 
 describe.skipIf(!HAS_DB)("many people reading one stream ask the provider once", () => {
   const CROWD = 20;
   const crowd = (qm: QuickMatchRow, f: string) => Promise.all(Array.from({ length: CROWD }, () => readGuestStream(qm, f, deps)));
-  /** A stream whose picture nobody has seen, just past its ten minutes, its phone still calling: every read finds the end due. */
+  /** A stream whose picture nobody has seen, just past its five minutes, its phone still calling: every read finds the end due. */
   async function overdue(connectAfterMs: number) {
     r = guestRelay({ connectAfterMs });
     const { qm, m } = await quickMatch();
     const sessionId = await goLive(qm, m[0]!);
-    r.tick(10 * MIN + SEC);
+    r.tick(5 * MIN + SEC);
     await phoneScans((await showGuestStreamCode(qm, m[0]!)).text, { at: r.deps.now() });
     return { qm, f: m[0]!, sessionId };
   }

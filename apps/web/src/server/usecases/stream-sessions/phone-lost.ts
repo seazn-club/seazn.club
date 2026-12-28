@@ -25,6 +25,7 @@ import { log } from "@/server/logger";
 import { type Row, toSession, readRow, storedPhaseOf } from "./session-row";
 import type { SessionDeps } from "./deps";
 import { apply } from "./apply";
+import { expiryLimitsOf } from "./trial";
 import { claimIngestPoll, reportIngestReadFailure } from "./ingest-poll";
 
 /** The facts ask 10, W19 and m-5 judge, in ONE statement (one snapshot). The session's phone is its `pairing_id`
@@ -81,7 +82,7 @@ export async function lastConnectedSampleAt(exec: Tx | typeof sql, sessionId: st
 function phoneLostEnd(s: Session, f: PhoneFacts, fresh: IngestState | undefined, now: Date, camera: CameraFacts | null = null): { command: Command; rule: "m-5" | "ask-10" | "w19" | "w19-composed" | "never-live-composed" } | null {
   if (isTerminal(s.state)) return null;
   if (!f.has_phone) return null;   // C-1: no phone, no phone rules — the session keeps today's expiry and runner ends
-  if (s.mode === "passthrough" && s.state === "live" && f.first_ingest_at === null && warmingTimedOut(s, now)) {
+  if (s.mode === "passthrough" && s.state === "live" && f.first_ingest_at === null && warmingTimedOut(s, now, expiryLimitsOf(s.orgId))) {
     return { command: { type: "expire", expiry: { kind: "warming_timeout" } }, rule: "m-5" };
   }
   const silentFloor = tunable("PHONE_SILENT_FLOOR_SECONDS", PHONE_SILENT_FLOOR_SECONDS);

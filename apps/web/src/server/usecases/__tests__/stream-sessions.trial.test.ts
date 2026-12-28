@@ -15,6 +15,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/sentry", () => ({ captureError: vi.fn() }));
+const sent = vi.hoisted(() => vi.fn<(a: { event: string; properties?: Record<string, unknown> }) => Promise<void>>(async () => {}));
+vi.mock("@/lib/posthog-server", () => ({ captureServer: sent }));
 /** The quick match's seven-day clock, which one test breaks. */
 const clock = vi.hoisted(() => ({ broken: false }));
 vi.mock("../quick-match-activity", async (orig) => {
@@ -29,6 +31,7 @@ vi.mock("../quick-match-activity", async (orig) => {
 });
 
 import { sql, statementTexts } from "@/lib/db";
+import { flushDeferred } from "@/lib/deferred";
 import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { systemAuth } from "@/lib/quick-match-auth";
 import { DESTINATION_NOT_ALLOWED } from "@/lib/stream-destinations";
@@ -300,20 +303,75 @@ describe.skipIf(!HAS_DB)("the free trial — the read before a waiting stream is
       await tickSession(s.sid, r.deps, "poll");
       return asked.mock.calls.length - before;
     };
-    r.tick(10 * MIN - SEC);
-    for (const s of [guest, clubs]) {
+    const lastLook = async (s: typeof guest) => {
       await pairPresentPhone(s.fixtureId, { at: r.deps.now() });
-      expect(await readsBy(s), "a second before the ten minutes: the poll's own read").toBe(1);
+      expect(await readsBy(s), "a second before the end: the poll's own read").toBe(1);
       expect((await row(s.sid)).state).toBe("warming");
-    }
-    r.tick(2 * SEC);   // the end is due, and the poll's window is still open
-    expect(await readsBy(clubs), "a club's end reads for itself").toBe(1);
-    expect((await row(clubs.sid)).state).toBe("failed");
-    expect(await readsBy(guest), "a quick match's does not").toBe(0);
+    };
+    r.tick(5 * MIN - SEC);
+    await lastLook(guest);
+    r.tick(2 * SEC);   // a quick match's five minutes are up, and the poll's window is still open
+    expect(await readsBy(guest), "a quick match's end does not read for itself").toBe(0);
     expect((await row(guest.sid)).state, "not judged on a read nobody made").toBe("warming");
     r.tick(3 * SEC);
     expect(await readsBy(guest), "the next window").toBe(1);
     expect((await row(guest.sid)).state).toBe("failed");
+    r.tick(5 * MIN - 5 * SEC);   // a second before a club's ten
+    await lastLook(clubs);
+    r.tick(2 * SEC);
+    expect(await readsBy(clubs), "a club's end reads for itself").toBe(1);
+    expect((await row(clubs.sid)).state).toBe("failed");
+  });
+});
+
+describe.skipIf(!HAS_DB)("the free trial — a minute after the result", () => {
+  /** The match was decided `ago` before the relay's clock. */
+  const decided = async (r: Relay, fixtureId: string, ago: number) => {
+    await sql`update fixtures set status = 'decided' where id = ${fixtureId}`;
+    await sql`update fixtures set finished_at = ${new Date(r.deps.now().getTime() - ago)} where id = ${fixtureId}`;
+  };
+
+  it("a quick match's stream ends one minute after the result; a club's is still on air then", async () => {
+    const r = relay();
+    const c = await club();
+    const qm = await quickMatch();
+    const guest = await goLive(r, qm.matches[0]!);
+    const clubs = await goLive(r, c.fixtureId, c);
+    for (const sid of [guest, clubs]) await pictureArrives(r, sid);
+    r.tick(10 * MIN);
+    for (const f of [qm.matches[0]!, c.fixtureId]) await pairPresentPhone(f, { at: r.deps.now() });
+    await decided(r, qm.matches[0]!, 59 * SEC);
+    await decided(r, c.fixtureId, 59 * SEC);
+    for (const sid of [guest, clubs]) await tickSession(sid, r.deps, "beat");
+    expect((await row(guest)).state, "59 seconds after").toBe("live");
+    r.tick(SEC);
+    for (const sid of [guest, clubs]) await tickSession(sid, r.deps, "beat");
+    expect(await row(guest), "60 seconds after").toMatchObject({ state: "completed", end_reason: "auto_stopped" });
+    expect((await row(clubs)).state, "a club's rule is its own").toBe("live");
+  });
+});
+
+describe.skipIf(!HAS_DB)("quick_match_streamed", () => {
+  it("one event a stream that goes live, numbered; none while it starts, none for a club's", async () => {
+    const r = relay();
+    const c = await club();
+    const qm = await quickMatch();
+    const [m] = await sql<{ id: string }[]>`select id from quick_matches where competition_id = ${qm.competitionId}`;
+    const streamed = async () => {
+      await flushDeferred();
+      return sent.mock.calls.map(([a]) => a).filter((a) => a.event === "quick_match_streamed").map((a) => a.properties);
+    };
+    sent.mockClear();
+    const first = await goLive(r, qm.matches[0]!);
+    expect(await streamed(), "still starting").toEqual([]);
+    await pictureArrives(r, first);
+    await tickSession(first, r.deps, "sweep");
+    const one = { quick_match_id: m!.id, sport_key: "badminton", stream_number: 1 };
+    expect(await streamed()).toEqual([one]);
+    await stop(r, qm.matches[0]!, first);
+    await pictureArrives(r, await goLive(r, qm.matches[1]!));
+    await pictureArrives(r, await goLive(r, c.fixtureId, c));
+    expect(await streamed()).toEqual([one, { ...one, stream_number: 2 }]);
   });
 });
 

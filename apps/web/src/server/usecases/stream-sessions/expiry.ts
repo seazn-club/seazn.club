@@ -10,7 +10,7 @@ import { type Row, toSession, readRow } from "./session-row";
 import type { SessionDeps } from "./deps";
 import { apply } from "./apply";
 import { latestPollSample, carriedIngest, claimIngestPoll, reportIngestReadFailure, connectIfWarming } from "./ingest-poll";
-import { isTrialOrg } from "./trial";
+import { expiryLimitsOf, isTrialOrg } from "./trial";
 
 /** I1 (lane C final review). A passthrough session leaves `warming` only when something OBSERVES its ingest connected —
  *  the organiser's poll in `currentSession`. That poll ran AFTER this expiry, and another court's create (targetHolderFor)
@@ -34,7 +34,7 @@ import { isTrialOrg } from "./trial";
  *  claimed is an unknown: the end waits for the next window. A club's stream, polled by its organisers, reads as it did. */
 async function observeIngestBeforeExpiry(sessionId: string, row: Row | null, deps: SessionDeps): Promise<boolean> {
   if (!row || row.mode !== "passthrough" || row.state !== "warming") return false;
-  if (evaluate(toSession(row), deps.now()).kind === "none") return false;
+  if (evaluate(toSession(row), deps.now(), expiryLimitsOf(row.org_id)).kind === "none") return false;
   const input = (await sql.begin((tx) => readFirstInput(tx, sessionId))) as Awaited<ReturnType<typeof readFirstInput>>;
   const inputId = input?.ingestInputId ?? null;
   if (!inputId) return false;
@@ -90,7 +90,7 @@ async function observeRunnerBeforeGraceExpiry(sessionId: string, row: Row | null
   // `grace_expired` is only ever a COMPOSED stopping, exited or creating runner's, and a `creating` one holds no Machine id
   // yet (reconcileSession lists it by name) — so a runner with an id here is stopping or exited.
   const machineId = s.runner.machineId;
-  if (!machineId || evaluate(s, deps.now()).kind !== "grace_expired") return;
+  if (!machineId || evaluate(s, deps.now(), expiryLimitsOf(s.orgId)).kind !== "grace_expired") return;
   let observed: Awaited<ReturnType<SessionDeps["drivers"]["runner"]["observe"]>>;
   try {
     observed = await deps.drivers.runner.observe(machineId);
@@ -115,7 +115,7 @@ export async function applyExpiry(sessionId: string, deps: SessionDeps): Promise
   // "the late create" reconciles a completed and a failed row. Handing `none` to those threw InvalidTransition out of the
   // reconcile and the whole daily sweep. On a non-terminal row `none` is `identity`, so dropping it moves nothing.
   return apply(sessionId, (s) => {
-    const expiry = evaluate(s, deps.now());
+    const expiry = evaluate(s, deps.now(), expiryLimitsOf(s.orgId));
     return expiry.kind === "none" || heldByUnknownIngest(expiry, ingestUnknown) ? null : { type: "expire", expiry };
   }, deps);
 }

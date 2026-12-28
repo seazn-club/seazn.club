@@ -70,6 +70,10 @@ export const QUICK_MATCH_MAX_ADHOC = 10;
 export const QUICK_MATCH_STREAM_MAX = 3;
 export const QUICK_MATCH_STREAM_MINUTES = 60;
 export const QUICK_MATCH_STREAM_RESERVE_MINUTES = 300;
+/** Owner 2026-12-28: a quick match's stream ends this long after its match's result, and one whose picture never arrives is given up
+ *  after this long. A club's keep 15 and 10 minutes. */
+export const QUICK_MATCH_STREAM_AFTER_RESULT_SECONDS = 60;
+export const QUICK_MATCH_STREAM_NO_VIDEO_MINUTES = 5;
 
 /** Every quick match refusal's code (the third `HttpError` argument). The English message is for logs and API callers;
  *  plan 2 maps the code to copy, so a code a quick match path throws belongs here. quick-match-create.ts re-exports it. */

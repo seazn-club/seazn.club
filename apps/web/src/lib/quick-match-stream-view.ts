@@ -54,18 +54,24 @@ export function streamCardView({ stream, upNext, setupOpen }: {
   return { step: next === null ? "hidden" : "idle", fixtureId: next, first: false, next };
 }
 
-const FOLDS: ReadonlySet<StreamCardStep> = new Set(["idle", "replay", "used"]);
+const FOLDS: ReadonlySet<StreamCardStep> = new Set(["idle", "preparing", "replay", "used"]);
 
 /** Whether this step may be folded away at all. */
 export const streamCardFolds = (step: StreamCardStep): boolean => FOLDS.has(step);
 
 /** What there was to play when the card was folded: what is kept of a fold. `left` goes down with every stream that went live, so a second
- *  replay of the same match is told from the first. */
-export const foldMark = ({ videoFixtureId, left }: GuestStream): string => (videoFixtureId === null ? "nothing" : `${videoFixtureId}/${left}`);
+ *  replay of the same match is told from the first. A wait for a replay has a mark of its own: the replay opens the card when it comes. */
+export function foldMark({ videoFixtureId, left, replayComingFixtureId, active }: GuestStream): string {
+  const coming = replayComingFixtureId ?? active?.fixtureId ?? null;
+  if (coming !== null) return `coming:${coming}/${left}`;
+  return videoFixtureId === null ? "nothing" : `${videoFixtureId}/${left}`;
+}
 
 /** Is the card one row? `kept`: the mark of this person's fold, or null when they have not folded it, or have opened it since. */
 export function streamCardFolded(step: StreamCardStep, stream: GuestStream, kept: string | null): boolean {
-  return kept !== null && streamCardFolds(step) && (stream.videoFixtureId === null || kept === foldMark(stream));
+  if (kept === null || !streamCardFolds(step)) return false;
+  // A wait stays folded only for who folded that wait: an offer closed before the stream does not hide that its replay is coming.
+  return kept === foldMark(stream) || (step !== "preparing" && stream.videoFixtureId === null);
 }
 
 /** What the page keeps between two reads. */

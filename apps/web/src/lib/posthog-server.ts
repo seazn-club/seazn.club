@@ -34,6 +34,7 @@ const QUICK_MATCH_EVENTS: ReadonlySet<AnalyticsEvent> = new Set([
   EVENTS.QUICK_MATCH_SAVED,
   EVENTS.QUICK_MATCH_DELETED,
   EVENTS.QUICK_MATCH_SCORED,
+  EVENTS.QUICK_MATCH_STREAMED,
 ]);
 
 export interface CaptureArgs {

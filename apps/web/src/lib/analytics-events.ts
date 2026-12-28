@@ -135,6 +135,9 @@ export const EVENTS = {
    *  (`quick_match_id` the row's uuid, the name the created and saved events use, so the three join); never the match's name,
    *  an address, a user id or the home token. */
   QUICK_MATCH_DELETED: "quick_match_deleted",
+  /** A quick match's free stream went live (owner 2026-12-28): one event a stream, sent for the system org. Carries { quick_match_id,
+   *  sport_key, stream_number }; never the match's name, a person, a link or anything of the video. */
+  QUICK_MATCH_STREAMED: "quick_match_streamed",
   /** Online Chess credits (spec 2026-11-23 §14): a division's package was PAID for the first time (the pay door, or the first open's
    *  "Pay and open"). Carries { size, cameras, credits, monthly, pass, pack, forfeited, plan, at_round_one }; `credits` is signed (a debit
    *  is positive, a return negative); never an id, a division's name or an address. Sent after the commit, never on a no-op. */

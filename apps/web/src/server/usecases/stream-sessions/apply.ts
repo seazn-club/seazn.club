@@ -35,6 +35,8 @@ import { destinationRowOf, readSessionDestination, fillReplayUrl } from "./desti
 import { persist, persistFacts } from "./persist";
 import { recordEffect, forceDestroy, releaseOutput, disablePhoneInput } from "./port-effects";
 import { fireNudge, nudgeReasonFor, nudgeSession } from "./nudge";
+import { isTrialOrg } from "./trial";
+import { announceQuickMatchStreamed } from "../quick-match-streamed-event";
 
 /** M6: the states a session can still CONSUME from, i.e. not yet live — `apply` reads the org's monthly rate (a pooled
  *  read) for these alone. The domain decides a consume only from `warming`, and states only move forward. */
@@ -182,6 +184,8 @@ export async function apply(
   if ((outcome.from === "live") !== (outcome.session.state === "live") && outcome.session.fixtureId !== null) {
     void fireStreamPresenceRevalidate(outcome.session.fixtureId);
   }
+  // The trial's count (owner 2026-12-28): a quick match's stream went live. After the commit, best-effort, once: states only move forward.
+  if (outcome.from !== "live" && outcome.session.state === "live" && isTrialOrg(outcome.session.orgId)) announceQuickMatchStreamed(sessionId);
   return runEffects(outcome.session, outcome.effects, deps);
 }
 

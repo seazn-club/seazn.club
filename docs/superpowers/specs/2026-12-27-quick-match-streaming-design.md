@@ -59,7 +59,7 @@ bounds our cost, not S5.
    - A line under them: "Anyone with this quick match link or the video link can watch. Make sure the people you film are happy with that."
 3. The phone pairs. The card shows "Phone ready" and a **Go live** button.
 4. While live, the quick match page shows the player at the top, for everyone with the link. The card offers **Stop**.
-5. The stream ends on Stop, at 1 hour, or by the existing rule after the result. The replay then plays on the same page.
+5. The stream ends on Stop, at 1 hour, or 1 minute after the result. The replay then plays on the same page.
 6. After the third stream the button is replaced by **"Create your club: free Seazn credits every month"**, linking to `/start`.
    The number shown is read from the Community plan, never typed.
 
@@ -84,6 +84,8 @@ only an iPhone cannot film. Watching works on any phone. The card says this befo
 |---|---|---|
 | Length of one stream | 60 min | Owner (S4) |
 | Streams per quick match | 3 | Owner (S5) |
+| Stop after the match's result | 1 min (a club's: 15) | Owner, 2026-12-28 |
+| Given up when no picture arrives | 5 min (a club's: 10) | Owner, 2026-12-28 |
 | Live at once in one quick match | 1 | My call |
 | Guest streams live at once, whole site | 3 | My call: bounds cost |
 | Storage kept free for clubs | a guest start is refused if it would leave under 300 recording minutes | My call: clubs come first |

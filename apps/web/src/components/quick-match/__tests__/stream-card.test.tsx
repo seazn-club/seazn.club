@@ -1441,7 +1441,7 @@ describe("folding the card away", () => {
     expect(FOLDABLE).toHaveLength(5);
   });
 
-  it("set-up, a stream and the wait for its replay have no close button, and are open whatever was folded (counted)", async () => {
+  it("set-up and a stream have no close button, and are open whatever was folded (counted)", async () => {
     const fold = mount();
     await tap(fold, "qm-stream-collapse");
     fold.unmount();
@@ -1449,7 +1449,6 @@ describe("folding the card away", () => {
     const never: [string, Card][] = [
       ["starting", mount({ initial: stream({ left: 2, active: onAir(M1, "warming") }) })],
       ["live", mount({ initial: stream({ left: 2, active: onAir(), videoFixtureId: M1 }) })],
-      ["preparing", mount({ initial: stream({ left: 2, replayComingFixtureId: M1 }) })],
     ];
     const setup = mount();
     await tap(setup, "qm-stream-expand");
@@ -1459,8 +1458,32 @@ describe("folding the card away", () => {
     server.state = stream({ phone: READY });
     await pass(5 * SEC);
     expect([step(setup), has(setup, "qm-stream-collapse"), row(setup)]).toEqual(["ready", false, null]);
-    expect(never).toHaveLength(4);
+    expect(never).toHaveLength(3);
     for (const [, c] of never) c.unmount();
+  });
+
+  it("the wait for a replay: open after an earlier fold, closed by its own X, and opened again by the replay", async () => {
+    const offer = mount();
+    await tap(offer, "qm-stream-collapse");
+    offer.unmount();
+    server.state = stream({ left: 2, replayComingFixtureId: M1 });
+    const c = mount({ initial: server.state });
+    expect([step(c), row(c), has(c, "the-player")]).toEqual(["preparing", null, true]);
+    await tap(c, "qm-stream-collapse");
+    expect([row(c) !== null, has(c, "the-player")], "closed").toEqual([true, false]);
+    server.state = stream({ left: 2, videoFixtureId: M1 });
+    await pass(60 * SEC);
+    expect([step(c), row(c), has(c, "the-player")], "the replay is there").toEqual(["replay", null, true]);
+    c.unmount();
+  });
+
+  it("the title and the close button stand above the video", () => {
+    const c = mount({ initial: stream({ left: 2, videoFixtureId: M1 }) });
+    const page = html(c);
+    const [close, player] = [page.indexOf('data-testid="qm-stream-collapse"'), page.indexOf("the-player")];
+    expect(close).toBeGreaterThan(-1);
+    expect(player).toBeGreaterThan(close);
+    c.unmount();
   });
 
   it("is remembered on this device, for this quick match, and forgotten when the card is opened again; the token is not kept", async () => {

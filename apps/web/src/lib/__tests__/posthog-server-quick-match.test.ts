@@ -78,6 +78,13 @@ describe("captureServer and the quick match system org (D11)", () => {
     expect(capture.mock.calls[0]![0]).toMatchObject({ event: "quick_match_deleted" });
   });
 
+  it("passes quick_match_streamed too", async () => {
+    const { captureServer } = await import("@/lib/posthog-server");
+    const { EVENTS } = await import("@/lib/analytics-events");
+    await captureServer({ event: EVENTS.QUICK_MATCH_STREAMED, distinctId: QUICK_MATCH_SYSTEM_USER_ID, orgId: QUICK_MATCH_SYSTEM_ORG_ID });
+    expect(capture.mock.calls.map(([c]) => c)).toMatchObject([{ event: "quick_match_streamed" }]);
+  });
+
   it("passes the same organizer event for any other org (the negative pair)", async () => {
     const { captureServer } = await import("@/lib/posthog-server");
     const { EVENTS } = await import("@/lib/analytics-events");
