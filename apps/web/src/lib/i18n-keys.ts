@@ -2630,6 +2630,7 @@ export type DictionaryKey =
   | "console.panel.close"
   | "console.phone.hideDetails"
   | "console.phone.lineup"
+  | "console.phone.openView"
   | "console.phone.showDetails"
   | "console.phone.viewScore"
   | "constraints.blackout.add"

@@ -7952,6 +7952,7 @@
   "console.phone.showDetails": "Ver detalles del partido",
   "console.phone.hideDetails": "Ocultar detalles del partido",
   "console.phone.viewScore": "Ver el marcador",
+  "console.phone.openView": "Abrir vista de teléfono",
   "console.phone.lineup": "Alineación",
   "lineup.phone.show": "Ver alineación",
   "lineup.phone.hide": "Ocultar alineación",
