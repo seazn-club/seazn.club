@@ -148,6 +148,7 @@ describe.skipIf(!HAS_DB)("guest tv doors", () => {
       ] as const) {
         const res = await call();
         expect(res.status, `${door} with ${dead.slice(0, 9)}`).toBe(404);
+        expect(res.headers.get("cache-control"), "a refusal is kept by no cache either").toBe(NO_STORE);
         refusals += 1;
       }
     }
@@ -196,6 +197,7 @@ describe.skipIf(!HAS_DB)("guest tv doors", () => {
     for (const bad of [{ scoring_qr: "yes" }, {}, { scoring_qr: true, extra: 1 }, { scoring_qr: null }, [true]]) {
       const res = await switchPatch(req(token, "PATCH", { body: bad }), ctxOf(token, link.id));
       expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(res.headers.get("cache-control")).toBe(NO_STORE);
       refusals += 1;
     }
     for (const raw of ["not json", ""]) {
@@ -212,7 +214,8 @@ describe.skipIf(!HAS_DB)("guest tv doors", () => {
     const link = await dataOf(await ensurePost(req(token, "POST"), ctx(token)));
     limiter.refuse = true;
     try {
-      expect((await ensurePost(req(token, "POST"), ctx(token))).status).toBe(429);
+      const refused = await ensurePost(req(token, "POST"), ctx(token));
+      expect([refused.status, refused.headers.get("cache-control")]).toEqual([429, NO_STORE]);
       expect((await regeneratePost(req(token, "POST"), ctxOf(token, link.id))).status).toBe(429);
       expect(await rowsOf(qm.id), "nothing was made or retired").toEqual([{ id: link.id, code: link.code, scoring_qr: true, revoked: false }]);
       expect((await switchPatch(req(token, "PATCH", { body: { scoring_qr: false } }), ctxOf(token, link.id))).status, "the switch is not a mint").toBe(200);
