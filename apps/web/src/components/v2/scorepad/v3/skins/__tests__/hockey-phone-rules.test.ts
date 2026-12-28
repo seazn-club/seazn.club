@@ -9,7 +9,8 @@
 // the end of the last one (F5). F4 is a card in the shoot-out as well, and that board shows none. And what no pad can be asked about, or no match is
 // without: `lost`, `canGo` and, for an attempt taken back, `shootOutByChance` say what. Where the two are compared, nothing is left out.
 //
-// A normal run checks every fifth match. All of them, from apps/web:
+// A normal run checks some of the matches (`STEP`) and the rare ones by their number (`RARE`), so that each case of the full run is in it. All of them, from
+// apps/web:
 //   PAD_RULES_FULL=1 DATABASE_URL= ../../node_modules/.bin/vitest run src/components/v2/scorepad/v3/skins/__tests__/hockey-phone-rules.test.ts --testTimeout=600000
 //
 // It stops at the first difference and prints that match as one line of JSON. To see it again: `check(<the JSON>)` in a test here.
@@ -32,8 +33,11 @@ import type { TFn } from "../period-shared";
 import { FIH_OUTDOOR, FIH_SHOOTOUT, FIH_YOUTH, fieldBoard, other, type FieldFormat, type RuleBoard, type RuleEntry, type Side } from "./_hockey-rules";
 
 const FULL = process.env.PAD_RULES_FULL === "1";
-/** It divides none of the lists the matches are made from, so a normal run has some of each. */
-const STEP = FULL ? 1 : 5;
+/** Every how many matches a normal run checks. No step divides a list that the matches are made from: with 11 every line of scores is there, and each format
+ *  meets every second at which a period can end. */
+const STEP = FULL ? { periods: 1, cards: 1, shootOuts: 1, byChance: 1 } : { periods: 11, cards: 11, shootOuts: 5, byChance: 11 };
+/** Matches of cards that a normal run checks as well: in these only a substitution says how far play is. */
+const RARE = [315, 1233];
 const SEED = 12345;
 
 const SIDES = ["home", "away"] as const;
@@ -362,11 +366,11 @@ function check(match: Match, seen: (rules: RuleBoard, look: Look) => void = () =
   }
 }
 
-/** Every fifth match, or all, with how many matches and looks there were, how many of the matches are not the same as another one, and what `cases` names. */
-function sweep(count: number, matchOf: (i: number) => Match, cases: (match: Match) => (rules: RuleBoard, look: Look) => readonly string[]): Record<string, number> {
+/** The first match, every `step`-th after it, and those of `rare`, with how many matches and looks there were, how many of the matches are not the same as another one, and what `cases` names. */
+function sweep(count: number, matchOf: (i: number) => Match, cases: (match: Match) => (rules: RuleBoard, look: Look) => readonly string[], step: number, rare: readonly number[] = []): Record<string, number> {
   const checked: Record<string, number> = { matches: 0, looks: 0 };
   const different = new Set<string>();
-  for (let i = 0; i < count; i += STEP) {
+  for (const i of new Set([...Array.from({ length: Math.ceil(count / step) }, (_, k) => k * step), ...rare])) {
     const match = matchOf(i);
     const casesOf = cases(match);
     check(match, (rules, look) => {
@@ -659,11 +663,11 @@ describe("the phone board says what the rulebook says", () => {
         won: winner === "home" || winner === "away",
         level: winner === "level",
       });
-    });
+    }, STEP.periods);
     expect(checked).toEqual(
       FULL
         ? { matches: 864, different: 864, looks: 16440, play: 12984, break: 2592, over: 720, shootout: 144, won: 576, level: 144, due: 3072, "not due yet": 768, "a goal ended the break": 1696 }
-        : { matches: 173, different: 173, looks: 3292, play: 2600, break: 519, over: 145, shootout: 28, won: 116, level: 29, due: 614, "not due yet": 154, "a goal ended the break": 338 },
+        : { matches: 79, different: 79, looks: 1501, play: 1185, break: 237, over: 66, shootout: 13, won: 53, level: 13, due: 280, "not due yet": 70, "a goal ended the break": 161 },
     );
   });
 
@@ -689,7 +693,7 @@ describe("the phone board says what the rulebook says", () => {
         "an older entry taken back": back.some(({ older }) => older),
         "a whistle blown again": back.some(({ type, then }) => type === "hockey.period.advance" && then === type),
       });
-    });
+    }, STEP.cards, RARE);
     expect(checked).toEqual(
       FULL
         ? {
@@ -698,9 +702,9 @@ describe("the phone board says what the rulebook says", () => {
             ...{ "a substitution": 3634, "only a substitution says how far play is": 3, "a goal saved after the whistle": 1683, "an older entry taken back": 3048, "a whistle blown again": 1643 },
           }
         : {
-            ...{ matches: 400, different: 400, looks: 1189, play: 819, break: 262, over: 91, shootout: 17, "a time left": 297, "no time left to say": 329 },
-            ...{ "more than two in a team": 224, "a card in a break": 152, "a card and the clock past the end": 37, "a player's second card": 282, "a card ended early": 374 },
-            ...{ "a substitution": 738, "only a substitution says how far play is": 1, "a goal saved after the whistle": 314, "an older entry taken back": 580, "a whistle blown again": 300 },
+            ...{ matches: 184, different: 184, looks: 547, play: 379, break: 104, over: 57, shootout: 7, "a time left": 145, "no time left to say": 128 },
+            ...{ "more than two in a team": 98, "a card in a break": 59, "a card and the clock past the end": 15, "a player's second card": 163, "a card ended early": 182 },
+            ...{ "a substitution": 335, "only a substitution says how far play is": 2, "a goal saved after the whistle": 162, "an older entry taken back": 282, "a whistle blown again": 154 },
           },
     );
   });
@@ -722,7 +726,7 @@ describe("the phone board says what the rulebook says", () => {
 
   it("every shoot-out up to five each", () => {
     const matches = everyShootOut();
-    const checked = sweep(matches.length, (i) => matches[i]!, () => ({ winner, attempts }) => when({ won: winner !== null, "level after five each": attempts!.sudden }));
+    const checked = sweep(matches.length, (i) => matches[i]!, () => ({ winner, attempts }) => when({ won: winner !== null, "level after five each": attempts!.sudden }), STEP.shootOuts);
     // 252 lines of five each have as many goals on both sides, for either team that begins: the sum of the squares of 1, 5, 10, 10, 5 and 1.
     expect(checked).toEqual(FULL ? { matches: 2686, different: 2686, looks: 2688, won: 840, "level after five each": 504 } : { matches: 538, different: 538, looks: 539, won: 160, "level after five each": 106 });
   });
@@ -741,7 +745,7 @@ describe("the phone board says what the rulebook says", () => {
         "an older one taken back": back.some(({ older }) => older),
         "nothing left of it": back.length > 0 && home.length + away.length === 0,
       });
-    });
+    }, STEP.byChance);
     expect(checked).toEqual(
       FULL
         ? {
@@ -749,8 +753,8 @@ describe("the phone board says what the rulebook says", () => {
             ...{ "a retake": 15783, "the newest taken back": 17498, "an older one taken back": 11584, "nothing left of it": 239 },
           }
         : {
-            ...{ matches: 200, different: 200, looks: 4988, won: 191, "sudden death": 1667, "ten each": 92 },
-            ...{ "a retake": 2968, "the newest taken back": 3224, "an older one taken back": 2168, "nothing left of it": 42 },
+            ...{ matches: 91, different: 91, looks: 2231, won: 87, "sudden death": 724, "ten each": 38 },
+            ...{ "a retake": 1342, "the newest taken back": 1335, "an older one taken back": 958, "nothing left of it": 27 },
           },
     );
   });

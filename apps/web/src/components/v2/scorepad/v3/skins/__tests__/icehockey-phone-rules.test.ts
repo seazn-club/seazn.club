@@ -10,7 +10,8 @@
 // the goal's own second. How often the board says something there that the book does not is counted as well, by those names. Nothing else is left out.
 // And what no pad can be asked about, or no match is without: `lost`, `canGo` and, for an attempt taken back, `shootOutByChance` say what.
 //
-// A normal run checks every fifth match, and of the last sweep every seventh. All of them, from apps/web:
+// A normal run checks some of the matches (`STEP`) and the rare ones by their number (`RARE`), so that each case and each limit of the full run is in it.
+// All of them, from apps/web:
 //   PAD_RULES_FULL=1 DATABASE_URL= ../../node_modules/.bin/vitest run src/components/v2/scorepad/v3/skins/__tests__/icehockey-phone-rules.test.ts --testTimeout=600000
 //
 // It stops at the first difference and prints that match as one line of JSON. To see it again: `check(<the JSON>)` in a test here.
@@ -28,9 +29,12 @@ import { IIHF, IIHF_KNOCKOUT, RECREATIONAL, iceBoard, type IceBoard, type IceFor
 import { MODULE, skinOf, t } from "./_ice-phone";
 
 const FULL = process.env.PAD_RULES_FULL === "1";
-/** It divides none of the lists the matches are made from, so a normal run has some of each. */
-const STEP = FULL ? 1 : 5;
-const STEP_BY_CHANCE = FULL ? 1 : 7;
+/** Every how many matches a normal run checks. No step divides a list that the matches are made from: with 7 each format meets every line of scores, and every
+ *  second at which a period can end. */
+const STEP = FULL ? { periods: 1, penalties: 1, shootOuts: 1, byChance: 1 } : { periods: 7, penalties: 11, shootOuts: 5, byChance: 11 };
+/** Matches of penalties that a normal run checks as well: (b), (e), (f) and I2, and in the shoot-out a player who may not shoot, for a penalty given in it or
+ *  for one not served when play ended, whoever serves it for him, and a goalkeeper, who still may. */
+const RARE = [17, 149, 169, 439, 469, 523, 841, 915, 1036, 1360, 1526, 1530];
 const SEED = 12345;
 
 const SIDES = ["home", "away"] as const;
@@ -433,14 +437,14 @@ function check(match: Match, seen: (rules: IceBoard | null, look: Look, out: rea
   }
 }
 
-/** Every fifth match or so, or all, with how many matches and looks there were, how many of the matches are not the same as another one, what `cases` names, and
+/** The first match, every `step`-th after it, and those of `rare`, with how many matches and looks there were, how many of the matches are not the same as another one, what `cases` names, and
  *  what was left out. */
-function sweep(count: number, matchOf: (i: number) => Match, cases: (match: Match) => (rules: IceBoard, look: Look) => readonly string[], step = STEP) {
+function sweep(count: number, matchOf: (i: number) => Match, cases: (match: Match) => (rules: IceBoard, look: Look) => readonly string[], step: number, rare: readonly number[] = []) {
   const checked: Record<string, number> = { matches: 0, looks: 0 };
   const limits: Record<string, number> = {};
   let out = 0;
   const different = new Set<string>();
-  for (let i = 0; i < count; i += step) {
+  for (const i of new Set([...Array.from({ length: Math.ceil(count / step) }, (_, k) => k * step), ...rare])) {
     const match = matchOf(i);
     const casesOf = cases(match);
     const why = new Set<string>();
@@ -803,7 +807,7 @@ describe("the phone board says what the rulebook says", () => {
         won: winner === "home" || winner === "away",
         level: winner === "level",
       });
-    });
+    }, STEP.periods);
     expect(checked).toEqual(
       FULL
         ? {
@@ -813,8 +817,8 @@ describe("the phone board says what the rulebook says", () => {
             limits: {},
           }
         : {
-            ...{ matches: 87, different: 87, looks: 1290, play: 1015, break: 188, "a goal ended the break": 114, "not due yet": 60, overtime: 41 },
-            ...{ due: 236, shootout: 15, over: 72, won: 65, level: 7 },
+            ...{ matches: 62, different: 62, looks: 917, play: 720, break: 135, "a goal ended the break": 81, "not due yet": 42, overtime: 31 },
+            ...{ due: 170, shootout: 9, over: 53, won: 47, level: 6 },
             out: 0,
             limits: {},
           },
@@ -839,6 +843,7 @@ describe("the phone board says what the rulebook says", () => {
         const named = SIDES.map((side) => kindByTheBoard(rules, side).kind ?? null);
         const now = clock?.elapsed ?? 0;
         const calledNow = stands.some((one) => isPenalty(one) && (one.payload.at as Time | undefined)?.period === rules.period && (one.payload.at as Time).elapsed >= now);
+        const givenInIt = stands.flatMap((one) => (isPenalty(one) && (one.payload.at as Time | undefined)?.period === "SHOOTOUT" ? [one.payload.person, one.payload.servedBy] : []));
         const byTheBox = !isDeepStrictEqual(boxed, strength);
         const otherKind = !isDeepStrictEqual(named, SIDES.map((side) => kinds[side]));
         if (otherKind && !byTheBox && !calledNow) throw new Error(`the Goal key and the book differ, and no limit says why: ${JSON.stringify({ format: match.format, entries, clock })}`);
@@ -853,13 +858,16 @@ describe("the phone board says what the rulebook says", () => {
           "the strength counts a cancelled penalty (g)": byTheBox,
           "and so the goal has another kind (g, I7)": otherKind,
           "somebody may not shoot": stage === "shootout" && mayNotShoot.size > 0,
+          "for a penalty from before it": stage === "shootout" && [...mayNotShoot].some((player) => !givenInIt.includes(player)),
+          "for one that he serves for another": stage === "shootout" && stands.some((one) => isPenalty(one) && mayNotShoot.has(one.payload.servedBy as string)),
+          "a goalkeeper has one": stage === "shootout" && SIDES.some((side) => mayNotShoot.has(`${side}-1`)),
           "a penalty ended early": stands.some(({ type }) => type === "icehockey.suspension.end"),
           "a line change": stands.some(({ type }) => type === "core.lineup.substitution"),
           "an older entry taken back": back.some(({ older }) => older),
           "a whistle blown again": back.some(({ type, then }) => type === "icehockey.period.advance" && then === type),
         });
       };
-    });
+    }, STEP.penalties, RARE);
     console.info(`icehockey-phone-rules: goals ${JSON.stringify(goals)}`);
     expect({ ...checked, goals }).toEqual(
       FULL
@@ -867,28 +875,29 @@ describe("the phone board says what the rulebook says", () => {
             ...{ matches: 2000, different: 1999, looks: 5175, play: 3684, "a line change": 2631, over: 661, "a time left": 1348 },
             ...{ "an older entry taken back": 1821, "a power play by the board": 1018, "more than two in a team": 273 },
             ...{ "a penalty ended early": 1041, break: 657, "and so the goal has another kind (g, I7)": 322, "no time left to say": 696 },
-            ...{ "a penalty in a break": 213, "a whistle blown again": 317, shootout: 173, "somebody may not shoot": 88 },
+            ...{ "a penalty in a break": 213, "a whistle blown again": 317, shootout: 173, "somebody may not shoot": 88, "for a penalty from before it": 7 },
+            ...{ "for one that he serves for another": 19, "a goalkeeper has one": 15 },
             ...{ "a side is short, but nobody reads the clock": 310, "the strength counts a cancelled penalty (g)": 356 },
             out: 467,
             limits: { I1: 249, I6: 40, a: 160, I5: 55, f: 19, "already in the box": 34, b: 3, I2: 7, e: 3 },
             goals: { "by the side with more": 605, "at even strength": 2707, "by the short side": 445, "against a double minor": 254 },
           }
         : {
-            ...{ matches: 400, different: 400, looks: 1031, play: 740, "a line change": 501, over: 142, "an older entry taken back": 362 },
-            ...{ "a penalty ended early": 202, "a time left": 268, "a power play by the board": 199, "a whistle blown again": 61, break: 112 },
-            ...{ "a penalty in a break": 44, "more than two in a team": 49, "the strength counts a cancelled penalty (g)": 80 },
-            ...{ "and so the goal has another kind (g, I7)": 61, "no time left to say": 152, "a side is short, but nobody reads the clock": 71 },
-            ...{ shootout: 37, "somebody may not shoot": 18 },
-            out: 99,
-            limits: { a: 34, I1: 42, I5: 13, "already in the box": 9, f: 6, I6: 10, I2: 1 },
-            goals: { "by the side with more": 113, "at even strength": 526, "against a double minor": 52, "by the short side": 76 },
+            ...{ matches: 194, different: 194, looks: 508, play: 364, "a line change": 280, over: 69, "an older entry taken back": 179 },
+            ...{ "a penalty ended early": 117, "a time left": 138, "a power play by the board": 102, "a whistle blown again": 25, break: 55 },
+            ...{ "a penalty in a break": 16, "more than two in a team": 21, "the strength counts a cancelled penalty (g)": 36 },
+            ...{ "and so the goal has another kind (g, I7)": 37, "no time left to say": 64, "a side is short, but nobody reads the clock": 28 },
+            ...{ shootout: 20, "somebody may not shoot": 12, "for a penalty from before it": 3, "for one that he serves for another": 2, "a goalkeeper has one": 1 },
+            out: 43,
+            limits: { a: 12, I1: 22, I5: 5, "already in the box": 3, f: 2, I6: 5, I2: 2, b: 2, e: 2 },
+            goals: { "by the side with more": 59, "at even strength": 273, "against a double minor": 20, "by the short side": 39 },
           },
     );
   });
 
   it("every shoot-out up to five each", () => {
     const matches = everyShootOut();
-    const checked = sweep(matches.length, (i) => matches[i]!, () => ({ winner, attempts }) => when({ won: winner !== null, "level after five each": attempts!.sudden }));
+    const checked = sweep(matches.length, (i) => matches[i]!, () => ({ winner, attempts }) => when({ won: winner !== null, "level after five each": attempts!.sudden }), STEP.shootOuts);
     // 252 lines of five each have as many goals on both sides, for either team that begins: the sum of the squares of 1, 5, 10, 10, 5 and 1.
     expect(checked).toEqual(
       FULL
@@ -919,7 +928,7 @@ describe("the phone board says what the rulebook says", () => {
         "an older one taken back": back.some(({ older }) => older),
         "nothing left of it": back.length > 0 && home.length + away.length === 0,
       });
-    }, STEP_BY_CHANCE);
+    }, STEP.byChance);
     expect(checked).toEqual(
       FULL
         ? {
@@ -929,8 +938,8 @@ describe("the phone board says what the rulebook says", () => {
             limits: {},
           }
         : {
-            ...{ matches: 143, different: 143, looks: 3703, "a retake": 2205, "an older one taken back": 1480, "the newest taken back": 2451 },
-            ...{ won: 125, "extra attempts": 1287, "nothing left of it": 47, "ten each": 66 },
+            ...{ matches: 91, different: 91, looks: 2271, "a retake": 1381, "an older one taken back": 1035, "the newest taken back": 1432 },
+            ...{ won: 87, "extra attempts": 718, "nothing left of it": 21, "ten each": 34 },
             out: 0,
             limits: {},
           },
