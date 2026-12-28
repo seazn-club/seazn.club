@@ -34,7 +34,7 @@ import { NAV_MS } from "../helpers/seazn-hosted-clock";
 import { EMPTY_JAR } from "../helpers/sponsor-relay-standin";
 import { FAKE_CONNECT_MS, releaseStreamSlot, takeStreamSlot } from "../helpers/stream-slot-pool";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
-import { STREAM_POLL_MS } from "../../src/lib/stream-pair";
+import { WATCH_POLL_MS } from "../../src/lib/quick-match-stream-view";
 
 const CLOCK = quickMatchStreamClock(FAKE_CONNECT_MS);
 const { CALL_MS, LIVE_WAIT_MS, WATCH_MS, PLAYER_MS, END_MS, UNANSWERED_MS } = CLOCK;
@@ -68,26 +68,40 @@ const sessionsOf = (m: Match) => withDb(async (sql) => [...(await sql<Session[]>
   select id, state, fixture_id, started_at, destination_kind, mode, max_duration_minutes, credit_cost
     from fixture_stream_sessions where competition_id = ${m.competitionId} order by created_at`)]);
 
+/** The Go live test 2 held back, once it is on its way to the server. */
+let lateStart: Promise<unknown> | null = null;
+
+async function endStreams(baseURL: string): Promise<void> {
+  // One still being answered could start a stream after the look below.
+  await lateStart?.catch(() => null);
+  lateStart = null;
+  const http = await newPhoneRequest(baseURL);
+  for (const m of matches.splice(0)) {
+    for (const s of (await sessionsOf(m)).filter((x) => !OVER.includes(x.state))) {
+      await http.post(`${m.path}/stream/${m.fixtureId}/stop`, { data: { sessionId: s.id } }).catch(() => null);
+    }
+    // One that will not end never keeps one of the site's three places.
+    await withDb(async (sql) => {
+      await sql`update fixture_stream_sessions set state = 'completed', ended_at = now()
+                 where competition_id = ${m.competitionId} and end_reason is not null and state not in ('completed', 'failed')`;
+      await sql`update fixture_stream_sessions set state = 'failed', fail_reason = 'unknown', ended_at = now()
+                 where competition_id = ${m.competitionId} and end_reason is null and state not in ('completed', 'failed')`;
+    });
+  }
+  await http.dispose();
+}
+
 test.afterEach(async ({ baseURL }) => {
+  // `disposeFakePhones` throws what a phone's own beats met: that reds the test, and never keeps a stream running or a key held.
   try {
     await disposeFakePhones();
-    const http = await newPhoneRequest(baseURL!);
-    for (const m of matches.splice(0)) {
-      for (const s of (await sessionsOf(m)).filter((x) => !OVER.includes(x.state))) {
-        await http.post(`${m.path}/stream/${m.fixtureId}/stop`, { data: { sessionId: s.id } }).catch(() => null);
-      }
-      // One that will not end never keeps one of the site's three places.
-      await withDb(async (sql) => {
-        await sql`update fixture_stream_sessions set state = 'completed', ended_at = now()
-                   where competition_id = ${m.competitionId} and end_reason is not null and state not in ('completed', 'failed')`;
-        await sql`update fixture_stream_sessions set state = 'failed', fail_reason = 'unknown', ended_at = now()
-                   where competition_id = ${m.competitionId} and end_reason is null and state not in ('completed', 'failed')`;
-      });
-    }
-    await http.dispose();
   } finally {
-    await releaseStreamSlot();
-    for (const ctx of browsers.splice(0)) await ctx.close().catch(() => undefined);
+    try {
+      await endStreams(baseURL!);
+    } finally {
+      await releaseStreamSlot();
+      for (const ctx of browsers.splice(0)) await ctx.close().catch(() => undefined);
+    }
   }
 });
 
@@ -145,13 +159,12 @@ async function stop(page: Page, m: Match): Promise<void> {
   await expect.poll(async () => (await sessionsOf(m)).at(-1)!.state, { message: "the stopped stream is over", timeout: END_MS }).toBe("completed");
 }
 
-/** The time between two of the page's own looks at the stream: 5 s for the person filming, three times that for anyone else. */
-async function askingEveryMs(page: Page): Promise<number> {
-  const look = () => page.waitForRequest((r) => r.method() === "GET" && /^\/q\/[^/]+\/stream$/.test(new URL(r.url()).pathname), { timeout: WATCH_MS });
-  await look();
-  const from = Date.now();
-  await look();
-  return Date.now() - from;
+/** The page asks about the stream as the one filming does: again, and again, within a call's time. A watcher's page waits longer than that
+ *  between two looks. */
+async function asksAsOwner(page: Page): Promise<boolean> {
+  expect(WATCH_POLL_MS, "premise: a watcher's pace is slower than the time given here").toBeGreaterThan(CALL_MS);
+  const look = () => page.waitForRequest((r) => r.method() === "GET" && /^\/q\/[^/]+\/stream$/.test(new URL(r.url()).pathname), { timeout: CALL_MS }).then(() => true, () => false);
+  return (await look()) && (await look());
 }
 /** What this tab keeps of the stream it started. */
 const keptHere = (page: Page) => page.evaluate(() => sessionStorage.getItem("seazn.quick-match.stream"));
@@ -186,7 +199,7 @@ const cardAboveMatch = (page: Page) => page.evaluate(() => {
 // ===========================================================================
 // 1. The whole trial
 // ===========================================================================
-test("a guest films three streams with no account: the phone pairs, Go live reaches a watcher, Score and back keeps the stream, Stop leaves the replay, and after the third the card offers a club", async ({ browser }) => {
+test("a guest films three streams with no account: the phone pairs, somebody with the link watches it live, Score and back keeps the stream, Stop leaves the replay, and after the third the card offers a club", async ({ browser }) => {
   test.setTimeout(CLOCK.JOURNEY_MS);
   const { page, match, phone } = await setUp(browser, ["Ravi Menon", "Tom Baker"]);
   await expect(title(page), "the set-up's heading has the focus").toBeFocused();
@@ -227,9 +240,10 @@ test("a guest films three streams with no account: the phone pairs, Go live reac
   await phoneBackToStart(page);
   await phoneBack(page).click();
   await page.waitForURL((u) => u.pathname === match.path, { timeout: NAV_MS });
-  await expectOnAir(page);
+  await expect(title(page), "still on air").toHaveText(ui("quickMatch.stream.live.title"), { timeout: CALL_MS });
+  await expect(page.getByTestId("qm-stream-stop"), "and still theirs to stop").toBeVisible();
   expect(await keptHere(page), "this tab knows the stream as its own").toBe((await sessionsOf(match))[0]!.id);
-  expect(await askingEveryMs(page), "and asks about it as the one filming does, not as a watcher").toBeLessThan(2 * STREAM_POLL_MS);
+  expect(await asksAsOwner(page), "and asks about it as the one filming does, not as a watcher").toBe(true);
 
   // Stop. The watcher's page learns it by itself, and takes nobody's focus: there it is on nothing.
   const player = (p: Page) => p.getByTestId("qm-stream-player");
@@ -315,7 +329,9 @@ test("a Go live nobody answers in time: the guest is told it is starting, Cancel
   let answered: number | null = null;
   await page.route((u) => /^\/q\/[^/]+\/stream\/[^/]+\/start$/.test(u.pathname), async (route) => {
     await held;
-    const answer = await route.fetch();
+    const call = route.fetch();
+    lateStart = call;
+    const answer = await call;
     answered = answer.status();
     await route.fulfill({ response: answer }).catch(() => undefined);   // the browser stopped listening long ago
   });

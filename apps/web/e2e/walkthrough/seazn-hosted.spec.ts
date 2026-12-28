@@ -264,27 +264,35 @@ const rigs: StandInOrg[] = [];
 const sessionsThisTest: OpenSessions[] = [];
 const viewers: BrowserContext[] = [];
 
-test.afterEach(async () => {
-  try {
-    for (const v of viewers.splice(0)) await v.close().catch(() => {});
-    await disposeFakePhones();
-    for (const s of sessionsThisTest.splice(0)) {
-      const open = await withDb((sql) => sql<{ id: string }[]>`
-        select id from fixture_stream_sessions where fixture_id = ${s.fixtureId} and state not in ('completed', 'failed')`);
-      for (const { id } of open) {
-        await s.org.page.request.post(`/api/v1/fixtures/${s.fixtureId}/stream-sessions/${id}/stop`).catch(() => null);
-      }
-      // A session that will not end never keeps its reservation: forced terminal (V410: a failed session carries no end_reason).
-      await withDb(async (sql) => {
-        await sql`update fixture_stream_sessions set state = 'completed', ended_at = now()
-                   where fixture_id = ${s.fixtureId} and end_reason is not null and state not in ('completed', 'failed')`;
-        await sql`update fixture_stream_sessions set state = 'failed', fail_reason = 'unknown', end_reason = null, ended_at = now()
-                   where fixture_id = ${s.fixtureId} and end_reason is null and state not in ('completed', 'failed')`;
-      });
+async function endStreams(): Promise<void> {
+  for (const s of sessionsThisTest.splice(0)) {
+    const open = await withDb((sql) => sql<{ id: string }[]>`
+      select id from fixture_stream_sessions where fixture_id = ${s.fixtureId} and state not in ('completed', 'failed')`);
+    for (const { id } of open) {
+      await s.org.page.request.post(`/api/v1/fixtures/${s.fixtureId}/stream-sessions/${id}/stop`).catch(() => null);
     }
+    // A session that will not end never keeps its reservation: forced terminal (V410: a failed session carries no end_reason).
+    await withDb(async (sql) => {
+      await sql`update fixture_stream_sessions set state = 'completed', ended_at = now()
+                 where fixture_id = ${s.fixtureId} and end_reason is not null and state not in ('completed', 'failed')`;
+      await sql`update fixture_stream_sessions set state = 'failed', fail_reason = 'unknown', end_reason = null, ended_at = now()
+                 where fixture_id = ${s.fixtureId} and end_reason is null and state not in ('completed', 'failed')`;
+    });
+  }
+}
+
+test.afterEach(async () => {
+  for (const v of viewers.splice(0)) await v.close().catch(() => {});
+  // `disposeFakePhones` throws what a phone's own beats met: that reds the test, and never keeps a stream running or a key held.
+  try {
+    await disposeFakePhones();
   } finally {
-    await releaseStreamSlot();
-    for (const org of rigs.splice(0)) await releaseStandInOrg(org).catch(() => {});
+    try {
+      await endStreams();
+    } finally {
+      await releaseStreamSlot();
+      for (const org of rigs.splice(0)) await releaseStandInOrg(org).catch(() => {});
+    }
   }
 });
 

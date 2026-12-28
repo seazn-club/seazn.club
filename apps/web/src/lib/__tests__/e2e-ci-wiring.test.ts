@@ -2882,6 +2882,15 @@ describe("e2e-seazn: the one LIVE-on job runs its files, and proves they RAN", (
     expect(proof, "and refuses any other count").toContain("ts.length !== want");
   });
 
+  it("the proof step wants every test of the quick match walkthrough: QUICK_MATCH_TESTS is how many the spec declares", () => {
+    const proof = seazn().find((s) => /must have RUN/.test(nameOf(s))) ?? "";
+    const spec = readFileSync(join(E2E_DIR, "walkthrough/quick-match-stream.spec.ts"), "utf8");
+    const declared = [...spec.matchAll(/^ *test\(/gm)].length;
+    expect(declared, "anti-vacuity: the spec declares tests").toBeGreaterThan(0);
+    expect(Number(valueOf(proof, "QUICK_MATCH_TESTS"))).toBe(declared);
+    expect(proof, "and holds the report to it").toMatch(/endsWith\("walkthrough\/quick-match-stream\.spec\.ts"\)\), guest\]/);
+  });
+
   it("the camera card is wanted at every width project there is: the run names them all, and CARD_WIDTHS counts them", async () => {
     const steps = seazn();
     const command = /^\s+run: (.+)$/m.exec(steps.find((s) => nameOf(s).startsWith("Run Playwright e2e")) ?? "")?.[1] ?? "";
@@ -2928,9 +2937,12 @@ describe("e2e-seazn: the one LIVE-on job runs its files, and proves they RAN", (
     // Quick match streaming: its three tests and its card at every width, in full. The tests' waits for the stream-slot pool are left out: one
     // passes only while another test of this job holds the pool, whose own time is in this sum.
     const { quickMatchStreamClock, CARD_WIDTHS, CARD_CASE_MS } = await import("../../../e2e/helpers/quick-match-stream-clock");
-    const { poolHoldProblem } = await import("../../../e2e/helpers/stream-slot-pool");
+    const { poolBudget } = await import("../../../e2e/helpers/stream-slot-pool");
+    const { FAKE_CONNECT_AFTER_MS_DEFAULT } = await import("@/server/relay/fakes");
     const clock = quickMatchStreamClock(connect);
-    expect(poolHoldProblem({ file: "quick-match-stream.spec.ts", holdMs: clock.POOL_HOLD_MS }), "its longest hold is one every sibling's wait outlasts").toBeNull();
+    for (const delay of [connect, FAKE_CONNECT_AFTER_MS_DEFAULT]) {
+      expect(quickMatchStreamClock(delay).POOL_HOLD_MS, `at ${delay} ms, its longest hold is one every sibling's wait outlasts`).toBeLessThanOrEqual(poolBudget(delay).holdLimitMs);
+    }
     const QUICK_MATCH_MS = clock.WORK_MS + CARD_WIDTHS * CARD_CASE_MS;
     const needMs = (retries! + 1) * (WALK_MS + CASE_13_MS + QUICK_MATCH_MS) + SETUP_ALLOWANCE_MS;
     expect(

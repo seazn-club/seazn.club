@@ -35,7 +35,7 @@ import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/co
 import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { QUICK_MATCH_STREAM_MAX } from "@/lib/quick-match-constants";
 import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedStream, streamDoors } from "@/lib/quick-match-stream-client";
-import { UNANSWERED_START_MS, foldMark, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
+import { UNANSWERED_START_MS, WATCH_POLL_MS, foldMark, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import { STREAM_POLL_MS } from "@/lib/stream-pair";
 import { whenQuiet } from "@/lib/when-quiet";
@@ -76,8 +76,6 @@ export interface QuickMatchStreamCardProps {
   videoLabels: SeaznVideoLabels;
 }
 
-/** A page that only watches asks no faster than this. */
-const WATCH_POLL_MS = 15_000;
 /** How long the page must be left alone before the card moves by itself. */
 const QUIET_MS = 3_000;
 const STEPS = 2;

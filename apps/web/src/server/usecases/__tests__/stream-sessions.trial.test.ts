@@ -417,7 +417,11 @@ describe.skipIf(!HAS_DB)("the free trial — what it leaves for clubs", () => {
         if (snaps.length !== 1) throw outcome.refusal ?? new Error(`expected one admission snapshot, found ${snaps.length}`);
         read.push(snaps[0]!.headroom);
         if (snaps[0]!.headroom === headroom) return outcome;
-        if (outcome.sessionId) await retire([outcome.sessionId]);
+        // A try that did not count leaves nothing behind for a test to count.
+        if (outcome.sessionId) {
+          await retire([outcome.sessionId]);
+          await sql`delete from fixture_stream_sessions where id = ${outcome.sessionId}`;
+        }
       }
     } finally {
       r.ingest.storageUsage = roomy;

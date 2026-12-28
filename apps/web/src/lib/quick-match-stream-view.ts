@@ -87,6 +87,9 @@ export interface StreamCardState {
   found: string | null;
 }
 
+/** A page that only watches asks no faster than this. */
+export const WATCH_POLL_MS = 15_000;
+
 /** How long after an unanswered Go live its stream may still turn up. A guess, not a limit: the server sets none on a start. */
 export const UNANSWERED_START_MS = 60_000;
 

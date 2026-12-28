@@ -45,7 +45,7 @@ function isGuestStream(v: unknown): v is GuestStream {
 }
 
 /** How long a request is waited for. A start or a stop asks the video provider, so it is given the time of a slow one. */
-const DOOR_TIMEOUT_MS = 15_000;
+export const DOOR_TIMEOUT_MS = 15_000;
 
 async function door(url: string, method: "GET" | "POST", { json, signal }: { json?: unknown; signal?: AbortSignal } = {}): Promise<unknown> {
   // The limit and the caller's own signal as one, by hand: `AbortSignal.any` is newer than phones still in use.
