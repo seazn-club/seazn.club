@@ -15,7 +15,7 @@ import type { PhoneAsks, PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneCl
 import { RETIREMENT_TYPE, retireSlotId } from "../retirement-slot";
 import { byShirt, numberedName, shirtNumbersOf } from "../shirt-numbers";
 import { SIDE_WORD_KEY } from "../side-words";
-import type { CandidateGroup, ContextSlot, GuidedSheetSpec, GuidedSheetStep, PadHostView } from "../types";
+import type { CandidateGroup, ContextSlot, GuidedSheetSpec, GuidedSheetStep, PadHostView, TapEvent } from "../types";
 import { ownGoalPayload } from "./own-goal";
 import { awardedMinutes, breakAfter, endRows, nowOf, runningCards, strengthNow, unservedCards, type EndRow, type RunningCard } from "./period-live";
 import {
@@ -212,6 +212,8 @@ export interface PeriodPhone {
   /** What to ask about an entry that counts already. Null: nothing, or nothing more. `view` has the entry as its key made it. What was answered
    *  since is only in `payload`. */
   followUp: (eventType: string, view: PadHostView, payload: Record<string, unknown>, t: TFn) => PhoneAsks;
+  /** The goals the team of this entry has, own goals by the other team among them. */
+  goalsOf: (event: TapEvent, state: unknown) => number;
 }
 
 /** The winner of a match or of a shoot-out, with the winner's figure first. */
@@ -223,6 +225,7 @@ export function makePeriodPhone(spec: PeriodSkinSpec, facts: PeriodPhoneFacts): 
   return {
     board: (view, t) => buildBoard({ spec, facts, view, t }),
     followUp: (eventType, view, payload, t) => followUpOf({ spec, facts, view, t }, eventType, payload),
+    goalsOf: (event, state) => goalsOf(asState(state), (event.payload as { by?: unknown }).by),
   };
 }
 
@@ -1081,6 +1084,11 @@ function peopleRows(pad: Pad, side: Side, field: "person" | "servedBy" | "assist
 // ---------------------------------------------------------------------------
 // The questions after an entry
 // ---------------------------------------------------------------------------
+
+function goalsOf(state: ReturnType<typeof asState>, by: unknown): number {
+  const side = SIDES.find((one) => entrantOf(state, one) === by);
+  return side === undefined ? 0 : (state.goals?.[side] ?? 0);
+}
 
 function followUpOf(pad: Pad, eventType: string, payload: Record<string, unknown>): PhoneAsks {
   const types = eventTypesOf(pad.spec);

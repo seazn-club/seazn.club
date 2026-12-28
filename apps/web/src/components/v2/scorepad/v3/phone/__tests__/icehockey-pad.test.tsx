@@ -15,7 +15,8 @@ import type { Spec } from "./_ledger";
 import { choose, look, matchWalk, open } from "./_match-walk";
 import { all, keyIn, mount as mountPad, one, pass, plain, takeDown, type Match } from "./_pad-rig";
 
-vi.mock("../use-phone-pad", () => ({ usePhonePad: () => "phone" }));
+const screen = vi.hoisted((): { mode: "phone" | "wide" } => ({ mode: "phone" }));
+vi.mock("../use-phone-pad", () => ({ usePhonePad: () => screen.mode }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("../../../queue-store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../queue-store")>();
@@ -47,6 +48,7 @@ vi.mock("../../../module-client", async (importOriginal) => {
 
 afterEach(async () => {
   await takeDown();
+  screen.mode = "phone";
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -160,6 +162,7 @@ describe("a scored penalty shot", () => {
 describe("Add the goal too? beside another device", () => {
   const OFFER = "Add the goal too?";
   const LOST = "That action couldn't be recorded.";
+  const DOUBLE = "Pressed twice. Counted once.";
   const TOO_EARLY = "That time is earlier than the last entry. Check the clock and try again.";
   type Pad = Awaited<ReturnType<typeof mount>>;
   type Step = "Who took it?" | typeof OFFER;
@@ -182,6 +185,16 @@ describe("Add the goal too? beside another device", () => {
     expect(pad.sheet(), "rig").toBe(step);
     const { period, elapsed } = (pad.server.standing().findLast(({ type }) => type.endsWith(".shot") || type.endsWith(".set_piece"))!.payload as { at: { period: string; elapsed: number } }).at;
     return { period, elapsed, later: (seconds: number) => at(period, elapsed + seconds) };
+  };
+  /** A scored penalty shot, which the server has, and its first question. */
+  const openShot = async (pad: Pad) => {
+    await pad.key("more");
+    await pass(400);
+    await pad.tap("data-more", "penalty-shot-home");
+    await pass(400);
+    await pad.tap("data-choice-option-id", "scored");
+    await pass(HOLD_MS * 2);
+    expect([pad.sheet(), types(pad)], "rig").toEqual(["Who took it?", ["set_piece"]]);
   };
   const add = async (pad: Pad) => {
     await pad.tap("data-role", "phone-follow-up-adds");
@@ -323,13 +336,7 @@ describe("Add the goal too? beside another device", () => {
   it("a match without a clock: the goal has no time either, and after the end of the period it is not added to the next one", async () => {
     const shoot = async () => {
       const pad = await mount({ opened: [["core.start"]] });
-      await pad.key("more");
-      await pass(400);
-      await pad.tap("data-more", "penalty-shot-home");
-      await pass(400);
-      await pad.tap("data-choice-option-id", "scored");
-      await pass(HOLD_MS * 2);
-      expect([pad.sheet(), types(pad)], "rig").toEqual(["Who took it?", ["set_piece"]]);
+      await openShot(pad);
       return pad;
     };
     const pad = await shoot();
@@ -345,6 +352,265 @@ describe("Add the goal too? beside another device", () => {
     over.server.theirs("icehockey.period.advance", { to: "P2" });
     await over.refresh();
     expect([over.sheet(), said(over), over.goals()]).toEqual([null, LOST, []]);
+  });
+
+  // The offer is about one goal. Once the shot's team has more goals than this pad knew of at the tap on the shot, that goal is recorded.
+  describe("the goal is recorded already", () => {
+    const COUNTS = [
+      { who: "the other device records it", goal: { by: "H" } },
+      { who: "the other device records an own goal by the other team", goal: { by: "A", kind: "og" } },
+    ];
+    const EVERY = SHOTS.flatMap((shot) => STEPS.flatMap((step) => COUNTS.map((counts) => ({ ...shot, step, ...counts }))));
+
+    it.each(EVERY)("$what, $step is open and $who: the question closes without a word, and there is one goal", async ({ row, type, step, goal }) => {
+      const pad = await mount();
+      const shot = await scored(pad, row, step);
+      const theirs = { ...goal, at: shot.later(3) };
+      pad.server.theirs("icehockey.goal", theirs);
+      await pad.refresh();
+      expect([pad.sheet(), said(pad), pad.scores(), pad.canAdd()]).toEqual([null, null, ["1", "0"], false]);
+      await pass(HOLD_MS * 2);
+      expect([pad.sheet(), said(pad), pad.goals(), types(pad)]).toEqual([null, null, [theirs], [type.replace("icehockey.", ""), "goal"]]);
+    });
+
+    it.each(SHOTS.flatMap((shot) => STEPS.map((step) => ({ ...shot, step }))))("$what, $step is open and this phone is turned to the wide pad, where the goal is tapped, and back: nothing is offered", async ({ row, step }) => {
+      const pad = await mount();
+      await scored(pad, row, step);
+      await pad.turned((to) => (screen.mode = to), { event: { type: "icehockey.goal", payload: { by: "H" } } });
+      expect([pad.sheet(), said(pad), pad.scores()]).toEqual([null, null, ["1", "0"]]);
+      await pass(HOLD_MS * 2);
+      expect(pad.goals()).toEqual([expect.objectContaining({ by: "H" })]);
+    });
+
+    it.each(STEPS)("%s is open in overtime and the other device records the goal, which ends the match: the pad shows the result, and says nothing of a lost entry", async (step) => {
+      const opened: Spec[] = [["core.start"], ...["P2", "P3", "FT"].map((to): Spec => ["icehockey.period.advance", { to }]), ["icehockey.clock", { running: true, at: at("OT", 60) }]];
+      const pad = await mount({ opened });
+      const shot = await scored(pad, "shot-home", step);
+      pad.server.theirs("icehockey.goal", { by: "H", at: shot.later(3) });
+      await pad.refresh();
+      expect([pad.sheet(), said(pad), look(pad).result]).toEqual([null, null, ["Westbrook won 1–0 in overtime"]]);
+    });
+
+    it("the other device takes its goal back again before this pad hears of it: the goal can still be added", async () => {
+      const pad = await mount();
+      const shot = await scored(pad, "shot-home", OFFER);
+      pad.server.takeBack(pad.server.theirs("icehockey.goal", { by: "H", at: shot.later(3) }).id);
+      await pad.refresh();
+      expect(pad.sheet()).toBe(OFFER);
+      await add(pad);
+      expect([pad.goals().length, pad.scores(), said(pad)]).toEqual([1, ["1", "0"], null]);
+    });
+
+    it.each(STEPS)("%s was closed by the other device's goal, which is taken back after that: no question comes back under the scorer's thumb", async (step) => {
+      const pad = await mount();
+      const shot = await scored(pad, "shot-home", step);
+      const { id } = pad.server.theirs("icehockey.goal", { by: "H", at: shot.later(3) });
+      await pad.refresh();
+      expect(pad.sheet(), "rig").toBeNull();
+      pad.server.takeBack(id);
+      await pad.refresh();
+      await pass(HOLD_MS * 2);
+      expect([pad.sheet(), pad.scores(), said(pad)]).toEqual([null, ["0", "0"], null]);
+    });
+
+    it("the other device corrects an older goal of the team: that is not the goal of this shot, which can still be added", async () => {
+      const pad = await mount({ opened: [...POWER_PLAY, ["icehockey.goal", { by: "H", at: at("P1", 240) }]] });
+      expect(pad.scores(), "rig").toEqual(["1", "0"]);
+      const shot = await scored(pad, "shot-home", OFFER);
+      pad.server.takeBack("srv-5");
+      pad.server.theirs("icehockey.goal", { by: "H", person: no("home", 5), at: shot.later(3) });
+      await pad.refresh();
+      expect([pad.sheet(), pad.scores()]).toEqual([OFFER, ["1", "0"]]);
+      await add(pad);
+      expect([pad.goals().length, pad.scores()]).toEqual([2, ["2", "0"]]);
+    });
+
+    it.each([{ answer: ["data-role", "phone-follow-up-skip"] }, { answer: ["data-answer", "player-2"] }] as const)("the shot itself crosses the other device's goal on its way: its name can be given, and the offer does not come, nor with Add detail ($answer.1)", async ({ answer }) => {
+      const pad = await mount({ opened: [["core.start"]] });
+      await pad.key("more");
+      await pass(400);
+      await pad.tap("data-more", "penalty-shot-home");
+      await pass(400);
+      pad.server.theirs("icehockey.goal", { by: "H" });
+      await pad.tap("data-choice-option-id", "scored");
+      await pass(HOLD_MS * 2);
+      await pad.refresh();
+      expect([pad.sheet(), types(pad)]).toEqual(["Who took it?", ["goal", "set_piece"]]);
+      await pad.tap(answer[0], answer[1]);
+      await pass(400);
+      expect([pad.sheet(), pad.canAdd()]).toEqual([null, false]);
+      await pass(HOLD_MS * 2);
+      expect([pad.sheet(), said(pad), pad.goals()]).toEqual([null, null, [{ by: "H" }]]);
+    });
+
+    it.each([{ theirs: true, then: null }, { theirs: false, then: OFFER }])("the question is closed, and opened again with Add detail: it offers the goal only if it is not there (recorded meanwhile: $theirs)", async ({ theirs, then }) => {
+      const pad = await mount({ opened: [["core.start"], ["icehockey.goal", { by: "H" }]] });
+      await pad.key("more");
+      await pass(400);
+      await pad.tap("data-more", "penalty-shot-home");
+      await pass(400);
+      await pad.tap("data-choice-option-id", "scored");
+      await pass(400);
+      await pad.outside();
+      if (theirs) pad.server.theirs("icehockey.goal", { by: "H" });
+      await pad.refresh();
+      await pad.tap("data-role", "phone-add-detail");
+      await pass(400);
+      expect(pad.sheet(), "rig").toBe("Who took it?");
+      await pad.tap("data-role", "phone-follow-up-skip");
+      await pass(400);
+      expect(pad.sheet()).toBe(then);
+    });
+
+    it("the name crosses the other device's goal on its way: the shot has its name, the offer does not come", async () => {
+      const pad = await mount({ opened: [["core.start"]] });
+      await openShot(pad);
+      pad.server.theirs("icehockey.goal", { by: "H" });
+      await pad.tap("data-answer", "player-2");
+      await pass(2_000);
+      await pad.refresh();
+      expect([pad.sheet(), said(pad)]).toEqual([null, null]);
+      await pass(HOLD_MS * 2);
+      expect([pad.sheet(), said(pad), pad.server.standing()]).toEqual([
+        null,
+        null,
+        [{ type: "icehockey.goal", payload: { by: "H" } }, { type: "icehockey.set_piece", payload: { by: "H", kind: "ps", outcome: "scored", person: no("home", 3) } }],
+      ]);
+    });
+  });
+
+  // The other device's goal is on the server, and this pad has not heard of it when *Add the goal* is pressed.
+  describe("Add the goal crosses the other device's goal", () => {
+    const CROSSINGS = [
+      { when: "in the same second", opened: [["core.start"], stands(false, 240)] as Spec[], goal: { by: "H", at: at("P1", 240) } },
+      { when: "in a match without a clock", opened: [["core.start"]] as Spec[], goal: { by: "H" } },
+      { when: "an own goal by the other team", opened: [["core.start"]] as Spec[], goal: { by: "A", kind: "og" } },
+    ];
+    const PRESSES = [
+      { press: "one tap", times: 1, asks: true, notice: null },
+      // The second one is refused, as every double press is.
+      { press: "two taps", times: 2, asks: true, notice: DOUBLE },
+      { press: "one tap, with the player named", times: 1, asks: false, notice: null },
+    ];
+    /** So many presses, all before the pad is drawn again. */
+    const press = async (pad: Pad, times: number) => {
+      const { onAdd } = pad.fromHost().followUp!;
+      for (let i = 0; i < times; i++) onAdd();
+      await pass(400);
+    };
+
+    it.each(CROSSINGS.flatMap((crossing) => PRESSES.map((pressed) => ({ ...crossing, ...pressed }))))("$when, $press: one goal, and nothing is said of a lost one", async ({ opened, goal, times, asks, notice }) => {
+      const pad = await mount({ opened });
+      await openShot(pad);
+      if (asks) await pad.tap("data-role", "phone-follow-up-skip");
+      else await pad.tap("data-answer", "player-2");
+      await pass(2_000);
+      expect(pad.sheet(), "rig").toBe(OFFER);
+      pad.server.theirs("icehockey.goal", goal);
+      await press(pad, times);
+      await pass(HOLD_MS * 3);
+      expect([pad.goals(), said(pad), pad.sheet(), pad.scores()]).toEqual([[goal], notice, null, ["1", "0"]]);
+      await pad.refresh();
+      expect([pad.scores(), pad.sheet(), said(pad)]).toEqual([["1", "0"], null, notice]);
+      await undo(pad);
+      expect(pad.goals(), "Undo does not take the other scorer's").toEqual([goal]);
+    });
+
+    it("their goal arrives a moment before this one, after this pad has looked: this one gives way", async () => {
+      const pad = await mount({ opened: [["core.start"]] });
+      await openShot(pad);
+      await pad.tap("data-answer", "player-2");
+      await pass(HOLD_MS * 2);
+      pad.server.refusing = ({ type }) => {
+        if (type === "icehockey.goal" && pad.goals().length === 0) pad.server.theirs("icehockey.goal", { by: "H" });
+        return false;
+      };
+      await press(pad, 1);
+      await pass(HOLD_MS * 2);
+      expect([pad.server.posts.filter(({ type }) => type === "icehockey.goal").length, pad.goals(), said(pad), pad.scores()]).toEqual([1, [{ by: "H" }], null, ["1", "0"]]);
+    });
+
+    it("an older goal of the team was taken back before the press: the one that arrives now is the goal of this shot", async () => {
+      const pad = await mount({ opened: [["core.start"], ["icehockey.goal", { by: "H" }]] });
+      await openShot(pad);
+      await pad.tap("data-answer", "player-2");
+      await pass(HOLD_MS * 2);
+      pad.server.takeBack("srv-2");
+      await pad.refresh();
+      expect([pad.sheet(), pad.scores()], "rig").toEqual([OFFER, ["0", "0"]]);
+      pad.server.theirs("icehockey.goal", { by: "H" });
+      await press(pad, 1);
+      await pass(HOLD_MS * 2);
+      expect([pad.goals(), pad.scores(), said(pad)]).toEqual([[{ by: "H" }], ["1", "0"], null]);
+    });
+
+    it("the page is left with the goal on hold, which sends it, and lives on: it is this scorer's own goal, and Undo takes it back", async () => {
+      const pad = await mount({ opened: [["core.start"]] });
+      await openShot(pad);
+      await pad.tap("data-answer", "player-2");
+      await pass(HOLD_MS * 2);
+      await press(pad, 1);
+      expect(pad.goals(), "rig: it is on hold").toEqual([]);
+      window.dispatchEvent(new Event("pagehide"));
+      await pass(HOLD_MS * 2);
+      expect([pad.goals().length, pad.scores()]).toEqual([1, ["1", "0"]]);
+      await undo(pad);
+      expect([pad.goals(), pad.scores()]).toEqual([[], ["0", "0"]]);
+    });
+
+    it("named meanwhile: the name goes with the goal that is not needed", async () => {
+      const pad = await mount({ opened: [["core.start"]] });
+      await openShot(pad);
+      await pad.tap("data-role", "phone-follow-up-skip");
+      await pass(400);
+      pad.server.theirs("icehockey.goal", { by: "H" });
+      pad.server.answerMs = 1_500;
+      await press(pad, 1);
+      expect(pad.sheet()).toBe("Who scored?");
+      await pad.tap("data-answer", "player-2");
+      await pass(HOLD_MS * 3);
+      expect([pad.goals(), said(pad), pad.scores()]).toEqual([[{ by: "H" }], null, ["1", "0"]]);
+    });
+
+    it("this phone had no connection: the goal waits, and goes only if it is still not there", async () => {
+      for (const theirs of [true, false]) {
+        const pad = await mount({ opened: [["core.start"]] });
+        await openShot(pad);
+        await pad.tap("data-answer", "player-2");
+        await pass(2_000);
+        pad.server.offline = true;
+        await press(pad, 1);
+        await pass(HOLD_MS * 2);
+        expect([pad.goals(), pad.scores()], "rig: it waits, and counts here").toEqual([[], ["1", "0"]]);
+        if (theirs) pad.server.theirs("icehockey.goal", { by: "H" });
+        pad.server.offline = false;
+        await pass(90_000);
+        expect([pad.goals(), said(pad), pad.scores()]).toEqual([[theirs ? { by: "H" } : { by: "H", kind: "ps", person: no("home", 3) }], null, ["1", "0"]]);
+        await takeDown();
+      }
+    });
+
+    it("something else is on the server that this pad has not heard of: the goal is recorded after it", async () => {
+      const pad = await mount({ opened: [["core.start"]] });
+      await openShot(pad);
+      await pad.tap("data-answer", "player-2");
+      await pass(2_000);
+      pad.server.theirs("icehockey.suspension.start", { by: "A", class: "minor", person: no("away", 5) });
+      pad.server.theirs("icehockey.goal", { by: "A" });
+      await press(pad, 1);
+      await pass(HOLD_MS * 2);
+      expect([types(pad), pad.goals().at(-1), said(pad)]).toEqual([["suspension.start", "goal", "set_piece", "goal"], { by: "H", kind: "ps", person: no("home", 3) }, null]);
+    });
+
+    it("the Goal key records what the scorer taps, whatever is there already", async () => {
+      const pad = await mount({ opened: [["core.start"]] });
+      pad.server.theirs("icehockey.goal", { by: "H" });
+      await pad.key("goal-home");
+      await pass(400);
+      await pad.outside();
+      await pass(HOLD_MS * 2);
+      expect([pad.goals().length, said(pad)]).toEqual([2, null]);
+    });
   });
 });
 

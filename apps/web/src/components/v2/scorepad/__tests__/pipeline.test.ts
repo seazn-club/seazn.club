@@ -18,6 +18,7 @@ import {
   THROTTLE_BASE_MS,
   THROTTLE_MAX_MS,
   THROTTLE_SERVER_MAX_MS,
+  RECORDED_MEANWHILE,
   type AppendCallResult,
   type AppendEventBody,
   type ScoringTransport,
@@ -1337,5 +1338,45 @@ describe("conflict ceiling", () => {
       expect(await peekInOrder(store), "the tap is NOT lost").toHaveLength(1);
     }
     expect(reasons, "anti-vacuity: both sends were judged").toEqual(["server", "server"]);
+  });
+});
+
+// A goal that the pad offers after its shot, and that another scorer can have recorded meanwhile. What "still needed" is, is the pad's to say
+// (use-pad-pipeline.ts): here, when it is asked, and what the queue does with the answer.
+describe("an entry that is only for what nobody has recorded yet (unlessMoreThan)", () => {
+  const CONFLICT: AppendCallResult = { kind: "conflict", currentSeq: 99, message: "stale" };
+  const THEIRS: LedgerSlotEvent[] = [{ seq: 6, type: "core.note", payload: { text: "SOMEONE ELSE" }, recorded_by: "user-2", device_link_id: null }];
+  const NOT_SENT = { kind: "rejected", code: RECORDED_MEANWHILE };
+  const LATER = { kind: "stayed-queued", reason: "network" };
+  type Row = { name: string; entry: Partial<PendingEvent>; server: AppendCallResult[]; answers: (boolean | null)[]; outcome: object; sends: number; left: Partial<PendingEvent>[] };
+  const ROWS: Row[] = [
+    { name: "never sent, and still needed", entry: {}, server: [{ kind: "ok", data: success(6) }], answers: [true], outcome: { kind: "acked" }, sends: 1, left: [] },
+    { name: "never sent, and recorded meanwhile", entry: {}, server: [], answers: [false], outcome: NOT_SENT, sends: 0, left: [] },
+    { name: "never sent, and the ledger cannot be read: it is asked about again at the next try", entry: {}, server: [], answers: [null], outcome: LATER, sends: 0, left: [{ attempts: 0, expectedSeq: 5 }] },
+    { name: "recorded between the read and the send", entry: {}, server: [CONFLICT], answers: [true, false], outcome: NOT_SENT, sends: 1, left: [] },
+    { name: "something else was recorded there: it goes after that", entry: {}, server: [CONFLICT, { kind: "ok", data: success(100) }], answers: [true, true], outcome: { kind: "acked" }, sends: 2, left: [] },
+    { name: "its place is taken and the ledger cannot be read: it keeps the place, which nothing can be recorded at", entry: {}, server: [CONFLICT], answers: [true, null], outcome: LATER, sends: 1, left: [{ attempts: 1, expectedSeq: 5 }] },
+    { name: "sent before, with no answer: the server says whether it has it", entry: { attempts: 1 }, server: [{ kind: "ok", data: success(6) }], answers: [], outcome: { kind: "acked" }, sends: 1, left: [] },
+    { name: "sent before, and its place is taken", entry: { attempts: 1 }, server: [CONFLICT], answers: [false], outcome: NOT_SENT, sends: 1, left: [] },
+  ];
+
+  it.each(ROWS)("$name", async ({ entry, server, answers, outcome, sends, left }) => {
+    const store = memoryQueueStore();
+    const pending = event("g", { expectedSeq: 5, unlessMoreThan: 0, ...entry });
+    await store.put(pending);
+    const { transport, calls } = fakeTransport({ appendScript: { g: server }, slotsBySinceSeq: { 5: THEIRS } });
+    const asked = [...answers];
+    expect(await sendOne(transport, store, "fx-1", pending, ME, undefined, undefined, async () => asked.shift()!)).toMatchObject(outcome);
+    expect([calls.length, asked, await peekInOrder(store)]).toEqual([sends, [], left.map((fields) => expect.objectContaining(fields))]);
+  });
+
+  it("any other entry is never asked about", async () => {
+    const store = memoryQueueStore();
+    const pending = event("g", { expectedSeq: 5 });
+    await store.put(pending);
+    const { transport } = fakeTransport({ appendScript: { g: [CONFLICT, { kind: "ok", data: success(100) }] }, slotsBySinceSeq: { 5: THEIRS } });
+    let asked = 0;
+    expect(await sendOne(transport, store, "fx-1", pending, ME, undefined, undefined, async () => (asked++, false))).toMatchObject({ kind: "acked" });
+    expect(asked).toBe(0);
   });
 });

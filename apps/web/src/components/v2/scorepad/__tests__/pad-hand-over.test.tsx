@@ -156,7 +156,7 @@ function hold(d: Door): () => void {
   return go;
 }
 
-function mount(d: Door, sides: Sides, initialEvents: EventEnvelope[] = [START], sport: Pick<UsePadPipelineParams, "module" | "cfg"> = { module: generic, cfg: CFG }) {
+function mount(d: Door, sides: Sides, initialEvents: EventEnvelope[] = [START], sport: Pick<UsePadPipelineParams, "module" | "cfg" | "tallyOf" | "onRefused"> = { module: generic, cfg: CFG }) {
   let latest!: UsePadPipelineResult;
   const params: UsePadPipelineParams = {
     fixtureId: "fx-1", ...sport, lineups: lineupPairFrom(side(sides.home), side(sides.away)), identity: ME, transport: d.transport, initialEvents, sides,
@@ -428,6 +428,56 @@ describe("re-review 8: a pad that takes over", () => {
         pad.unmount();
       }
     }
+  });
+});
+
+describe("a goal that is only for what nobody has recorded yet (unlessMoreThan)", () => {
+  // single-sport: football - a match's goals stand in its state by side, and nothing else of the sport is read.
+  const FOOTBALL = builtinModules.find((m) => m.key === "football")!;
+  const football = {
+    module: resolveModuleClient("football", FOOTBALL.version),
+    cfg: FOOTBALL.configSchema.parse(Object.values(FOOTBALL.variants)[0]),
+    tallyOf: (_: unknown, state: unknown) => (state as { goals: { home: number } }).goals.home,
+  };
+  const GOAL = { by: OLD.home };
+  const served = (row: LedgerRow): EventEnvelope => ({ id: row.id, fixtureId: "fx-1", seq: row.seq, type: row.type, payload: row.payload, recordedAt: row.recorded_at, recordedBy: null });
+  const goals = (d: Door) => d.ledger.filter((row) => row.type === "football.goal").length;
+
+  it.each([
+    { what: "the page of the new pad has the other scorer's goal", theirs: true },
+    { what: "nobody else has recorded one", theirs: false },
+  ])("queued behind a tap that is still out, and handed to a new pad: one goal, and $what", async ({ theirs }) => {
+    const refused: string[] = [];
+    const watched = { ...football, onRefused: ({ code }: { code: string }) => void refused.push(code) };
+    const d = door(OLD);
+    const answerFirst = hold(d);
+    const old = mount(d, OLD, [START], watched);
+    await settle(20);
+    void old.note("a");
+    void old.current.submit("football.goal", GOAL, { unlessMoreThan: 0 });
+    await settle(40);
+    expect([d.posts.length, (await queue()).length], "premise").toEqual([1, 2]);
+    old.unmount();
+    // The page was rendered after "a" and their goal landed, before the old pad had its answer: so the queued goal gets the place after both.
+    const landed: LedgerRow = { id: "r-2", seq: 2, type: "core.note", payload: { text: "a" }, recorded_at: START.recordedAt, recorded_by: null, voids_event_id: null, device_link_id: "dl-1" };
+    const rows = [landed, ...(theirs ? [{ ...landed, id: "r-3", seq: 3, type: "football.goal", payload: GOAL, device_link_id: null }] : [])];
+    const pad = mount(d, OLD, [START, ...rows.map(served)], watched);
+    await settle(5);
+    answerFirst();
+    while (d.ledger.length < 2) await turn();
+    if (theirs) d.ledger.push(rows[1]!);
+    await settle();
+    expect([goals(d), pad.shown(), await queue()]).toEqual([1, ["core.start", "a", "football.goal"], []]);
+    expect([pad.current.lastRejection, refused], "nothing was refused").toEqual([null, []]);
+  });
+
+  it("a match this pad cannot count in: the goal is sent, and the server judges it", async () => {
+    const d = door(OLD);
+    const pad = mount(d, OLD, [START], { ...football, tallyOf: () => { throw new Error("unreadable"); } });
+    await settle(20);
+    void pad.current.submit("football.goal", GOAL, { unlessMoreThan: 0 });
+    await settle();
+    expect([goals(d), pad.shown(), await queue()]).toEqual([1, ["core.start", "football.goal"], []]);
   });
 });
 

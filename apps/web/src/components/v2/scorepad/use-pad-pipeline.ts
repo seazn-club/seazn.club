@@ -351,7 +351,7 @@ import {
 import { queueShareOf, successorOf } from "./hand-over";
 import type { QueueStore } from "./queue-store";
 import { hasTime } from "./v3/clock";
-import { OUTRUN_RETRY_BASE_MS, deepEqual, nextOfflineRetryMs, nextOutrunRetryMs, nextServerRetryMs, outrunDelayMs, reconcile, sendOne } from "./pipeline";
+import { OUTRUN_RETRY_BASE_MS, RECORDED_MEANWHILE, deepEqual, nextOfflineRetryMs, nextOutrunRetryMs, nextServerRetryMs, outrunDelayMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
 import { ACCESS_ENDED_CODES, rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
 import type { NextMatchRef } from "@/lib/next-match-started";
@@ -494,6 +494,8 @@ export interface UsePadPipelineParams {
   onRefused?: (refused: { code: string; event: PendingEvent }) => void;
   /** A lineup was saved on another screen (the fixture's push says so): the caller loads the page's lineups again. */
   onLineupSaved?: () => void;
+  /** How many entries like this one count in a match, whoever recorded them (`PendingEvent.unlessMoreThan`). Absent: every entry is sent. */
+  tallyOf?: (event: { type: string; payload: Record<string, unknown> }, state: unknown) => number;
 }
 
 /** W2c Task 15 — the rules a pad reloaded after a correction, until its own page hands down newer ones. */
@@ -575,7 +577,7 @@ export interface UsePadPipelineResult {
    *  that id, and the marker is DURABLE (a `PendingEvent` field, not a
    *  callback), so a reload mid-hold resumes both. See `PendingEvent.dropWith`
    *  for why an amendment needs exactly those two properties together. */
-  submit: (type: string, payload: unknown, opts?: { dropWith?: string }) => Promise<void>;
+  submit: (type: string, payload: unknown, opts?: { dropWith?: string; unlessMoreThan?: number }) => Promise<void>;
   /** Task 4 fix round 1 (controller review finding 2): a public trigger for
    *  a real drain pass, with no new enqueue attached — the SAME `runDrain`
    *  this hook already runs at mount, on `online`, and after every
@@ -616,12 +618,13 @@ export interface UsePadPipelineResult {
    *  `null` on the identical double-submit guard `submit` itself silently
    *  no-ops on (an indistinguishable repeat within `DOUBLE_SUBMIT_WINDOW_MS`,
    *  or the same tick) — nothing new was held, so a caller has no id to open
-   *  a dock against. */
+   *  a dock against. `unlessMoreThan`: as in `PendingEvent`. */
   submitHeld: (
     type: string,
     payload: unknown,
     holdMs: number,
     onDue: () => void,
+    unlessMoreThan?: number,
   ) => Promise<{ heldId: string; heldUntil: number } | null>;
   /** R55/R56 — a CORRECT (the v3 pad's amendment, `v3/pad-host.tsx`'s `runAmend`): `submitHeld`'s held replacement,
    *  naming the event it `replaces`, plus a `core.void` of that event queued right behind it and bound to it
@@ -2092,6 +2095,23 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   useEffect(() => {
     onRefusedRef.current = params.onRefused;
   }, [params.onRefused]);
+  /** Whether an entry is still to be sent, given what the server has (`PendingEvent.unlessMoreThan`). A ledger that this pad cannot fold says nothing:
+   *  the entry goes, and the server judges it. */
+  const neededGivenRef = useRef<(entry: PendingEvent, rows: readonly LedgerSlotEvent[]) => boolean>(() => true);
+  const { tallyOf } = params;
+  useEffect(() => {
+    neededGivenRef.current = (entry, rows) => {
+      // Its own send can have arrived, and only the answer was lost.
+      if (tallyOf === undefined || entry.unlessMoreThan === undefined || rows.some((row) => row.idempotency_key === entry.idempotencyKey)) return true;
+      try {
+        const { state } = foldClientFacts(sportModule, cfg, lineups, mergeLedgerEvents(fixtureId, [], rows));
+        return tallyOf({ type: entry.type, payload: entry.payload as Record<string, unknown> }, state) <= entry.unlessMoreThan;
+      } catch {
+        return true;
+      }
+    };
+  }, [tallyOf, sportModule, cfg, lineups, fixtureId]);
+
   /** A refusal is said on this pad - or, once it has left, kept for the one in its place. */
   const sayRefused = useCallback(
     (rejection: RejectionInfo) => {
@@ -2288,6 +2308,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           }
         }
 
+        let found: LedgerSlotEvent[] = [];
         const wire = leaveSends.through(transport);
         const outcome = await sendOne(
           {
@@ -2311,6 +2332,14 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           identity,
           ackedSeqsRef.current,
           boundVoid?.idempotencyKey,
+          async (entry) => {
+            try {
+              found = await transport.listEventsSince(fixtureId, 0);
+            } catch {
+              return null;
+            }
+            return neededGivenRef.current(entry, found);
+          },
         );
         await refreshDepth();
 
@@ -2488,8 +2517,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // chip that latches "Catching up" forever lies the other way.
           setThrottled(false);
           setSlow(false);
+          const meanwhile = outcome.code === RECORDED_MEANWHILE;
           // Told from the drain, not from `lastRejection`: the pad's own fold of the same entry can put its error there first (pad gate review I-2).
-          onRefusedRef.current?.({ code: outcome.code, event: next });
+          if (!meanwhile) onRefusedRef.current?.({ code: outcome.code, event: next });
           // An answer to it can still be being written, and would stay on the screen until its own hold ends.
           await Promise.all(enqueuesInFlight.current.values());
           const queuedAfter = await store.list();
@@ -2498,7 +2528,14 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
           // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
           // A refused Correct of a recorded entry takes nothing off it: a newer one waiting is a Correct of that entry.
-          await dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers, eventToSend.replaces);
+          const dropped = dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers, eventToSend.replaces);
+          if (meanwhile) {
+            // Its row left in the call above, and the one that is there in its place comes in the same step: the score never shows neither, nor both.
+            onStreamEvents(found);
+            await dropped;
+            continue;
+          }
+          await dropped;
           // After its row is gone, so the last word is the server's and not an error of the fold that still held it.
           sayRefused({
             code: outcome.code,
@@ -2822,7 +2859,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   }, [unsent]);
 
   const submit = useCallback(
-    async (type: string, payload: unknown, opts?: { dropWith?: string }) => {
+    async (type: string, payload: unknown, opts?: { dropWith?: string; unlessMoreThan?: number }) => {
       // Synchronous section — no `await` until the enqueue below, so a
       // same-tick repeat already finds `lastAccepted` written and meets the
       // window guard. `expectedSeq` assumes every event ahead (confirmed +
@@ -2868,6 +2905,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         attempts: 0,
         ...(voidTargetSeq === undefined ? {} : { voidTargetSeq }),
         ...(opts?.dropWith === undefined ? {} : { dropWith: opts.dropWith }),
+        ...(opts?.unlessMoreThan === undefined ? {} : { unlessMoreThan: opts.unlessMoreThan }),
         // W2c Task 15 (X-SR-7): the version this tap is made under, captured NOW and never re-stamped.
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
         ...(sides === undefined ? {} : { sides }),
@@ -2932,6 +2970,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       payload: unknown,
       holdMs: number,
       onDue: () => void,
+      unlessMoreThan?: number,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
       if (!admitAction(lastAccepted, type, pressedFields(type, payload), presses.read())) {
         // R7-42/R7-30 — the SAME visible-refusal fix as submit() above.
@@ -2963,6 +3002,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         createdAt: new Date().toISOString(),
         attempts: 0,
         ...(voidTargetSeq === undefined ? {} : { voidTargetSeq }),
+        ...(unlessMoreThan === undefined ? {} : { unlessMoreThan }),
         // W2c Task 15 (X-SR-7): as `submit` — the version this tap is made under, captured NOW.
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
         ...(sides === undefined ? {} : { sides }),

@@ -2041,6 +2041,7 @@ export function makePeriodSkin(spec: PeriodSkinSpec, phone?: PeriodPhone): (t: T
             return asks === "nothing" ? null : asks;
           },
           phoneAsksNothing: (eventType, view, payload) => phone.followUp(eventType, view, payload, t) === "nothing",
+          phoneTally: phone.goalsOf,
         }),
   });
 }

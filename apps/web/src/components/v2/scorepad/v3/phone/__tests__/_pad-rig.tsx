@@ -13,7 +13,8 @@ import { DetailDock } from "../../detail-dock";
 import { GuidedSheet } from "../../guided-sheet";
 import { PadHostV3, type PadHostV3Props } from "../../pad-host";
 import { SwapSheet } from "../../swap-sheet";
-import type { SkinDefV3 } from "../../types";
+import { TileGrid } from "../../tile-grid";
+import type { SkinDefV3, TileSpec } from "../../types";
 import { ClockSheet } from "../clock-sheet";
 import { KicksBoard } from "../kicks-board";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
@@ -136,20 +137,35 @@ export async function mount(match: Match) {
   redraw.add(cover);
   undo.push(() => (redraw.delete(cover), pad.unmount(), glass.over.unmount(), inner?.island.unmount(), kicks?.unmount()));
   await pass(400);
-  /** The scorer goes back to the match page, and opens the pad again after so long. */
-  const away = async (ms: number) => {
+  /** The phone pad is not on the screen while this is done. */
+  const without = async (meanwhile: () => Promise<void>) => {
     redraw.delete(cover);
     pad.unmount();
     inner = (inner?.island.unmount(), null);
     kicks = (kicks?.unmount(), null);
-    show(false);
-    await pass(ms);
-    show(true);
+    await meanwhile();
     pad = opened();
     cover();
     redraw.add(cover);
     await pass(400);
   };
+  /** The scorer goes back to the match page, and opens the pad again after so long. */
+  const away = (ms: number) =>
+    without(async () => {
+      show(false);
+      await pass(ms);
+      show(true);
+    });
+  /** The phone is turned to the wide pad, a tile is tapped there, and it is turned back. `turn`: what the file's `usePhonePad` answers from then on. */
+  const turned = (turn: (to: "wide" | "phone") => void, action: TileSpec["action"]) =>
+    without(async () => {
+      turn("wide");
+      show(true);
+      (propsOf(host.tree().find((e) => e.type === TileGrid)!).onAction as (action: TileSpec["action"]) => void)(action);
+      await pass(1_000);
+      turn("phone");
+      show(true);
+    });
   const elements = () => [...deep(pad.tree()[0]), ...deep(kicks?.tree()[0]), ...(inner?.island.tree() ?? [])];
   const button = (attribute: string, value: string) => elements().find((e) => e.type === "button" && String(propsOf(e)[attribute]) === value);
   /** A finger on this button. */
@@ -163,7 +179,7 @@ export async function mount(match: Match) {
   };
   const html = () => renderToStaticMarkup(pad.tree()[0]!);
   return {
-    server, refresh, away, tap, html, fromHost,
+    server, refresh, away, turned, tap, html, fromHost,
     key: (id: string) => tap("data-key", id),
     /** The clock key, and then so many seconds. */
     async clock(seconds: number) {

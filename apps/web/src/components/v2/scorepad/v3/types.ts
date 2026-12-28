@@ -1634,6 +1634,12 @@ export interface SkinDefV3<View = unknown> {
    * this pad never asks. The entry then goes at once, and the list of entries does not call it unfinished. Absent, or false: as `phoneFollowUp` says.
    */
   phoneAsksNothing?(eventType: string, view: View, payload: Record<string, unknown>): boolean;
+  /**
+   * How many entries like this one count in a match (`state`), whoever recorded them and however: for a goal, the goals its team has. A question that offers
+   * to record an entry (`PhoneFollowUp.adds`) goes by it: more of them than before means that somebody has recorded it already. Absent: the offer stands
+   * whatever is recorded.
+   */
+  phoneTally?(event: TapEvent, state: unknown): number;
   /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
   phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }
