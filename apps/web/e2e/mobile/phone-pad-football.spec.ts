@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext, type Browser, type Locator, type Page } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, overflowingIn, seedRosteredFixture, setDivisionConfigSql, TAG, withDb } from "../helpers";
 import {
   closePhonePad,
@@ -22,45 +22,69 @@ import {
   phoneSheet,
   phoneStart,
   phoneStartAnswers,
-  type KeyBox,
 } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import {
+  answer,
+  answers,
+  asked,
+  at,
+  BAR,
+  board,
+  boxes,
   budget,
+  clockWords,
   closeAfterTest,
   closeOpened,
+  column,
+  COMMON,
   courtside,
+  digits,
+  doubleTap,
+  expectFits,
+  expectInReach,
   expectNoScroll,
+  key,
   keysThatStay,
+  kickRow,
   LANDS_MS,
   ledger,
+  lies,
+  marksOf,
   MEDIUM_SHORT,
+  middle,
+  named,
+  NARROW,
+  ofType,
+  onThePad,
+  openPad,
   PHONE,
   post,
+  result,
+  saved,
+  score,
   SHORT,
+  SIDES,
+  standing,
   viewport,
+  withoutTime,
   type Entry,
+  type Side,
 } from "./_phone-pad-kit";
 import { assertV3PadHoldsAtThisWidth, projectTag } from "./_shared";
 
 // The phone layout of the scoring pad with football: the clock over a column for each team, and the board of the shoot-out
 // (docs/superpowers/specs/2026-12-21-phone-pad-app-layout-design.md). phone-pad-cricket.spec.ts has the innings board and
 // phone-pad-badminton.spec.ts the two halves. What the board and the ledger must say is worked out here from the Laws of the Game.
-// Football only: it is the one sport with a clock's board today.
+// Football only: phone-pad-hockey.spec.ts has the same board with field hockey.
 //
 // What each width runs. The stages of a match, with every key measured, run on all five. The rest runs in the projects of 390 and 430, whose
 // CI jobs have the time for it: a test about the narrowest phone opens a page of that size itself (`NARROW`), and says so in its title.
 
-type Side = "home" | "away";
-const SIDES: readonly Side[] = ["home", "away"];
 const COMMONEST = 390;
 const WIDEST = 430;
 const only = (width: number) => test.skip(viewport().width !== width, `one project is enough: ${width}`);
-/** The sizes of the projects `mobile-320` and `mobile-14`. The pad goes by the window it is in, and by nothing else of a project. */
-const NARROW = { width: 320, height: 568 };
-const COMMON = { width: COMMONEST, height: 844 };
-const named = ({ width, height }: { width: number; height: number }) => `${width}x${height}`;
 
 /** An entry with a question still open waits on the phone for as long as this at most. */
 const LANDS = HOLD_MS + LANDS_MS;
@@ -100,7 +124,6 @@ async function seedMatch(request: APIRequestContext, label: string, { rules = {}
   return { fixtureId: seeded.fixtureId, divisionId: seeded.divisionId, label, entrant, id: seeded.personIds };
 }
 
-const at = (period: string, elapsed: number) => ({ period, elapsed });
 const clockTo = (request: APIRequestContext, match: Match, period: string, elapsed: number, running = false) =>
   post(request, match.fixtureId, "football.clock", { at: at(period, elapsed), running });
 /** Goalless to the end of normal time, and straight to the kicks. */
@@ -109,30 +132,8 @@ async function toKicks(request: APIRequestContext, match: Match): Promise<void> 
   for (const phase of ["HT", "FT"]) await post(request, match.fixtureId, "football.period", { phase });
 }
 
-const board = (page: Page): Locator => phonePad(page).locator('[data-role="phone-board"]');
-const key = (page: Page, id: string): Locator => phonePad(page).locator(`[data-key="${id}"]`);
-const column = (page: Page, side: Side): Locator => phonePad(page).locator(`[data-role="phone-column"][data-side="${side}"]`);
-const score = (page: Page, side: Side): Locator => column(page, side).locator('[data-role="phone-score"]');
-const digits = (page: Page): Locator => phonePad(page).locator('[data-role="phone-clock-digits"]');
-const clockWords = (page: Page): Locator => phonePad(page).locator('[data-role="phone-clock-words"]');
-const result = (page: Page): Locator => phonePad(page).locator('[data-role="phone-result"]');
-/** The question that opens by itself after a goal or a card, and its answers. */
-const asked = (page: Page): Locator => phoneSheet(page).locator('[data-role="phone-follow-up"]');
-const answer = (page: Page, id: string): Locator => asked(page).locator(`[data-answer="${id}"]`);
-const answers = (page: Page): Promise<string[]> => asked(page).locator("[data-answer]").evaluateAll((all) => all.map((el) => el.getAttribute("data-answer")!));
-const kickRow = (page: Page, side: Side): Locator => phonePad(page).locator(`[data-role="phone-kick-row"][data-side="${side}"]`);
-const marksOf = (page: Page, side: Side): Promise<string[]> => kickRow(page, side).locator("[data-mark]").evaluateAll((all) => all.map((el) => el.getAttribute("data-mark")!));
-
-/** What still counts: neither a taking back nor what one took back. */
-function standing(entries: readonly Entry[]): Entry[] {
-  const gone = new Set(entries.filter(({ type }) => type === "core.void").map(({ payload }) => payload.event_id));
-  return entries.filter(({ id, type }) => type !== "core.void" && !gone.has(id));
-}
-const ofType = (entries: readonly Entry[], type: string) => entries.filter((entry) => entry.type === type).map(({ payload }) => payload);
-const withoutTime = (payload: Entry["payload"]) => Object.fromEntries(Object.entries(payload).filter(([field]) => field !== "at"));
 const types = (entries: readonly Entry[]): string[] => entries.map(({ type }) => type.replace("football.", ""));
 
-const BAR = ["phone-back", "phone-details", "phone-activity"];
 const COLUMN = (side: Side, sub = true): string[] => [`goal-${side}`, `yellow-${side}`, `red-${side}`, ...(sub ? [`sub-${side}`] : [])];
 const FOOT = ["undo", "period-end", "more"];
 const PLAY = [...BAR, "clock", ...COLUMN("home"), ...COLUMN("away"), ...FOOT];
@@ -141,92 +142,6 @@ const WHO_FIRST = [...BAR, "first-home", "first-away", "undo", "more"];
 const FIRST_KICK = [...BAR, "taker", "scored", "missed", "undo", "other-first", "more"];
 const KICK = [...BAR, "taker", "scored", "missed", "undo", "more"];
 const OVER = [...BAR, "undo"];
-/** Not a key of the sheet that is open: a question has a More of its own. */
-const CONTROLS = ["[data-key]", ...BAR.map((role) => `[data-role="${role}"]`)].map((what) => `${what}:not([data-role="phone-sheet"] *)`).join(", ");
-
-/** Every key, and the three buttons of the bar. */
-const boxes = (page: Page): Promise<KeyBox[]> =>
-  phonePad(page)
-    .locator(CONTROLS)
-    .evaluateAll((all) =>
-      all.map((el) => {
-        const { x, y, width, height } = el.getBoundingClientRect();
-        return { id: el.getAttribute("data-key") ?? el.getAttribute("data-role")!, x, y, width, height };
-      }),
-    );
-
-/** Which controls there are, that each is a finger wide and high, and that nine taps on it, near every edge and in the middle, all meet it. */
-async function expectInReach(page: Page, where: string, ids: readonly string[]): Promise<number> {
-  await phoneGuardGone(page);
-  const found = await phonePad(page)
-    .locator(CONTROLS)
-    .evaluateAll((all) =>
-      all.map((el) => {
-        const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
-        const xs = [left + 12, (left + right) / 2, right - 12];
-        const ys = [top + 8, (top + bottom) / 2, bottom - 8];
-        const missed = ys.flatMap((y) => xs.filter((x) => document.elementFromPoint(x, y)?.closest("button") !== el));
-        return { id: el.getAttribute("data-key") ?? el.getAttribute("data-role")!, small: width < 44 || height < 44, missed: missed.length };
-      }),
-    );
-  expect(found.map(({ id }) => id), where).toEqual(ids);
-  expect(found.filter(({ small, missed }) => small || missed > 0), where).toEqual([]);
-  return found.length;
-}
-
-/** All of the pad is on the screen at once: nothing in it scrolls, and nothing is past an edge. */
-async function expectFits(page: Page, where: string): Promise<void> {
-  await expectNoScroll(page, where);
-  const seen = await board(page).evaluate((el) => {
-    const pad = el.closest('[data-role="phone-pad"]')!;
-    const parts = [...pad.querySelectorAll("[data-key], [data-key] *, [data-role]")];
-    const outside = parts.filter((part) => {
-      const r = part.getBoundingClientRect();
-      if (r.width === 0 || part.classList.contains("sr-only")) return false;
-      return r.left < -0.5 || r.right > window.innerWidth + 0.5 || r.top < -0.5 || r.bottom > window.innerHeight + 0.5;
-    });
-    const scrolls = [el, el.parentElement!].map((box) => box.scrollHeight - box.clientHeight).filter((more) => more > 1);
-    return { parts: parts.length > 0, scrolls, outside: outside.map((part) => part.outerHTML.slice(0, 80)) };
-  });
-  expect(seen, where).toEqual({ parts: true, scrolls: [], outside: [] });
-}
-
-/** What the bar shows of what is not saved yet: the tick or the dot, and the words beside it. A screen reader has words of its own. */
-const saved = (page: Page): Promise<{ tick: number; dot: number; words: string }> =>
-  phonePad(page)
-    .locator('[data-role="v3-queue-status"]')
-    .evaluate((el) => ({ tick: el.querySelectorAll("svg").length, dot: el.querySelectorAll(".rounded-full").length, words: el.querySelector<HTMLElement>(":scope > span:nth-of-type(2)")?.innerText ?? "" }));
-
-const middle = async (what: Locator): Promise<[number, number]> => {
-  const { x, y, width, height } = (await what.boundingBox())!;
-  return [x + width / 2, y + height / 2];
-};
-/** The bounce of a finger: two taps on one spot with nothing between them. Gives the spot. */
-async function doubleTap(page: Page, what: Locator): Promise<[number, number]> {
-  await expect(what).toBeEnabled();
-  await phoneGuardGone(page);
-  const spot = await middle(what);
-  await page.touchscreen.tap(...spot);
-  await page.touchscreen.tap(...spot);
-  return spot;
-}
-/** What a tap on this spot would meet now: the value `attribute` has there, or null. */
-const lies = (page: Page, [x, y]: [number, number], attribute: string): Promise<string | null> =>
-  page.evaluate(([px, py, name]) => document.elementFromPoint(px, py)?.closest(`[${name}]`)?.getAttribute(name) ?? null, [x, y, attribute] as const);
-
-/** The pad of a match that has started, on a phone of its own. A finished match opens on its start screen. */
-async function openPad(browser: Browser, request: APIRequestContext, match: Match, size = viewport()): Promise<Page> {
-  const page = await courtside(browser, request, match.fixtureId, size);
-  await onThePad(page);
-  return page;
-}
-async function onThePad(page: Page): Promise<void> {
-  await expect(board(page).or(phoneEnter(page)).first()).toBeVisible({ timeout: 30_000 });
-  if ((await phoneEnter(page).count()) > 0) await phoneEnter(page).tap();
-  await expect(board(page)).toBeVisible();
-  await phoneGuardGone(page);
-}
-
 test.afterEach(closeOpened);
 
 test.describe("on a phone", () => {
