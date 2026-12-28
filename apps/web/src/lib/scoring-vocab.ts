@@ -1375,6 +1375,11 @@ export const ENGINE_ERROR_REASON_KEY: Partial<Record<EngineErrorCode, Readonly<R
   ALREADY_DECIDED: {
     time_called_final: "engineErrorReason.ALREADY_DECIDED.time_called_final",
   },
+  // A tennis set score that cannot happen (`isTennisSetScore`), in the words of the engine's own code for one. A game score that came with the
+  // rule it broke is said before this is read (`setScoreRefusalText`).
+  INVALID_EVENT: {
+    [SET_SCORE_UNREACHABLE]: "engineError.SET_SCORE_UNREACHABLE",
+  },
   // S2-4 Task 2: the scoring door's division gate — every other WRONG_PHASE keeps the code's own copy.
   WRONG_PHASE: {
     [DIVISION_GATE_REASON.notStarted]: "engineErrorReason.WRONG_PHASE.division_not_started",
