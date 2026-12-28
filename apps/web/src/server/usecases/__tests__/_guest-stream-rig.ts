@@ -1,7 +1,7 @@
 // The rig the guest streaming test files share (quick match streaming). NOT a test file (the _capture-rig.ts precedent).
 //
 // TAKING TURNS. Every quick match lives in ONE organisation, and that organisation may have three streams at once on the whole site
-// (V608). Test files run side by side on one database, so without this a stream one file started takes a place from another file's,
+// (V610). Test files run side by side on one database, so without this a stream one file started takes a place from another file's,
 // and its start answers `courts_at_once` for a reason no test controls. `takeGuestStreamTurn()` makes every test of every file that
 // starts a guest stream wait for its own turn, and hands the next one an empty site. A new file that starts a guest stream calls it.
 import { randomBytes } from "node:crypto";

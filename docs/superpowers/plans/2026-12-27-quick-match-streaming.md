@@ -35,7 +35,7 @@
 ### Task 1: Trial rules in the one start path
 
 **Files:**
-- Create: `db/migration/deltas/V608__quick_match_stream_trial.sql` (renumber past `origin/main` at merge)
+- Create: `db/migration/deltas/V610__quick_match_stream_trial.sql` (renumber past `origin/main` at merge)
 - Create: `apps/web/src/server/usecases/stream-sessions/trial.ts`
 - Modify: `apps/web/src/lib/quick-match-constants.ts`, `apps/web/src/server/relay/domain/stream-cost.ts`, `apps/web/src/server/usecases/stream-sessions/start.ts`, `apps/web/src/server/usecases/capture-phone.ts` (`phoneStartRefusal`), and the automatic start's refusal mapping in `stream-auto.ts` if its switch is exhaustive
 - Test: `apps/web/src/server/usecases/__tests__/stream-sessions.trial.test.ts`

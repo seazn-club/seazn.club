@@ -1,4 +1,4 @@
--- V608 — Quick match streaming: at most three free trial streams run at once on the whole site.
+-- V610 — Quick match streaming: at most three free trial streams run at once on the whole site.
 -- (Spec docs/superpowers/specs/2026-12-27-quick-match-streaming-design.md §6-7, owner-approved 2026-12-27.)
 --
 -- Every quick match lives in the one system organisation (V506), so its "courts streaming at once" limit IS the whole site's limit

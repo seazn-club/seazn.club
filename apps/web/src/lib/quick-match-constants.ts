@@ -66,7 +66,7 @@ export const QUICK_MATCH_ENDS_ON_DAYS = 365;
 export const QUICK_MATCH_MAX_ADHOC = 10;
 /** The free streaming trial (spec 2026-12-27-quick-match-streaming-design.md §6): streams one quick match may have, how long each
  *  runs, and the recording minutes a guest's start must leave free for clubs. How many run at once on the whole site is not here:
- *  it is the system org's `streaming.courts_at_once.max` override (V608), which staff can change without a release. */
+ *  it is the system org's `streaming.courts_at_once.max` override (V610), which staff can change without a release. */
 export const QUICK_MATCH_STREAM_MAX = 3;
 export const QUICK_MATCH_STREAM_MINUTES = 60;
 export const QUICK_MATCH_STREAM_RESERVE_MINUTES = 300;
