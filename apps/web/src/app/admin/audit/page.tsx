@@ -106,7 +106,8 @@ export default async function AdminAuditPage() {
                     <span>{r.target_type}/{r.target_id.slice(0, 8)}…</span>
                   )}
                 </td>
-                <td className="px-3 py-2 text-slate-500 text-xs font-mono max-w-md truncate">
+                {/* The line is cut short; the whole of it is in the title ("the stream may still run" comes late in it). */}
+                <td title={r.detail ? JSON.stringify(r.detail) : undefined} className="px-3 py-2 text-slate-500 text-xs font-mono max-w-md truncate">
                   {r.detail ? JSON.stringify(r.detail) : "—"}
                 </td>
               </tr>
