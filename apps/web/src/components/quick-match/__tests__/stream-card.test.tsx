@@ -78,7 +78,9 @@ let server: { state: GuestStream | Refusal; code: string | Refusal; start: "ok" 
 let sent: { method: string; door: string; body: unknown }[];
 /** Ms the next answers of a door take, by its first words; the rest answer at once. `Infinity`: never, until the browser drops the request. */
 let slow: (door: string) => number;
-let page: EventTarget & { hidden: boolean; activeElement: null };
+let page: EventTarget & { hidden: boolean; activeElement: object | null };
+/** What this tab keeps (`sessionStorage`). */
+let kept: Map<string, string>;
 let win: EventTarget & { location: { origin: string } };
 
 const envelope = (data: unknown, status = 200) => new Response(JSON.stringify({ ok: true, data }), { status });
@@ -91,11 +93,14 @@ function browser(userAgent: string) {
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", win);
 }
+const storage = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-12-27T10:00:00.000Z") });
   vi.stubEnv("NEXT_PUBLIC_OPEN_IN_APP", "1");
   browser(DESKTOP);
   player.props.length = 0;
+  kept = new Map();
+  vi.stubGlobal("sessionStorage", storage());
   sent = [];
   server = { state: stream(), code: QR_TEXT, start: "ok", stop: "ok" };
   slow = () => 0;
@@ -149,6 +154,8 @@ const find = (c: Card, id: string): ReactElement | undefined => c.tree().find((e
 const has = (c: Card, id: string): boolean => html(c).includes(`data-testid="${id}"`);
 const root = (c: Card) => propsOf(find(c, "qm-stream")!);
 const step = (c: Card) => root(c)["data-step"];
+/** What a screen reader is told by itself. */
+const announced = (c: Card) => /<p role="status"[^>]*>([^<]*)<\/p>/.exec(html(c))![1];
 const first = (c: Card) => root(c)["data-first"];
 const tap = async (c: Card, id: string) => {
   const el = find(c, id);
@@ -266,6 +273,23 @@ describe("setting up", () => {
     const none = said(await open());
     expect(none).toContain("Phone ready");
     expect(none).not.toMatch(/null|undefined|\{/);
+  });
+
+  it("a phone already known to answer needs no code, so none is asked for: Code and Go live share one limit", async () => {
+    server.state = stream({ phone: READY });
+    const c = await open({ initial: server.state });
+    expect(step(c)).toBe("ready");
+    expect(doorsTapped()).toEqual([]);
+    server.state = stream({ phone: SILENT });
+    await pass(5 * SEC);
+    expect(has(c, "qm-stream-qr"), "asked for when it is drawn").toBe(true);
+    for (const phone of [READY, SILENT, READY, SILENT]) {
+      server.state = stream({ phone });
+      await pass(5 * SEC);
+    }
+    expect(has(c, "qm-stream-qr")).toBe(true);
+    expect(doorsTapped(), "and once, however often the phone comes and goes").toEqual([`/${M1}/code`]);
+    c.unmount();
   });
 
   it("a phone that goes silent says so and brings the code back", async () => {
@@ -558,6 +582,92 @@ describe("going live, watching, stopping", () => {
     c.unmount();
   });
 
+  // Fix round 1, I3: Score is a form post in the same tab, so the person filming comes back to a fresh page.
+  describe("the person who went live, back on the page after scoring", () => {
+    const line = "Your phone stopped answering. Open the app on it again.";
+    const silent = stream({ left: 2, active: onAir(), phone: SILENT, videoFixtureId: M1 });
+    const back = (initial: GuestStream) => {
+      server.state = initial;
+      sent = [];
+      return mount({ initial });
+    };
+
+    it("still runs their stream: told that the phone is silent, at the organiser's pace; only this stream, and nothing kept but its id", async () => {
+      (await goLive()).unmount();
+      expect([...kept.values()], "the stream's id and nothing else").toEqual([SESSION]);
+      expect(JSON.stringify([...kept])).not.toMatch(/qm_|tok_/);
+      const c = back(silent);
+      expect(said(c)).toContain(line);
+      await pass(15 * SEC);
+      expect(sent, "every five seconds").toHaveLength(3);
+      c.unmount();
+      // The next stream of this quick match, started on another phone.
+      const other = back({ ...silent, active: { ...silent.active!, sessionId: "00000000-0000-4000-9000-000000000002" } });
+      expect(said(other)).not.toContain(line);
+      await pass(15 * SEC);
+      expect(sent).toHaveLength(1);
+      other.unmount();
+      // And once it is over there is nothing to run.
+      const over = back(stream({ left: 2, replayComingFixtureId: M1 }));
+      await pass(15 * SEC);
+      expect(sent).toHaveLength(1);
+      over.unmount();
+    });
+
+    it("the first paint is the server's own: what this tab keeps is read after it", () => {
+      kept.set("any", "x");
+      vi.stubGlobal("sessionStorage", { ...storage(), getItem: () => SESSION });
+      const first = renderToStaticMarkup(<QuickMatchStreamCard {...props({ initial: silent })} />);
+      expect(first).toContain("Live now");
+      expect(first).not.toContain(line);
+      expect(said(mount({ initial: silent })), "PREMISE: it would say so").toContain(line);
+    });
+
+    it("a browser that keeps nothing, or throws when asked: the card works, and only forgets (counted)", async () => {
+      const no = () => { throw new DOMException("denied", "SecurityError"); };
+      const refusals: [string, () => void][] = [
+        ["reading and writing throw", () => vi.stubGlobal("sessionStorage", { getItem: no, setItem: no, removeItem: no })],
+        ["touching it throws", () => Object.defineProperty(globalThis, "sessionStorage", { configurable: true, get: no })],
+        ["there is none", () => vi.stubGlobal("sessionStorage", undefined)],
+      ];
+      for (const [why, refuseStorage] of refusals) {
+        refuseStorage();
+        server = { state: stream(), code: QR_TEXT, start: "ok", stop: "ok" };
+        const c = await goLive();
+        expect(step(c), why).toBe("live");
+        c.unmount();
+        const again = back(silent);
+        expect(step(again), why).toBe("live");
+        expect(said(again), why).not.toContain(line);
+        again.unmount();
+      }
+      expect(refusals).toHaveLength(3);
+      vi.stubGlobal("sessionStorage", storage());
+    });
+
+    it("a start that was made but never answered is theirs too; one that someone else had made is not", async () => {
+      server.state = stream({ phone: READY });
+      const c = await open();
+      slow = (door) => (door.endsWith("/start") ? Infinity : 0);
+      await tap(c, "qm-stream-go");
+      server.state = stream({ left: 2, active: onAir(M1, "warming"), phone: READY });
+      await pass(15 * SEC);
+      expect([...kept.values()]).toEqual([SESSION]);
+      c.unmount();
+
+      kept.clear();
+      slow = () => 0;
+      server.state = stream({ phone: READY });
+      server.start = [409, "active_session"];
+      const late = await open();
+      server.state = stream({ left: 2, active: onAir(), phone: READY, videoFixtureId: M1 });
+      await tap(late, "qm-stream-go");
+      expect(step(late)).toBe("live");
+      expect(kept.size).toBe(0);
+      late.unmount();
+    });
+  });
+
   it("Stop asks first: one tap stops nothing, Keep streaming closes the question, the second yes stops THAT stream", async () => {
     const c = await goLive();
     server.state = stream({ left: 2, active: onAir(), videoFixtureId: M1 });
@@ -592,9 +702,9 @@ describe("going live, watching, stopping", () => {
 
   it("the hour runs out while people watch: the card turns to the replay by itself, in the same player", async () => {
     const c = mount({ initial: stream({ left: 2, active: onAir(), videoFixtureId: M1 }), upNext: M2 });
-    const keyOf = () => c.tree().find((el) => propsOf(el).fixtureId === M1)?.key;
     const parents = () => c.tree().filter((el) => el.key !== null).map((el) => el.key);
     const keys = parents();
+    expect(keys, "PREMISE: the player's box is one of them").toContain(M1);
     expect(has(c, "the-player")).toBe(true);
     server.state = stream({ left: 2, replayComingFixtureId: M1 });
     await pass(15 * SEC);
@@ -607,7 +717,6 @@ describe("going live, watching, stopping", () => {
     expect(said(c)).toContain("Kept for as long as this quick match is.");
     expect(has(c, "the-player")).toBe(true);
     expect(parents(), "no part of the player was rebuilt").toEqual(keys);
-    expect(keyOf()).toBe(keyOf());
     expect(has(c, "qm-stream-open"), "and the next match can be streamed").toBe(true);
     const asked = sent.length;
     await pass(5 * 60 * SEC);
@@ -660,8 +769,9 @@ describe("going live, watching, stopping", () => {
     expect(said(c), "the match above is the one on air").not.toContain(`Ravi v ${LONG}`);
     c.rerender(props({ initial: stream({ left: 2, active: onAir(M1), videoFixtureId: M1 }), upNext: M2 }));
     expect(step(c)).toBe("live");
-    expect(player.props.length + 1).toBeGreaterThan(0);
+    player.props.length = 0;
     expect(html(c)).toContain(`data-fixture="${M1}"`);
+    expect(player.props.map((p) => p.fixtureId), "the one player, on the match that streams").toEqual([M1]);
     expect(said(c)).toContain(`Ravi v ${LONG}`);
     c.unmount();
   });
@@ -688,6 +798,32 @@ describe("going live, watching, stopping", () => {
       expect(has(none, "qm-stream-report"), why).toBe(false);
       none.unmount();
     }
+  });
+});
+
+describe("what is said by itself when the step changes", () => {
+  // The focus moves to the new heading only from inside the card or from nowhere (the browser walk proves that half: no DOM here). Where it
+  // stays put, the status line is the only thing a screen reader hears, for the person in control as for a watcher.
+  it("in control, with the focus on Score: the phone turns ready, and the status line says it", async () => {
+    const c = await open();
+    page.activeElement = { id: "score" };
+    server.state = stream({ phone: READY });
+    await pass(5 * SEC);
+    expect(step(c)).toBe("ready");
+    expect(announced(c)).toBe("Go live when you are ready");
+    c.unmount();
+  });
+
+  it("nothing is said for the step the page opened on; a watcher hears each new one, and the first again when it comes back", async () => {
+    const c = mount({ initial: stream({ left: 2, active: onAir(), videoFixtureId: M1 }) });
+    expect(announced(c)).toBe("");
+    server.state = stream({ left: 2, replayComingFixtureId: M1 });
+    await pass(15 * SEC);
+    expect(announced(c)).toBe("Your replay is on its way");
+    server.state = stream({ left: 1, active: onAir(M2), videoFixtureId: M2 });
+    await pass(15 * SEC);
+    expect(announced(c)).toBe("Live now");
+    c.unmount();
   });
 });
 

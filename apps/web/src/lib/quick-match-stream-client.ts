@@ -108,6 +108,27 @@ export function streamDoors(base: string) {
   };
 }
 
+/** Where this tab keeps the id of the stream started in it. The id alone: the token is a scoring credential, and is not kept. */
+const STARTED_KEY = "seazn.quick-match.stream";
+
+/** This tab started that stream. Going to Score and back is a new page, and the person filming still runs their stream on it. */
+export function keepStartedStream(sessionId: string): void {
+  try {
+    sessionStorage.setItem(STARTED_KEY, sessionId);
+  } catch {
+    // A browser that keeps nothing forgets it: the card then treats them as one more viewer until they touch a control.
+  }
+}
+
+/** The stream this tab started last, or null. */
+export function startedStream(): string | null {
+  try {
+    return sessionStorage.getItem(STARTED_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /** Ask every `everyMs` until the returned function is called. The caller has just read the state, so the first read is one interval away.
  *  `read` must settle (a door does). `notBefore`: no read is made before it, asked anew each time. */
 export function startStreamPoll({ everyMs, read, notBefore = () => 0, visibility = documentVisibility() }: {

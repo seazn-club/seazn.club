@@ -7,21 +7,21 @@
 // player is the public match page's own (`SeaznVideoIsland`), reading this quick match's route on its own schedule. This file asks, draws
 // and moves the focus.
 //
-//   - WHO ASKS HOW OFTEN. `control` is true once this person opened the set-up or tapped Go live or Stop: they ask at the organiser
-//     panel's rate. A page that only watches asks a third as often. A page with nothing to wait for asks nothing.
+//   - WHO ASKS HOW OFTEN. `control` is true once this person opened the set-up or tapped Go live or Stop, and on any page of the tab that
+//     started the stream on air: they ask at the organiser panel's rate. A page that only watches asks a third as often. A page with nothing to wait for asks nothing.
 //   - ONE REQUEST NEVER HOLDS BACK ANOTHER'S BUTTON. Go live and Stop each send one at a time, however fast the taps, and are free again when
 //     that one is answered or given up (15 s). The read after it holds nothing.
 //   - THE CARD MOVES above the match while a stream is live (`first`). On this person's own tap it moves at once; for anyone else, and when
 //     the time runs out, it waits until the page has been left alone (`whenQuiet`). It is one node placed by `order` (home.tsx lays out the
 //     column), so the player is never rebuilt by a move.
 //   - THE FOCUS goes to the step's heading on a step change, for the person in control and only from inside the card or from nowhere: it is
-//     never taken from the Score button. Everyone else hears the new step from the status line.
+//     never taken from the Score button. Wherever it stays, the status line says the new step instead.
 //
 // Two credentials pass through and neither is painted: `base` holds the home token (the quick match's scoring credential, O3) and goes to
 // `fetch` and the player only; the QR's text is a live camera credential, on screen as the code itself and in the app link, both
 // `ph-no-capture` (scrub-secret-painters.test.ts).
 import dynamic from "next/dynamic";
-import { Component, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import type { SeaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
@@ -30,7 +30,7 @@ import { useOpenInAppGate } from "@/components/v2/open-in-app";
 import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/components/v2/seazn-qr-image";
 import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { QUICK_MATCH_STREAM_MAX } from "@/lib/quick-match-constants";
-import { StreamDoorError, startStreamPoll, streamDoors } from "@/lib/quick-match-stream-client";
+import { StreamDoorError, keepStartedStream, startStreamPoll, startedStream, streamDoors } from "@/lib/quick-match-stream-client";
 import { streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import { STREAM_POLL_MS } from "@/lib/stream-pair";
@@ -81,6 +81,7 @@ const SeaznVideoIsland = dynamic(() => import("@/components/public-site/match-ce
   ssr: false,
   loading: () => <div aria-hidden="true" className="aspect-video w-full rounded-xl bg-black/40" />,
 });
+const noSubscribe = () => () => {};
 const encodeQr = async (text: string): Promise<SeaznQr> => (await import("@/lib/seazn-qr")).renderSeaznQr(text);
 
 /** The player's own error boundary: a script that does not load (a page left open over a release) throws as it renders, and would take the
@@ -113,12 +114,14 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const { active, phone } = stream;
   const view = streamCardView({ stream, upNext, setupOpen });
   const { step } = view;
-  const [openedAt] = useState(step);
   // Until when the player waits for a recording that nothing on this page has announced yet: at least as long as the server goes on saying
   // one is coming (`replayComingFixtureId`), which is what ends the wait.
   const [replayBy] = useState(() => new Date(Date.now() + SEAZN_RECORDING_SHOWN_BY_MS).toISOString());
 
-  const [control, setControl] = useState(false);
+  const [touched, setTouched] = useState(false);
+  // Read after the first paint, which is the server's: it knows nothing of this tab.
+  const startedHere = useSyncExternalStore(noSubscribe, startedStream, () => null);
+  const control = touched || (active !== null && active.sessionId === startedHere);
   const [busy, setBusy] = useState({ start: false, stop: false });
   const [code, setCode] = useState<Code | null>(null);
   const [codeTry, setCodeTry] = useState(0);
@@ -158,17 +161,19 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   }, [everyMs, settingUp, read, doors]);
 
   // ── the code to scan ──
+  // Asked for where it is drawn, and once: a code asked for spends one of the taps that Go live needs.
+  const codeFor = step === "setup" && !(code?.fixtureId === view.fixtureId && code?.loaded) ? view.fixtureId : null;
   useEffect(() => {
-    if (settingUp === null) return;
+    if (codeFor === null) return;
     let gone = false;
     const show = (loaded: Code["loaded"]) => {
-      if (!gone) setCode({ fixtureId: settingUp, loaded });
+      if (!gone) setCode({ fixtureId: codeFor, loaded });
     };
-    doors.code(settingUp).then(async (text) => show({ text, qr: await encodeQr(text) })).catch(() => show(null));
+    doors.code(codeFor).then(async (text) => show({ text, qr: await encodeQr(text) })).catch(() => show(null));
     return () => {
       gone = true;
     };
-  }, [doors, settingUp, codeTry]);
+  }, [doors, codeFor, codeTry]);
 
   // ── where the card is ──
   useEffect(() => {
@@ -180,6 +185,8 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   const asking = stopping !== null && !stopping.failed && stopping.sessionId === active?.sessionId;
   const focusOn = `${step} ${asking}`;
   const focusedOn = useRef(focusOn);
+  /** The step the status line says, because the focus could not go to it. */
+  const [toSay, setToSay] = useState<string | null>(null);
   useEffect(() => {
     if (focusedOn.current === focusOn) return;
     focusedOn.current = focusOn;
@@ -187,7 +194,11 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     ownTap.current = false;
     const to = asking ? question.current : title.current;
     const at = document.activeElement;
-    if (!control || to === null || (at !== null && at !== document.body && !root.current?.contains(at))) return;
+    if (!control || to === null || (at !== null && at !== document.body && !root.current?.contains(at))) {
+      setToSay(focusOn);
+      return;
+    }
+    setToSay(null);
     // Their own tap brings the new step into view; a step that came by itself does not scroll the page.
     to.focus({ preventScroll: !own });
   }, [focusOn, asking, control]);
@@ -197,7 +208,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
   // ── what a tap does ──
   const tapped = () => {
     ownTap.current = true;
-    setControl(true);
+    setTouched(true);
     setNotice(null);
   };
   /** Send one Go live, or one Stop, at a time. `then` has its answer; a refusal and no answer at all are both a `StreamDoorError`. */
@@ -241,19 +252,22 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
       if (typeof answer === "string") {
         // What was asked before this answer knew nothing of the stream.
         reads.current.shown = reads.current.asked;
+        keepStartedStream(answer);
         dispatch({ type: "started", fixtureId, sessionId: answer });
         setFirst(true);
         await readAfter(fixtureId);
         return;
       }
       const after = await readAfter(fixtureId);
+      // No answer is not a no: the stream that is on this match now is the one they asked for.
+      if (answer.status === 0 && after?.active?.fixtureId === fixtureId) keepStartedStream(after.active.sessionId);
       refuse(streamRefusal(answer.code, after, fixtureId), after);
     });
   };
   const askToStop = (ask: boolean) => {
     if (sending.current.stop) return;
     ownTap.current = true;
-    setControl(true);
+    setTouched(true);
     setStopping(ask && active !== null ? { sessionId: active.sessionId, failed: false } : null);
   };
   const stop = () => {
@@ -503,8 +517,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
       aria-labelledby={titleId}
       className={`@container relative min-w-0 rounded-2xl border border-[#3b2a6e] bg-night-2 p-2.5 pb-4 ${first ? "order-2" : "order-4"}`}
     >
-      {/* What a page that only watches hears when the step changes: its focus is left where it is. */}
-      <p role="status" className="sr-only">{control || step === openedAt ? "" : drawn.title}</p>
+      <p role="status" className="sr-only">{toSay === focusOn ? drawn.title : ""}</p>
       {playing && view.fixtureId !== null ? (
         // The island draws its own rule and margin above itself for the match page's column; here it opens the card.
         <div key={view.fixtureId} data-testid="qm-stream-player" className="min-w-0 [&>section]:mt-0 [&>section]:border-t-0 [&>section]:pt-0">
@@ -542,16 +555,12 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
 const WORKING = "aria-disabled:opacity-70";
 const STOP = "border-[#f87171] text-[#fecaca] hover:border-[#fecaca]";
 
-/** The video as it will look: a court in the dark, the score on it, and what is being waited for. It grows with its words (`overflow-clip`
- *  is no scroll box, so the ratio is a minimum): a long translation on a 320px phone is never cut. On a tablet's wide card it is a strip,
- *  so the step under it stays in sight. */
+/** The video as it will look, for any sport: a dark frame, the score on it, and what is being waited for. It grows with its words
+ *  (`overflow-clip` is no scroll box, so the ratio is a minimum): a long translation on a 320px phone is never cut. On a tablet's wide card
+ *  it is a strip, so the step under it stays in sight. */
 function picture(sides: Pick<StreamMatchWords, "home" | "away"> | null | undefined, line: string, hint: string | null = null): ReactNode {
   return (
-    <div className="relative grid aspect-video w-full min-w-0 place-items-center overflow-clip @xl:aspect-[21/9] rounded-xl bg-[#0d2b22] px-4 pb-4 pt-16 text-center">
-      <svg aria-hidden="true" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" fill="none" stroke="currentColor" strokeWidth="2" className="absolute inset-0 h-full w-full text-cream opacity-15">
-        {/* The net stands above the words, never through them. */}
-        <path d="M92 30h136l58 132H34zM74 70h172M160 30v40" />
-      </svg>
+    <div className="relative grid aspect-video w-full min-w-0 place-items-center overflow-clip rounded-xl bg-black/40 px-4 pb-4 pt-16 text-center @xl:aspect-[21/9]">
       {sides ? (
         <div aria-hidden="true" className="app-display absolute left-2.5 top-2.5 max-w-[62%] overflow-hidden rounded-md bg-night text-left text-[13px] font-semibold leading-tight text-cream">
           {[sides.home, sides.away].map((name, i) => (
