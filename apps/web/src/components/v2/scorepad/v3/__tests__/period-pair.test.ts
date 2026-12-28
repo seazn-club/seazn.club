@@ -2573,7 +2573,7 @@ describe("the last line names the team and says what was recorded", () => {
       ...{ P1: "1.er periodo finalizado", P2: "2.º periodo finalizado", P3: "3.er periodo finalizado", OT: "Prórroga finalizada" },
     },
     fr: {
-      ...{ Q1: "Fin du 1er quart-temps", Q2: "Fin du 2e quart-temps", Q3: "Fin du 3e quart-temps", Q4: "Fin du 4e quart-temps", H1: "Fin de la 1re mi-temps", H2: "Fin de la 2e mi-temps" },
+      ...{ Q1: "Fin du 1er quart", Q2: "Fin du 2e quart", Q3: "Fin du 3e quart", Q4: "Fin du 4e quart", H1: "Fin de la 1re mi-temps", H2: "Fin de la 2e mi-temps" },
       ...{ P1: "Fin de la 1re période", P2: "Fin de la 2e période", P3: "Fin de la 3e période", OT: "Fin de la prolongation" },
     },
     nl: {

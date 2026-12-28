@@ -681,6 +681,12 @@ describe("a period ended by mistake, a card in that break, then the whistle take
       const mistake = whistle(sport, at(sport.first, 600), 610);
       const stranded: readonly Entry[] = [...running, mistake, late("H", 620), ["core.void", {}, 630, 3]];
       const twoCards: readonly Entry[] = [...running, mistake, late("H", 620), late("A", 625), ["core.void", {}, 630, 3]];
+      // Two periods ended by mistake and both taken back, with a card of the later one still there.
+      const third = nextAdvanceOf(sport.module, fold(sport, [...running, mistake]))!;
+      const twice: readonly Entry[] = [
+        ...running, mistake, [`${sport.key}.period.advance`, { to: third }, 615], startCard(sport, { by: "H", class: sport.card, at: at(third, 0) }, 620), ["core.void", {}, 630, 4], ["core.void", {}, 631, 3],
+      ];
+      const ended = sport.key === "hockey" ? "1st quarter ended" : "1st period ended";
       const cases: readonly { state: string; entries: readonly Entry[]; clock: boolean; newest: string; hint: boolean }[] = [
         { state: "the card given in the break", entries: stranded.slice(0, 5), clock: true, newest: `${recorded} \u2014 Home · ${card}`, hint: false },
         { state: "the whistle taken back, the card not", entries: stranded, clock: false, newest: "Entry undone \u2014 ", hint: true },
@@ -691,7 +697,8 @@ describe("a period ended by mistake, a card in that break, then the whistle take
         { state: "and the other one", entries: [...twoCards, ["core.void", {}, 650, 4], ["core.void", {}, 655, 5]], clock: true, newest: "Entry undone", hint: false },
         { state: "a second scorer's card arrives after the undo", entries: [...running, mistake, ["core.void", {}, 630, 3], late("H", 635)], clock: false, newest: `${recorded} \u2014 Home · ${card} · `, hint: true },
         { state: "a second scorer's Start arrives after the undo", entries: [...running, mistake, ["core.void", {}, 630, 3], clock(sport, true, at(sport.second, 0), 635)], clock: false, newest: "Clock updated \u2014 ", hint: true },
-        { state: "the period ended again instead", entries: [...stranded, whistle(sport, undefined, 660)], clock: true, newest: sport.key === "hockey" ? "1st quarter ended" : "1st period ended", hint: false },
+        { state: "the period ended again instead", entries: [...stranded, whistle(sport, undefined, 660)], clock: true, newest: ended, hint: false },
+        { state: "the first of two periods ended again, the card is of the one after", entries: [...twice, whistle(sport, undefined, 660)], clock: false, newest: `${ended} \u2014 `, hint: true },
         { state: "an entry of this period taken back", entries: [...running, goal(sport, at(sport.first, 600), 605), ["core.void", {}, 606, 3]], clock: true, newest: "Entry undone", hint: false },
         // No clock there anyway, so nothing to get back.
         { state: "Start match taken back", entries: [start, startCard(sport, { by: "H", class: sport.card, at: at(sport.first, 0) }, 10), ["core.void", {}, 20, 0]], clock: false, newest: "Entry undone", hint: false },
@@ -708,7 +715,7 @@ describe("a period ended by mistake, a card in that break, then the whistle take
         expect(lines.filter((line) => line.includes("clock back")).length, `${state}, once: ${lines.join(" | ")}`).toBe(hint ? 1 : 0);
         checked += 1;
       }
-      expect(checked).toBe(13);
+      expect(checked).toBe(14);
     });
 
     it(`${sport.key}: the match over: there is no clock to get back, so the line says only what ended it`, () => {

@@ -585,6 +585,14 @@ describe("a line change", () => {
 });
 
 describe("an injured player", () => {
+  it("can go off in a team without a bench, where nobody can come on: Injured, and no Line change", () => {
+    const noBench: LineupPair = { ...TEAMS, away: { ...TEAMS.away, slots: TEAMS.away.slots.filter(({ slot }) => slot !== "bench") } };
+    const rows = (lineups: LineupPair) => atFive([], { lineups }).board.more!.map(({ id: row }) => row).filter((row) => /^(swap|injured)-/.test(row));
+    expect([rows(TEAMS), rows(noBench)]).toEqual([["swap-home", "swap-away", "injured-home", "injured-away"], ["swap-home", "injured-home", "injured-away"]]);
+    const thin = atFive([], { lineups: noBench });
+    expect([thin.board.hidden, thin.press("injured-away").offers.length], "only the tile of the line change is hidden").toEqual([["sub-away"], 6]);
+  });
+
   it("leaves the ice at the time of the tap, and nobody comes on", () => {
     const pad = atFive().press("injured-away");
     expect([pad.title, pad.offers]).toEqual(["Who is injured and can't be replaced?", [1, 2, 3, 4, 5, 6].map((shirt) => `${shirt} ${called("away", shirt)}`)]);
