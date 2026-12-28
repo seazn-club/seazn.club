@@ -49,7 +49,7 @@ These are in **More**, with a row for each team.
 - **Penalty shot** asks **How did it end?**, then **Who took it?** When it went in, the pad asks **Add the goal too?** Press **Add the goal**, or **Not now**. The goal is then marked as a penalty shot.
 - **Shot** asks the same questions. A shot adds no goal by itself either.
 - **Line change** asks who is **Coming off**, then who is **Going on**. **Undo** takes it back. In **Activity** a line change has a **Void** button only while it is the newest entry.
-- **Injured, no sub** asks who is injured. The player leaves the ice and nobody comes on.
+- **Injured, no sub** asks who is injured. The player leaves the ice and nobody comes on. **Undo** cannot take this back, so check the name before you tap it.
 
 A team that gave no lineup has no **Line change** and no **Injured, no sub**.
 

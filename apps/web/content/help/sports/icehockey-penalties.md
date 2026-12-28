@@ -35,7 +35,7 @@ On a phone, **Penalty** is the small key under **Goal**. The penalty counts as s
 
 1. Tap **Penalty** for the team. The pad asks **Which penalty?** Choose the class. The penalty is recorded now, with the time of your first tap.
 2. The pad asks **Who was penalised?** Pick the player. After a **Bench minor** it asks **Who serves it?** instead.
-3. When the player is the goalkeeper, or when you press **Don't know**, the pad asks **Who serves it?** It lists the players on the ice, without the goalkeeper and the penalised player.
+3. When the player is the goalkeeper, or when you press **Don't know**, the pad asks **Who serves it?** It lists the players on the ice and on the bench, without the goalkeeper and the penalised player.
 4. The pad asks **What for?** Change the minutes first with **−1 min** and **+1 min** if the referee gave more or less than the usual. Then pick the reason, or press **No reason**.
 
 A game misconduct lasts the rest of the match, so the pad asks neither for minutes nor for who serves it, and you cannot end it early. For a team that gave no lineup the pad asks only which penalty and what for.
