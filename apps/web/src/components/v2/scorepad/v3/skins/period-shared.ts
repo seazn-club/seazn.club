@@ -1955,6 +1955,12 @@ function wordsOf(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | und
   if (eventType === e.shot) {
     return join([team(by), vocabText("outcome", payload.outcome, t), named(payload.person)]);
   }
+  if (eventType === SWAP_TYPE) {
+    // The squads' own entry: it has `side` for the team, and who comes on is a place in the line-up.
+    const off = named(payload.off);
+    const on = named((payload.on as { personId?: unknown } | undefined)?.personId);
+    return join([team(sideOfEntrant(asState(ctx.state), payload.side)), off === undefined || on === undefined ? undefined : t("pad.ribbon.sub.pair", { on, off })]);
+  }
   return undefined;
 }
 

@@ -1465,8 +1465,16 @@ describe("a player in the words of an entry", () => {
         expect(words(type, { person: "b" })).not.toContain("#");
         checked++;
       }
+      // Two in one, and the entry has its own names for them: who comes on, then who goes off.
+      const spoken = (key: string, vars?: Record<string, string | number>) => (vars === undefined ? key : `${vars.on} for ${vars.off}`);
+      for (const [on, off, reads] of [["a", "b", "#7 Reid for Kask"], ["b", "a", "Kask for #7 Reid"]] as const) {
+        const payload = { side: "H", off, on: { personId: on, slot: "starting", orderNo: 1 } };
+        const line = sport.factory(T).activityDetail!({ t: spoken, eventType: SWAP_TYPE, payload, cfg, state, personNames: { a: "Reid", b: "Kask" }, shirtNumbers: { a: "7" } });
+        expect(line, sport.key).toBe(`scorepad.attribution.home · ${reads}`);
+        checked++;
+      }
     }
-    expect(checked).toBe(12);
+    expect(checked).toBe(12 + 4);
   });
 });
 
@@ -2527,7 +2535,7 @@ describe("the last line names the team and says what was recorded", () => {
   };
   /** The dash of today's line. */
   const D = " \u2014 ";
-  const PEOPLE: Record<string, string> = { silva: "Silva", hughes: "Hughes", park: "Park", costa: "Costa", reid: "Reid" };
+  const PEOPLE: Record<string, string> = { silva: "Silva", hughes: "Hughes", park: "Park", costa: "Costa", reid: "Reid", "H-p2": "Moss", "H-b1": "Kaya" };
 
   /** The pad's last line for the newest of `events`, as `pad-host.tsx` builds it: the skin's own words after the chassis's, and each
    *  side called by its team. */
@@ -2550,6 +2558,9 @@ describe("the last line names the team and says what was recorded", () => {
     readonly entry: Spec;
     readonly reads: string;
   }
+
+  /** The same for both sports: the squads' own entry, and no team's name in it but the side's. */
+  const SUBSTITUTION: Spec = [SWAP_TYPE, { side: "H", off: "H-p2", on: { personId: "H-b1", slot: "starting", orderNo: 12 } }];
 
   const upTo = (sport: Sport, ...labels: string[]): Spec[] => [["core.start"], ...labels.map((to): Spec => [`${sport.key}.period.advance`, { to }])];
   /** By whistles alone, level, into the shoot-out. */
@@ -2590,6 +2601,7 @@ describe("the last line names the team and says what was recorded", () => {
         { after: shootout, entry: ["hockey.shootout.attempt", { by: "A", scored: false }], reads: "Attempt recorded" + D + "Eastfield · Missed" },
         // A retake is no miss.
         { after: shootout, entry: ["hockey.shootout.attempt", { by: "H", scored: false, void: true }], reads: "Attempt recorded" + D + "Westbrook · Retake" },
+        { entry: SUBSTITUTION, reads: "Substitution recorded" + D + "Westbrook · Kaya for Moss" },
         // The period that ended, not the one that comes.
         { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3", ...at("Q2", 900) }], reads: "Period ended" + D + "Q2" },
         { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3" }], reads: "Period ended" + D + "Q2" },
@@ -2618,6 +2630,7 @@ describe("the last line names the team and says what was recorded", () => {
       { after: shootout, entry: ["icehockey.shootout.attempt", { by: "H", scored: true, person: "silva" }], reads: "Attempt recorded" + D + "Westbrook · Scored · Silva" },
       { after: shootout, entry: ["icehockey.shootout.attempt", { by: "A", scored: false }], reads: "Attempt recorded" + D + "Eastfield · Missed" },
       { after: shootout, entry: ["icehockey.shootout.attempt", { by: "H", scored: false, void: true }], reads: "Attempt recorded" + D + "Westbrook · Retake" },
+      { entry: SUBSTITUTION, reads: "Substitution recorded" + D + "Westbrook · Kaya for Moss" },
       { entry: ["icehockey.period.advance", { to: "P2", ...at("P1", 1200) }], reads: "Period ended" + D + "P1" },
       { entry: ["icehockey.period.advance", { to: "P2" }], reads: "Period ended" + D + "P1" },
       { after: upTo(sport, "P2"), entry: ["icehockey.period.advance", { to: "P3" }], reads: "Period ended" + D + "P2" },
@@ -2641,11 +2654,11 @@ describe("the last line names the team and says what was recorded", () => {
         seen.add(entry[0]);
         checked[sport.key] = (checked[sport.key] ?? 0) + 1;
       }
-      // Every kind of entry the sport has a level for is in the table; the clock's own line has nothing to add.
-      expect([...seen].sort(), sport.key).toEqual(Object.keys(bandsOf(sport.spec)).filter((type) => type !== `${sport.key}.clock`).sort());
+      // Every kind of entry the sport has a level for is in the table, and the substitution; the clock's own line has nothing to add.
+      expect([...seen].sort(), sport.key).toEqual([SWAP_TYPE, ...Object.keys(bandsOf(sport.spec)).filter((type) => type !== `${sport.key}.clock`)].sort());
     }
     console.info(`[period-pair] last lines read: ${JSON.stringify(checked)}`);
-    expect(checked).toEqual({ hockey: 19, icehockey: 20 });
+    expect(checked).toEqual({ hockey: 20, icehockey: 21 });
   });
 
   it("a period end without a time, asked without the entries before it: no period is named, and nothing breaks", () => {
@@ -2690,6 +2703,20 @@ describe("the last line names the team and says what was recorded", () => {
     expect(checked).toBe(8);
   });
 
+  it("a substitution, in the four languages: who comes on stands first", () => {
+    const EXPECTED: Record<Locale, string> = { en: "Kaya for Moss", es: "Kaya por Moss", fr: "Kaya pour Moss", nl: "Kaya voor Moss" };
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const { cfg } = shootoutCfgOf(sport.module);
+      const ledger = [...STARTED, SUBSTITUTION];
+      for (const locale of LOCALES) {
+        expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, ledger), ledger, locale).split(D)[1], `${locale} ${sport.key}`).toBe(`Westbrook · ${EXPECTED[locale]}`);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(8);
+  });
+
   it("no word is missing in the four languages, and the team stands in every line that has one", () => {
     let checked = 0;
     for (const sport of SPORTS) {
@@ -2705,7 +2732,7 @@ describe("the last line names the team and says what was recorded", () => {
         }
       }
     }
-    expect(checked).toBe((19 + 20) * 4);
+    expect(checked).toBe((20 + 21) * 4);
   });
 
   it("the empty case: an entry whose side is not known, and one with nothing to add, name no team and no raw id", () => {

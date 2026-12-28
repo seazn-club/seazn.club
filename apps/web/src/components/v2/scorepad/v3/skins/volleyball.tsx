@@ -1813,7 +1813,7 @@ export function volleyballDetail(ctx: ActivityDetailContext): string | undefined
     // so this panel has more repeated rows than any other skin's.
     //
     // The pair reads the same way football's already does
-    // (`pad.football.ribbon.sub.pair`, "{on} for {off}") — same shape, same
+    // (`pad.ribbon.sub.pair`, "{on} for {off}") — same shape, same
     // word order decision left to each locale — because a scorer who works
     // two sports should not have to learn two grammars for one fact.
     case SUB_TYPE: {

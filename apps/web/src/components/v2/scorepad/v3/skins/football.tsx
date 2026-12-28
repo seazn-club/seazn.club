@@ -1654,7 +1654,7 @@ export function footballDetail(ctx: ActivityDetailContext): string | undefined {
     case "football.sub": {
       const off = named(payload.off);
       const on = named(payload.on);
-      return off === undefined || on === undefined ? undefined : timed(t("pad.football.ribbon.sub.pair", { on, off }));
+      return off === undefined || on === undefined ? undefined : timed(t("pad.ribbon.sub.pair", { on, off }));
     }
     case "football.period":
       return join([
