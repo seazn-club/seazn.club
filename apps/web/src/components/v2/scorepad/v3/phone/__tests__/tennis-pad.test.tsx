@@ -86,6 +86,30 @@ describe("how a point was won", () => {
   });
 });
 
+describe("an answer that comes when the point has been sent", () => {
+  // It is a correction then. Until the server has taken it the pad's two lists of entries end differently, and the line has to be about the new one.
+  it.each([
+    ["singles", SINGLES, { scorer: "A1" }, [], "A1"],
+    ["a pair", PAIRS, {}, ["A2"], "A2"],
+  ] as const)("%s, with no signal: the line is about who won the point, not who served it", async (_, lineups, known, asked, scorer) => {
+    const pad = await open(lineups);
+    await pad.point("away");
+    await pad.choose("data-role", "phone-add-detail");
+    await pass(12_000);
+    expect(pad.server.standing(), "the point went without its detail").toEqual([{ type: "tennis.point", payload: { by: "A", server: "H1", ...known } }]);
+    pad.server.offline = true;
+    await pad.choose("data-answer", "winner");
+    for (const person of asked) await pad.choose("data-answer", `scorer:${person}`);
+    await pass(12_000);
+    // The rig knows no players' names, so it is the side's.
+    expect([pad.line(), pad.server.standing().length]).toEqual(["Winner: Ines Carvalho", 1]);
+    pad.server.offline = false;
+    await pass(60_000);
+    expect(pad.server.standing()).toEqual([{ type: "tennis.point", payload: { by: "A", server: "H1", scorer, meta: { kind: "winner" } } }]);
+    expect(pad.line()).toBe("Winner: Ines Carvalho");
+  });
+});
+
 describe("the keys that open a sheet of the phone's own", () => {
   it("a code violation is recorded once, by its last answer, and the line says what comes next", async () => {
     const pad = await open(PAIRS);
@@ -110,7 +134,7 @@ describe("the keys that open a sheet of the phone's own", () => {
     await pad.choose("data-choice-option-id", "record");
     await pass(12_000);
     expect(pad.server.standing()).toEqual([{ type: "tennis.game.award", payload: { winner: "H" } }]);
-    expect(pad.line()).toBe("Game awarded — Mara Lindqvist");
+    expect(pad.line()).toBe("Game awarded: Mara Lindqvist");
   });
 
   it("an interruption with its minutes, on the phone's sheet and not the wide pad's, which counts seconds", async () => {
@@ -123,6 +147,17 @@ describe("the keys that open a sheet of the phone's own", () => {
     await pad.confirm();
     await pass(12_000);
     expect(pad.server.standing()).toEqual([{ type: "tennis.interruption", payload: { kind: "medical", by: "A", person: "A1", duration: 120 } }]);
-    expect(pad.line()).toBe("Interruption recorded — Medical time-out · Ines Carvalho · 2 min");
+    expect(pad.line()).toBe("Medical time-out: Ines Carvalho · 2 min");
+  });
+
+  it("Award game closes when another scorer's point starts a tie-break, where no game can be awarded", async () => {
+    const pad = await open(SINGLES, [["core.start"], ...[..."HAHAHAHAHAHA"].flatMap((by) => Array.from({ length: 4 }, (): Spec => ["tennis.point", { by }])).slice(0, -1)]);
+    await pad.choose("data-key", "gameAward");
+    expect(pad.sheet()).toBe("Award game");
+    pad.server.theirs("tennis.point", { by: "A" });
+    await pad.refresh();
+    expect([pad.sheet(), pad.has("data-key", "gameAward"), pad.has("data-key", "sanction")]).toEqual([null, false, true]);
+    await pass(12_000);
+    expect(pad.server.posts).toEqual([]);
   });
 });

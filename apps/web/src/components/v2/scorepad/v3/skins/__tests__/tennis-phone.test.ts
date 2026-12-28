@@ -580,7 +580,7 @@ describe("the sheets", () => {
     expect(tennisPadRules.pointKinds).toEqual(expect.arrayContaining(Object.values(kinds)));
     expect(tennisPadRules.interruptionKinds).toEqual(expect.arrayContaining(Object.values(breaks)));
     expect(tennisPadRules.sanctionLevels).toEqual(expect.arrayContaining(Object.values(levels)));
-    expect([kinds, breaks, levels].map((names) => Object.keys(names).length)).toEqual([2, 1, 2]);
+    expect([kinds, breaks, levels].map((names) => Object.keys(names).length)).toEqual([2, 2, 2]);
   });
 });
 
@@ -589,46 +589,48 @@ describe("the line of the last entry", () => {
   const MATCH_POINT = [...games(FIRST_SET), ...games("HAHAHAHAH"), ...points("HHH")];
 
   it("a point, and what it ended: a game, a set, the match", () => {
-    expect(last(points("HA"))).toBe("Point recorded — Ines Carvalho");
-    expect(last(games("A"))).toBe("Point recorded — game to Ines Carvalho");
-    expect(last([...games(SIX_ALL), ...points("HA")]), "in a tie-break").toBe("Point recorded — Ines Carvalho");
-    expect(last(games(FIRST_SET))).toBe("Point recorded — set 1 to Mara Lindqvist");
-    expect(last([...games(FIRST_SET), ...games(SIX_ALL), ...points("AAAAAAA")])).toBe("Point recorded — set 2 to Ines Carvalho");
-    expect(last([...MATCH_POINT, ...points("H")])).toBe("Point recorded — match to Mara Lindqvist");
+    expect(last(points("HA"))).toBe("Point: Ines Carvalho");
+    expect(last(games("A"))).toBe("Game: Ines Carvalho");
+    expect(last([...games(SIX_ALL), ...points("HA")]), "in a tie-break").toBe("Point: Ines Carvalho");
+    expect(last(games(FIRST_SET))).toBe("Set 1: Mara Lindqvist");
+    expect(last([...games(FIRST_SET), ...games(SIX_ALL), ...points("AAAAAAA")])).toBe("Set 2: Ines Carvalho");
+    expect(last([...MATCH_POINT, ...points("H")])).toBe("Match: Mara Lindqvist");
   });
 
   it("a point with its detail: how, and who", () => {
     const told = (...of: Parameters<typeof point>) => spec(point(...of).after).last;
-    expect(told([], "H", ["Winner"])).toBe("Point recorded — Winner · Mara Lindqvist");
-    expect(told([], "H", ["Winner", "Tola Okafor"], { lineups: PAIRS })).toBe("Point recorded — Winner · Tola Okafor");
-    expect(told([], "A", ["Double fault"]), "the one who served it").toBe("Point recorded — Double fault · Mara Lindqvist");
-    expect(told(games(SIX_ALL), "H", ["Ace"], { lineups: PAIRS }), "nobody is named: the side").toBe("Point recorded — Ace · Mara Lindqvist");
+    expect(told([], "H", ["Winner"])).toBe("Winner: Mara Lindqvist");
+    expect(told([], "H", ["Winner", "Tola Okafor"], { lineups: PAIRS })).toBe("Winner: Tola Okafor");
+    expect(told([], "A", ["Double fault"]), "the one who served it").toBe("Double fault: Mara Lindqvist");
+    expect(told(games(SIX_ALL), "H", ["Ace"], { lineups: PAIRS }), "nobody is named: the side").toBe("Ace: Mara Lindqvist");
   });
 
   it("what the sheets record", () => {
     const told = (...of: Parameters<typeof record>) => spec(record(...of).after).last;
-    expect(told([], "sanction", ["Ines Carvalho", "Warning", "Record"])).toBe("Code violation recorded — Warning · Ines Carvalho");
-    expect(told([], "sanction", ["Ines Carvalho", "Warning", "Petra Moreau", "Record"], { lineups: PAIRS })).toBe("Code violation recorded — Warning · Petra Moreau");
-    expect(told([], "gameAward", ["Mara Lindqvist", "Award game"])).toBe("Game awarded — Mara Lindqvist");
-    expect(told([], "interruption", ["Medical time-out", "Ines Carvalho", "2"])).toBe("Interruption recorded — Medical time-out · Ines Carvalho · 2 min");
-    expect(told([], "interruption", ["Heat rule", "Not charged to a side", "0"])).toBe("Interruption recorded — Heat rule");
-    expect(last([["tennis.set_summary", { home: 7, away: 6, tb: { home: 7, away: 5 } }]])).toBe("Set score recorded — 7–6(5)");
+    expect(told([], "sanction", ["Ines Carvalho", "Warning", "Record"])).toBe("Warning: Ines Carvalho");
+    expect(told([], "sanction", ["Ines Carvalho", "Warning", "Petra Moreau", "Record"], { lineups: PAIRS })).toBe("Warning: Petra Moreau");
+    expect(told([], "gameAward", ["Mara Lindqvist", "Award game"])).toBe("Game awarded: Mara Lindqvist");
+    expect(told([], "interruption", ["Medical time-out", "Ines Carvalho", "2"])).toBe("Medical time-out: Ines Carvalho · 2 min");
+    expect(told([], "interruption", ["Heat rule", "Not charged to a side", "0"])).toBe("Heat rule");
+    expect(told([], "interruption", ["Other", "Not charged to a side", "0"]), "Other by itself says nothing").toBe("Interruption");
+    expect(told([], "interruption", ["Other", "Ines Carvalho", "5"])).toBe("Interruption: Ines Carvalho · 5 min");
+    expect(last([["tennis.set_summary", { home: 7, away: 6, tb: { home: 7, away: 5 } }]])).toBe("Set score: 7–6(5)");
   });
 
   it("after a point penalty: whose point it is, until the next entry. Taken back, the pad says so in its own words", () => {
     const penalised = [...points("H"), violation("A", "point_penalty")];
     expect(last(penalised)).toBe("Tap the point to Mara Lindqvist");
-    expect(last([...penalised, ...points("H")])).toBe("Point recorded — Mara Lindqvist");
+    expect(last([...penalised, ...points("H")])).toBe("Point: Mara Lindqvist");
     expect(last([...penalised, ["core.void", {}, "e-2"]])).toBeUndefined();
   });
 
   it("after a game penalty: the key to press, by its name; and whom to ask where no game can be awarded", () => {
     expect(last([violation("H", "game_penalty")])).toBe("Tap Award game for Ines Carvalho");
-    expect(last([...games(SIX_ALL), violation("H", "game_penalty")])).toBe("A game penalty in a tie-break: ask the organiser");
+    expect(last([...games(SIX_ALL), violation("H", "game_penalty")])).toBe("Game penalty in a tie-break: ask the organiser");
   });
 
   it("at a level where the half takes no point the penalty is told like any violation", () => {
-    expect(last([violation("A", "point_penalty")], { band: 2 })).toBe("Code violation recorded — Point penalty · Ines Carvalho");
+    expect(last([violation("A", "point_penalty")], { band: 2 })).toBe("Point penalty: Ines Carvalho");
   });
 
   it("an entry that is not tennis's, and one this pad could not take, are the pad's to tell", () => {
