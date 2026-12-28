@@ -238,10 +238,23 @@ async function parseEnvelope<T>(res: Response): Promise<ParsedResponse<T>> {
 export async function readV1Envelope<T>(res: Response): Promise<T> {
   const { body } = await parseEnvelope<T>(res);
   if (!res.ok || body.ok === false || body.data === undefined) {
-    throw new Error(body.error?.message ?? `request failed (${res.status})`);
+    throw new ReadFailed(res.status, body.error?.message ?? `request failed (${res.status})`);
   }
   return body.data;
 }
+
+/** The server answered a read, and gave nothing. */
+class ReadFailed extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Whether the server will not answer this read, however often it is asked: this phone is not let in, or the match has gone. */
+export const isRefusedRead = (err: unknown): boolean => err instanceof ReadFailed && isPermanentRefusal(err.status);
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "network request failed";

@@ -21,7 +21,7 @@ import type { DockChip, DockSpec, PadHostView, SkinDefV3 } from "../../types";
 import { footballSkinV3 } from "../football";
 import { hockeySkinV3 } from "../hockey";
 import { icehockeySkinV3 } from "../icehockey";
-import { ownGoalPayload } from "../own-goal";
+import { goalFor, ownGoalPayload } from "../own-goal";
 
 type Side = "home" | "away";
 type Payload = Record<string, unknown>;
@@ -401,5 +401,36 @@ describe("the sequences around an own goal", () => {
       }
     }
     expect(checked).toBe(6);
+  });
+});
+
+// Whose goal it is, against the engine: the team whose goals go up by one when it takes the entry.
+describe("which team a goal counts for", () => {
+  const FLAG = { football: { ownGoal: true }, hockey: { kind: "og" }, icehockey: { kind: "og" } } as const;
+  const SIDES = ["home", "away"] as const;
+  const kindsOf = (sport: Sport): readonly Payload[] =>
+    sport.key === "football" ? [{}, { penalty: true }, FLAG.football] : (sport.cfg as { goalKinds: readonly string[] }).goalKinds.map((kind) => ({ kind }));
+  const ROWS = SPORTS.flatMap((sport) => SIDES.flatMap((side) => kindsOf(sport).map((given) => ({ sport, name: sport.key, side, given }))));
+
+  it.each(ROWS)("$name, by $side, $given", ({ sport, side, given }) => {
+    const entry: Entry = { type: `${sport.key}.goal`, payload: { by: ENTRANT[side], ...given } };
+    const [before, after] = [[START], [START, entry]].map((entries) => fold(sport, entries, EMPTY_LINEUPS).goals);
+    const [credited, ...rest] = SIDES.filter((one) => after![one] === before![one] + 1);
+    expect(rest, "rig: one team has one goal more").toEqual([]);
+    expect(goalFor(entry.payload, FLAG[sport.key], side, OTHER[side])).toBe(credited);
+    // What the phone pad's offer of a goal goes by. Football offers none.
+    expect(sport.skin.phoneAddsTo?.(entry, { home: "H", away: "A" })).toBe(sport.key === "football" ? undefined : ENTRANT[credited!]);
+  });
+
+  it("covers every way to score in every sport that has an own goal, an own goal for each side among them", () => {
+    expect(ROWS.length).toBeGreaterThanOrEqual(SPORTS.length * 4);
+    for (const { key } of SPORTS) expect(ROWS.filter(({ name, given }) => name === key && Object.entries(FLAG[key]).every(([field, value]) => given[field] === value))).toHaveLength(2);
+  });
+
+  it("no other entry is a goal, and neither is one by nobody in the match", () => {
+    for (const { key, skin } of [HOCKEY, ICE]) {
+      for (const type of ["shot", "set_piece", "suspension.start"]) expect(skin.phoneAddsTo!({ type: `${key}.${type}`, payload: { by: "H", kind: "ps", outcome: "scored" } }, { home: "H", away: "A" }), type).toBeNull();
+      expect(skin.phoneAddsTo!({ type: `${key}.goal`, payload: { by: "X" } }, { home: "H", away: "A" })).toBeNull();
+    }
   });
 });

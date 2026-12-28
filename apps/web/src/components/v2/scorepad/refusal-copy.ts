@@ -25,7 +25,7 @@
 // it was a scorer believing two penalties were on the sheet and that their
 // side was short. So every string below leads with "Not recorded", then says
 // what to do about it. No apology, no system vocabulary, no status number.
-// One line is not about a lost entry, and says so: a double press (`isDoublePress`).
+// Two lines are not about a lost entry, and say so: a double press (`isDoublePress`), and a goal that somebody else had recorded (`RECORDED_MEANWHILE`).
 //
 // The codes are `http.ts`'s own `statusCode()` map — the single place a
 // non-engine HTTP status becomes a stable machine code — restated here rather
@@ -35,6 +35,7 @@
 // arrive without copy.
 import type { MessageKey } from "@/lib/messages";
 import { engineErrorLabel, type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
+import { RECORDED_MEANWHILE } from "./pipeline";
 import type { RejectionInfo } from "./use-pad-pipeline";
 import { NEXT_MATCH_STARTED_CODE, nextMatchLabel } from "@/lib/next-match-started";
 import { americanoErrorText } from "@/lib/americano-error";
@@ -109,6 +110,13 @@ export const REFUSAL_FALLBACK: MessageKey = "scorepad.rejection.fallback";
  */
 export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console", control?: string): string | null {
   if (!rejection) return null;
+  const there = m("scorepad.rejection.goalThere");
+  if (rejection.code === RECORDED_MEANWHILE) return there;
+  const why = whyRefused(rejection, m, surface, control);
+  return rejection.goalThere === true ? `${why} ${there}` : why;
+}
+
+function whyRefused(rejection: RejectionInfo, m: MsgFn, surface: RefusalSurface, control: string | undefined): string {
   if (isDoublePress(rejection)) return m("scorepad.rejection.doublePress");
   // G9 #201: a game score no game can end on says the rule it broke ("Play to 15, win by 2, up to 21"), not the code's generic copy.
   if (rejection.code === "INVALID_EVENT" && rejection.reason === SET_SCORE_UNREACHABLE && rejection.setRule) {

@@ -192,6 +192,19 @@ describe("a double press is not a lost entry", () => {
   });
 });
 
+describe("an added goal that was there already is said, and hides no refusal", () => {
+  const LOCALES = Object.entries({ en, es, fr, nl } as Record<string, Record<string, string>>);
+  it.each(LOCALES)("%s: it has a line of its own, which also follows the words of another refusal", (locale, d) => {
+    const say = (rejection: Parameters<typeof refusalText>[0]) => refusalText(rejection, ((key: string) => d[key]) as MsgFn);
+    const there = say({ code: "RECORDED_MEANWHILE", message: "" })!;
+    expect(there).toBeTruthy();
+    expect([d[REFUSAL_FALLBACK], d["scorepad.rejection.doublePress"]]).not.toContain(there);
+    if (locale !== "en") expect(there).not.toBe(dict["scorepad.rejection.goalThere"]);
+    const missing = { code: "NOT_FOUND", message: "" };
+    expect(say({ ...missing, goalThere: true })).toBe(`${say(missing)} ${there}`);
+  });
+});
+
 describe("every refusal key has real copy in the shipped dictionary", () => {
   it("resolves to a non-empty English string, and never to the key itself", () => {
     const keys: MessageKey[] = [...Object.values(REFUSAL_KEY), REFUSAL_FALLBACK];

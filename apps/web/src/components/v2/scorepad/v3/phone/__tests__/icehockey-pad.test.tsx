@@ -162,7 +162,7 @@ describe("a scored penalty shot", () => {
 describe("Add the goal too? beside another device", () => {
   const OFFER = "Add the goal too?";
   const LOST = "That action couldn't be recorded.";
-  const DOUBLE = "Pressed twice. Counted once.";
+  const ALREADY = "The goal was already recorded.";
   const TOO_EARLY = "That time is earlier than the last entry. Check the clock and try again.";
   type Pad = Awaited<ReturnType<typeof mount>>;
   type Step = "Who took it?" | typeof OFFER;
@@ -354,7 +354,7 @@ describe("Add the goal too? beside another device", () => {
     expect([over.sheet(), said(over), over.goals()]).toEqual([null, LOST, []]);
   });
 
-  // The offer is about one goal. Once the shot's team has more goals than this pad knew of at the tap on the shot, that goal is recorded.
+  // The offer is about one goal. Once a goal of the shot's team stands that belongs after the shot, that goal is recorded.
   describe("the goal is recorded already", () => {
     const COUNTS = [
       { who: "the other device records it", goal: { by: "H" } },
@@ -479,7 +479,8 @@ describe("Add the goal too? beside another device", () => {
     });
   });
 
-  // The other device's goal is on the server, and this pad has not heard of it when *Add the goal* is pressed.
+  // The other device's goal is on the server, and this pad has not heard of it when *Add the goal* is pressed. More of these, with other scores, own goals
+  // and older goals, are in icehockey-added-goal.test.tsx.
   describe("Add the goal crosses the other device's goal", () => {
     const CROSSINGS = [
       { when: "in the same second", opened: [["core.start"], stands(false, 240)] as Spec[], goal: { by: "H", at: at("P1", 240) } },
@@ -487,10 +488,9 @@ describe("Add the goal too? beside another device", () => {
       { when: "an own goal by the other team", opened: [["core.start"]] as Spec[], goal: { by: "A", kind: "og" } },
     ];
     const PRESSES = [
-      { press: "one tap", times: 1, asks: true, notice: null },
-      // The second one is refused, as every double press is.
-      { press: "two taps", times: 2, asks: true, notice: DOUBLE },
-      { press: "one tap, with the player named", times: 1, asks: false, notice: null },
+      { press: "one tap", times: 1, asks: true },
+      { press: "two taps", times: 2, asks: true },
+      { press: "one tap, with the player named", times: 1, asks: false },
     ];
     /** So many presses, all before the pad is drawn again. */
     const press = async (pad: Pad, times: number) => {
@@ -499,7 +499,7 @@ describe("Add the goal too? beside another device", () => {
       await pass(400);
     };
 
-    it.each(CROSSINGS.flatMap((crossing) => PRESSES.map((pressed) => ({ ...crossing, ...pressed }))))("$when, $press: one goal, and nothing is said of a lost one", async ({ opened, goal, times, asks, notice }) => {
+    it.each(CROSSINGS.flatMap((crossing) => PRESSES.map((pressed) => ({ ...crossing, ...pressed }))))("$when, $press: one goal, and the pad says that it was there already", async ({ opened, goal, times, asks }) => {
       const pad = await mount({ opened });
       await openShot(pad);
       if (asks) await pad.tap("data-role", "phone-follow-up-skip");
@@ -509,9 +509,9 @@ describe("Add the goal too? beside another device", () => {
       pad.server.theirs("icehockey.goal", goal);
       await press(pad, times);
       await pass(HOLD_MS * 3);
-      expect([pad.goals(), said(pad), pad.sheet(), pad.scores()]).toEqual([[goal], notice, null, ["1", "0"]]);
+      expect([pad.goals(), said(pad), pad.sheet(), pad.scores()]).toEqual([[goal], ALREADY, null, ["1", "0"]]);
       await pad.refresh();
-      expect([pad.scores(), pad.sheet(), said(pad)]).toEqual([["1", "0"], null, notice]);
+      expect([pad.scores(), pad.sheet(), said(pad)]).toEqual([["1", "0"], null, ALREADY]);
       await undo(pad);
       expect(pad.goals(), "Undo does not take the other scorer's").toEqual([goal]);
     });
@@ -527,7 +527,7 @@ describe("Add the goal too? beside another device", () => {
       };
       await press(pad, 1);
       await pass(HOLD_MS * 2);
-      expect([pad.server.posts.filter(({ type }) => type === "icehockey.goal").length, pad.goals(), said(pad), pad.scores()]).toEqual([1, [{ by: "H" }], null, ["1", "0"]]);
+      expect([pad.server.posts.filter(({ type }) => type === "icehockey.goal").length, pad.goals(), said(pad), pad.scores()]).toEqual([1, [{ by: "H" }], ALREADY, ["1", "0"]]);
     });
 
     it("an older goal of the team was taken back before the press: the one that arrives now is the goal of this shot", async () => {
@@ -541,7 +541,7 @@ describe("Add the goal too? beside another device", () => {
       pad.server.theirs("icehockey.goal", { by: "H" });
       await press(pad, 1);
       await pass(HOLD_MS * 2);
-      expect([pad.goals(), pad.scores(), said(pad)]).toEqual([[{ by: "H" }], ["1", "0"], null]);
+      expect([pad.goals(), pad.scores(), said(pad)]).toEqual([[{ by: "H" }], ["1", "0"], ALREADY]);
     });
 
     it("the page is left with the goal on hold, which sends it, and lives on: it is this scorer's own goal, and Undo takes it back", async () => {
@@ -569,7 +569,7 @@ describe("Add the goal too? beside another device", () => {
       expect(pad.sheet()).toBe("Who scored?");
       await pad.tap("data-answer", "player-2");
       await pass(HOLD_MS * 3);
-      expect([pad.goals(), said(pad), pad.scores()]).toEqual([[{ by: "H" }], null, ["1", "0"]]);
+      expect([pad.goals(), said(pad), pad.scores()]).toEqual([[{ by: "H" }], ALREADY, ["1", "0"]]);
     });
 
     it("this phone had no connection: the goal waits, and goes only if it is still not there", async () => {
@@ -585,7 +585,7 @@ describe("Add the goal too? beside another device", () => {
         if (theirs) pad.server.theirs("icehockey.goal", { by: "H" });
         pad.server.offline = false;
         await pass(90_000);
-        expect([pad.goals(), said(pad), pad.scores()]).toEqual([[theirs ? { by: "H" } : { by: "H", kind: "ps", person: no("home", 3) }], null, ["1", "0"]]);
+        expect([pad.goals(), said(pad), pad.scores()]).toEqual([[theirs ? { by: "H" } : { by: "H", kind: "ps", person: no("home", 3) }], theirs ? ALREADY : null, ["1", "0"]]);
         await takeDown();
       }
     });

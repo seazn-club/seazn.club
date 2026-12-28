@@ -42,7 +42,7 @@ import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import { laterAsOf, type GameTimeShape } from "@/lib/period-clock";
 import type { SportTone } from "../sport-theme";
 import type { PadClockSpec } from "../clock";
-import { ownGoalPayload } from "./own-goal";
+import { goalFor, ownGoalPayload } from "./own-goal";
 import type { PeriodPhone } from "./period-phone";
 import { RETIREMENT_TYPE, retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
 import { numberedName } from "../shirt-numbers";
@@ -1925,9 +1925,8 @@ function wordsOf(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | und
   if (eventType === e.goal) {
     const assists = Array.isArray(payload.assists) ? (payload.assists as unknown[]) : [];
     return join([
-      // The side the goal COUNTS for, as in football's line: an own goal counts for the other side (the engine credits
-      // `opponent(by)`).
-      team(by !== null && payload.kind === "og" ? otherSide(by) : by),
+      // The side the goal COUNTS for, as in football's line.
+      team(by === null ? null : goalFor(payload, { kind: "og" }, by, otherSide(by))),
       named(payload.person),
       assists.length === 0
         ? undefined
@@ -2041,7 +2040,7 @@ export function makePeriodSkin(spec: PeriodSkinSpec, phone?: PeriodPhone): (t: T
             return asks === "nothing" ? null : asks;
           },
           phoneAsksNothing: (eventType, view, payload) => phone.followUp(eventType, view, payload, t) === "nothing",
-          phoneTally: phone.goalsOf,
+          phoneAddsTo: phone.addsTo,
         }),
   });
 }

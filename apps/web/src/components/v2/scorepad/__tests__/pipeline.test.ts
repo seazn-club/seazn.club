@@ -1343,7 +1343,7 @@ describe("conflict ceiling", () => {
 
 // A goal that the pad offers after its shot, and that another scorer can have recorded meanwhile. What "still needed" is, is the pad's to say
 // (use-pad-pipeline.ts): here, when it is asked, and what the queue does with the answer.
-describe("an entry that is only for what nobody has recorded yet (unlessMoreThan)", () => {
+describe("an entry that is only for what nobody has recorded yet (unlessRecorded)", () => {
   const CONFLICT: AppendCallResult = { kind: "conflict", currentSeq: 99, message: "stale" };
   const THEIRS: LedgerSlotEvent[] = [{ seq: 6, type: "core.note", payload: { text: "SOMEONE ELSE" }, recorded_by: "user-2", device_link_id: null }];
   const NOT_SENT = { kind: "rejected", code: RECORDED_MEANWHILE };
@@ -1362,7 +1362,7 @@ describe("an entry that is only for what nobody has recorded yet (unlessMoreThan
 
   it.each(ROWS)("$name", async ({ entry, server, answers, outcome, sends, left }) => {
     const store = memoryQueueStore();
-    const pending = event("g", { expectedSeq: 5, unlessMoreThan: 0, ...entry });
+    const pending = event("g", { expectedSeq: 5, unlessRecorded: { id: "shot", at: null, tappedAt: 0, known: [] }, ...entry });
     await store.put(pending);
     const { transport, calls } = fakeTransport({ appendScript: { g: server }, slotsBySinceSeq: { 5: THEIRS } });
     const asked = [...answers];

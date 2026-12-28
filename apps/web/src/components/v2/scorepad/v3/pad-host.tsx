@@ -42,6 +42,7 @@ import { summaryOf, type EventEnvelope, type FoldedOutcomeFacts, type LineupPair
 import { foldedFactsOf } from "@/lib/folded-facts";
 import {
   CORE_EVENT_SCHEMAS,
+  gameTimeOf,
   initSquads,
   isCoreEventType,
   lastLiveEvent,
@@ -58,6 +59,7 @@ import { useReloadMatch, useReportPlayersChanged } from "@/components/v2/players
 import { useLocalStorageItem, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import { foldClientFacts } from "../module-client";
+import { recordedSince, standingLike, type AddsTo, type OfferedAfter } from "../offered";
 import { isDoublePress, refusalText } from "../refusal-copy";
 import { terminalRefusalOf, type PadAuthMode, type PadTransport } from "../transport";
 import type { OwnIdentity, PendingEvent } from "../types";
@@ -2167,6 +2169,14 @@ export interface PadHostV3Props {
   phone?: PhoneHostProps;
 }
 
+/** The pad at a tap. Answers that come after the hold change the entry's id, and not this. */
+interface Before {
+  /** The id the entry had then. */
+  id: string;
+  /** `pipeline.events`, without the entry itself. */
+  events: readonly EventEnvelope[];
+}
+
 interface HeldTap {
   id: string;
   until: number;
@@ -2177,8 +2187,7 @@ interface HeldTap {
    *  `resolveDockSpec` forwards to `skin.dock()`'s optional 3rd argument
    *  (see that function's own doc, above). */
   payload: unknown;
-  /** The match as this pad knew it at the tap (`pipeline.state`). */
-  before: unknown;
+  before: Before;
   /** It is an answer that came after the hold, and stands for the entry it answers: taking it back takes that one back too. */
   late?: true;
 }
@@ -2194,7 +2203,7 @@ interface Asking {
   /** As in `HeldTap`. */
   tapped: Record<string, unknown>;
   payload: Record<string, unknown>;
-  before: unknown;
+  before: Before;
   /** An answer is on its way into the entry, and this is the question as it was answered. */
   writing: PhoneFollowUp | null;
   /** The number and the payload the entry has, while the number on the sheet is another one. After the entry was sent each step would be a correction,
@@ -2213,10 +2222,10 @@ function offerOf(ask: Asking["ask"], payload: Asking["payload"], seen: PadHostVi
   return skip === undefined || next === undefined ? null : { ask: skip, adds: next };
 }
 
-/** An entry that a question's own row records (`PhoneFollowUp.adds`). `unlessMoreThan`: as in `PendingEvent`. */
+/** An entry that a question's own row records (`PhoneFollowUp.adds`). `unlessRecorded`: as in `PendingEvent`. */
 interface AddedEntry {
   asks: boolean;
-  unlessMoreThan: number | undefined;
+  unlessRecorded: OfferedAfter | undefined;
 }
 
 /** W2d T18 — a tap whose dock asks a REQUIRED question (`softCommitPlan` → "choose"): nothing is queued while this is
@@ -2294,6 +2303,13 @@ export function PadHostV3(props: PadHostV3Props) {
     [reportPlayersChanged],
   );
 
+  const { phoneAddsTo } = props.skin;
+  const home = props.lineups.home.entrantId;
+  const away = props.lineups.away.entrantId;
+  const addsTo = useMemo<AddsTo | undefined>(
+    () => (phoneAddsTo === undefined ? undefined : ({ type, payload }) => phoneAddsTo({ type, payload: (payload ?? {}) as Record<string, unknown> }, { home, away })),
+    [phoneAddsTo, home, away],
+  );
   const pipeline = usePadPipeline({
     fixtureId: props.fixtureId,
     module: props.module,
@@ -2305,11 +2321,11 @@ export function PadHostV3(props: PadHostV3Props) {
     initialEvents: props.initialEvents,
     queueDbName: props.queueDbName,
     rulesVersion: props.rulesVersion,
-    sides: { home: props.lineups.home.entrantId, away: props.lineups.away.entrantId },
+    sides: { home, away },
     onRefused,
     // A lineup saved on the console or on another pad reaches this one only by loading the page again.
     onLineupSaved: reloadMatch,
-    tallyOf: props.skin.phoneTally,
+    addsTo,
   });
   const padEvents = usePadEvents(props, pipeline);
   // W2c Task 15 (X-SR-7): the format this pad scores under NOW — the loaded one, or the rules the pipeline reloaded
@@ -2679,14 +2695,14 @@ export function PadHostV3(props: PadHostV3Props) {
   // and that shipped a duplicated point. The binding is a durable `dropWith`
   // field now — see `runAmend`.
   const heldSubmit = useCallback(
-    async (type: string, payload: unknown, unlessMoreThan?: number) => {
+    async (type: string, payload: unknown, unlessRecorded?: OfferedAfter) => {
       const taken = padEvents.tapped(type);
       try {
         const result = await pipeline.submitHeld(type, payload, HOLD_MS, () => {
           setHeld(null);
           void pipeline.retryDrain();
-        }, unlessMoreThan);
-        if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, tapped: payload, payload, before: pipeline.state });
+        }, unlessRecorded);
+        if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, tapped: payload, payload, before: { id: result.heldId, events: pipeline.events } });
         return result;
       } finally {
         taken(); // also when it could not be stored: a tap left waiting there would hide every later one of its type
@@ -2695,15 +2711,15 @@ export function PadHostV3(props: PadHostV3Props) {
     [pipeline, padEvents],
   );
   // R55 — `heldSubmit` for a Correct: the same hold, the same release, the same dock over the held replacement. `answered`: the entry was
-  // tapped, and this is an answer to the question about it.
+  // tapped, and this is an answer to the question about it: it says what the tap was.
   const heldCorrection = useCallback(
-    async (type: string, payload: unknown, replaces: string, answered?: { tapped: unknown }) => {
+    async (type: string, payload: unknown, replaces: string, answered?: Pick<HeldTap, "tapped" | "before">) => {
       const release = () => {
         setHeld(null);
         void pipeline.retryDrain();
       };
       const result = await pipeline.submitCorrection(type, payload, replaces, HOLD_MS, release, { answers: answered !== undefined });
-      if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, tapped: payload, payload, before: pipeline.state, ...(answered === undefined ? {} : { ...answered, late: true }) });
+      if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, tapped: payload, payload, before: { id: result.heldId, events: pipeline.events }, ...(answered === undefined ? {} : { ...answered, late: true }) });
       return result;
     },
     [pipeline],
@@ -2785,7 +2801,7 @@ export function PadHostV3(props: PadHostV3Props) {
       if (asks === "nothing" || (plan === "send" && question === null)) {
         const taken = padEvents.tapped(type);
         try {
-          const sent = pipeline.submit(type, payload, { unlessMoreThan: added?.unlessMoreThan });
+          const sent = pipeline.submit(type, payload, { unlessRecorded: added?.unlessRecorded });
           endHold();
           await sent;
         } finally {
@@ -2793,10 +2809,10 @@ export function PadHostV3(props: PadHostV3Props) {
         }
         return;
       }
-      const entry = await heldSubmit(type, payload, added?.unlessMoreThan);
+      const entry = await heldSubmit(type, payload, added?.unlessRecorded);
       if (entry === null || (question === null && !quiet)) return;
       const opens = question !== null && question.onRequest !== true;
-      const about = { id: entry.heldId, eventType: type, before: pipeline.state };
+      const about = { id: entry.heldId, eventType: type, before: { id: entry.heldId, events: pipeline.events } };
       if (opens) setAsking({ ...about, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
       if (sendUnlessAlone(entry.heldId, tap) && !opens) setUnasked({ ...about, tapped: tap, payload: tap });
     },
@@ -3225,10 +3241,21 @@ export function PadHostV3(props: PadHostV3Props) {
   const dockSpec = resolveDockSpec(props.skin, held, askedView);
 
   // The phone pad's question about an entry (`SkinDefV3.phoneFollowUp`). Made again on every draw, so its lists are never older than the match.
-  const tally = ({ event }: Pick<NonNullable<PhoneFollowUp["adds"]>, "event">, state: unknown) => props.skin.phoneTally?.(event, state);
-  /** Whether what this row would record has been recorded since the tap on its entry: by another scorer, or by this one with a key or on the wide pad. Told
-   *  by how many count, so one that was taken back again is none, a corrected older one is none, and where they stand in the ledger does not matter. */
-  const isIn = (adds: NonNullable<PhoneFollowUp["adds"]>, before: unknown) => (tally(adds, view.state) ?? 0) > (tally(adds, before) ?? 0);
+  const hasId = (event: EventEnvelope, id: string) => event.id === id || event.id === pipeline.serverIds.get(id);
+  /** The entry this row is offered after, and those among `events` that this one is not. */
+  const offeredAfter = ({ event }: NonNullable<PhoneFollowUp["adds"]>, { id }: Before, events: readonly EventEnvelope[]): OfferedAfter | undefined => {
+    const tapped = pipeline.events.find((one) => hasId(one, id));
+    if (addsTo === undefined || tapped === undefined) return undefined;
+    // This phone's own entries have its own time of day (use-pad-pipeline.ts, `retireLanded`).
+    const tappedAt = Date.parse(tapped.recordedAt) + (props.transport.serverOffsetMs?.() ?? 0);
+    return { id, at: gameTimeOf(tapped.payload), tappedAt, known: standingLike(event, events, addsTo).map((one) => one.id) };
+  };
+  /** Whether what this row would record has been recorded since the tap on its entry: by another scorer, or by this one with a key or on the wide pad. */
+  const isIn = (adds: NonNullable<PhoneFollowUp["adds"]>, before: Before): boolean => {
+    const after = offeredAfter(adds, before, before.events);
+    if (addsTo === undefined || after === undefined) return false;
+    return recordedSince(after, adds.event, { events: pipeline.events, is: hasId, phases: props.module.playPhases?.(cfg as never) ?? [] }, addsTo);
+  };
   const questionAbout = ({ ask, payload, before }: Asking) => {
     const next = phoneAsks ? ask(payload, askedView) : null;
     return next?.adds !== undefined && isIn(next.adds, before) ? null : next;
@@ -3287,7 +3314,7 @@ export function PadHostV3(props: PadHostV3Props) {
   const writeAnswer = async (about: Asking, answer: PhoneAnswer): Promise<string | null> => {
     // On hold it changes the entry. Later it is a correction. Only an entry whose hold ends during this very press is corrected after a wait.
     if (held?.id === about.id && (await changeOnHold(about, answer))) return about.id;
-    const corrected = await heldCorrection(about.eventType, about.payload, about.id, { tapped: about.tapped });
+    const corrected = await heldCorrection(about.eventType, about.payload, about.id, { tapped: about.tapped, before: about.before });
     if (corrected === null) return null;
     // Undone while it was written: nothing to wait for, and its void is behind it.
     if (corrected.heldId === undoneRef.current) void dockStore.releaseHeld(corrected.heldId);
@@ -3331,7 +3358,7 @@ export function PadHostV3(props: PadHostV3Props) {
     numberGone.current = about.behind;
     const its = (change: (open: Asking) => Asking) => setAsking((open) => (open?.id === about.id ? change(open) : open));
     its((open) => ({ ...open, writing: followUp }));
-    heldCorrection(about.eventType, about.payload, about.id, { tapped: about.tapped })
+    heldCorrection(about.eventType, about.payload, about.id, { tapped: about.tapped, before: about.before })
       .then((corrected) => {
         if (corrected === null) return its((open) => ({ ...open, writing: null }));
         its(() => ({ ...about, id: corrected.heldId, writing: null, behind: undefined }));
@@ -3379,7 +3406,9 @@ export function PadHostV3(props: PadHostV3Props) {
     if (asking === null || adds === undefined || !claimAnswer(asking.writing !== null)) return;
     closeFollowUp();
     const { at } = adds.event.payload as { at?: unknown };
-    send(adds.event.type, { ...((offered?.adds ?? adds).event.payload as Record<string, unknown>), ...(at === undefined ? {} : { at }) }, { added: { asks: adds.asks, unlessMoreThan: tally(adds, view.state) } });
+    // None of those that stand now is this one, or the question would have closed.
+    const unlessRecorded = offeredAfter(adds, asking.before, pipeline.events);
+    send(adds.event.type, { ...((offered?.adds ?? adds).event.payload as Record<string, unknown>), ...(at === undefined ? {} : { at }) }, { added: { asks: adds.asks, unlessRecorded } });
   };
   /** Opens the question about an entry. Null: there is none about it. */
   const asker = ({ id, eventType, tapped, payload, before }: Tap): (() => void) | null => {
@@ -3587,7 +3616,7 @@ export function PadHostV3(props: PadHostV3Props) {
     try {
       const heldId = await runAmend(plan, { submitCorrection: heldCorrection });
       // The phone pad's question takes the dock's place here too.
-      const open = heldId === null ? null : asker({ id: heldId, eventType: plan.type, tapped: plan.payload, payload: plan.payload, before: pipeline.state });
+      const open = heldId === null ? null : asker({ id: heldId, eventType: plan.type, tapped: plan.payload, payload: plan.payload, before: { id: heldId, events: pipeline.events } });
       open?.();
       return open === null ? heldId : null;
     } finally {

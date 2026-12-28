@@ -74,7 +74,7 @@ import { addedMinutesAt, clockPeriodsOf, matchClock, matchMinute } from "./footb
 import { footballFollowUp, footballPhoneBoard, pickedToTake } from "./football-phone";
 import { subCapsOf, subStampOf } from "./football-subs";
 import { matchTimeCfgOf } from "./football-match-time-cfg";
-import { ownGoalPayload } from "./own-goal";
+import { goalFor, ownGoalPayload } from "./own-goal";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
 import { numberedName } from "../shirt-numbers";
 import {
@@ -1641,7 +1641,7 @@ export function footballDetail(ctx: ActivityDetailContext): string | undefined {
     case "football.goal": {
       // P2 #195: the side the goal counts for comes first ("Goal recorded — Red Lions · …"); an own goal counts for the
       // other side (the engine credits `opponent(by)`). Unresolvable: no side, never a raw id (as the shoot-out kick).
-      const scoredFor = by === null ? null : payload.ownGoal === true ? otherSide(by) : by;
+      const scoredFor = by === null ? null : goalFor(payload, { ownGoal: true }, by, otherSide(by));
       return join([
         timed(team(scoredFor), named(payload.scorer)),
         payload.assist === undefined ? undefined : t("pad.football.ribbon.goal.assist", { name: named(payload.assist) ?? "" }),

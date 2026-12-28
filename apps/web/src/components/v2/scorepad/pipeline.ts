@@ -485,7 +485,8 @@ function refOf(r: { nextMatch?: NextMatchRef; reason?: string; rulesVersion?: nu
     ...(r.setRule ? { setRule: r.setRule } : {}),
   };
 }
-/** Why an entry was not sent: what it is for is on the server already (`PendingEvent.unlessMoreThan`). Nothing of the scorer's is lost, so nobody is told. */
+/** Why an entry was not sent: what it is for stands on the server already (`PendingEvent.unlessRecorded`). The pad says so (`refusal-copy.ts`): the scorer
+ *  tapped it, and has to know that the one on the board is not his. */
 export const RECORDED_MEANWHILE = "RECORDED_MEANWHILE";
 
 /**
@@ -504,7 +505,7 @@ export const RECORDED_MEANWHILE = "RECORDED_MEANWHILE";
  * the void alone, which would drain on its own against an event the Correct already retired. An answer without
  * `void_event` leaves it queued, to go on its own.
  *
- * `stillNeeded` — reads the ledger for an entry with `unlessMoreThan`. Null: it cannot be read now.
+ * `stillNeeded` — reads the ledger for an entry with `unlessRecorded`. Null: it cannot be read now.
  */
 export async function sendOne(
   transport: ScoringTransport,
@@ -519,7 +520,7 @@ export async function sendOne(
   const base = { localId: event.localId, idempotencyKey: event.idempotencyKey };
   /** Null: send it. */
   const notSent = async (): Promise<SendOutcome | null> => {
-    if (event.unlessMoreThan === undefined || stillNeeded === undefined) return null;
+    if (event.unlessRecorded === undefined || stillNeeded === undefined) return null;
     const needed = await stillNeeded(event);
     if (needed === true) return null;
     if (needed === null) return { kind: "stayed-queued", ...base, reason: "network" };

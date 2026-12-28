@@ -27,18 +27,22 @@ export function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair,
   const rows: Row[] = [];
   const add = (type: string, payload: Payload, more: Partial<Row> = {}): Row => {
     const seq = rows.length + 1;
-    const row: Row = { id: `srv-${seq}`, seq, type, payload, recorded_at: new Date().toISOString(), recorded_by: null, device_link_id: "dl-1", voids_event_id: null, idempotency_key: null, ...more };
+    const row: Row = { id: `srv-${seq}`, seq, type, payload, recorded_at: new Date(Date.now() + server.aheadMs).toISOString(), recorded_by: null, device_link_id: "dl-1", voids_event_id: null, idempotency_key: null, ...more };
     foldMatch(sport, cfg, lineups, [...rows, row].map(envelopeOf), { strictFromSeq: seq }); // throws what the server would refuse
     rows.push(row);
     return row;
   };
-  for (const [type, payload] of opened) add(type, payload ?? {});
-  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, ...(server.aheadMs === 0 ? {} : { headers: { date: new Date(Date.now() + server.aheadMs).toUTCString() } }) });
   const server = {
     rows,
     /** What the pad asked for, in order. A request that never arrived is not in it. */
     posts: [] as Post[],
     offline: false,
+    /** How far its time of day is ahead of the phone's. */
+    aheadMs: 0,
+    /** Those that broke a rule of the sport. */
+    refused: [] as Post[],
     /** Every request, or those it says. */
     refusing: false as boolean | ((post: Post) => boolean),
     /** How long it takes to answer a request, which it judges first. */
@@ -46,6 +50,8 @@ export function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair,
     /** How long a read of the ledger is on its way to it, and how many there were. */
     readMs: 0,
     reads: 0,
+    /** What it answers to a read of the ledger. Not 200: it gives none. */
+    readStatus: 200,
     /** An entry by another scorer. */
     theirs: (type: string, payload: Payload) => add(type, payload, { device_link_id: "dl-2" }),
     takeBack: (id: string) => add("core.void", { event_id: id }, { voids_event_id: id, device_link_id: "dl-2" }),
@@ -58,6 +64,7 @@ export function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair,
         if (url.pathname.endsWith("/state")) return json(200, { ok: true, data: { status: "in_play", last_seq: rows.length, state: null, summary: null, outcome: null } });
         server.reads += 1;
         if (server.readMs > 0) await new Promise((resolve) => setTimeout(resolve, server.readMs));
+        if (server.readStatus !== 200) return json(server.readStatus, { ok: false, error: { code: "RAW", message: "raw" } });
         return json(200, { ok: true, data: rows.filter((row) => row.seq > Number(url.searchParams.get("since_seq") ?? 0)) });
       }
       const body = JSON.parse(String(init.body)) as Post;
@@ -83,8 +90,10 @@ export function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair,
     } catch (err) {
       if (!(err instanceof EngineError)) throw err;
       rows.length = before; // one transaction: a Correct's void goes with it
+      server.refused.push(body);
       return json(422, { ok: false, error: { code: err.code, message: err.message } });
     }
   };
+  for (const [type, payload] of opened) add(type, payload ?? {});
   return server;
 }

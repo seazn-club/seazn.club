@@ -12628,6 +12628,7 @@ export type DictionaryKey =
   | "scorepad.rejection.dismiss"
   | "scorepad.rejection.doublePress"
   | "scorepad.rejection.fallback"
+  | "scorepad.rejection.goalThere"
   | "scorepad.skin.cricket.context.over"
   | "scorepad.skin.cricket.context.runRate"
   | "scorepad.skin.cricket.group.extras"

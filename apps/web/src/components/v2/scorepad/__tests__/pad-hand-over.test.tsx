@@ -156,7 +156,7 @@ function hold(d: Door): () => void {
   return go;
 }
 
-function mount(d: Door, sides: Sides, initialEvents: EventEnvelope[] = [START], sport: Pick<UsePadPipelineParams, "module" | "cfg" | "tallyOf" | "onRefused"> = { module: generic, cfg: CFG }) {
+function mount(d: Door, sides: Sides, initialEvents: EventEnvelope[] = [START], sport: Pick<UsePadPipelineParams, "module" | "cfg" | "addsTo" | "onRefused"> = { module: generic, cfg: CFG }) {
   let latest!: UsePadPipelineResult;
   const params: UsePadPipelineParams = {
     fixtureId: "fx-1", ...sport, lineups: lineupPairFrom(side(sides.home), side(sides.away)), identity: ME, transport: d.transport, initialEvents, sides,
@@ -431,14 +431,15 @@ describe("re-review 8: a pad that takes over", () => {
   });
 });
 
-describe("a goal that is only for what nobody has recorded yet (unlessMoreThan)", () => {
-  // single-sport: football - a match's goals stand in its state by side, and nothing else of the sport is read.
+describe("a goal that is only for what nobody has recorded yet (unlessRecorded)", () => {
+  // single-sport: football - only the type of its goals is read, and no sport's rules.
   const FOOTBALL = builtinModules.find((m) => m.key === "football")!;
   const football = {
     module: resolveModuleClient("football", FOOTBALL.version),
     cfg: FOOTBALL.configSchema.parse(Object.values(FOOTBALL.variants)[0]),
-    tallyOf: (_: unknown, state: unknown) => (state as { goals: { home: number } }).goals.home,
+    addsTo: ({ type }: { type: string }) => (type === "football.goal" ? "a goal" : null),
   };
+  const SINCE_THE_START = { id: START.id, at: null, tappedAt: Date.parse(START.recordedAt), known: [] };
   const GOAL = { by: OLD.home };
   const served = (row: LedgerRow): EventEnvelope => ({ id: row.id, fixtureId: "fx-1", seq: row.seq, type: row.type, payload: row.payload, recordedAt: row.recorded_at, recordedBy: null });
   const goals = (d: Door) => d.ledger.filter((row) => row.type === "football.goal").length;
@@ -454,7 +455,7 @@ describe("a goal that is only for what nobody has recorded yet (unlessMoreThan)"
     const old = mount(d, OLD, [START], watched);
     await settle(20);
     void old.note("a");
-    void old.current.submit("football.goal", GOAL, { unlessMoreThan: 0 });
+    void old.current.submit("football.goal", GOAL, { unlessRecorded: SINCE_THE_START });
     await settle(40);
     expect([d.posts.length, (await queue()).length], "premise").toEqual([1, 2]);
     old.unmount();
@@ -468,14 +469,14 @@ describe("a goal that is only for what nobody has recorded yet (unlessMoreThan)"
     if (theirs) d.ledger.push(rows[1]!);
     await settle();
     expect([goals(d), pad.shown(), await queue()]).toEqual([1, ["core.start", "a", "football.goal"], []]);
-    expect([pad.current.lastRejection, refused], "nothing was refused").toEqual([null, []]);
+    expect([pad.current.lastRejection?.code, refused], "nothing was refused, and one that is left out is said").toEqual([theirs ? "RECORDED_MEANWHILE" : undefined, []]);
   });
 
-  it("a match this pad cannot count in: the goal is sent, and the server judges it", async () => {
+  it("a sport that does not tell which entries record the same: the goal is sent", async () => {
     const d = door(OLD);
-    const pad = mount(d, OLD, [START], { ...football, tallyOf: () => { throw new Error("unreadable"); } });
+    const pad = mount(d, OLD, [START], { ...football, addsTo: undefined });
     await settle(20);
-    void pad.current.submit("football.goal", GOAL, { unlessMoreThan: 0 });
+    void pad.current.submit("football.goal", GOAL, { unlessRecorded: SINCE_THE_START });
     await settle();
     expect([goals(d), pad.shown(), await queue()]).toEqual([1, ["core.start", "football.goal"], []]);
   });

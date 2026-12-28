@@ -1638,11 +1638,11 @@ export interface SkinDefV3<View = unknown> {
    */
   phoneAsksNothing?(eventType: string, view: View, payload: Record<string, unknown>): boolean;
   /**
-   * How many entries like this one count in a match (`state`), whoever recorded them and however: for a goal, the goals its team has. A question that offers
-   * to record an entry (`PhoneFollowUp.adds`) goes by it: more of them than before means that somebody has recorded it already. Absent: the offer stands
-   * whatever is recorded.
+   * What this entry adds to: for a goal, the team it counts for (`sides`: the ids of the two). Null: nothing of the kind. A question that offers to record
+   * an entry (`PhoneFollowUp.adds`) goes by it: another one that adds to the same can be this one, recorded by somebody else (`../offered.ts`). Absent: the
+   * offer stands whatever is recorded.
    */
-  phoneTally?(event: TapEvent, state: unknown): number;
+  phoneAddsTo?(event: TapEvent, sides: { home: string; away: string }): string | null;
   /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
   phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }

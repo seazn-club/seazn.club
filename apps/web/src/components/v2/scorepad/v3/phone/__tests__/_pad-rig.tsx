@@ -88,7 +88,7 @@ export async function mountHost({ sport = "football", skin, cfg, lineups, names,
     initialEvents: server.rows.map(envelopeOf), queueDbName: `rig-${++mounts}`, skin, auth: { kind: "device_link", token: "dl_secret" },
     phone: { open: true, onBack: () => {} }, reportedSpan,
   };
-  const host = renderIsland(PadHostV3, props);
+  let host = renderIsland<PadHostV3Props>(PadHostV3, props);
   undo.push(() => host.unmount());
   /** The page hands the pad the server's list again, as it does when another scorer has recorded something. */
   const refresh = async () => {
@@ -97,12 +97,18 @@ export async function mountHost({ sport = "football", skin, cfg, lineups, names,
   };
   /** The page opens the pad, or closes it. */
   const show = (open: boolean) => host.rerender({ ...props, phone: { ...props.phone!, open } });
-  return { host, server, refresh, show };
+  /** The pad goes from the page, and a new one opens on the same queue. */
+  const reopen = () => {
+    host.unmount();
+    return (host = renderIsland<PadHostV3Props>(PadHostV3, { ...props, initialEvents: server.rows.map(envelopeOf) }));
+  };
+  return { host, server, refresh, show, reopen };
 }
 
 /** The phone pad of that host. A press goes through the glass first, and the sheets that hold something between presses are drawn as the page does. */
 export async function mount(match: Match) {
-  const { host, server, refresh, show } = await mountHost(match);
+  const { server, refresh, show, reopen, ...first } = await mountHost(match);
+  let { host } = first;
   const fromHost = () => propsOf(host.tree().find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
   const opened = () => renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, fromHost());
   let pad = opened();
@@ -166,6 +172,12 @@ export async function mount(match: Match) {
       turn("phone");
       show(true);
     });
+  /** The page is loaded again after so long, or another page takes this one's place. */
+  const reloaded = (ms: number) =>
+    without(async () => {
+      host = reopen();
+      await pass(ms);
+    });
   const elements = () => [...deep(pad.tree()[0]), ...deep(kicks?.tree()[0]), ...(inner?.island.tree() ?? [])];
   const button = (attribute: string, value: string) => elements().find((e) => e.type === "button" && String(propsOf(e)[attribute]) === value);
   /** A finger on this button. */
@@ -179,7 +191,7 @@ export async function mount(match: Match) {
   };
   const html = () => renderToStaticMarkup(pad.tree()[0]!);
   return {
-    server, refresh, away, turned, tap, html, fromHost,
+    server, refresh, away, turned, reloaded, tap, html, fromHost,
     key: (id: string) => tap("data-key", id),
     /** The clock key, and then so many seconds. */
     async clock(seconds: number) {

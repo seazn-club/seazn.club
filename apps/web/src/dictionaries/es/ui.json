@@ -7897,6 +7897,7 @@
   "scorepad.queue.throttled": "Poniéndose al día: demasiados toques a la vez",
   "scorepad.rejection.fallback": "No se pudo registrar esa acción.",
   "scorepad.rejection.doublePress": "Pulsado dos veces. Contado una vez.",
+  "scorepad.rejection.goalThere": "El gol ya estaba registrado.",
   "scorepad.rejection.dismiss": "Descartar",
   "scorepad.refusal.invalid": "No se registró: esa acción no es válida aquí.",
   "scorepad.refusal.setScoreUnreachable": "No se registró: ese no es un resultado final posible. Se juega a {target}, con {winBy} de ventaja, hasta {cap}.",
