@@ -2197,6 +2197,17 @@ interface Asking {
   /** The number and the payload the entry has, while the number on the sheet is another one. After the entry was sent each step would be a correction,
    *  which is a take-back and a new entry in the history: so the steps stay on the sheet, and the last number goes out once (`sendNumber`). */
   behind?: { value: number; payload: Record<string, unknown> };
+  /** The entry that the last answer corrected. It stands again when the server refuses the answer. */
+  was?: string;
+}
+
+/** What a question adds, or the one its skip leads to (`PhoneFollowUp.adds`), and what asks that. Null: neither adds anything. */
+function offerOf(ask: Asking["ask"], payload: Asking["payload"], seen: PadHostView): { ask: Asking["ask"]; adds: NonNullable<PhoneFollowUp["adds"]> } | null {
+  const first = ask(payload, seen);
+  if (first?.adds !== undefined) return { ask, adds: first.adds };
+  const skip = first?.afterSkip;
+  const next = skip?.(payload, seen)?.adds;
+  return skip === undefined || next === undefined ? null : { ask: skip, adds: next };
 }
 
 /** W2d T18 — a tap whose dock asks a REQUIRED question (`softCommitPlan` → "choose"): nothing is queued while this is
@@ -3205,13 +3216,34 @@ export function PadHostV3(props: PadHostV3Props) {
   const questionAbout = ({ ask, payload }: Asking) => (phoneAsks ? ask(payload, askedView) : null);
   const followUp = asking === null ? null : (asking.writing ?? questionAbout(asking));
   const tooLate = asking !== null && held?.id !== asking.id && lateAnswerTarget(asking.id, activityEvents, pipeline.serverIds) === null;
+  // Too late to correct the entry, but a new one (`adds`) corrects nothing. What it says goes by the match as it stood right after the entry it is
+  // about, less what was taken back since. Only its time goes by the match as it is now, or the engine would refuse it.
+  const overtaken = useMemo(() => {
+    if (!tooLate || asking === null) return null;
+    const id = [asking.id, asking.was].find((one) => one !== undefined && stillCounts(one, activityEvents, pipeline.serverIds));
+    if (id === undefined) return null;
+    const standing = pipeline.foldedEvents.filter((event) => event.type !== "core.void" && stillCounts(event.id, activityEvents, pipeline.serverIds));
+    const events = standing.slice(0, standing.findLastIndex((event) => event.id === id || event.id === pipeline.serverIds.get(id)) + 1);
+    const match = matchOf(events);
+    return match === null ? null : { id, match: { ...match, events } };
+  }, [tooLate, asking, activityEvents, pipeline.foldedEvents, pipeline.serverIds, matchOf]);
+  const viewThen = overtaken === null ? null : { ...view, ...overtaken.match };
+  const offered = asking === null || viewThen === null ? null : offerOf(asking.ask, asking.payload, viewThen);
+  // In another period it would count there, whatever its time says.
+  const samePeriod = viewThen !== null && props.skin.clock?.(viewThen)?.period === clockSpec?.period;
+  const offer = asking === null || offered === null || !samePeriod ? null : offerOf(asking.ask, asking.payload, askedView);
   // Closed once its entry can take no answer: taken back, voided, refused by the server, or sent and no longer the last that counts. An answer on
   // its way decides that when it is through: until then the entry it replaces is voided and the new one has no name here. One with nothing left to ask
-  // stays, unseen, until its number has gone out.
+  // stays, unseen, until its number has gone out. One that adds an entry stays for as long as its own entry counts, and one that leads to it goes on to it.
   if (asking !== null && asking.writing === null && phoneAsks && (tooLate || (followUp === null && asking.behind === undefined))) {
-    setAsking(null);
-    // A correction would go behind the entry that came after it. The scorer saw the new number, so he is told that it was not taken.
-    if (asking.behind !== undefined && stillCounts(asking.id, activityEvents, pipeline.serverIds)) setDispatchRefusal(msg("scorepad.rejection.fallback"));
+    if (offer !== null && overtaken !== null) {
+      if (offer.ask !== asking.ask || overtaken.id !== asking.id) setAsking({ ...asking, id: overtaken.id, was: undefined, ask: offer.ask });
+    } else {
+      setAsking(null);
+      // A correction would go behind the entry that came after it. The scorer saw the new number, or was about to add an entry, so he is told that it was
+      // not taken.
+      if (offered !== null || (asking.behind !== undefined && stillCounts(asking.id, activityEvents, pipeline.serverIds))) setDispatchRefusal(msg("scorepad.rejection.fallback"));
+    }
   }
   /** After an answer, and after a skip: on to what `about` asks now. Nothing: an entry on hold has nothing more to wait for, and goes. `was` is the
    *  entry's id when the press was made. A question that was closed meanwhile stays closed. */
@@ -3252,7 +3284,7 @@ export function PadHostV3(props: PadHostV3Props) {
     // Whatever else this press sends goes here: behind the answer, and before the wait.
     const id = await written;
     // The rule above closes the question of an entry that has gone. After a double press's second half the question stands.
-    if (id !== null) return go({ ...about, id }, asking.id);
+    if (id !== null) return go({ ...about, id, was: id === about.id ? about.was : about.id }, asking.id);
     numberGone.current = undefined;
     setAsking((open) => (open?.id === asking.id ? { ...open, writing: null } : open));
   };
@@ -3325,7 +3357,8 @@ export function PadHostV3(props: PadHostV3Props) {
     const adds = followUp?.adds;
     if (asking === null || adds === undefined || !claimAnswer(asking.writing !== null)) return;
     closeFollowUp();
-    send(adds.event.type, adds.event.payload, { quiet: !adds.asks });
+    const { at } = adds.event.payload as { at?: unknown };
+    send(adds.event.type, { ...((offered?.adds ?? adds).event.payload as Record<string, unknown>), ...(at === undefined ? {} : { at }) }, { quiet: !adds.asks });
   };
   /** Opens the question about an entry. Null: there is none about it. */
   const asker = ({ id, eventType, tapped, payload }: Tap): (() => void) | null => {

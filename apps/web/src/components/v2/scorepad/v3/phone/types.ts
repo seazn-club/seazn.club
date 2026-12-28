@@ -284,7 +284,8 @@ export interface PhoneFollowUp {
    *  number with their unit; without them "−1", the number and "+1". */
   stepper?: { label: string; value: number; min: number; max: number; usual: string; answer: (value: number) => PhoneAnswer; words?: { less: string; value: string; more: string } };
   /** A row that records an entry of its own, after the one this is about. It closes the question. `asks` false: nothing is asked about the new entry.
-   *  Give the event the time it has to have (`at`): without one it gets the time of the press. */
+   *  Give the event the time it has to have (`at`): without one it gets the time of the press. It corrects nothing, so the question stays open when
+   *  another entry comes after its own: give it no rows, switches or number beside this. */
   adds?: { label: string; event: TapEvent; asks: boolean };
   /** What is asked after *skip*. Asked again with every answer given there, and with the match, as `phoneFollowUp` is. Absent, or null: the entry goes. */
   afterSkip?: (payload: Record<string, unknown>, view: PadHostView) => PhoneFollowUp | null;
