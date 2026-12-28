@@ -194,13 +194,10 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
     ownTap.current = false;
     const to = asking ? question.current : title.current;
     const at = document.activeElement;
-    if (!control || to === null || (at !== null && at !== document.body && !root.current?.contains(at))) {
-      setToSay(focusOn);
-      return;
-    }
-    setToSay(null);
+    const move = control && to !== null && (at === null || at === document.body || root.current?.contains(at) === true);
+    setToSay(move ? null : focusOn);
     // Their own tap brings the new step into view; a step that came by itself does not scroll the page.
-    to.focus({ preventScroll: !own });
+    if (move) to.focus({ preventScroll: !own });
   }, [focusOn, asking, control]);
 
   if (step === "hidden") return null;
@@ -277,8 +274,7 @@ export function QuickMatchStreamCard({ base, initial, upNext, matches, duration,
       const failed = answer instanceof StreamDoorError;
       if (failed) setStopping({ sessionId, failed });
       await readAfter(null);
-      // The question goes with what the read shows, unless a later Stop has failed since.
-      if (!failed) setStopping((now) => (now?.failed ? now : null));
+      if (!failed) setStopping(null);   // the question goes with what the read shows
     });
   };
 

@@ -150,6 +150,10 @@ describe("the doors", () => {
     }
     answer = () => json({ ok: true, data: { text: "" } });
     expect(await failure(doors.code(M1)), "an empty code").toBeInstanceOf(StreamDoorError);
+    for (const data of [null, {}, { sessionId: 1 }]) {
+      answer = () => json({ ok: true, data }, 201);
+      expect(await failure(doors.start(M1)), `a start that names no stream: ${JSON.stringify(data)}`).toBeInstanceOf(StreamDoorError);
+    }
     expect(bad).toHaveLength(8);
   });
 });

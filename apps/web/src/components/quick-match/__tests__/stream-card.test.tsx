@@ -449,6 +449,19 @@ describe("going live, watching, stopping", () => {
     c.unmount();
   });
 
+  it("a read asked before the start and answered after it does not take the stream off the card", async () => {
+    server.state = stream({ phone: READY });
+    let reads = 0;
+    slow = (door) => (door.endsWith("/code") || door.endsWith("/start") ? 0 : [3 * SEC, Infinity][reads++] ?? 0);
+    const c = await open({ initial: server.state });
+    server.after = () => void (server.state = stream({ left: 2, active: onAir(M1, "warming"), phone: READY }));
+    await tap(c, "qm-stream-go");
+    expect([step(c), reads], "PREMISE: the read of the first tap is still out, and the one after the start hangs").toEqual(["live", 2]);
+    await pass(3 * SEC);
+    expect(step(c)).toBe("live");
+    c.unmount();
+  });
+
   it("the start itself hangs while the loop already shows the stream: Stop is not held back by it", async () => {
     server.state = stream({ phone: READY });
     const c = await open();
@@ -665,6 +678,17 @@ describe("going live, watching, stopping", () => {
       expect(step(late)).toBe("live");
       expect(kept.size).toBe(0);
       late.unmount();
+
+      // No answer, and what is on air now is another match's.
+      server = { state: stream({ phone: READY }), code: QR_TEXT, start: "ok", stop: "ok" };
+      const lost = await open();
+      slow = (door) => (door.endsWith("/start") ? Infinity : 0);
+      await tap(lost, "qm-stream-go");
+      server.state = stream({ left: 2, active: onAir(M2), videoFixtureId: M2 });
+      await pass(15 * SEC);
+      expect(step(lost)).toBe("live");
+      expect(kept.size).toBe(0);
+      lost.unmount();
     });
   });
 

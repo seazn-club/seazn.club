@@ -241,6 +241,9 @@ describe.skipIf(!HAS_DB)("a guest's stream, from the code to the replay", () => 
     expect(await coming(), "no recording can come now").toBeNull();
     at(DAY);
     expect(await coming()).toBeNull();
+    // The same match is streamed again: its newest stream speaks for it, not the one no recording can come from any more.
+    await stopGuestStream(qm, m1, await live(qm, m1), deps);
+    expect(await coming(), "the second stream of the match").toBe(m1);
   });
 
   it("a live stream that failed may have a recording too, as the player already says; one whose match is gone has no name", async () => {
