@@ -777,6 +777,38 @@ test.describe("on a phone", () => {
     await expect.poll(() => saved(page), { timeout: LANDS_MS }).toEqual({ tick: 1, dot: 0, words: "All saved" });
   });
 
+  test("beside another scorer: a goal that lost its place in the ledger twice goes out by itself, and once", async ({ browser, request }) => {
+    only(COMMONEST);
+    test.setTimeout(budget(4) + LANDS);
+    const match = await seedMatch(request, `Phone race ${TAG}-${projectTag()}`);
+    await post(request, match.fixtureId, "core.start", {});
+    await clockTo(request, match, "H1", 5 * 60);
+    const page = await openPad(browser, request, match);
+    // An entry of the other scorer gets in before each of this phone's first two tries, as it does on a slow network. The refusals are the server's own.
+    let ahead = 2;
+    const tries: number[] = [];
+    await page.route(/\/events$/, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (ahead > 0) {
+        ahead--;
+        await clockTo(request, match, "H1", 5 * 60);
+      }
+      const answer = await route.fetch();
+      tries.push(answer.status());
+      await route.fulfill({ response: answer });
+    });
+    await key(page, "goal-home").tap();
+    await asked(page).locator('[data-role="phone-follow-up-skip"]').tap();
+    // Nobody touches the phone from here on.
+    await expect.poll(() => tries, { message: "refused twice, then in the ledger", timeout: LANDS }).toEqual([409, 409, 201]);
+    await expect.poll(() => saved(page)).toEqual({ tick: 1, dot: 0, words: "All saved" });
+    await expect(phonePad(page).locator('[data-role="v3-rejection"]')).toHaveCount(0);
+    await expect(score(page, "home")).toHaveText("1");
+    const entries = await ledger(request, match.fixtureId);
+    expect(types(entries)).toEqual(["core.start", "clock", "clock", "clock", "goal"]);
+    expect(ofType(entries, "football.goal").map(withoutTime)).toEqual([{ by: match.entrant.home }]);
+  });
+
   test(`names of 43 characters at ${named(NARROW)}: read in full where one is picked, and nothing runs off the screen anywhere`, async ({ browser, request }) => {
     only(WIDEST);
     test.setTimeout(budget(24));
