@@ -4,6 +4,7 @@
 // pad, in a small window of its own. The pad takes its phone layout from the width of the window it is in (`use-phone-pad.ts`), and a
 // browser gives a tab the width of the others, so it has to be a window.
 import type { MouseEvent, ReactNode } from "react";
+import { flushMountedPads } from "../../pad-flush";
 import { padSearch, type PadPlace } from "./use-pad-place";
 
 /** The size of a phone's screen. */
@@ -22,6 +23,9 @@ export function PhoneViewLink({ fixtureId, place, label, ink = "text-purple-700"
   /** One window for each match. Never the page's address: a scoring link's holds its secret. */
   const name = `seazn-phone-${fixtureId}`;
   const openWindow = (event: MouseEvent<HTMLAnchorElement>) => {
+    // An entry still in its wait would be picked up by the second page too, and stay there after it is taken back here. So it is sent
+    // now. Not waited for: a browser blocks a window that is not opened in the click itself.
+    void flushMountedPads();
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const { href, pathname } = event.currentTarget;
     // No address yet: with one, a window that is open already would load again under the scorer who is using it.
