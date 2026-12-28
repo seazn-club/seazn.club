@@ -513,6 +513,9 @@ jobs:
     # FIVE REST LEGS since 2026-12-17 (owner). `parallel 4/4` hit the 20-minute cap on PR #1418's run 50056674777 with
     # nothing failing (407 tests accounted for: 387 passed, 20 skipped, step 17.1 min); recent runs of that leg took
     # 15-17 min. PREDICTED, not measured: about four fifths of the test time per leg. It pays one more setup per run.
+    # SEVEN since 2026-12-28. `parallel 5/5` took 19.1 and 19.6 min of its 20 on main (runs 52154393082, 52173391747). Replayed from the
+    # line logs of two main runs over the real `--shard` listings, the slowest leg's step: 13.4 min in six shards (~16.6 min of job),
+    # 11.3 in seven (~14.5). PREDICTED, not measured. It pays two more setups per run.
     strategy:
       fail-fast: false # one leg's failure must not hide another's
       matrix:
@@ -520,31 +523,41 @@ jobs:
         # carries one: upload-artifact@v4 rejects "/" and fails the job on a
         # duplicate name.
         include:
-          - group: parallel 1/5
+          - group: parallel 1/7
             slug: parallel-1
             project: parallel
             slice: rest
-            args: --shard=1/5
-          - group: parallel 2/5
+            args: --shard=1/7
+          - group: parallel 2/7
             slug: parallel-2
             project: parallel
             slice: rest
-            args: --shard=2/5
-          - group: parallel 3/5
+            args: --shard=2/7
+          - group: parallel 3/7
             slug: parallel-3
             project: parallel
             slice: rest
-            args: --shard=3/5
-          - group: parallel 4/5
+            args: --shard=3/7
+          - group: parallel 4/7
             slug: parallel-4
             project: parallel
             slice: rest
-            args: --shard=4/5
-          - group: parallel 5/5
+            args: --shard=4/7
+          - group: parallel 5/7
             slug: parallel-5
             project: parallel
             slice: rest
-            args: --shard=5/5
+            args: --shard=5/7
+          - group: parallel 6/7
+            slug: parallel-6
+            project: parallel
+            slice: rest
+            args: --shard=6/7
+          - group: parallel 7/7
+            slug: parallel-7
+            project: parallel
+            slice: rest
+            args: --shard=7/7
           - group: parallel heavy
             slug: parallel-heavy
             project: parallel
@@ -568,7 +581,7 @@ jobs:
           # project's own halves, and setting it here would imply otherwise.
           # This project has its OWN key, `walkthrough_slice`, passed to the
           # config as E2E_WALKTHROUGH_SLICE; the wiring test reads the
-          # `slice: rest` legs to pin the four-way parallel shard, so
+          # `slice: rest` legs to pin the parallel shards, so
           # re-using `slice` here would put these legs among them.
           #
           # RE-CUT 2026-10-19 INTO FOUR LEGS, BY FILE. Everything below the
@@ -2803,6 +2816,12 @@ jobs:
     # 320 SPLIT IN TWO, 2026-12-27 (owner). Main took 19 minutes and the football
     # phone pad's run was CANCELLED at the 20 cap with 219 of 220 tests done
     # (run 52162660708). Sharded, not given more time: the limit stays 20.
+    #
+    # EVERY PHONE WIDTH IN TWO, 2026-12-28. Each sport's phone pad brings a file of its own to these widths. The two hockeys add ~6.6 min
+    # at 430, ~5 at 390 and ~1 at 360 and 375, to jobs of 19.0, 16.8, 17.1 and 15.8 min (run 52203364945). PREDICTED, not measured, per
+    # shard: 430 ~13 / ~16 min, 390 ~12 / ~13.5, 360 and 375 ~11 / ~9.5. A shard holds whole files here (`fullyParallel: false`), in the
+    # order of their names, so every phone-pad-* file sits together: THREE shards put them all in the middle one and gain nothing.
+    # No limit changed: 390 and 430 keep their 30 minutes, on both shards.
     strategy:
       fail-fast: false # one width band's failure must not hide another's
       matrix:
@@ -2818,19 +2837,33 @@ jobs:
           - group: phone 320 2/2
             slug: phone-320-2
             projects: --project=mobile-320 --shard=2/2
-          - group: phone 360
-            slug: phone-360
-            projects: --project=mobile-360
-          - group: phone-se 375
-            slug: phone-se
-            projects: --project=mobile-se
-          - group: phone 390
-            slug: phone-390
-            projects: --project=mobile-14
+          - group: phone 360 1/2
+            slug: phone-360-1
+            projects: --project=mobile-360 --shard=1/2
+          - group: phone 360 2/2
+            slug: phone-360-2
+            projects: --project=mobile-360 --shard=2/2
+          - group: phone-se 375 1/2
+            slug: phone-se-1
+            projects: --project=mobile-se --shard=1/2
+          - group: phone-se 375 2/2
+            slug: phone-se-2
+            projects: --project=mobile-se --shard=2/2
+          - group: phone 390 1/2
+            slug: phone-390-1
+            projects: --project=mobile-14 --shard=1/2
             timeout_minutes: 30
-          - group: phone 430
-            slug: phone-430
-            projects: --project=mobile-430
+          - group: phone 390 2/2
+            slug: phone-390-2
+            projects: --project=mobile-14 --shard=2/2
+            timeout_minutes: 30
+          - group: phone 430 1/2
+            slug: phone-430-1
+            projects: --project=mobile-430 --shard=1/2
+            timeout_minutes: 30
+          - group: phone 430 2/2
+            slug: phone-430-2
+            projects: --project=mobile-430 --shard=2/2
             timeout_minutes: 30
           - group: tablet 768
             slug: tablet-768

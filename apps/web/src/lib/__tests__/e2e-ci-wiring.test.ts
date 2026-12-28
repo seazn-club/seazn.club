@@ -10,9 +10,9 @@
 //
 // WHAT CAN GO WRONG, and why each is worth a test rather than a comment:
 //
-//  1. `e2e.yml` runs the `parallel` project as SEVEN jobs — one "heavy", one
+//  1. `e2e.yml` runs the `parallel` project as TEN jobs — one "heavy", one
 //     "mid" and one "extra" leg naming a handful of expensive files each, and
-//     four "rest" legs sharding everything else. "rest" is a CATCH-ALL by
+//     seven "rest" legs sharding everything else. "rest" is a CATCH-ALL by
 //     construction (it ignores the three carve-outs and nothing else), which is the ONLY reason a new spec
 //     file joins CI without anybody editing a list. Turn that into
 //     explicit per-leg file lists and a new spec silently runs nowhere.
@@ -1171,7 +1171,7 @@ describe("e2e CI wiring", () => {
     // spec. The matrix carries the project name per leg for this reason.
     expect(yml, "e2e.yml dispatches no walkthrough leg").toContain("project: walkthrough");
     expect(yml, "the matrix must pass its project through to Playwright").toContain("--project=${{ matrix.project }}");
-    // The four "rest" legs shard between themselves; the heavy leg does not.
+    // The seven "rest" legs shard between themselves; the heavy leg does not.
     // Read per matrix leg rather than as a bare substring: the walkthrough
     // rest legs carry `--shard=N/4` too, so a bare `toContain("--shard=1/4")` would
     // be satisfied by them and a rest leg deleted or re-cut would go unseen.
@@ -1183,12 +1183,14 @@ describe("e2e CI wiring", () => {
         args: /\n\s*args: *(.*)/.exec(block)?.[1]?.trim() ?? "",
       }));
     const restArgs = legs.filter((l) => l.slice === "rest").map((l) => l.args).sort();
-    expect(restArgs, "e2e.yml must shard the rest slice five ways, one leg per shard").toEqual([
-      "--shard=1/5",
-      "--shard=2/5",
-      "--shard=3/5",
-      "--shard=4/5",
-      "--shard=5/5",
+    expect(restArgs, "e2e.yml must shard the rest slice seven ways, one leg per shard").toEqual([
+      "--shard=1/7",
+      "--shard=2/7",
+      "--shard=3/7",
+      "--shard=4/7",
+      "--shard=5/7",
+      "--shard=6/7",
+      "--shard=7/7",
     ]);
     const heavyArgs = legs.filter((l) => l.slice === "heavy").map((l) => l.args);
     expect(heavyArgs, "exactly one heavy leg").toHaveLength(1);
@@ -1280,7 +1282,8 @@ describe("e2e CI wiring", () => {
   // the CONFIG's width projects, each in exactly one leg, every leg on one worker (the widths in a leg share its setup org).
   // 2026-12-08: the last pair, 390/430, hit the same cap at test 319 of 334. Every width now has its own leg, and that shape is
   // pinned too: two widths put back on one leg would pass the exactly-once check and be cancelled at the cap again.
-  it("e2e-mobile dispatches every width project of the config, one width per leg (320 as two shards), on one worker", async () => {
+  // 2026-12-28: every phone width is two shards (320 was since the day before), because each sport's phone pad adds its own file to it.
+  it("e2e-mobile dispatches every width project of the config, one width per leg (each phone width as two shards), on one worker", async () => {
     const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8")
       .split("\n")
       .map((line) => line.replace(/(^|\s)#.*$/, ""))
@@ -1309,14 +1312,16 @@ describe("e2e CI wiring", () => {
       expect(l.projects, `${l.group}: a leg runs exactly one width`).toHaveLength(1);
       checked += l.projects.length;
     }
-    // Only 320 is sharded (2026-12-27, owner): a repeated project is its two shards, and the run-every-spec-once guard
+    // Only the phone widths are sharded: a repeated project is its two shards, and the run-every-spec-once guard
     // below proves the shards are complete. Any other repeat runs a width twice.
+    const phones = widths.filter((n) => n.startsWith("mobile-"));
+    expect(phones.length, "premise: the config's phone widths").toBe(5);
     expect(
       [...new Set(legs.flatMap((l) => l.projects))].sort(),
       "every width project has a leg (a missing one never runs in CI)",
     ).toEqual(widths);
-    expect(legs.flatMap((l) => l.projects).sort(), "only the 320 width has two legs").toEqual([...widths, "mobile-320"].sort());
-    expect(checked, "anti-vacuity: legs dispatched").toBe(8);
+    expect(legs.flatMap((l) => l.projects).sort(), "each phone width has two legs, and a tablet width one").toEqual([...widths, ...phones].sort());
+    expect(checked, "anti-vacuity: legs dispatched").toBe(12);
     const slugs = legs.map((l) => l.slug);
     expect(new Set(slugs).size, `duplicate slug among ${slugs.join(", ")}`).toBe(slugs.length);
     expect(slugs.filter((x) => !/^[a-z0-9-]+$/.test(x)), "a slug unfit for an artifact name").toEqual([]);
@@ -1350,7 +1355,7 @@ describe("e2e CI wiring", () => {
     const largePhones = ["mobile-14", "mobile-430"];
     const widths = (await configFor(undefined)).projects.map((p) => p.name ?? "");
     for (const w of largePhones) expect(widths, `premise: the config has the ${w} project`).toContain(w);
-    expect(legs.length, "premise: e2e-mobile's legs were read").toBe(8);
+    expect(legs.length, "premise: e2e-mobile's legs were read").toBe(12);
     let checked = 0;
     for (const leg of legs) {
       checked += 1;
@@ -1358,8 +1363,8 @@ describe("e2e CI wiring", () => {
         largePhones.includes(leg.project) ? "30" : null,
       );
     }
-    expect(checked, "anti-vacuity: legs checked").toBe(8);
-    expect(legs.filter((l) => l.minutes === "30").map((l) => l.project).sort(), "exactly the two large phones").toEqual(largePhones.slice().sort());
+    expect(checked, "anti-vacuity: legs checked").toBe(12);
+    expect(legs.filter((l) => l.minutes === "30").map((l) => l.project).sort(), "exactly the two large phones, both shards of each").toEqual([...largePhones, ...largePhones].sort());
   });
 
   // 2026-11-26. Every guard above checks the CONFIG's slices, or one job's legs against a list typed here. None of them
