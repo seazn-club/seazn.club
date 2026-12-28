@@ -6,6 +6,7 @@ import { tennis } from "@seazn/engine/sports/tennis";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import { describe, expect, it } from "vitest";
 import uiEn from "@/dictionaries/en/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import type { MessageKey } from "@/lib/messages";
@@ -19,6 +20,7 @@ import { tennisPhoneBoard } from "../tennis-phone";
 import { pointCalls, serveCourt } from "../tennis-point-call";
 
 const t: TFn = (key, vars) => tRuntime(uiEn as Dict, key as MessageKey, vars);
+const tFr: TFn = (key, vars) => tRuntime(uiFr as Dict, key as MessageKey, vars);
 const BANDS: readonly FidelityBand[] = [0, 1, 2, 3];
 const cfgOf = (variant: string) => tennis.configSchema.parse(tennis.variants[variant]);
 const TOUR = cfgOf("tour");
@@ -219,6 +221,15 @@ describe("the halves", () => {
     expect(cards([...games(FIRST_SET), violation("H", "warning"), setScore(6, 2)]), "over: those of the last set").toEqual([{ tone: "caution", label: "Warning" }, null]);
   });
 
+  it("on the final board after a match that stopped between two sets: the violations of the set that was played", () => {
+    const retired: Entry = ["core.forfeit", { by: "A", reason: "retired" }];
+    const cards = (entries: Entry[]) => each(viewOf([...entries, retired]), (half) => half.card?.label ?? null);
+    const first: Entry[] = [violation("A", "warning"), ...games("HHHHHH")];
+    expect(cards(first), "a warning, 6-0, retired").toEqual([null, "Warning"]);
+    expect(cards([...first, violation("A", "point_penalty")]), "one more before the next set began: that one").toEqual([null, "Point penalty"]);
+    expect(cards([...first, ...points("H")]), "the second set was under way").toEqual([null, null]);
+  });
+
   it("Undo of the last point gives the board from before it, inside a game and over the end of a set and of the match", () => {
     let checked = 0;
     for (const before of [points("HA"), [...games("HAHAHAHAH"), ...points("HHH")], [...games(FIRST_SET), ...games("HAHAHAHAH"), ...points("HHH")]]) {
@@ -271,6 +282,12 @@ describe("the end", () => {
     const view = viewOf([setScore(6, 4), setScore(4, 6), ...points("HAHAHAHAHAHAHHHH")], { cfg: DOUBLES, lineups: PAIRS });
     expect(spec(view).result).toBe("Mara Lindqvist won 6–4 4–6 [10–6]");
     expect(each(view, (half) => half.final!.boxes.at(-1))).toEqual([{ label: "MTB", value: "10", won: true }, { label: "MTB", value: "6", won: false }]);
+  });
+
+  it("in French the box has the letters of the name the board used during play", () => {
+    const french = (played: string) => tennisPhoneBoard(viewOf([setScore(6, 4), setScore(4, 6), ...points(played)], { cfg: DOUBLES }), tFr)!.board as PhoneHalvesBoard;
+    expect(french("HA").middle).toBe("Super tie-break");
+    expect(french("HHHHHHHHHH").halves[0].final!.boxes.at(-1)!.label).toBe("STB");
   });
 
   // The mockup's screen "Retired": 6-4, and 2-3 in the second set.

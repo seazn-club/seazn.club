@@ -35,14 +35,17 @@ type Final = NonNullable<PhoneHalf["final"]>;
 
 const other = (side: Side): Side => (side === "home" ? "away" : "home");
 
-/** Each side's heaviest violation in this set (counted from 0). The state keeps them without their set, so the entries are gone through again, once there is one. */
-function cardsOf(view: PadHostView, state: State, set: number, t: TFn): Record<Side, PhoneHalf["card"]> {
+/** Each side's heaviest violation in this set. The state keeps them without their set, so the entries are gone through again, once there is one. */
+function cardsOf(view: PadHostView, state: State, ended: boolean, t: TFn): Record<Side, PhoneHalf["card"]> {
   const recorded: { by: string; level: string; set: number }[] = [];
   if ((state.sanctions ?? []).length > 0 && view.lineups !== undefined) {
     foldMatch(tennisModule, view.cfg as Parameters<typeof tennisModule.init>[0], view.lineups, view.foldedEvents ?? view.events, {
       onFolded: ({ sanctions = [], sets }) => recorded.push(...sanctions.slice(recorded.length).map(({ by, level }) => ({ by, level, set: sets.length }))),
     });
   }
+  // At the end no set is under way: played out, or stopped between two sets. Then it is the last one, unless a violation came after it.
+  const next = (state.sets ?? []).length;
+  const set = ended && !setInProgressOf(state) && !recorded.some((one) => one.set === next) ? next - 1 : next;
   const ladder: readonly string[] = tennisPadRules.sanctionLevels;
   const card = (side: Side): PhoneHalf["card"] => {
     const heaviest = Math.max(...recorded.filter((one) => one.by === side && one.set === set).map(({ level }) => ladder.indexOf(level)));
@@ -128,8 +131,7 @@ export function tennisPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | nu
   const court = serveCourt(state, view.cfg);
   const servingWord = court === null ? t("pad.badminton.scorebug.serving") : t(`pad.badminton.phone.serving.${court}`);
   const calls = pointCalls(view);
-  // Won, the last set is over and the next one never came.
-  const cards = cardsOf(view, state, winner === null ? sets.length : sets.length - 1, t);
+  const cards = cardsOf(view, state, ended, t);
   const [home, away] = buildScorebug(view, t).halves;
 
   const half = (side: Side): PhoneHalf => {
