@@ -363,7 +363,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     props.events.used("players_opened");
   };
   const closeButton = (onClose: () => void) => (
-    <div className="sticky bottom-0 bg-phone-raised">
+    <div className="phone-foot">
       <button type="button" onClick={onClose} className="phone-option phone-quiet w-full transition-colors">
         {t("pad.recording.close")}
       </button>

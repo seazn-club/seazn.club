@@ -60,7 +60,7 @@ export function ClockSheet({ face, clock, onClose, t }: { face: PhoneClockFace; 
           {STEPS.some(({ seconds }) => tooFar(seconds)) && face.atFloor(floor)}
         </p>
       </div>
-      <div className="sticky bottom-0 z-10 flex gap-2 border-t border-phone-rule bg-phone-raised px-3.5 py-2.5">
+      <div className="phone-foot z-10 flex gap-2 border-t border-phone-rule px-3.5 py-2.5">
         <button type="button" data-role="phone-clock-cancel" onClick={onClose} className="phone-option phone-quiet min-w-0 flex-1 break-words transition-colors">
           {t("pad.sheet.cancel")}
         </button>

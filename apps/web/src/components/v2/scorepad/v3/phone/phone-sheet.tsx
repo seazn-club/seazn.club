@@ -8,10 +8,26 @@
 //
 // Sheets are as dark as the pad (`.phone-night`, globals.css). `day` keeps the house's light theme, for the two that hold parts of
 // the page: the match details and the activity.
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+//
+// A list that is longer than the sheet can end exactly after a row. So it fades at its lower edge while there is more below (`data-more-below`, globals.css):
+// over the row of buttons that stays in reach (`phone-foot`), or over the sheet's edge where there is none.
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { FOCUSABLE_SELECTOR } from "@/components/modal";
 import { NoticeOverPad, OVER_PAD, sheetTabTarget } from "./cover-page";
 import { useFreshGuard } from "./tap-guard";
+
+/** Whether the list goes on below its lower edge, and the ref of the mark at its end. The browser says when the mark comes into view, for a scroll and for
+ *  a list that got longer or shorter alike. The 2 px: a list at its end can stand on a fraction of one. */
+function useMoreBelow() {
+  const [more, setMore] = useState(false);
+  const end = useCallback((mark: HTMLElement | null) => {
+    if (mark === null) return;
+    const seen = new IntersectionObserver((news) => setMore(!news.at(-1)!.isIntersecting), { root: mark.parentElement, rootMargin: "0px 0px 2px" });
+    seen.observe(mark);
+    return () => seen.disconnect();
+  }, []);
+  return { more, end };
+}
 
 export function PhoneSheet({
   title,
@@ -85,6 +101,7 @@ export function PhoneSheet({
   }, [opener]);
 
   const guard = useFreshGuard(shown);
+  const { more, end } = useMoreBelow();
   return (
     <div onClickCapture={guard} className={`absolute inset-0 z-10 flex flex-col justify-end ${day ? "text-[#1e1b2e]" : "phone-night"}`}>
       <div aria-hidden data-role="phone-sheet-outside" onClick={onDismiss ?? undefined} className={`absolute inset-0 ${day ? "bg-slate-950/50" : "bg-phone-dim"}`} />
@@ -105,7 +122,11 @@ export function PhoneSheet({
             {heading}
           </h2>
         )}
-        <div key={asks} className="min-h-0 overflow-y-auto overscroll-contain pt-1">{children}</div>
+        <div key={asks} data-more-below={more || undefined} className="min-h-0 overflow-y-auto overscroll-contain pt-1">
+          {children}
+          {/* `flow-root`: the fade's negative margin must not pull it up, or it would come into view too early. */}
+          <div ref={end} aria-hidden className="flow-root" />
+        </div>
       </div>
     </div>
   );

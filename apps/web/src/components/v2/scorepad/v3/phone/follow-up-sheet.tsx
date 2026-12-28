@@ -104,7 +104,7 @@ export function FollowUpSheet({
             </section>
           ))}
       </div>
-      <div className="sticky bottom-0 z-10 flex gap-2 border-t border-phone-rule bg-phone-raised px-3.5 py-2.5">
+      <div className="phone-foot z-10 flex gap-2 border-t border-phone-rule px-3.5 py-2.5">
         <button type="button" data-role="phone-follow-up-undo" disabled={onUndo === null} onClick={onUndo ?? undefined} className="phone-option phone-outline min-w-0 flex-1 transition-colors disabled:cursor-not-allowed disabled:opacity-40">
           {t("history.undo")}
         </button>

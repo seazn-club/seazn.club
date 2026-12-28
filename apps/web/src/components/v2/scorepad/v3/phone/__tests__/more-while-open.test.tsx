@@ -61,7 +61,7 @@ afterEach(async () => {
 
 const bodyOf = (html: string) => {
   const body = html.slice(html.indexOf('<div class="flex flex-col gap-2 px-3.5 pb-3.5 pt-2">'));
-  return body.slice(0, body.indexOf('<div class="sticky bottom-0'));
+  return body.slice(0, body.indexOf('<div class="phone-foot'));
 };
 /** What the open list takes up on the screen: every word and every class in it, in its order. Not whether a row can be tapped, nor what is only read out. */
 const drawn = (html: string) =>

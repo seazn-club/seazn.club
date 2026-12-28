@@ -2351,11 +2351,31 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   border-color: var(--phone-line);
   border-style: dashed;
 }
-/* Cancel stays in reach under a long list. */
+/* The row of buttons that stays in reach under a long list. */
+.phone-foot,
 .phone-borrowed [data-role="sheet-foot"] {
   position: sticky;
   bottom: 0;
   background-color: var(--phone-raised);
+}
+/* The list goes on under it, or under the edge of a sheet without one (phone-sheet.tsx). Drawn over the list, so no row moves for it, and no tap ends on it.
+   `--color-white` is the sheet's own ground, dark or light. */
+[data-more-below] :is(.phone-foot, .phone-borrowed [data-role="sheet-foot"])::before,
+[data-more-below]:not(:has(.phone-foot, .phone-borrowed [data-role="sheet-foot"]))::after {
+  content: "";
+  height: 32px;
+  background: linear-gradient(to top, var(--color-white), transparent);
+  pointer-events: none;
+}
+[data-more-below] :is(.phone-foot, .phone-borrowed [data-role="sheet-foot"])::before {
+  position: absolute;
+  inset: auto 0 100%;
+}
+[data-more-below]:not(:has(.phone-foot, .phone-borrowed [data-role="sheet-foot"]))::after {
+  position: sticky;
+  bottom: 0;
+  display: block;
+  margin-top: -32px;
 }
 .phone-borrowed [data-role="sheet-foot"] > button {
   flex: 1;
