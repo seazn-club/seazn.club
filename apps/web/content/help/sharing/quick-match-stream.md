@@ -1,12 +1,12 @@
 ---
 title: Stream a quick match
 seoTitle: Stream a quick match live from an Android phone, free
-description: Try live streaming without an account. Film a quick match with an Android phone, and anyone with its link can watch, with the live score on the video.
+description: Try live streaming without an account. Film a quick match with an Android phone, and send a link that only plays the video, with the live score on it.
 order: 3.6
 related: sharing/court-screens, billing/match-credits, getting-started/create-your-organisation
 ---
 
-You can stream a quick match live without an account. An Android phone films, the live score goes on the video, and people watch on the quick match's own page. Seazn hosts the video, so there is no channel to connect.
+You can stream a quick match live without an account. An Android phone films, the live score goes on the video, and people watch on a page of its own or on the quick match's page. Seazn hosts the video, so there is no channel to connect.
 
 Each quick match has **3 free streams, up to 1 hour each**.
 
@@ -26,17 +26,26 @@ Watching needs only a browser, on any phone or computer.
 
 Score the match as usual, on any phone. The score on the video follows.
 
-## Who can watch
+## Share the video
 
-Anyone with the quick match's link can watch, with no sign-in. Make sure the people you film are happy with that. The same link also lets people score, and start or stop the stream, so think about who you send it to.
+Press **Share video** on the card and send the link to anyone who wants to watch. Your phone's share menu opens; where there is none, the link is copied. The button is there from the moment the phone is ready, while you are live, and with the replay.
 
-If something is wrong with a video, **Report this video** beside it writes to Seazn support.
+People with this link can only watch. They see the video and the two names, and nothing on their page scores the match or stops the stream.
+
+- **Send it early if you like.** Before you go live the page reads **The stream has not started yet**. It turns into the live video by itself, then into the replay.
+- **One link is enough.** It stays the same for all the streams of the quick match, and shows the one that is live, or the latest replay.
+
+The quick match's own link, from **Copy link**, does more: people with it can watch, but also score, and start or stop the stream. Keep that one for the people you play with.
+
+Neither link needs a sign-in, so anyone you send one to can pass it on. Make sure the people you film are happy with that.
+
+If something is wrong with a video, **Report this video** under it writes to Seazn support.
 
 ## Stop, and the replay
 
-Press **Stop stream** and confirm. A stream also stops by itself 15 minutes after the match's result, or after 1 hour, whichever comes first. The replay appears in the same place on the page when it is ready.
+Press **Stop stream** and confirm. A stream also stops by itself 15 minutes after the match's result, or after 1 hour, whichever comes first. The replay appears in the same place on both pages when it is ready.
 
-The replay is kept for as long as the quick match is. A quick match nobody saves is deleted 7 days after it was last scored or streamed, and its page says when. Its link stops working then, and the replay goes with it. Someone already watching may be able to finish. Save the quick match to an account to keep both.
+The replay is kept for as long as the quick match is. A quick match nobody saves is deleted 7 days after it was last scored or streamed, and its page says when. Both its links stop working then, and the replay goes with them: the video link reads **This video is not available**. Someone already watching may be able to finish. Save the quick match to an account to keep both.
 
 ## What counts as a stream
 
@@ -48,4 +57,4 @@ The replay is kept for as long as the quick match is. A quick match nobody saves
 When you have used your free streams, the page offers **Create your club**. A club on the free Community plan gets {{plan:streaming.credits.monthly:community}} [Seazn credits](/help/billing/match-credits) every month, and one credit streams one match, up to {{stream:length}}.
 
 > **Example**
-> Ravi and Tom make a quick match for their badminton evening and send the link to the group. Tom scans the code with his Android phone and stands it by the net post. Ravi presses **Go live**, then scores from his own phone. Two friends open the link at home and watch, with the score on the picture. After the match Ravi presses **Stop stream**, and the replay plays on the same page.
+> Ravi and Tom make a quick match for their badminton evening. Tom scans the code with his Android phone and stands it by the net post. Ravi presses **Share video** and sends the link to two friends at home. They open it early and read that the stream has not started yet. Ravi presses **Go live**, then scores from his own phone, and the video starts on the friends' page by itself, with the score on the picture. After the match Ravi presses **Stop stream**, and the replay plays on the same page.

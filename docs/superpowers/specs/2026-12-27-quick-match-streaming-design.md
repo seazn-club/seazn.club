@@ -34,7 +34,8 @@ downloading the replay, moving a quick match into a club.
 
 **Anti-goals**
 - A guest stream stops a paying club from streaming.
-- Guest video appears on any public listing, or is readable without the quick match link.
+- Guest video appears on any public listing, or is readable without a link the players sent (the quick match's own, or since 2026-12-28
+  its video link, §12).
 - Video outlives the quick match it belongs to.
 - A second streaming path beside the existing one.
 
@@ -55,7 +56,7 @@ bounds our cost, not S5.
    - **A QR code on every device**: "Scan with the Seazn Sports Mobile app", on the Android phone that will film (owner, S9).
    - On an Android phone only, a small link under it: "Filming with this phone? Open the app". A phone cannot scan its own
      screen. It falls back to the Play Store.
-   - A line under them: "Anyone with this quick match link can watch. Make sure the people you film are happy with that."
+   - A line under them: "Anyone with this quick match link or the video link can watch. Make sure the people you film are happy with that."
 3. The phone pairs. The card shows "Phone ready" and a **Go live** button.
 4. While live, the quick match page shows the player at the top, for everyone with the link. The card offers **Stop**.
 5. The stream ends on Stop, at 1 hour, or by the existing rule after the result. The replay then plays on the same page.
@@ -155,3 +156,39 @@ page are updated in the same PR.
 ## 11. Left to the builder
 
 Exact route names, component split, polling intervals (reuse the panel's), and copy wording within the lines above.
+
+## 12. The video link (owner, 2026-12-28)
+
+The quick match's own link scores the match. A friend who only wants to watch should not be sent it, so the video has a link of its own on our
+domain: `/watch/<code>`.
+
+**What is on the page.** The Seazn Sports logo, the player (live, or the latest replay), what it is showing, the two names of that match, and
+"Report this video". No Score, no Stop, and no link to the quick match. One link serves all of a quick match's streams: the live one, else the
+latest replay, by the same rule as the camera card.
+
+**Before the stream.** It can be sent early. The page then says "The stream has not started yet. Keep this page open. The video starts here by
+itself", and it does, with no reload. The steps an open page goes through: waiting, starting, live, the replay on its way, the replay; or
+"There is no video to watch" when all free streams are used and none left a replay.
+
+**On the card.** "Share video", from the moment the phone is ready, through live and the wait, to the replay, with "People with this link can only
+watch. They can't score." under it. It opens the phone's share sheet; where there is none, or it fails, the link is copied and the button says so.
+
+**The code** is 16 random bytes (122 random bits) as 22 URL-safe characters, in `quick_matches.watch_code` (V611), made by the database when the
+row is. So the card shows the same link every time, opening a page never writes, and a match made before the migration or by an older server has
+one too. It is stored as it is, like a screen's code (`tv_links.code`): the card has to show it again, and it cannot score. It is not derived from
+the home token or the id. The link dies with the quick match: at its expiry, on the saver's delete and on the staff's.
+
+**The wall between the two links.** Each door looks in its own column for its own shape, so `/q/` doors refuse the watch code and `/watch/` doors
+refuse the home token. There are two doors under `/watch/`, both GET: the state and the video. Neither they nor the page carry the home token,
+the quick match's id, its name or its creator; the id of the match on show is in the answer, because the player's address is made of it, and it
+opens nothing by itself. A code never made, one that is no code and one that has died get the same page and the same 404.
+
+**How often an open page asks.** Every 15 seconds while something is on or on its way, as the card's viewers do. With nothing on, every 15 seconds
+for ten minutes, every 30 up to an hour, then once a minute; a change, or coming back to the tab, starts that again. A hidden tab asks nothing,
+and a "wait" from the server is kept. Drawing the page asks the video provider nothing.
+
+**Reports.** The mail from "Report this video" carries the video link instead of the quick match's id, on both pages. Staff open the video from it,
+or paste it into `/admin/quick-matches`, which finds the quick match by the link, the code or the id.
+
+**Outside.** Never indexed, not in the sitemap, `private, no-store`, `Referrer-Policy: strict-origin`, and the code is scrubbed from our
+telemetry like the home token. A chat app's preview is the same for every link: a title and the site's own picture, no names.

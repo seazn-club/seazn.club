@@ -188,4 +188,8 @@ Routes: `routes.quickMatchStream(token)` → `/q/<token>/stream`; the client app
 - [ ] **Step 6: Commit** `test(quick-match): streaming walkthrough and docs`.
 - [ ] **Step 7: Whole-branch review**, fix, one full CI e2e run, then the PR.
 
+### Task 7: The video link (owner, 2026-12-28)
+
+`/watch/<code>`, design §12: `db/migration/deltas/V611__quick_match_watch_code.sql`; `apps/web/src/app/watch/[code]/`; `apps/web/src/server/usecases/quick-match-watch.ts`; `apps/web/src/lib/quick-match-watch.ts`; "Share video" on the camera card; the staff search by link. **Merge order:** Flyway takes no version below the highest applied one (`outOfOrder` is off), so V610 and V611 must land after the ladder branch's V608 and V609, or be renumbered again.
+
 **Before production, with the owner:** one real Android phone on staging, live picture and score overlay, replay playing on `/q/` (the replay host checks the page's referrer), and the hour's cut-off. Confirm `SEAZN_HOSTED_COST` is on, because the replay cleanup runs only with it. Terms and Privacy checked for anonymous video; any wording is the owner's to approve.
