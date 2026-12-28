@@ -46,6 +46,7 @@ import { HAS_DB, makeQuickMatchWithToken, registerCourtViewRig } from "@/server/
 import type { QuickMatchRow } from "../quick-match-row";
 import { adminDeleteQuickMatch, listQuickMatchesForAdmin } from "../quick-match-admin";
 import { resolveQuickMatchToken } from "../quick-match-home";
+import { deleteSavedQuickMatch } from "../quick-match-owner";
 import { readGuestStream, showGuestStreamCode, startGuestStream, stopGuestStream } from "../quick-match-stream";
 import { tickSession, type SessionDeps } from "../stream-sessions";
 import { type GuestRelay, guestRelay, guestStreamEnv, matchesOf, phoneScans, streamRow, takeGuestStreamTurn } from "./_guest-stream-rig";
@@ -110,6 +111,26 @@ const exists = async (id: string): Promise<boolean> => (await sql`select 1 from 
 const audited = (...ids: string[]) => sql<{ actor_id: string; action: string; target_type: string; target_id: string; detail: unknown }[]>`
   select actor_id, action, target_type, target_id, detail from staff_audit_log where target_id = any(${ids}::text[]) order by created_at`;
 const deletedEvents = () => capture.mock.calls.map(([a]) => a as { event: string }).filter((a) => a.event === "quick_match_deleted");
+/** Is Cloudflare still taking the phone's video for this stream? */
+async function phoneInputOn(sessionId: string): Promise<boolean> {
+  const [input] = await sql<{ uid: string }[]>`
+    select ingest_input_id as uid from fixture_stream_inputs where session_id = ${sessionId} and role = 'camera'`;
+  return r.ingest.isEnabled(input!.uid);
+}
+/** The ten seconds a delete waits for the provider, in the test's hands: `pass()` ends them. Every other timer is left alone. */
+function holdTenSeconds(): { pass: () => void; release: () => void } {
+  const real = globalThis.setTimeout;
+  const held: (() => void)[] = [];
+  const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== 10 * SEC) return real(fn, ms, ...args);
+    held.push(() => fn(...args));
+    return real(() => undefined, 0);
+  }) as typeof setTimeout);
+  return {
+    pass: () => { expect(held, "one wait of ten seconds").toHaveLength(1); held[0]!(); },
+    release: () => spy.mockRestore(),
+  };
+}
 const refusalOf = (p: Promise<unknown>): Promise<unknown> => p.then(() => null, (e: unknown) => e);
 
 describe.skipIf(!HAS_DB)("the list's streams and live", () => {
@@ -218,7 +239,7 @@ describe.skipIf(!HAS_DB)("staff delete a quick match", () => {
     expect(deletedEvents()).toHaveLength(1);
   });
 
-  it("a stop that fails does not hold the delete back, as for the saver's Delete: staff are told, the record and the log say so, and the stream ends at its own limit", async () => {
+  it("a stop that fails does not hold the delete back, as for the saver's Delete: staff are told, the record and the log say so, and the stream ends within its hour", async () => {
     const made = await quickMatch();
     const sid = await live(made, made.m[0]!);
     await signInAs(true);
@@ -228,7 +249,7 @@ describe.skipIf(!HAS_DB)("staff delete a quick match", () => {
     expect(JSON.stringify(sink.logged)).toContain(sid);
     expect(await audited(made.qm.id)).toMatchObject([{ detail: { competition_id: made.qm.competitionId, stream_left_running: true } }]);
 
-    // What the page then tells staff: it ends by itself, its match gone, at its time limit and not before.
+    // What the page then tells staff, "for up to an hour": it ends by itself, its match gone.
     const left = await streamRow(sid);
     expect(left).toMatchObject({ state: "live", fixture_id: null, max_duration_minutes: 60 });
     r.tick(61 * MIN);
@@ -244,6 +265,95 @@ describe.skipIf(!HAS_DB)("staff delete a quick match", () => {
     await signInAs(true);
     expect(await adminDeleteQuickMatch(made.qm.id, deps)).toEqual({ streamLeftRunning: true });
     expect(await exists(made.qm.id)).toBe(false);
+  });
+
+  it("the provider refuses to switch the phone's input off: asked twice, and only when it still refuses are staff told", async () => {
+    let checked = 0;
+    for (const [refusals, leftRunning] of [[1, false], [2, true]] as const) {
+      const made = await quickMatch();
+      const sid = await live(made, made.m[0]!);
+      await signInAs(true);
+      const answer = r.ingest.setInputEnabled.bind(r.ingest);
+      let left: number = refusals;
+      r.ingest.setInputEnabled = async (...a) => {
+        if (left-- > 0) throw Object.assign(new Error("the provider is down"), { status: 503 });
+        await answer(...a);
+      };
+      expect(await adminDeleteQuickMatch(made.qm.id, deps), `${refusals} refused`).toEqual({ streamLeftRunning: leftRunning });
+      r.ingest.setInputEnabled = answer;
+      expect(await phoneInputOn(sid)).toBe(leftRunning);
+      expect(await streamRow(sid), "PREMISE: the stream itself reads as over, so nothing else can tell").toMatchObject({ state: "completed" });
+      expect(await exists(made.qm.id)).toBe(false);
+      expect(await audited(made.qm.id)).toMatchObject([{ detail: { stream_left_running: leftRunning } }]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("a provider that never answers holds neither delete back past ten seconds: staff are told, the saver's answer is as ever, and a late refusal harms nothing", async () => {
+    const user = await signInAs(true);
+    const unhandled: unknown[] = [];
+    const note = (e: unknown) => void unhandled.push(e);
+    process.on("unhandledRejection", note);
+    const deletes: [who: string, run: (qm: QuickMatchRow) => Promise<unknown>, answer: unknown][] = [
+      ["staff", (qm) => adminDeleteQuickMatch(qm.id, deps), { streamLeftRunning: true }],
+      ["the saver", async (qm) => {
+        await sql`update quick_matches set saved_by_user_id = ${user}, expires_at = null where id = ${qm.id}`;
+        return deleteSavedQuickMatch(user, qm.id, deps);
+      }, undefined],
+    ];
+    let checked = 0;
+    try {
+      for (const [who, run, answer] of deletes) {
+        const made = await quickMatch();
+        const sid = await live(made, made.m[0]!);
+        sink.logged.length = 0;
+        let refuse!: (e: Error) => void;
+        const asked = new Promise<void>((seen) => {
+          r.ingest.setInputEnabled = () => { seen(); return new Promise((_yes, no) => { refuse = no; }); };
+        });
+        const ten = holdTenSeconds();
+        try {
+          const deleting = run(made.qm);
+          await asked;
+          expect(await exists(made.qm.id), `PREMISE: ${who} waits for the provider`).toBe(true);
+          ten.pass();
+          expect(await deleting, who).toEqual(answer);
+        } finally {
+          ten.release();
+        }
+        expect(await exists(made.qm.id), who).toBe(false);
+        expect(JSON.stringify(sink.logged), `${who}: the stream left behind is named`).toContain(sid);
+        // The answer that comes after all, a refusal, meets a match that is gone: the stop ends by itself, in the log and nowhere else.
+        const ended = "a stream was not stopped before its quick match was deleted";
+        expect(JSON.stringify(sink.logged), `PREMISE: ${who}'s stop has not ended yet`).not.toContain(ended);
+        refuse(new Error("too late"));
+        await vi.waitFor(() => expect(JSON.stringify(sink.logged)).toContain(ended), { timeout: 10_000 });
+        await new Promise((done) => setTimeout(done, 50));
+        checked++;
+      }
+      expect(checked).toBe(2);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", note);
+    }
+  });
+
+  it("another match goes live while the first one is being stopped: that stream outlives the delete, and staff are told", async () => {
+    const made = await quickMatch();
+    const first = await live(made, made.m[0]!);
+    await signInAs(true);
+    const answer = r.ingest.setInputEnabled.bind(r.ingest);
+    let second: string | null = null;
+    r.ingest.setInputEnabled = async (...a) => {
+      r.ingest.setInputEnabled = answer;
+      second = await starting(made, made.m[1]!);
+      await answer(...a);
+    };
+    expect(await adminDeleteQuickMatch(made.qm.id, deps)).toEqual({ streamLeftRunning: true });
+    expect([(await streamRow(first)).state, await phoneInputOn(first)], "PREMISE: the first was stopped cleanly").toEqual(["completed", false]);
+    expect(await streamRow(second!)).toMatchObject({ fixture_id: null, ended_at: null });
+    expect(await audited(made.qm.id)).toMatchObject([{ detail: { stream_left_running: true } }]);
   });
 
   it("anyone else is refused before anything is looked up: the same answer for a real id, an unknown one and nonsense; nothing changes", async () => {

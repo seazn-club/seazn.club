@@ -16,7 +16,8 @@ export function DeleteQuickMatchButton({ id, sides, live }: { id: string; sides:
   async function remove() {
     const ok = await confirm({
       title: "Delete this quick match?",
-      body: `${sides.join(", ")}. ${live ? "Its stream stops now. " : ""}The match, its scores and any replay are gone for everyone, and its link stops working. This cannot be undone.`,
+      // The player's signed addresses last an hour (relay/config.ts), and a stop can fail: neither is promised.
+      body: `${sides.join(", ")}. ${live ? "It is live now. " : ""}The match and its scores are gone for everyone, and its link stops working. Nobody new can open the video. Someone already watching may see it for up to an hour. This cannot be undone.`,
       confirmLabel: "Delete quick match",
       cancelLabel: "Cancel",
       tone: "danger",
@@ -28,7 +29,7 @@ export function DeleteQuickMatchButton({ id, sides, live }: { id: string; sides:
       const res = await fetch(`/api/admin/quick-matches/${id}`, { method: "DELETE" });
       const d = (await res.json().catch(() => ({}))) as { error?: string; data?: { streamLeftRunning: boolean } };
       if (!res.ok) throw new Error(d.error ?? `Failed (${res.status})`);
-      // Not refreshed when the stream runs on: that would take the row away, and these words with it.
+      // Not refreshed when the stream may run on: that would take the row away, and these words with it.
       if (d.data?.streamLeftRunning) setLeftRunning(true);
       else router.refresh();
     } catch (e) {
@@ -41,7 +42,7 @@ export function DeleteQuickMatchButton({ id, sides, live }: { id: string; sides:
   if (leftRunning) {
     return (
       <p role="alert" data-testid="qm-delete-left-running" className="text-xs text-amber-400">
-        This quick match is deleted. Its stream could not be stopped. It will end by itself at its time limit.
+        This quick match is deleted. Its stream may still be running. Someone already watching could see it for up to an hour.
       </p>
     );
   }
@@ -56,7 +57,11 @@ export function DeleteQuickMatchButton({ id, sides, live }: { id: string; sides:
       >
         {busy ? "Deleting…" : "Delete quick match"}
       </button>
-      {error && <p role="alert" data-testid="qm-delete-error" className="mt-1 text-xs text-red-400">{error}</p>}
+      {error && (
+        <p role="alert" data-testid="qm-delete-error" className="mt-1 text-xs text-red-400">
+          {`The delete may have gone through. Check the audit log before you try again. (${error})`}
+        </p>
+      )}
     </>
   );
 }

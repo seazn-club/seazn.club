@@ -39,7 +39,7 @@ import { seaznFixtureVideoForOrg, seaznReplayPartNosForOrg } from "@/server/vide
 import type { QuickMatchRow } from "./quick-match-row";
 import { ensureStreamCode, startModeFor } from "./stream-codes";
 import { streamPhone } from "./stream-phone";
-import { ACTIVE_STATES, type SessionDeps, createSession, stopSession, tickSession } from "./stream-sessions";
+import { ACTIVE_STATES, type SessionDeps, createSession, disablePhoneInput, stopSession, tickSession } from "./stream-sessions";
 import { TRIAL_BUSY, TRIAL_USED, trialUse } from "./stream-sessions/trial";
 import { seaznOfferOf } from "./stream-targets";
 
@@ -216,26 +216,41 @@ async function videosOf(qm: QuickMatchRow, now: Date): Promise<Pick<GuestStream,
   return { videoFixtureId, replayComingFixtureId: coming ? last.fixture_id : null };
 }
 
+/** How long a delete waits for the streams to be stopped: the provider's own calls have no limit. */
+const STOP_LIMIT_MS = 10_000;
+
 /** End every stream of the quick match, before it is deleted: a stream loses its match with the delete, and `stopSession` can no longer
- *  find it. A stop that fails is logged and holds nothing back: the stream ends by its own clock. `deps` is built only when there is a
- *  stream to stop, and a relay that cannot be built is a stop that failed. `leftRunning`: a stream was not stopped. */
+ *  find it. Holds nothing back: a stop that fails is logged, and one with no answer in ten seconds is left to go on by itself. `deps` is
+ *  built only when there is a stream to stop, and a relay that cannot be built is a stop that failed. `leftRunning`: one of these
+ *  streams was not seen to stop, so its phone may still be sending. */
 export async function stopQuickMatchStreams(competitionId: string, deps: () => SessionDeps): Promise<{ leftRunning: boolean }> {
-  const running = await sql<{ id: string; fixture_id: string | null }[]>`
+  const running = await sql<{ id: string; fixture_id: string }[]>`
     select id, fixture_id from fixture_stream_sessions
-     where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${competitionId} and state in ${sql([...ACTIVE_STATES])}`;
-  let leftRunning = false;
-  for (const s of running) {
-    // Its own match is already gone, so there is nothing to stop it by.
-    if (s.fixture_id === null) {
-      leftRunning = true;
-      continue;
+     where org_id = ${QUICK_MATCH_SYSTEM_ORG_ID} and competition_id = ${competitionId}
+       and fixture_id is not null and state in ${sql([...ACTIVE_STATES])}`;
+  // Never rejects: it may outlive this call, and then nobody is left to catch it.
+  const stopAll = async (): Promise<boolean> => {
+    let allOff = true;
+    for (const s of running) {
+      let off = false;
+      try {
+        const relay = deps();
+        await stopSession(systemAuth(), s.fixture_id, s.id, relay);
+        // The stop stands even when the provider refused to switch the phone's input off, and nothing else tries that again. So it is
+        // switched off once more here (harmless when it already is), and this answer is the one that counts.
+        off = await disablePhoneInput(s.id, relay);
+      } catch (err) {
+        log.error({ err, competitionId, sessionId: s.id }, "quick match stream: a stream was not stopped before its quick match was deleted");
+      }
+      allOff &&= off;
     }
-    try {
-      await stopSession(systemAuth(), s.fixture_id, s.id, deps());
-    } catch (err) {
-      leftRunning = true;
-      log.error({ err, competitionId, sessionId: s.id }, "quick match stream: a stream was not stopped before its quick match was deleted");
-    }
+    return allOff;
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), STOP_LIMIT_MS); });
+  const answer = await Promise.race([stopAll(), limit]).finally(() => clearTimeout(timer));
+  if (answer === "late") {
+    log.error({ competitionId, sessionIds: running.map((s) => s.id) }, "quick match stream: the stop had no answer in time, so the quick match is deleted without it");
   }
-  return { leftRunning };
+  return { leftRunning: answer !== true };
 }

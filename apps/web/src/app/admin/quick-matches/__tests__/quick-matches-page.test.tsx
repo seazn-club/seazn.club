@@ -260,11 +260,15 @@ describe.skipIf(!HAS_DB)("staff take a bad stream down from the page (quick matc
       expect(await streamRow(sessionId)).toMatchObject({ state: "live" });
       await press();
       expect(confirm).toHaveBeenCalledTimes(2);
-      expect(confirm.mock.calls[1]![0]).toMatchObject({ tone: "danger", body: expect.stringContaining("Its stream stops now.") });
+      expect(confirm.mock.calls[1]![0]).toMatchObject({
+        tone: "danger",
+        body: `${MARKUP_SIDE}, ${PLAIN_SIDE}. It is live now. The match and its scores are gone for everyone, and its link stops working. `
+          + "Nobody new can open the video. Someone already watching may see it for up to an hour. This cannot be undone.",
+      });
       expect(refresh).toHaveBeenCalledTimes(1);
       expect(rowsIn(await render())).toBe(0);
       expect(await streamRow(sessionId)).toMatchObject({ state: "completed" });
-      expect(textOf(island.tree()), "stopped: nothing to warn about").not.toContain("could not be stopped");
+      expect(textOf(island.tree()), "stopped: nothing to warn about").not.toContain("may still be running");
     } finally {
       vi.unstubAllGlobals();
       setRelayDriversForTest(null);
@@ -273,11 +277,38 @@ describe.skipIf(!HAS_DB)("staff take a bad stream down from the page (quick matc
   });
 });
 
-describe.skipIf(!HAS_DB)("a stream that could not be stopped (controller addition, 2026-12-28)", () => {
+describe.skipIf(!HAS_DB)("what staff are told when a delete did not go cleanly (controller additions, 2026-12-28)", () => {
   guestStreamEnv();
   takeGuestStreamTurn();
 
-  it("the match is deleted, and its row stays to say that the stream runs on to its limit", async () => {
+  it("no answer, or a refusal, may follow a delete that went through: staff are sent to the audit log, and it is there", async () => {
+    const made = await create(null, hashVisitorKey(mintVisitorKey()));
+    await signInAs(true);
+    const send = (url: string, init: RequestInit) =>
+      DELETE(new Request(new URL(url, "https://qm-admin-page.test"), init), { params: Promise.resolve({ id: url.split("/").at(-1)! }) });
+    let answers = 0;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const res = await send(url, init);
+      if (answers++ === 0) throw new TypeError("Failed to fetch");   // the delete went through, its answer did not
+      return res;
+    });
+    try {
+      const island = renderIsland(DeleteQuickMatchButton, { id: made.id, sides: [PLAIN_SIDE], live: false });
+      const press = () => (propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "qm-delete")!).onClick as () => Promise<void>)();
+      const told = () => textOf(island.tree().find((e) => propsOf(e)["data-testid"] === "qm-delete-error"));
+      const checkTheLog = "The delete may have gone through. Check the audit log before you try again.";
+      await press();
+      expect(told()).toBe(`${checkTheLog} (Failed to fetch)`);
+      expect(await sql`select 1 from staff_audit_log where action = 'quick_match_delete' and target_id = ${made.id}`, "and there it is").toHaveLength(1);
+      await press();
+      expect(told()).toBe(`${checkTheLog} (No quick match goes by that id. It may have been deleted already.)`);
+      expect(answers).toBe(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("the match is deleted and its stream may run on: its row stays to say so", async () => {
     const relay = guestRelay();
     const made = await create(null, hashVisitorKey(mintVisitorKey()));
     const qm = (await resolveQuickMatchToken(made.token))!;
@@ -293,7 +324,8 @@ describe.skipIf(!HAS_DB)("a stream that could not be stopped (controller additio
       const island = renderIsland(DeleteQuickMatchButton, { id: made.id, sides: [PLAIN_SIDE], live: true });
       await (propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "qm-delete")!).onClick as () => Promise<void>)();
       expect(await resolveQuickMatchToken(made.token), "deleted all the same").toBeNull();
-      expect(textOf(island.tree())).toContain("This quick match is deleted. Its stream could not be stopped. It will end by itself at its time limit.");
+      expect(textOf(island.tree())).toContain(
+        "This quick match is deleted. Its stream may still be running. Someone already watching could see it for up to an hour.");
       expect(refresh, "a refresh would take the row away, and the words with it").not.toHaveBeenCalled();
       expect(island.tree().some((e) => propsOf(e)["data-testid"] === "qm-delete"), "nothing left to press").toBe(false);
     } finally {

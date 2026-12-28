@@ -59,7 +59,7 @@ import { announceQuickMatchDeleted, deletedFactsSql, type QuickMatchDeletedFacts
 import { isQuickMatchFinished, playedOf } from "./quick-match-home";
 import { stopQuickMatchStreams } from "./quick-match-stream";
 import type { SessionDeps } from "./stream-sessions";
-import { trialUses } from "./stream-sessions/trial";
+import { trialUse, trialUses } from "./stream-sessions/trial";
 
 const SYSTEM_ORG = QUICK_MATCH_SYSTEM_ORG_ID;
 const HOUR_MS = 3600 * 1000;
@@ -303,8 +303,8 @@ export async function listQuickMatchesForAdmin(
 /** Delete, for everyone, any quick match: staff's way to take a bad stream down. As the saver's Delete (quick-match-owner.ts): the
  *  running stream is stopped first (it loses its match with the delete, and nobody could stop it after), a stop that fails is logged
  *  and holds nothing back, then the hard delete. Audited, once, by the delete that removed it. 404 for an id that is no quick match, a
- *  second delete included. `streamLeftRunning`: the match is gone, and a stream of it that could not be stopped is still on air until
- *  its time limit, so staff who came for the stream must be told. */
+ *  second delete included. `streamLeftRunning`: the match is gone, and a stream of it may still be running, so staff who came for the
+ *  stream must be told. */
 export async function adminDeleteQuickMatch(quickMatchId: string, deps: () => SessionDeps): Promise<{ streamLeftRunning: boolean }> {
   const staff = await requireStaff();   // before any lookup: anyone else gets one answer, whatever id they send
   const gone = () => new HttpError(404, "No quick match goes by that id. It may have been deleted already.");
@@ -319,9 +319,12 @@ export async function adminDeleteQuickMatch(quickMatchId: string, deps: () => Se
   const { deleted } = await hardDeleteQuickMatchCompetition(row.competition_id);
   if (!deleted) throw gone();
   announceQuickMatchDeleted("staff", row.id, row, staff.id);
+  // Asked after the delete, when no stream of it can start any more: one that began while another was being stopped is still active, and
+  // so is one whose own match was already gone.
+  const streamLeftRunning = leftRunning || (await trialUse(sql, row.competition_id)).active !== null;
   // The competition's id is what its stream sessions keep after the delete, so a report about a stream can still be traced to this.
   await logStaffAction(staff.id, "quick_match_delete", "quick_match", row.id, {
-    competition_id: row.competition_id, stream_left_running: leftRunning,
+    competition_id: row.competition_id, stream_left_running: streamLeftRunning,
   });
-  return { streamLeftRunning: leftRunning };
+  return { streamLeftRunning };
 }
