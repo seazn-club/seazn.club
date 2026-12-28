@@ -41,8 +41,9 @@ const RESERVED = ["join", "claim", "checkin", "invites", "claims"] as const;
  *  and "Put back" posts, `/q/<home token>/skip/<fixture>` and `/q/<home token>/put-back/<fixture>` (plan 4 Task 1), and
  *  `quickMatchCutToss` / `quickMatchCutPick` its two answers to a tie at the knockout's cut, `/q/<home token>/cut/toss` and
  *  `/q/<home token>/cut/pick` (plan 5 Task 1), `quickMatchTv` / `quickMatchTvLink` / `quickMatchTvRegenerate` its "Show on a TV" doors,
- *  `/q/<home token>/tv`, `.../tv/<link id>` and `.../tv/<link id>/regenerate` (hall TV court screens, Task 10), and `tv` a screen's
- *  address, `/tv/<code>` (Task 7: the scrubber's `/tv/` root, which this list had not yet been told about). */
+ *  `/q/<home token>/tv`, `.../tv/<link id>` and `.../tv/<link id>/regenerate` (hall TV court screens, Task 10), `quickMatchStream`
+ *  the base of its streaming doors, `/q/<home token>/stream` (quick match streaming, Task 2), and `tv` a screen's address,
+ *  `/tv/<code>` (Task 7: the scrubber's `/tv/` root, which this list had not yet been told about). */
 const SECRET_BUILDERS = new Set([
   "claim",
   "checkin",
@@ -58,6 +59,7 @@ const SECRET_BUILDERS = new Set([
   "quickMatchTv",
   "quickMatchTvLink",
   "quickMatchTvRegenerate",
+  "quickMatchStream",
   "tv",
 ]);
 
