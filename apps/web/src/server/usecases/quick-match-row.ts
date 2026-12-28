@@ -29,7 +29,12 @@ export interface QuickMatchRow {
   savedByUserId: string | null;
   /** The home token's sealed envelope (C19): `openHomeToken` rebuilds the page link from it. */
   tokenEnc: Uint8Array;
+  /** The code of its watch-only video link, `/watch/<code>` (V611). */
+  watchCode: string;
 }
+
+/** Which quick match, and nothing of it: all that streaming needs, and all that its watch link opens (`resolveWatchCode`). */
+export type QuickMatchRef = Pick<QuickMatchRow, "id" | "competitionId">;
 
 export interface QuickMatchDbRow {
   id: string;
@@ -42,6 +47,7 @@ export interface QuickMatchDbRow {
   expires_at: Date | null;
   saved_by_user_id: string | null;
   token_enc: Uint8Array;
+  watch_code: string;
 }
 
 /** A `quick_matches` row as the app reads it. Exported for its pure test (the locale fallback below). */
@@ -58,6 +64,7 @@ export const toRow = (r: QuickMatchDbRow): QuickMatchRow => ({
   expiresAt: r.expires_at,
   savedByUserId: r.saved_by_user_id,
   tokenEnc: r.token_enc,
+  watchCode: r.watch_code,
 });
 
 /** A match marked Not played (plan 4 D1): the skip writes `cancelled`, and no other quick match path does. The count and
@@ -83,7 +90,7 @@ export function playedOf(rows: readonly MatchLineRow[]): QuickMatchCounts {
  */
 export async function findQuickMatchByCompetition(competitionId: string): Promise<QuickMatchRow | null> {
   const [row] = await withTenant(SYSTEM_ORG, (tx) => tx<QuickMatchDbRow[]>`
-    select id, competition_id, name, format, email, locale, last_activity_at, expires_at, saved_by_user_id, token_enc
+    select id, competition_id, name, format, email, locale, last_activity_at, expires_at, saved_by_user_id, token_enc, watch_code
     from quick_matches
     where competition_id = ${competitionId}`);
   return row ? toRow(row) : null;

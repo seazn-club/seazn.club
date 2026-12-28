@@ -643,7 +643,7 @@ describe.skipIf(!HAS_DB)("the recent table", () => {
     expect(list.rows.length).toBe(SEEDS.length);
     for (const row of list.rows) {
       expect(Object.keys(row).sort()).toEqual(
-        ["createdAt", "decided", "expiresAt", "format", "id", "kinds", "lastActivityAt", "locale", "notPlayed", "saved", "sides", "sportKey", "total"],
+        ["createdAt", "decided", "expiresAt", "format", "id", "kinds", "lastActivityAt", "live", "locale", "notPlayed", "saved", "sides", "sportKey", "streams", "total"],
       );
     }
   });

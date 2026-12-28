@@ -8,7 +8,7 @@
 // and an aliased or multi-line import is still seen. It keys on the import SOURCE: the stream-sessions route calls a
 // different `createSession` (a live stream's), which is not a sign-in.
 //
-// Exactly two exemptions, each with its reason and each asserted live (the file exists, still imports what the reason
+// Exactly three exemptions, each with its reason and each asserted live (the file exists, still imports what the reason
 // says, and does not save). A `createSession` from any other module, or a dynamic import of "@/lib/auth", fails until a
 // person decides what it is.
 import { readFileSync, readdirSync } from "node:fs";
@@ -46,6 +46,10 @@ const EXEMPT: Record<string, { source: string; why: string }> = {
   "app/api/v1/fixtures/[id]/stream-sessions/route.ts": {
     source: "@/server/usecases/stream-sessions",
     why: "a live stream's session (stream-sessions.ts), not a sign-in: no person's session starts there",
+  },
+  "server/usecases/quick-match-stream.ts": {
+    source: "./stream-sessions",
+    why: "a guest's live stream on a quick match (quick match streaming, Task 2), not a sign-in: the guest has no session",
   },
 };
 
@@ -218,7 +222,7 @@ describe("every sign-in door saves the quick matches typed with the account's ad
     }
   });
 
-  it("the two exemptions are live: each still imports what its reason says, and neither saves", () => {
+  it("the three exemptions are live: each still imports what its reason says, and neither saves", () => {
     const seen: string[] = [];
     for (const [file, exempt] of Object.entries(EXEMPT)) {
       const s = scanned.find((x) => x.file === file);
@@ -227,7 +231,7 @@ describe("every sign-in door saves the quick matches typed with the account's ad
       expect(s!.saves, `${file} must not save: ${exempt.why}`).toEqual([]);
       seen.push(file);
     }
-    expect(seen).toHaveLength(2);
+    expect(seen).toHaveLength(3);
     // The impersonation page is a real door in every other respect: it signs the target in through @/lib/auth.
     expect(scanned.find((x) => x.file === "app/admin/impersonate/page.tsx")!.mints.length).toBeGreaterThan(0);
   });

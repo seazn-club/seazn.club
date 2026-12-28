@@ -337,7 +337,7 @@ describe("the empty case: a quick match with no match left", () => {
   const empty: QuickMatchHome = {
     row: {
       id: "qm-1", competitionId: "c-1", name: "Empty", format: "league", email: null, locale: "en",
-      lastActivityAt: new Date(), expiresAt: new Date(), savedByUserId: null, tokenEnc: new Uint8Array(),
+      lastActivityAt: new Date(), expiresAt: new Date(), savedByUserId: null, tokenEnc: new Uint8Array(), watchCode: "A".repeat(22),
     },
     divisionId: "d-1",
     stageId: "s-1",
@@ -714,7 +714,7 @@ describe("the empty case: a quick match with no match left", () => {
       const saved = (h: QuickMatchHome): QuickMatchHome => ({ ...h, row: { ...h.row, expiresAt: null, savedByUserId: "u-1" } });
       const three = [settled("f-1", 1), skipped("f-2", 2), fx("f-3", 3)];
       const cases: [string, QuickMatchHome, string][] = [
-        ["1 of 3, 1 not played", unsaved(three, 1, 1), "1 of 3 matches played · 1 not played · deleted 7 days after the last score unless saved"],
+        ["1 of 3, 1 not played", unsaved(three, 1, 1), "1 of 3 matches played · 1 not played · deleted 7 days after the last score or stream unless saved"],
         ["the same, saved", saved(unsaved(three, 1, 1)), "1 of 3 matches played · 1 not played"],
         ["one match, not played, saved", saved(unsaved([skipped("f-1", 1)], 0, 1)), "0 of 1 match played · 1 not played"],
         ["two not played", saved(unsaved([skipped("f-1", 1), skipped("f-2", 2)], 0, 2)), "0 of 2 matches played · 2 not played"],
@@ -725,11 +725,11 @@ describe("the empty case: a quick match with no match left", () => {
       expect(cases).toHaveLength(4);
       // The positive pair: nothing Not played keeps the earlier line (no "· 0 not played").
       const none = await renderView(unsaved([settled("f-1", 1), fx("f-2", 2)], 1, 0));
-      expect(words(oneByTestId(none.tree, "qm-played"))).toBe("1 of 2 matches played · deleted 7 days after the last score unless saved");
+      expect(words(oneByTestId(none.tree, "qm-played"))).toBe("1 of 2 matches played · deleted 7 days after the last score or stream unless saved");
     });
 
     it("(c2) a finished home, unsaved: the played line drops its countdown (T4 review m1); the dated 'deleted on' line stays", async () => {
-      // The countdown names "the last score", which on a finished league is no clock the guest can still run, and on a
+      // The countdown names "the last score or stream", which on a finished league is no clock the guest can still run, and on a
       // nothing-played league does not exist. The dated line under Save carries the deletion truthfully in both.
       const at = new Date("2026-11-19T10:00:00.000Z");
       const unsavedAt = (h: QuickMatchHome): QuickMatchHome => ({ ...h, row: { ...h.row, expiresAt: at, savedByUserId: null } });
@@ -751,7 +751,7 @@ describe("the empty case: a quick match with no match left", () => {
         unsavedAt(homeWith([settled("f-1", 1), skipped("f-2", 2), fx("f-3", 3)], { played: 1, notPlayed: 1, finished: false })),
         withSave(),
       );
-      expect(words(oneByTestId(open.tree, "qm-played"))).toBe("1 of 3 matches played · 1 not played · deleted 7 days after the last score unless saved");
+      expect(words(oneByTestId(open.tree, "qm-played"))).toBe("1 of 3 matches played · 1 not played · deleted 7 days after the last score or stream unless saved");
       expect(deletionLineOf(open.tree)?.served).toBe("Not saved — deleted on 18 November 2026");
     });
 
@@ -1833,7 +1833,7 @@ describe.skipIf(!HAS_DB)("the quick match home page", () => {
     };
     await markNotPlayed(m2!.id);
     page = await renderPage(out.token);
-    expect(words(oneByTestId(page.tree, "qm-played"))).toBe("1 of 3 matches played · 1 not played · deleted 7 days after the last score unless saved");
+    expect(words(oneByTestId(page.tree, "qm-played"))).toBe("1 of 3 matches played · 1 not played · deleted 7 days after the last score or stream unless saved");
     expect(byTestId(page.tree, "qm-match").map((r) => r.props["data-fixture-id"]), "to play, Not played, finished").toEqual([m3!.id, m2!.id, m1!.id]);
     const skipped = rowHtml(page.tree, m2!.id);
     expect(skipped).toContain('data-state="notPlayed"');

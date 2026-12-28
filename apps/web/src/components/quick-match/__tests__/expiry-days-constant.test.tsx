@@ -1,4 +1,4 @@
-// Owner 2026-11-12: a guest is told plainly that an unsaved quick match is DELETED some days after its last score: one line
+// Owner 2026-11-12: a guest is told plainly that an unsaved quick match is DELETED some days after its last score or stream: one line
 // above Start on the setup page, and the home's count line. The number is the sweep's own constant
 // (`QUICK_MATCH_EXPIRY_DAYS`), never a 7 typed into a component, so a change to the constant moves every line with it.
 //
@@ -74,7 +74,7 @@ describe("the deletion lines read the sweep's constant, never a typed number (ow
       initialError: null,
     };
     const html = renderToStaticMarkup(createElement(QuickMatchSetupForm, props));
-    expect(textOfTestId(html, "qm-keep-note")).toBe("No account needed. Deleted 11 days after the last score unless you save it.");
+    expect(textOfTestId(html, "qm-keep-note")).toBe("No account needed. Deleted 11 days after the last score or stream unless you save it.");
   });
 
   it("home: an unsaved match's count line says 11 days; a saved one names no days", () => {
@@ -88,7 +88,7 @@ describe("the deletion lines read the sweep's constant, never a typed number (ow
     const home = (expiresAt: Date | null, savedByUserId: string | null): QuickMatchHome => ({
       row: {
         id: "qm-1", competitionId: "c-1", name: "Friday", format: "league", email: null, locale: "en",
-        lastActivityAt: new Date(), expiresAt, savedByUserId, tokenEnc: new Uint8Array(),
+        lastActivityAt: new Date(), expiresAt, savedByUserId, tokenEnc: new Uint8Array(), watchCode: "A".repeat(22),
       },
       divisionId: "d-1",
       stageId: "s-1",
@@ -114,7 +114,7 @@ describe("the deletion lines read the sweep's constant, never a typed number (ow
     const played = (h: QuickMatchHome) =>
       textOfTestId(renderToStaticMarkup(createElement(QuickMatchHomeView, { home: h, copy })), "qm-played");
     expect(played(home(new Date("2026-11-19T10:00:00Z"), null))).toBe(
-      "1 of 3 matches played · deleted 11 days after the last score unless saved",
+      "1 of 3 matches played · deleted 11 days after the last score or stream unless saved",
     );
     expect(played(home(null, "u-1"))).toBe("1 of 3 matches played");
   });

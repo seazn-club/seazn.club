@@ -1,11 +1,11 @@
 import "server-only";
 // /admin/quick-matches (owner 2026-11-12: "do we have admin panel to match created, used or not?" / "yes build the admin
-// page"): the staff view of Quick Match usage. Two reads, each asking for staff ITSELF: a Next layout does not gate the
-// segments under it (node_modules/next/dist/docs/01-app/02-guides/authentication.md; review fix 3 of PR #943), so the admin
-// layout's requireStaff is not a door these reads may lean on.
+// page"): the staff view of Quick Match usage, and staff's Delete. Two reads and the delete, each asking for staff ITSELF: a Next
+// layout does not gate the segments under it (node_modules/next/dist/docs/01-app/02-guides/authentication.md; review fix 3 of PR
+// #943), so the admin layout's requireStaff is not a door they may lean on.
 //
 // What the page may show, and what it never shows. A guest's home link IS the key to their match, so neither read selects
-// the home token (its hash or its sealed envelope), a device link, the visitor key's hash, the address typed on the setup
+// the home token (its hash or its sealed envelope), the watch code (staff paste one in, and are shown none), a device link, the visitor key's hash, the address typed on the setup
 // form, or who saved a match: only whether one did. Side names are guest-typed text and are returned as text; the page
 // renders them through React, which escapes them.
 //
@@ -32,26 +32,35 @@ import "server-only";
 //     marked Not played. A league finished by skips is finished here too.
 //   - saved: `saved_by_user_id` is set.
 //   - expired, awaiting the sweep: unsaved and past `expires_at`. The hourly sweep (quick-match-sweep.ts) then HARD-deletes it
-//     with its competition and its outbox rows, as the saver's Delete does, and neither leaves a row: the only record of a
-//     deletion is PostHog's `quick_match_deleted` (via "expiry" or "saver"), as `quick_match_created` is of a create. So a
-//     deleted match is in no count here: every count is of the matches still on record, and the page says so, pointing its
-//     Deleted row at that event instead of a number.
+//     with its competition and its outbox rows, as the saver's Delete and staff's do, and none leaves a row: the only record of
+//     every deletion is PostHog's `quick_match_deleted` (via "expiry", "saver" or "staff"), as `quick_match_created` is of a
+//     create (staff's own is in the audit log too). So a deleted match is in no count here: every count is of the matches still
+//     on record, and the page says so, pointing its Deleted row at that event instead of a number.
 //
 // The counts are a cohort: of the matches CREATED in the window (`created_at >= now - window`, inclusive), how many are in
 // each state now. Set-based: one read of the cohort (30 days, the widest window) and one of all its fixtures; the state of a
 // match is computed in memory from those rows, never with a query per match. The list is the same shape: one read of the
-// newest rows under the filter, one of their sides, one of their fixtures.
+// newest rows under the filter, one of their sides, one of their fixtures, one of their streams (`trialUses`: the count the
+// limit of three a quick match counts, so staff and the guest never read two numbers here either).
 //
 // PRIVILEGED: the pooled role (quick_matches is FORCE RLS, and staff read across the one system org), as the sweep reads it.
 // Every read of `quick_matches` names the system org, found as the quick match code finds it (QUICK_MATCH_SYSTEM_ORG_ID); the
 // reads of its fixtures and sides take their competition ids from those rows alone.
 import { CORE_EVENT_SCHEMAS } from "@seazn/engine/core";
-import { requireStaff } from "@/lib/admin";
+import { logStaffAction, requireStaff } from "@/lib/admin";
 import { sql } from "@/lib/db";
+import { HttpError } from "@/lib/errors";
 import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
+import { watchCodeIn } from "@/lib/quick-match-watch";
 import type { MatchLineRow } from "@/lib/run-sheet-groups";
+import { isUuid } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
+import { hardDeleteQuickMatchCompetition } from "./quick-match-delete";
+import { announceQuickMatchDeleted, deletedFactsSql, type QuickMatchDeletedFacts } from "./quick-match-deleted-event";
 import { isQuickMatchFinished, playedOf } from "./quick-match-home";
+import { stopQuickMatchStreams } from "./quick-match-stream";
+import type { SessionDeps } from "./stream-sessions";
+import { trialUse, trialUses } from "./stream-sessions/trial";
 
 const SYSTEM_ORG = QUICK_MATCH_SYSTEM_ORG_ID;
 const HOUR_MS = 3600 * 1000;
@@ -86,7 +95,7 @@ export interface QuickMatchAdminCounts {
 }
 
 export interface QuickMatchAdminRow {
-  /** The `quick_matches` row's id: a React key, never shown. */
+  /** The `quick_matches` row's id: what Delete names. Not a credential. */
   id: string;
   createdAt: Date;
   sportKey: string | null;
@@ -104,6 +113,10 @@ export interface QuickMatchAdminRow {
   /** null: saved, so it never expires. */
   expiresAt: Date | null;
   locale: string;
+  /** Its streams, as the limit of three counts them: one that is starting included. */
+  streams: number;
+  /** One of them is running now. */
+  live: boolean;
 }
 
 export interface QuickMatchAdminList {
@@ -210,10 +223,20 @@ export async function quickMatchAdminCounts(
   return counts;
 }
 
-/** The newest quick matches under `filter`, at most `limit` (see the header). */
+/** Which quick match staff named: its video link as a "Report this video" mail carries it (the whole link, or its code alone), or its id.
+ *  Null: neither. A home link is neither: staff never need the one that scores. */
+function namedSql(named: string) {
+  if (isUuid(named)) return sql`and q.id = ${named}`;
+  const code = watchCodeIn(named);
+  return code === null ? null : sql`and q.watch_code = ${code}`;
+}
+
+/** The newest quick matches under `filter`, at most `limit` (see the header); or, given a `named` one, that one alone. */
 export async function listQuickMatchesForAdmin(
   opts: ScopeOptions & {
     filter?: QuickMatchAdminFilter;
+    /** The match a report names (`namedSql`), whatever its age or `filter`. No quick match has it, or it names none: no rows. */
+    named?: string;
     /** TEST ONLY: the cap. Production passes none (QUICK_MATCH_ADMIN_LIST_LIMIT). */
     limit?: number;
   } = {},
@@ -221,14 +244,18 @@ export async function listQuickMatchesForAdmin(
   await requireStaff();
   const filter = opts.filter ?? "all";
   const limit = opts.limit ?? QUICK_MATCH_ADMIN_LIST_LIMIT;
-  const filterSql =
-    filter === "played"
-      ? sql`and ${playedSql()}`
-      : filter === "never"
-        ? sql`and not ${playedSql()}`
-        : filter === "saved"
-          ? sql`and q.saved_by_user_id is not null`
-          : sql``;
+  const oneSql = opts.named === undefined ? null : namedSql(opts.named);
+  if (opts.named !== undefined && oneSql === null) return { rows: [], capped: false };
+  const whichSql =
+    oneSql !== null
+      ? oneSql
+      : filter === "played"
+        ? sql`and ${playedSql()}`
+        : filter === "never"
+          ? sql`and not ${playedSql()}`
+          : filter === "saved"
+            ? sql`and q.saved_by_user_id is not null`
+            : sql``;
   const found = await sql<{
     id: string; competition_id: string; created_at: Date; format: string; last_activity_at: Date; expires_at: Date | null;
     locale: string; saved: boolean; played: boolean; sport_key: string | null;
@@ -238,7 +265,7 @@ export async function listQuickMatchesForAdmin(
            ${playedSql()} as played,
            (select d.sport_key from divisions d where d.competition_id = q.competition_id order by d.id limit 1) as sport_key
       from quick_matches q
-     where ${scopeSql(opts.onlyIds)} ${filterSql}
+     where ${scopeSql(opts.onlyIds)} ${whichSql}
      order by q.created_at desc, q.id desc
      limit ${limit + 1}`;
   const capped = found.length > limit;
@@ -255,10 +282,12 @@ export async function listQuickMatchesForAdmin(
   const sidesOf = new Map<string, { display_name: string; kind: string }[]>();
   for (const e of entrants) sidesOf.set(e.competition_id, [...(sidesOf.get(e.competition_id) ?? []), e]);
   const fixtures = await fixturesByCompetition(competitionIds);
+  const streamsOf = await trialUses(sql, competitionIds);
 
   const rows = page.map((m): QuickMatchAdminRow => {
     const sides = sidesOf.get(m.competition_id) ?? [];
     const { played: decided, notPlayed, total } = playedOf(fixtures.get(m.competition_id) ?? []);
+    const streams = streamsOf.get(m.competition_id)!;
     return {
       id: m.id,
       createdAt: m.created_at,
@@ -273,8 +302,39 @@ export async function listQuickMatchesForAdmin(
       saved: m.saved,
       expiresAt: m.expires_at,
       locale: m.locale,
+      streams: streams.used,
+      live: streams.active !== null,
     };
   });
   brokenPremise(rows.map((r, i) => ({ id: r.id, played: page[i]!.played, decided: r.decided })));
   return { rows, capped };
+}
+
+/** Delete, for everyone, any quick match: staff's way to take a bad stream down. As the saver's Delete (quick-match-owner.ts): the
+ *  running stream is stopped first (it loses its match with the delete, and nobody could stop it after), a stop that fails is logged
+ *  and holds nothing back, then the hard delete. Audited, once, by the delete that removed it. 404 for an id that is no quick match, a
+ *  second delete included. `streamLeftRunning`: the match is gone, and a stream of it may still be running, so staff who came for the
+ *  stream must be told. */
+export async function adminDeleteQuickMatch(quickMatchId: string, deps: () => SessionDeps): Promise<{ streamLeftRunning: boolean }> {
+  const staff = await requireStaff();   // before any lookup: anyone else gets one answer, whatever id they send
+  const gone = () => new HttpError(404, "No quick match goes by that id. It may have been deleted already.");
+  if (!isUuid(quickMatchId)) throw gone();
+  // Never the home token. The row's OWN id is what is recorded: the caller's spelling of it may differ in case.
+  const [row] = await sql<({ id: string; competition_id: string } & QuickMatchDeletedFacts)[]>`
+    select q.id, q.competition_id, ${deletedFactsSql()}
+      from quick_matches q
+     where q.id = ${quickMatchId} and q.org_id = ${SYSTEM_ORG}`;
+  if (!row) throw gone();
+  const { leftRunning } = await stopQuickMatchStreams(row.competition_id, deps);
+  const { deleted } = await hardDeleteQuickMatchCompetition(row.competition_id);
+  if (!deleted) throw gone();
+  announceQuickMatchDeleted("staff", row.id, row, staff.id);
+  // Asked after the delete, when no stream of it can start any more: one that began while another was being stopped is still active, and
+  // so is one whose own match was already gone.
+  const streamLeftRunning = leftRunning || (await trialUse(sql, row.competition_id)).active !== null;
+  // The competition's id is what its stream sessions keep after the delete, so a report about a stream can still be traced to this.
+  await logStaffAction(staff.id, "quick_match_delete", "quick_match", row.id, {
+    competition_id: row.competition_id, stream_left_running: streamLeftRunning,
+  });
+  return { streamLeftRunning };
 }

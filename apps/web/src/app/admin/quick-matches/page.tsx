@@ -13,6 +13,7 @@ import {
   type QuickMatchAdminFilter,
   type QuickMatchAdminWindow,
 } from "@/server/usecases/quick-match-admin";
+import { DeleteQuickMatchButton } from "./delete-button";
 
 export const dynamic = "force-dynamic";
 
@@ -55,16 +56,20 @@ const utc = (d: Date | null): string => (d === null ? "—" : `${d.toISOString()
  *
  * Never on this page: a home link or its token, a device link, the address a guest typed, or who saved a match (only that
  * someone did). A guest's link is the key to their match; staff never need it. The reads do not select any of them
- * (usecases/quick-match-admin.ts), and the page test renders it and looks.
+ * (usecases/quick-match-admin.ts), and the page test renders it and looks. `?id=` is what staff pasted to find one match: the video link a
+ * "Report this video" mail carries, or the match's row id. The link only plays the video. The scrubber keeps a whole link out
+ * of our records; it cannot tell a code pasted alone from any other word.
  */
 export default async function AdminQuickMatchesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ filter?: string | string[] }>;
+  searchParams: Promise<{ filter?: string | string[]; id?: string | string[] }>;
 }) {
   await requireStaff();
-  const filter = parseQuickMatchAdminFilter((await searchParams).filter);
-  const [counts, list] = await Promise.all([quickMatchAdminCounts(), listQuickMatchesForAdmin({ filter })]);
+  const query = await searchParams;
+  const filter = parseQuickMatchAdminFilter(query.filter);
+  const id = typeof query.id === "string" ? query.id.trim() : "";   // blank, or repeated: the list
+  const [counts, list] = await Promise.all([quickMatchAdminCounts(), listQuickMatchesForAdmin(id ? { named: id } : { filter })]);
 
   return (
     <div className="space-y-8">
@@ -112,7 +117,7 @@ export default async function AdminQuickMatchesPage({
               <tr>
                 <td className="px-3 py-2">
                   <span className="text-slate-200">Deleted</span>
-                  <span className="ml-2 text-xs text-slate-500">by its saver, or by the sweep after expiry</span>
+                  <span className="ml-2 text-xs text-slate-500">by its saver, by staff, or by the sweep after expiry</span>
                 </td>
                 {QUICK_MATCH_ADMIN_WINDOWS.map((w) => (
                   <td key={w.key} className="px-3 py-2 text-right text-xs text-slate-400" data-testid={`qm-count-deleted-${w.key}`}>
@@ -124,24 +129,40 @@ export default async function AdminQuickMatchesPage({
           </table>
         </div>
         <p className="max-w-3xl text-xs text-slate-500" data-testid="qm-counts-note">
-          Counts cover matches still on record. A match deleted by its saver, or by the sweep {QUICK_MATCH_EXPIRY_DAYS} days
-          after its last activity, leaves no row this page can read, so it is in no count here (every window counts the
-          survivors; within 24 hours only a saver&apos;s Delete removes one). PostHog has every deletion as{" "}
-          {EVENTS.QUICK_MATCH_DELETED}, by how it went, and every create as {EVENTS.QUICK_MATCH_CREATED}.
+          Counts cover matches still on record. A match deleted by its saver or by staff, or by the sweep{" "}
+          {QUICK_MATCH_EXPIRY_DAYS} days after its last activity, leaves no row this page can read, so it is in no count here
+          (every window counts the survivors; within 24 hours only a saver&apos;s Delete or a staff one removes one). PostHog
+          has every deletion as {EVENTS.QUICK_MATCH_DELETED}, by how it went, and every create as{" "}
+          {EVENTS.QUICK_MATCH_CREATED}. Staff deletions are in the audit log too.
         </p>
       </section>
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-slate-400">Recent, newest first</h2>
+          <h2 className="text-sm font-semibold text-slate-400">{id ? "One quick match" : "Recent, newest first"}</h2>
+          <form method="get" className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-slate-300">
+              <span>Find by video link or id <span className="text-xs text-slate-500">(the link in a report email)</span></span>
+              <input
+                type="text"
+                name="id"
+                defaultValue={id}
+                data-testid="qm-find-id"
+                className="w-80 rounded border border-slate-600 bg-slate-700 px-2 py-1 text-sm text-white"
+              />
+            </label>
+            <button type="submit" data-testid="qm-find" className="rounded bg-slate-700 px-3 py-1 text-sm font-semibold text-white hover:bg-slate-600">
+              Find
+            </button>
+          </form>
           <nav className="flex gap-1 text-sm" aria-label="Filter quick matches">
             {QUICK_MATCH_ADMIN_FILTERS.map((f) => (
               <Link
                 key={f}
                 href={f === "all" ? "/admin/quick-matches" : `/admin/quick-matches?filter=${f}`}
-                aria-current={f === filter ? "page" : undefined}
+                aria-current={!id && f === filter ? "page" : undefined}
                 className={
-                  f === filter
+                  !id && f === filter
                     ? "rounded bg-purple-900 px-3 py-1 text-purple-200"
                     : "rounded px-3 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
                 }
@@ -164,6 +185,8 @@ export default async function AdminQuickMatchesPage({
                 <th className="px-3 py-2 text-left">Saved</th>
                 <th className="px-3 py-2 text-left">Expires</th>
                 <th className="px-3 py-2 text-left">Locale</th>
+                <th className="px-3 py-2 text-left">Streams</th>
+                <th className="px-3 py-2 text-left">Delete</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
@@ -193,12 +216,21 @@ export default async function AdminQuickMatchesPage({
                     {r.expiresAt !== null ? utc(r.expiresAt) : r.saved ? "never (saved)" : "—"}
                   </td>
                   <td className="px-3 py-2 font-mono text-xs text-slate-400">{r.locale}</td>
+                  <td className="whitespace-nowrap px-3 py-2 font-mono text-slate-200" data-testid="qm-streams">
+                    {r.streams}
+                    {r.live && <span className="ml-2 rounded bg-red-900 px-2 py-0.5 font-sans text-xs text-red-300">live</span>}
+                  </td>
+                  <td className="px-3 py-2">
+                    <DeleteQuickMatchButton id={r.id} sides={r.sides} live={r.live} />
+                  </td>
                 </tr>
               ))}
               {list.rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-3 py-4 text-center text-slate-500">
-                    No quick matches{filter === "all" ? "" : ` under "${FILTER_LABEL[filter]}"`}
+                  <td colSpan={10} className="px-3 py-4 text-center text-slate-500">
+                    {id
+                      ? "No quick match has that video link or id. It may have been deleted."
+                      : `No quick matches${filter === "all" ? "" : ` under "${FILTER_LABEL[filter]}"`}`}
                   </td>
                 </tr>
               )}

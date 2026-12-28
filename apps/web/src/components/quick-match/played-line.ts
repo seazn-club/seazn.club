@@ -10,7 +10,7 @@ import type { QuickMatchCounts } from "@/lib/quick-match-finished";
 export type PluralFn = (key: string, count: number, vars?: Record<string, string | number>) => string;
 
 /**
- * The line for these counts. `days` is the unsaved home's countdown (C1: deleted that many days after the last score), or
+ * The line for these counts. `days` is the unsaved home's countdown (C1: deleted that many days after the last score or stream), or
  * null where no countdown is said: a saved match (it is kept until its owner deletes it), and the two lists, which never
  * carry one. With a Not played match the line names how many, through `notPlayedPart` (its own plural, `{count}`), and keeps
  * the full total.

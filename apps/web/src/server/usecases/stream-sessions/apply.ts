@@ -112,9 +112,9 @@ export async function apply(
     let applied: Command = cmd;
     if (dec.effects.some((e) => e.type === "consume_credit") && row.credit_cost === 0) {
       // PR 4 D1 (design 2026-12-06 §6): the start decided this stream costs nothing (the organiser's own channel on a competition
-      // with a live Event Pass) and stored it; the go-live charges what was stored and reads no pass, so a pass that ended since
-      // changes nothing. No consume row (so no reuse window opens, and no monthly rate is needed); the waiver is recorded where a
-      // consume would have been.
+      // with a live Event Pass, or a quick match's free trial) and stored it; the go-live charges what was stored and reads no
+      // pass, so a pass that ended since changes nothing. No consume row (so no reuse window opens, and no monthly rate is
+      // needed); the waiver is recorded where a consume would have been.
       await recordEvent(tx, { sessionId, orgId: before.orgId, source: "domain", kind: "effect", type: "credit_waived", result: "ok", occurredAt: now, payload: { delta: 0 } });
     } else if (dec.effects.some((e) => e.type === "consume_credit")) {
       // Two ways to arrive here with no rate: the read above FAILED (N4, already reported), or — "cannot happen" as a

@@ -20,7 +20,7 @@
 // database's now() is judged on the rig's clock, which by then lags the database by however long the rig took to build,
 // so `sweep()` first moves a lagging rig clock forward to the real now (never backward — the retention test runs days
 // ahead on purpose). Second-scale thresholds carry a 60 s margin for the same reason.
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
@@ -40,7 +40,14 @@ import { RECORDINGS_PER_SESSION } from "@/server/relay/domain/credits";
 import { machineNameFor } from "@/server/relay/domain/runner";
 import { type FailReason, TERMINAL_STATES } from "@/server/relay/domain/session";
 import { mintRelayToken } from "@/server/relay/tokens";
+import { type GuestRelay, guestRelay, matchesOf, phoneScans, streamRow, takeGuestStreamTurn } from "./_guest-stream-rig";
+import { createQuickMatchAnyFormat } from "./_quick-match-knockout";
 import { seedOrg, startedDivisionWithFixture } from "./_rig";
+import { hardDeleteQuickMatchCompetition } from "../quick-match-delete";
+import { resolveQuickMatchToken } from "../quick-match-home";
+import type { QuickMatchRow } from "../quick-match-row";
+import { readGuestStream, showGuestStreamCode, startGuestStream, stopGuestStream } from "../quick-match-stream";
+import { hashVisitorKey, mintVisitorKey } from "../quick-match-tokens";
 import { grantCredits } from "../stream-credits";
 import { saveStreamSettings } from "../stream-codes";
 import { createStreamTarget } from "../stream-targets";
@@ -48,6 +55,8 @@ import { type SessionDeps, createSession, currentSession, heartbeat, stopSession
 import { type BackstopBucket, SweepScopeEmpty, backstopOutcome, isOrphan, sweepSessionLockKey, sweepStreamSessions } from "../relay-sweep";
 import type { LiveMinutesReader } from "@/server/video/cf-analytics";
 import { FakeReplayHost } from "@/server/video/replay-fake";
+import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
+import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
 import { SPONSOR_FRAMES_BUCKET } from "@/lib/supabase-storage";
 import { ORPHAN_FRAME_GRACE_MS } from "@/server/sponsors/airings";
 
@@ -2136,6 +2145,174 @@ describe.skipIf(!HAS_DB)("Seazn-hosted video Task 18: the sweep holds Seazn prog
     } finally {
       sentry.captureError.mockImplementation(() => undefined);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Quick match streaming (final review I1): the hold above waits for the move to Bunny, and the move finds a recording through its
+// match. A guest's quick match can be deleted before that (by its saver, by staff, or when it expires), and then its recording was held
+// for a move that never comes, thirty days in the storage pool every club shares. So a quick match's recording whose match is gone goes in
+// the first pass that finds it finished. Only a quick match's: a club's, and a recording the move already holds, are as before.
+//
+// Real quick matches, streamed and stopped through the guest's own doors and removed by the one delete every way out uses
+// (quick-match-delete.ts), on the fake relay. The sweeps are scoped to the quick matches' organisation, which every guest test file
+// shares, so a count that others' leftovers can move (inputs) is asked of this test's own ids.
+// ---------------------------------------------------------------------------------------------------------------
+describe.skipIf(!HAS_DB)("quick match streaming: a recording whose quick match is gone is not held for Bunny", () => {
+  takeGuestStreamTurn();
+  let g: GuestRelay;
+  const deps = (): SessionDeps => g.deps;
+  const made: string[] = [];
+  beforeEach(() => {
+    vi.stubEnv("SEAZN_HOSTED_LIVE", "true");
+    vi.stubEnv("SEAZN_VIDEO_ORIGINS", "seazn.club");
+    vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex"));   // a quick match's create seals its scoring links
+    __setRateLimitCounterForTests(async () => ({ count: 1, ttlMs: 60_000 }));
+    g = guestRelay();
+    sentry.captureError.mockClear();
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    __setRateLimitCounterForTests(null);
+    for (const id of made.splice(0)) await hardDeleteQuickMatchCompetition(id);
+  });
+  const heldReports = () => sentry.captureError.mock.calls.filter(([, c]) => (c as { route?: string }).route === "relay.sweep.seazn_held");
+  const daysAgo = (n: number) => new Date(g.deps.now().getTime() - n * DAY_MS).toISOString();
+  const minuteAgo = () => new Date(g.deps.now().getTime() - 60_000).toISOString();
+
+  async function quickMatch(): Promise<{ qm: QuickMatchRow; fixtureId: string }> {
+    const [variant] = await sql<{ key: string }[]>`
+      select key from sport_variants where sport_key = 'badminton' and is_system and org_id is null order by key limit 1`;
+    const out = await createQuickMatchAnyFormat({
+      name: `Sweep qm ${randomUUID().slice(0, 8)}`, sport_key: "badminton", variant_key: variant!.key, kind: "pair", format: "league",
+      qualifiers: null, sides: ["Ravi & Sam", "Priya & Tom", "Lee & Ana", "Jo & Max"], plays: 1, email: null, locale: "en",
+    }, { visitorHash: hashVisitorKey(mintVisitorKey()) });
+    made.push(out.competitionId);
+    return { qm: (await resolveQuickMatchToken(out.token))!, fixtureId: (await matchesOf(out.competitionId))[0]! };
+  }
+  const cameraOf = async (sessionId: string) => (await sql<{ ingest_input_id: string | null }[]>`
+    select ingest_input_id from fixture_stream_inputs where session_id = ${sessionId} and role = 'camera'`)[0]!.ingest_input_id;
+  /** A quick match that streamed and was stopped, and its camera input: the stream is the phone's own picture, so that input holds the recording. */
+  async function streamed() {
+    const { qm, fixtureId } = await quickMatch();
+    await phoneScans((await showGuestStreamCode(qm, fixtureId)).text, { at: g.deps.now() });
+    const { sessionId } = await startGuestStream(qm, fixtureId, deps);
+    g.tick(4_000);
+    expect((await readGuestStream(qm, fixtureId, deps)).active, "PREMISE: live").toMatchObject({ sessionId, state: "live" });
+    await stopGuestStream(qm, fixtureId, sessionId, deps);
+    expect(await streamRow(sessionId), "PREMISE: ended").toMatchObject({ state: "completed", ended_at: expect.any(Date) });
+    return { qm, fixtureId, sessionId, input: (await cameraOf(sessionId))! };
+  }
+  async function deleted(s: { qm: QuickMatchRow; sessionId: string }) {
+    expect(await hardDeleteQuickMatchCompetition(s.qm.competitionId)).toEqual({ deleted: true, kept: false });
+    expect((await streamRow(s.sessionId)).fixture_id, "PREMISE: the stream outlives its match, and names it no more").toBeNull();
+  }
+  function record(inputId: string, createdAt: string, inProgress = false): string {
+    const videoId = `vq-${randomUUID()}`;
+    g.ingest.addVideo({ videoId, inputId, createdAt, inProgress });
+    return videoId;
+  }
+  const passOver = (o: Partial<SessionDeps> = {}) => sweepStreamSessions({ ...g.deps, ...o }, { orgIds: [QUICK_MATCH_SYSTEM_ORG_ID] });
+  const asked = (videoId: string) => g.recorder.calls.filter((c) => c.operation === "deleteVideo" && c.ids.includes(videoId)).length;
+
+  it("goes in the first pass, whatever its age; one whose quick match still exists, a club's whose match is gone, and another environment's stay; a second pass has nothing to do", async () => {
+    const gone = await streamed();
+    const kept = await streamed();
+    const club = await rig("passthrough", { seazn: true });
+    await stopSession(club.auth, club.fixtureId, club.sessionId, club.deps);
+    expect((await streamRow(club.sessionId)).state, "PREMISE: the club's stream ended").toMatch(/^(completed|failed)$/);
+    await sql`delete from fixtures where id = ${club.fixtureId}`;
+    expect((await streamRow(club.sessionId)).fixture_id, "PREMISE: and lost its match the same way").toBeNull();
+    await deleted(gone);
+    const go = [record(gone.input, minuteAgo()), record(gone.input, daysAgo(RECORDING_RETENTION_DAYS + 1))];
+    const stay = [
+      record(kept.input, minuteAgo()), record(kept.input, daysAgo(RECORDING_RETENTION_DAYS + 1)),
+      record((await cameraOf(club.sessionId))!, minuteAgo()), record((await cameraOf(club.sessionId))!, daysAgo(RECORDING_RETENTION_DAYS + 1)),
+    ];
+    const foreign = [record(`foreign-${randomUUID()}`, minuteAgo()), record(`foreign-${randomUUID()}`, daysAgo(RECORDING_RETENTION_DAYS + 1))];
+
+    const first = await passOver();
+    expect(first).toMatchObject({ videosListed: 8, videosDeleted: 2, seaznHeld: 4, seaznHeldPastPromise: 2, foreignVideosSkipped: 1, videosDeferred: 0, retentionFailed: 0 });
+    expect([...g.ingest.deletedVideos].sort()).toEqual([...go].sort());
+    const left = (await g.ingest.listVideos({ createdBefore: new Date(g.deps.now().getTime() + DAY_MS) })).map((v) => v.videoId);
+    expect(left.sort()).toEqual([...stay, ...foreign].sort());
+
+    g.tick(DAY_MS);
+    const second = await passOver();
+    expect(second).toMatchObject({ videosListed: 6, videosDeleted: 0, seaznHeld: 4, videosDeferred: 0, retentionFailed: 0 });
+    expect(go.map(asked), "each was deleted once").toEqual([1, 1]);
+  });
+
+  it("one still being recorded is left for the next pass, and a delete that fails is counted, reported and tried again", async () => {
+    const s = await streamed();
+    await deleted(s);
+    const recording = record(s.input, minuteAgo(), true);
+    g.ingest.scriptDeleteVideo(recording, ["in_progress"]);
+    expect(await passOver()).toMatchObject({ videosDeleted: 0, videosDeferred: 1, retentionFailed: 0, seaznHeld: 0 });
+    expect(g.ingest.deletedVideos).toEqual([]);
+
+    g.ingest.updateVideo(recording, { inProgress: false });
+    const answer = g.ingest.deleteVideo.bind(g.ingest);
+    g.ingest.deleteVideo = async () => { throw new Error("the provider is down"); };
+    sentry.captureError.mockClear();
+    expect(await passOver()).toMatchObject({ videosDeleted: 0, videosDeferred: 0, retentionFailed: 1 });
+    expect(sentry.captureError.mock.calls.map(([, c]) => c)).toEqual([{ route: "relay.sweep.retention", extra: { videoId: recording } }]);
+
+    g.ingest.deleteVideo = answer;
+    expect(await passOver()).toMatchObject({ videosDeleted: 1, videosDeferred: 0, retentionFailed: 0 });
+    expect(g.ingest.deletedVideos).toEqual([recording]);
+  });
+
+  it("its input waits for the recording and for the three days every input waits, then goes; nothing is ever reported as late for Bunny", async () => {
+    vi.stubEnv("SEAZN_HOSTED_REPLAY", "true");   // the late report is armed, so its silence is this rule's doing
+    const s = await streamed();
+    await deleted(s);
+    const recording = record(s.input, minuteAgo());
+    await passOver();
+    expect(g.ingest.deletedVideos, "PREMISE: the recording went first").toEqual([recording]);
+    expect(await cameraOf(s.sessionId), "a stream that ended today keeps its input").toBe(s.input);
+
+    // A second part Cloudflare finishes only now: three days on, the input still waits while that recording names it.
+    const late = record(s.input, minuteAgo());
+    g.ingest.scriptDeleteVideo(late, ["in_progress"]);
+    g.tick((RECORDING_RETENTION_DAYS + 1) * DAY_MS);
+    await passOver();
+    expect(await cameraOf(s.sessionId)).toBe(s.input);
+    expect(g.ingest.deletedInputs).not.toContain(s.input);
+
+    await passOver();
+    expect(g.ingest.deletedVideos).toEqual([recording, late]);
+    expect(g.ingest.deletedInputs).toContain(s.input);
+    expect(await cameraOf(s.sessionId)).toBeNull();
+    expect(heldReports()).toEqual([]);
+  });
+
+  // The move may have begun before the delete. Then the recording is the mover's (seazn-replays.ts): it is reading that very recording, or
+  // has checked its copy and deletes the recording itself. The daily pass closes the row of a deleted match (step 7e), and from there a
+  // copy that was never checked leaves its recording to nobody, so this pass takes it.
+  it("a recording the move holds is left to the move, in every state; the pass after its row is closed takes it", async () => {
+    vi.stubEnv("SEAZN_HOSTED_COST", "true");
+    const host = new FakeReplayHost();
+    const cost = { replay: host, liveMinutes: (async (uids) => Object.fromEntries(uids.map((u) => [u, 0]))) as LiveMinutesReader };
+    const s = await streamed();
+    const states = ["found", "downloading", "fetching", "encoding", "playable", "failed"];
+    const rows: string[] = [];
+    for (const [i, state] of states.entries()) {
+      const videoId = record(s.input, minuteAgo());
+      const copy = state === "encoding" || state === "playable" ? await host.fetchFromUrl({ collectionId: "c", title: state, url: "https://cf.example.invalid/x.mp4" }) : null;
+      await sql`
+        insert into fixture_video_replays (org_id, session_id, fixture_id, cf_video_id, recorded_at, part_no, state, bunny_video_id, verified_at, created_at)
+        values (${QUICK_MATCH_SYSTEM_ORG_ID}, ${s.sessionId}, ${s.fixtureId}, ${videoId}, now(), ${i + 1}, ${state}, ${copy}, ${state === "playable" ? g.deps.now() : null}, ${minuteAgo()})`;
+      rows.push(videoId);
+    }
+    await deleted(s);
+    const first = await passOver(cost);
+    expect(first).toMatchObject({ videosDeleted: 0, seaznHeld: states.length, seaznFixturelessPurged: states.length, seaznFixturelessFailed: 0 });
+    expect(rows.map(asked), "not one was asked for").toEqual(states.map(() => 0));
+    expect(host.videoIds(), "PREMISE: step 7e removed the copies").toEqual([]);
+
+    expect(await passOver(cost)).toMatchObject({ videosDeleted: states.length, seaznHeld: 0, retentionFailed: 0 });
+    expect([...g.ingest.deletedVideos].sort()).toEqual([...rows].sort());
   });
 });
 

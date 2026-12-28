@@ -47,9 +47,22 @@ describe("stream cost — the design §6 table", () => {
     }
   });
 
+  // Quick match streaming (spec 2026-12-27 §7): a guest's trial is free on Seazn's own hosting and nowhere else.
+  it("a trial is free on seazn alone; on every other path, and for anyone who is not a trial, the table answers (checked=12)", () => {
+    let checked = 0;
+    for (const [path, ownChannelFree, credits, reason] of DESIGN_COST) {
+      const want = path === "seazn" ? { credits: 0, reason: "trial" } : { credits, reason };
+      expect(streamCost(path, { ownChannelFree, trial: true }), `trial on ${path}, ownChannelFree ${ownChannelFree}`).toEqual(want);
+      expect(streamCost(path, { ownChannelFree, trial: false }), `no trial on ${path}`).toEqual({ credits, reason });
+      checked += 2;
+    }
+    expect(checked).toBe(12);
+  });
+
   it("a path outside the table is refused by name, never priced", () => {
     expect(() => streamCost("obs" as never, { ownChannelFree: true })).toThrow(/streamCost: no cost for path "obs"/);
     expect(() => streamCost(undefined as never, { ownChannelFree: false })).toThrow(/streamCost: no cost for path/);
+    expect(() => streamCost("obs" as never, { ownChannelFree: false, trial: true }), "a trial prices no unknown path either").toThrow(/streamCost: no cost for path "obs"/);
   });
 });
 

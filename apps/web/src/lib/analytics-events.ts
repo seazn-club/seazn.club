@@ -129,10 +129,11 @@ export const EVENTS = {
    *  `result_entered` carries, plus the id the other quick match events join on. */
   QUICK_MATCH_SCORED: "quick_match_scored",
   /** Quick match (controller ruling 2026-11-12, for /admin/quick-matches): a quick match was hard-deleted, which leaves no row,
-   *  so this is the only record of it. One event per match deleted, by its saver's Delete (`via: "saver"`) or the sweep's
-   *  expiry (`via: "expiry"`); never the create's compensation or an orphan. Sent for the system org beside
-   *  `QUICK_MATCH_CREATED`. Carries { quick_match_id, via, sport_key, kind } (`quick_match_id` the row's uuid, the name the
-   *  created and saved events use, so the three join); never the match's name, an address, a user id or the home token. */
+   *  so this is the only record of it. One event per match deleted, by its saver's Delete (`via: "saver"`), staff's
+   *  (`via: "staff"`, in the staff audit log too) or the sweep's expiry (`via: "expiry"`); never the create's compensation or
+   *  an orphan. Sent for the system org beside `QUICK_MATCH_CREATED`. Carries { quick_match_id, via, sport_key, kind }
+   *  (`quick_match_id` the row's uuid, the name the created and saved events use, so the three join); never the match's name,
+   *  an address, a user id or the home token. */
   QUICK_MATCH_DELETED: "quick_match_deleted",
   /** Online Chess credits (spec 2026-11-23 §14): a division's package was PAID for the first time (the pay door, or the first open's
    *  "Pay and open"). Carries { size, cameras, credits, monthly, pass, pack, forfeited, plan, at_round_one }; `credits` is signed (a debit

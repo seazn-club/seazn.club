@@ -20,7 +20,7 @@
 // Sport: not applicable — invites and check-in are sport-agnostic.
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { CaptureResult } from "posthog-js";
@@ -686,6 +686,68 @@ describe("a quick match's home token, /q/<token>: scrubbed wherever a URL carrie
     };
     expect(JSON.stringify(scrubSentryEvent(event))).not.toContain(t);
     expect(JSON.stringify(scrubSentryEvent({ type: "replay_event", urls: [home] } as unknown as Event))).not.toContain(t);
+  });
+});
+
+// ---- a quick match's watch code, `/watch/<code>` ---------------------------------------------------------------------------
+//
+// Quick match streaming, the watch link: whoever holds the code can watch the match's video, which its players share with the people they
+// choose. The file-system sweeps above reach the page and its doors; this block keeps what they cannot list: the code inside a report mail's
+// address (percent-encoded), and pasted into the staff search.
+
+describe("a quick match's watch code, /watch/<code>: scrubbed wherever a URL carries it", () => {
+  /** As the database makes them (V611): 16 random bytes, base64url. That a real row's code has this shape is quick-match-watch.test.ts's. */
+  const CODES = Array.from({ length: 40 }, () => randomBytes(16).toString("base64url"));
+  const forms = (c: string) => [
+    `/watch/${c}`,
+    `/watch/${c}/`,
+    `${ORIGIN}/watch/${c}`,
+    `${ORIGIN}/watch/${c}?utm_source=chat#top`,
+    `${ORIGIN}/fr/watch/${c}`,
+    `/watch/${c}/stream`,
+    `GET ${ORIGIN}/watch/${c}/stream/11111111-2222-3333-4444-555555555555/video`,
+    `mailto:help@seazn.example?subject=${encodeURIComponent(`Video report: ${ORIGIN}/watch/${c}`)}`,
+    `${ORIGIN}/admin/quick-matches?id=${encodeURIComponent(`${ORIGIN}/watch/${c}`)}`,
+    `navigated to "/watch/${c}"`,
+  ];
+
+  it("every form loses the code and keeps everything else, idempotently", () => {
+    let checked = 0;
+    const failures: string[] = [];
+    for (const c of CODES) {
+      expect(c, "PREMISE: the shape of a code").toMatch(/^[A-Za-z0-9_-]{22}$/);
+      for (const input of forms(c)) {
+        const out = scrubScoreUrl(input);
+        if (out !== without(input, c)) failures.push(`${input} -> ${out}`);
+        else if (scrubScoreUrl(out) !== out) failures.push(`${input}: not idempotent`);
+        checked++;
+      }
+    }
+    expect(failures.slice(0, 5), `${failures.length} of ${checked} failed`).toEqual([]);
+    expect(checked).toBe(400);
+  });
+
+  it("a `watch` that is not the route root is an address and is left alone", () => {
+    const c = CODES[0]!;
+    let checked = 0;
+    for (const p of [`/o/club/c/watch/${c}`, `/live/club/watch/${c}`, `/watching/${c}`, `/stopwatch/${c}`, "/watch", "/watch/"]) {
+      expect(scrubScoreUrl(`${ORIGIN}${p}`), p).toBe(`${ORIGIN}${p}`);
+      checked++;
+    }
+    expect(checked).toBe(6);
+  });
+
+  it("PostHog and Sentry: a viewer's page, and a press on Report this video", () => {
+    const c = CODES[1]!;
+    const url = `${ORIGIN}/watch/${c}`;
+    const sent = posthogBeforeSend({
+      uuid: "u1", event: "$autocapture",
+      properties: { $current_url: url, $pathname: `/watch/${c}`, $referrer: url, $elements: [{ tag_name: "a", attr__href: forms(c)[7]!, $el_text: "Report this video" }] },
+    } as unknown as CaptureResult);
+    expect(sent).not.toBeNull();
+    expect(JSON.stringify(sent)).not.toContain(c);
+    const event: Event = { event_id: "e1", transaction: `GET /watch/${c}`, request: { url: `${url}/stream`, headers: { Referer: url } }, breadcrumbs: [{ category: "fetch", data: { url: `/watch/${c}/stream` } }] };
+    expect(JSON.stringify(scrubSentryEvent(event))).not.toContain(c);
   });
 });
 

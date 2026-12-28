@@ -546,8 +546,32 @@ const PAINTERS: Record<string, { verdict: true | string; handoff?: string | stri
       "components/quick-match/home.tsx",
     ],
   },
-  // The home's Share (plan 2 Task 7): the home link in its read-only field, handed to the share sheet; the QR is `sensitive`.
-  "components/quick-match/share.tsx": { verdict: true },
+  // Quick match streaming, Task 3: the page's camera slot builds the card's doors, `routes.quickMatchStream(token)`, and hands them over as
+  // one prop, and with it the watch link: `watchPath` for "Share video", and the report mail that carries it.
+  "app/q/[token]/stream-slot.tsx": {
+    verdict: "builds the card's `/q/<token>/stream` address, its watch link and the mail that carries that link inline into the card's props, and paints nothing itself",
+    handoff: "components/quick-match/stream-card.tsx",
+  },
+  // The card: that address goes to `fetch` and to the player. It paints the report mail (ph-no-capture), and hands the watch link to "Share
+  // video". What else it paints that is secret is the camera's own credential, outside this scan's vocabulary: the QR (`sensitive`) and the
+  // app link beside it, both ph-no-capture (stream-card.test.tsx).
+  "components/quick-match/stream-card.tsx": { verdict: true },
+  // The watch page: builds the open page's address and the report mail from the code, and hands both to the island.
+  "app/watch/[code]/page.tsx": {
+    verdict: "builds the `/watch/<code>/stream` address and the report mail inline into the island's props and paints nothing itself",
+    handoff: "components/quick-match/watch-view.tsx",
+  },
+  "components/quick-match/watch-view.tsx": { verdict: true },
+  // The player of both pages: a quick match's address goes to the video island, which fetches it and paints it nowhere.
+  "components/quick-match/stream-player.tsx": {
+    verdict: "hands the address of a quick match's video to SeaznVideoIsland as its `endpoint` prop, which the island only fetches; paints nothing itself",
+  },
+  // "Share video": the watch link, handed to the share sheet or copied; the field that shows it is copy-link.tsx's.
+  "components/quick-match/stream-share.tsx": { verdict: true, handoff: "components/quick-match/copy-link.tsx" },
+  // The read-only field a link is copied from by hand, for the home link (Share) and the watch link (Share video).
+  "components/quick-match/copy-link.tsx": { verdict: true },
+  // The home's Share (plan 2 Task 7): the home link, copied; the field that shows it is copy-link.tsx's.
+  "components/quick-match/share.tsx": { verdict: true, handoff: "components/quick-match/copy-link.tsx" },
   // The home's "Show on a TV" (hall TV court screens, plan Task 10): the quick match's `/tv/<code>` address in its read-only field and behind
   // Open's href; its QR is drawn `sensitive` inside a `ph-no-capture` frame. The code is the screen's address, not a credential. The
   // doors it calls are built by the page (`routes.quickMatchTv(token)`, the home token) and handed to the Share island's `tv` prop.
@@ -574,7 +598,7 @@ const PAINTERS: Record<string, { verdict: true | string; handoff?: string | stri
   "components/quick-match/my-list.tsx": { verdict: true },
 };
 
-/** The files that paint a quick match's home URL, `/q/<token>`: every one must be FOUND by the scan, not just listed, or a
+/** The files that paint a quick match's home URL, `/q/<token>`, or its watch link, `/watch/<code>`: every one must be FOUND by the scan, not just listed, or a
  *  painter that loses its class goes unseen. Plan 2 Tasks 6, 7 and 9 add theirs (the Score form, the share link, the strip). */
 const QUICK_MATCH_PAINTERS = [
   "app/score/[token]/page.tsx",
@@ -598,6 +622,15 @@ const QUICK_MATCH_PAINTERS = [
   // Plan 5 Task 7: the tie at the cut's Pick and Toss posts and Back, and Setting up's Refresh.
   "components/quick-match/cut-prompt.tsx",
   "components/quick-match/home.tsx",
+  // Quick match streaming, Task 3: the camera slot's `/q/<token>/stream`, and the card that hands it to the player.
+  "app/q/[token]/stream-slot.tsx",
+  "components/quick-match/stream-card.tsx",
+  "components/quick-match/stream-player.tsx",
+  // Its watch link: the page, the open page, "Share video", and the field both links are copied from by hand.
+  "app/watch/[code]/page.tsx",
+  "components/quick-match/watch-view.tsx",
+  "components/quick-match/stream-share.tsx",
+  "components/quick-match/copy-link.tsx",
 ];
 
 describe("every element that paints a scrubbed secret carries ph-no-capture, or its file says why not", () => {
@@ -621,7 +654,8 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
     // its two answers to a tie at the knockout's cut, `/q/<token>/cut/toss` and `/q/<token>/cut/pick` (plan 5 Task 1); tv: a hall TV
     // screen, `/tv/<code>` (hall TV court screens, Task 7), whose code opens a live scoring link while the court's switch is on;
     // quickMatchTv, quickMatchTvLink and quickMatchTvRegenerate: a quick match's "Show on a TV" doors, `/q/<token>/tv` and the link
-    // by id beneath it (Task 10).
+    // by id beneath it (Task 10); quickMatchStream: its streaming doors, `/q/<token>/stream` (quick match streaming, Task 2);
+    // quickMatchWatch and quickMatchWatchStream: its watch link, `/watch/<code>`, and the address that page asks.
     expect(secretBuilderNames().sort()).toEqual([
       "checkin",
       "claim",
@@ -634,9 +668,12 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
       "quickMatchSaveConfirm",
       "quickMatchScore",
       "quickMatchSkip",
+      "quickMatchStream",
       "quickMatchTv",
       "quickMatchTvLink",
       "quickMatchTvRegenerate",
+      "quickMatchWatch",
+      "quickMatchWatchStream",
       "tv",
     ]);
     expect(oneTimeLinkPaths().length).toBeGreaterThanOrEqual(5);
@@ -668,7 +705,7 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
   it("the scan reaches every file that paints a quick match's home URL (A6): the pad's back link through two hops", () => {
     let checked = 0;
     for (const rel of QUICK_MATCH_PAINTERS) {
-      expect(painters.has(rel), `${rel} paints /q/<token>: the scan must find it`).toBe(true);
+      expect(painters.has(rel), `${rel} paints /q/<token> or /watch/<code>: the scan must find it`).toBe(true);
       expect(PAINTERS[rel], `${rel} has a verdict`).toBeDefined();
       checked++;
     }
@@ -719,9 +756,22 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
       // Show on a TV (hall TV Task 10): the doors' base rides the island's `tv` prop, written inline in the same element.
       ["attribute tv", true],
     ]);
-    // In the island, the path becomes the URL the field shows once a Copy is refused.
-    const share = painters.get("components/quick-match/share.tsx") ?? [];
-    expect(share.filter((site) => site.tag === "input").map((site) => [site.how, site.blocked])).toEqual([["attribute value", true]]);
+    // In the island, the path becomes the URL the field shows once a Copy is refused; "Share video" hands its own to the same field.
+    let handed = 0;
+    for (const from of ["components/quick-match/share.tsx", "components/quick-match/stream-share.tsx"]) {
+      expect(known.props).toEqual(expect.arrayContaining([{ component: "CopyLinkField", prop: "path", from }]));
+      handed++;
+    }
+    expect(handed).toBe(2);
+    const field = painters.get("components/quick-match/copy-link.tsx") ?? [];
+    expect(field.map((site) => [site.tag, site.how, site.blocked])).toEqual([["input", "attribute value", true]]);
+  });
+
+  it("the watch link: the report mail that carries it is painted under the class on both pages, and the player's address goes to the island alone", () => {
+    const report = ["components/quick-match/stream-card.tsx", "components/quick-match/watch-view.tsx"].map((rel) =>
+      (painters.get(rel) ?? []).filter((site) => !site.component).map((site) => [site.tag, site.how, site.blocked]));
+    expect(report).toEqual([[["a", "attribute href", true]], [["a", "attribute href", true]]]);
+    expect((painters.get("components/quick-match/stream-player.tsx") ?? []).map((site) => [site.tag, site.how, site.component])).toEqual([["SeaznVideoIsland", "attribute endpoint", true]]);
   });
 
   it("the home's Add a match (Task 8): the page hands its action to QuickMatchAddMatch inline; the island's host <form> carries the class", () => {

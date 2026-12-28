@@ -35,7 +35,7 @@
 //
 // WHEN to ask again is the schedule's (seazn-video-schedule.ts), the loop's is seazn-video-poll.ts, and how an address reaches the
 // element is seazn-playback.ts; this file is the wiring and the markup. `endpoint` picks the route: the public one (the match page) or
-// the organiser's (Match Day's fixture panel, Task 17).
+// the organiser's (Match Day's fixture panel, Task 17), or a quick match's own (quick match streaming, Task 3).
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { api } from "@/lib/client";
 import { interpolate } from "@/lib/i18n-runtime";
@@ -52,11 +52,16 @@ import { startVideoPoll, type VideoPoll } from "./seazn-video-poll";
 import { reconnectingAfterAnswer } from "./seazn-video-reconnecting";
 import { BadVideoAnswer, beaconVideoReport, createVideoReporter, type PlayerFatal } from "./seazn-video-report";
 
-export type SeaznVideoEndpoint = "public" | "org";
+/** The two API routes by name, or a quick match's own address, whose matches no public page serves: `/q/<token>/stream` on its page,
+ *  `/watch/<code>/stream` on its watch link. A string in every case, so a page that draws again hands over an equal value and the read
+ *  loop, keyed on it, carries on. */
+export type SeaznVideoEndpoint = "public" | "org" | `/q/${string}` | `/watch/${string}`;
 
 export function seaznVideoUrl(fixtureId: string, endpoint: SeaznVideoEndpoint): string {
   const id = encodeURIComponent(fixtureId);
-  return endpoint === "public" ? `/api/v1/public/fixtures/${id}/video` : `/api/v1/fixtures/${id}/video`;
+  if (endpoint === "public") return `/api/v1/public/fixtures/${id}/video`;
+  if (endpoint === "org") return `/api/v1/fixtures/${id}/video`;
+  return `${endpoint}/${id}/video`;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -185,7 +190,7 @@ function HeldBox({ starting, labels, picker, liveNext }: { starting: boolean; la
 const noSubscribe = () => () => {};
 
 /** Everything the island draws for one answer. Exported for its test (the wiring of its callbacks). */
-export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false, reconnecting = false, cfTrial = false, accent }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[]; cfTrial?: boolean; accent?: string }) {
+export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false, reconnecting = false, cfTrial = false, accent, startOnNewest = false }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[]; cfTrial?: boolean; accent?: string; startOnNewest?: boolean }) {
   if (video !== null && showsPlayer(video)) {
     if (video.live !== null) {
       return (
@@ -212,7 +217,7 @@ export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserv
       );
     }
     const parts = [...video.replay].sort((a, b) => a.partNo - b.partNo);
-    return <ReplayParts parts={parts} epoch={epoch} labels={labels} onFatal={onFatal} onStale={onStale} cfTrial={cfTrial} accent={accent} />;
+    return <ReplayParts parts={parts} epoch={epoch} labels={labels} onFatal={onFatal} onStale={onStale} cfTrial={cfTrial} accent={accent} startOnNewest={startOnNewest} />;
   }
   // Nothing to play. A wait on (warming, or just stopped): the box holds. Before the first answer, where a player is expected (D1):
   // the box, empty. Otherwise it is nothing, and the island keeps looking. The picker's row is held only before the answer: an answer
@@ -222,11 +227,12 @@ export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserv
 }
 
 /** The replay: its picker and the picked part's player. Exported for its test (the wiring of its callbacks). */
-export function ReplayParts({ parts, epoch, labels, onFatal, onStale, cfTrial = false, accent }: { parts: PublicFixtureVideo["replay"]; epoch: number; labels: SeaznVideoLabels; onFatal: (fatal: PlayerFatal) => void; onStale: () => void; cfTrial?: boolean; accent?: string }) {
+export function ReplayParts({ parts, epoch, labels, onFatal, onStale, cfTrial = false, accent, startOnNewest = false }: { parts: PublicFixtureVideo["replay"]; epoch: number; labels: SeaznVideoLabels; onFatal: (fatal: PlayerFatal) => void; onStale: () => void; cfTrial?: boolean; accent?: string; startOnNewest?: boolean }) {
   const base = useId();
-  // The viewer's pick is a part NUMBER, which a later read keeps stable; a part that is gone from the list falls back to the first.
+  // The viewer's pick is a part NUMBER, which a later read keeps stable; with no pick, or one that is gone from the list, it is the first
+  // part, or the newest where the page asks for that.
   const [picked, setPicked] = useState<number | null>(null);
-  const active = parts.find((p) => p.partNo === picked) ?? parts[0]!;
+  const active = parts.find((p) => p.partNo === picked) ?? parts.at(startOnNewest ? -1 : 0)!;
   const multi = parts.length > 1;
   const tabId = (partNo: number) => `${base}-tab-${partNo}`;
   const panelId = `${base}-panel`;
@@ -298,7 +304,7 @@ export interface SeaznVideoIslandProps {
   cfPlayer?: boolean;
   /** The org's brand colour (hex) for the Cloudflare player's controls (the page's `publicAccent`). */
   accent?: string;
-  /** `public` (default): the match page's route. `org`: the organiser's (Match Day, Task 17). */
+  /** `public` (default): the match page's route. `org`: the organiser's (Match Day, Task 17). `/q/<token>/stream` and `/watch/<code>/stream`: a quick match's. */
   endpoint?: SeaznVideoEndpoint;
   labels: SeaznVideoLabels;
   /** An answer to show before the first read (the server markup of a test); the page passes none. */
@@ -326,11 +332,14 @@ export interface SeaznVideoIslandProps {
    *  holds it (a stop is followed by a recording, which has no line). Absent: no row. The same flag picks the held box's line (Task
    *  33f): the live video's while it holds, the replay's once a player has been on screen or where it is absent. */
   liveExpected?: boolean;
+  /** Of several replay parts, start on the newest, not the first. Absent: the first. For a page whose parts are streams of their own (a
+   *  quick match), not the pieces of one match watched from its start. */
+  startOnNewest?: boolean;
 }
 
 export function SeaznVideoIsland({
   fixtureId, endpoint = "public", labels, initial, settledAt = null, kickoffAt = null, activeUntil = null, reserve = false, holdUntil: holdFromPlan = null, replayParts = [],
-  liveExpected = false, cfPlayer = false, accent,
+  liveExpected = false, cfPlayer = false, accent, startOnNewest = false,
 }: SeaznVideoIslandProps) {
   const [video, setVideo] = useState<PublicFixtureVideo | null>(initial ?? null);
   // The answer the players were last handed, for `holdAddresses`: the next answer is compared with this one, never with a raw read.
@@ -401,5 +410,5 @@ export function SeaznVideoIsland({
   const readSoon = useCallback(() => pollRef.current?.readSoon(), []);
   // `?player=cf` (seazn-cf-trial.ts): read after mount, so the server render and hydration are the default player's, never a mismatch.
   const cfTrial = useSyncExternalStore(noSubscribe, () => wantsCfPlayer(window.location.search, cfPlayer), () => cfPlayer);
-  return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} reconnecting={reconnecting} cfTrial={cfTrial} accent={accent} />;
+  return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} reconnecting={reconnecting} cfTrial={cfTrial} accent={accent} startOnNewest={startOnNewest} />;
 }

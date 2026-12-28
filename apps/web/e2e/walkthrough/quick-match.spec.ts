@@ -454,7 +454,7 @@ interface Counts {
  *  match at all is not). */
 const isFinished = (c: Counts) => c.total > 0 && c.played + c.notPlayed === c.total;
 
-/** The played line's words. `countdown`: the unsaved home's "deleted N days after the last score" (C1), said only while a
+/** The played line's words. `countdown`: the unsaved home's "deleted N days after the last score or stream" (C1), said only while a
  *  match is left; a finished home names no clock the guest no longer runs (owner, plan 4 T4 review m1), and the setup
  *  page's Continue card never carries one. A Not played match adds its own part, the total kept whole. */
 function playedWords(c: Counts, countdown: boolean): string {

@@ -118,8 +118,9 @@ export interface AdmitInput {
    *  usecase reads it and the domain stays pure. Read only for a composed start. Required. */
   composedUnavailable: boolean;
   /** PR 4 D1 (design 2026-12-06 §6): what this stream costs, decided at the start from `stream-cost.ts` and stored on the
-   *  session. A stream that costs nothing (the organiser's own channel on a competition with a live Event Pass) needs no
-   *  credit, so the balance gate does not apply to it — and only that gate. Required; anything but 0 or 1 is refused by name. */
+   *  session. A stream that costs nothing (the organiser's own channel on a competition with a live Event Pass, or a quick
+   *  match's free trial) needs no credit, so the balance gate does not apply to it — and only that gate. Required; anything
+   *  but 0 or 1 is refused by name. */
   creditCost: 0 | 1;
   /** PR 4 D2 (design 2026-12-06 §6): the organisation's courts streaming at once. `streaming`: its sessions that hold a court now
    *  (COURT_HOLDING_STATES), not counting the court link this start moves along to its next match. `max`: the plan's

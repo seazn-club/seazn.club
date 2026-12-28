@@ -1,8 +1,7 @@
 // Hall TV court screens, plan Task 10: the guest's "Show on a TV" doors over HTTP, `/q/<token>/tv` (POST), `/q/<token>/tv/<linkId>` (PATCH, DELETE)
 // and `.../regenerate` (POST), driven through their REAL handlers, the real usecase and real Postgres rows. The usecase's own suite
 // (server/usecases/__tests__/quick-match-tv.test.ts) proves the rules; this file proves the ROUTES: the wire shape (the Screens panel's own,
-// snake_case, `{ ok, data }`), the status codes, that every answer the door builds (the successes and the cross-site 403) is private/no-store
-// (a thrown 404/400/429 holds no code and carries no cache header of its own), that the home token is the ONLY credential (a dead one
+// snake_case, `{ ok, data }`), the status codes, that every answer is private/no-store, that the home token is the ONLY credential (a dead one
 // is the same 404 and writes nothing), that a request from another site is refused before anything happens, the body check, the rate limit,
 // the IDOR on `<linkId>`, and that no code or token ever reaches a log line or an analytics event.
 // Expected values are the spec's and the brief's: ON for the scoring QR on the first tap, read back from the row; a regenerate gives a new
@@ -149,6 +148,7 @@ describe.skipIf(!HAS_DB)("guest tv doors", () => {
       ] as const) {
         const res = await call();
         expect(res.status, `${door} with ${dead.slice(0, 9)}`).toBe(404);
+        expect(res.headers.get("cache-control"), "a refusal is kept by no cache either").toBe(NO_STORE);
         refusals += 1;
       }
     }
@@ -197,6 +197,7 @@ describe.skipIf(!HAS_DB)("guest tv doors", () => {
     for (const bad of [{ scoring_qr: "yes" }, {}, { scoring_qr: true, extra: 1 }, { scoring_qr: null }, [true]]) {
       const res = await switchPatch(req(token, "PATCH", { body: bad }), ctxOf(token, link.id));
       expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(res.headers.get("cache-control")).toBe(NO_STORE);
       refusals += 1;
     }
     for (const raw of ["not json", ""]) {
@@ -213,7 +214,8 @@ describe.skipIf(!HAS_DB)("guest tv doors", () => {
     const link = await dataOf(await ensurePost(req(token, "POST"), ctx(token)));
     limiter.refuse = true;
     try {
-      expect((await ensurePost(req(token, "POST"), ctx(token))).status).toBe(429);
+      const refused = await ensurePost(req(token, "POST"), ctx(token));
+      expect([refused.status, refused.headers.get("cache-control")]).toEqual([429, NO_STORE]);
       expect((await regeneratePost(req(token, "POST"), ctxOf(token, link.id))).status).toBe(429);
       expect(await rowsOf(qm.id), "nothing was made or retired").toEqual([{ id: link.id, code: link.code, scoring_qr: true, revoked: false }]);
       expect((await switchPatch(req(token, "PATCH", { body: { scoring_qr: false } }), ctxOf(token, link.id))).status, "the switch is not a mint").toBe(200);

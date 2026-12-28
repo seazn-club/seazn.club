@@ -418,6 +418,10 @@ const WALKTHROUGH_SPECS: string[] = [
   // e2e-seazn describe below) only in e2e.yml's e2e-seazn job, the one with SEAZN_HOSTED_LIVE=true; holds the whole stream-slot pool
   // twice (its own PoolHolder).
   "seazn-hosted.spec.ts",
+  // Quick match streaming (design 2026-12-27): a guest with no account films three streams, a watcher follows by the link alone, Score and
+  // back, Stop, the replay, then Create your club; a Go live answered too late; staff deleting a reported match while it is live. Runs only
+  // in e2e-seazn, like the one above, and holds one key of the stream-slot pool (its own PoolHolder).
+  "quick-match-stream.spec.ts",
 
   // Spectator surface W1 (Task 15) — the anonymous match centre. Split
   // across two files so each stays under budget: cricket matches A (tapped
@@ -2773,10 +2777,10 @@ describe("e2e: a helper does not call itself as a bare statement of its own body
 });
 
 // Seazn-hosted video Task 19 review m4: seazn-hosted.spec.ts and streaming-destinations' case 11 SKIP by name unless the runner
-// sees SEAZN_HOSTED_LIVE=true, and a skip is green. e2e-seazn is the one job they run in, so this pins what makes them run there:
-// LIVE on the server AND the runner, the origins and the fake compositor image the walk needs, the two files, a step after the
+// sees SEAZN_HOSTED_LIVE=true, and a skip is green; so do the two quick match streaming files. e2e-seazn is the one job they run in, so this
+// pins what makes them run there: LIVE on the server AND the runner, the origins and the fake compositor image the walk needs, the files, a step after the
 // run that reds on a skipped or missing case (the runtime proof), and no other job anywhere turning LIVE on.
-describe("e2e-seazn: the one LIVE-on job runs its two files, and proves they RAN", () => {
+describe("e2e-seazn: the one LIVE-on job runs its files, and proves they RAN", () => {
   const WORKFLOWS = join(REPO_ROOT, ".github/workflows");
   const stripComments = (text: string) =>
     text
@@ -2804,7 +2808,7 @@ describe("e2e-seazn: the one LIVE-on job runs its two files, and proves they RAN
     return stepsOf(job!.body);
   };
 
-  it("the server and the runner both run LIVE on, the server with the origins and the compositor image, the runner over the two files", () => {
+  it("the server and the runner both run LIVE on, the server with the origins and the compositor image, the runner over the files", () => {
     const steps = seazn();
     const servers = steps.filter((s) => nameOf(s) === "Start server");
     const runs = steps.filter((s) => nameOf(s).startsWith("Run Playwright e2e"));
@@ -2815,11 +2819,13 @@ describe("e2e-seazn: the one LIVE-on job runs its two files, and proves they RAN
     expect(valueOf(server!, "SEAZN_HOSTED_LIVE"), "the server runs LIVE on").toBe("true");
     expect(valueOf(server!, "SEAZN_VIDEO_ORIGINS") ?? "", "the server names the host it serves (seazn_video_unconfigured otherwise)").not.toBe("");
     expect(valueOf(server!, "RELAY_IMAGE") ?? "", "a composed Go live needs the compositor image named").not.toBe("");
-    expect(valueOf(run!, "SEAZN_HOSTED_LIVE"), "the runner is told LIVE is on (both files skip by name otherwise)").toBe("true");
+    expect(valueOf(run!, "SEAZN_HOSTED_LIVE"), "the runner is told LIVE is on (the files skip by name otherwise)").toBe("true");
     const command = /^\s+run: (.+)$/m.exec(run!)?.[1] ?? "";
     expect(command, "the walkthrough project").toContain("--project=walkthrough");
     expect(command, "the Seazn walk").toContain("e2e/walkthrough/seazn-hosted.spec.ts");
     expect(command, "the Streaming page's walkthrough (case 11)").toContain("e2e/walkthrough/streaming-destinations.spec.ts");
+    expect(command, "quick match streaming").toContain("e2e/walkthrough/quick-match-stream.spec.ts");
+    expect(command, "and its card").toContain("e2e/mobile/quick-match-stream.spec.ts");
     expect(command, "a file filter, never -g (AGENTS.md #21)").not.toMatch(/\s(-g|--grep)\b/);
   });
 
@@ -2835,6 +2841,8 @@ describe("e2e-seazn: the one LIVE-on job runs its two files, and proves they RAN
     expect(valueOf(proof, "REPORT"), "it reads the run's own JSON report").toBe("apps/web/playwright-report/results.json");
     expect(proof, "it keys on the Seazn walk's file").toContain('endsWith("seazn-hosted.spec.ts")');
     expect(proof, "and on case 11's titles").toContain('startsWith("11 @")');
+    expect(proof, "and on quick match streaming").toContain('endsWith("walkthrough/quick-match-stream.spec.ts")');
+    expect(proof, "and on its card").toContain('endsWith("mobile/quick-match-stream.spec.ts")');
     expect(proof, "a skip is a failure").toContain('status === "skipped"');
     expect(proof, "an absent case is a failure").toContain("ts.length === 0");
     expect(proof, "and either fails the step").toContain("process.exit(1)");
@@ -2874,6 +2882,28 @@ describe("e2e-seazn: the one LIVE-on job runs its two files, and proves they RAN
     expect(proof, "and refuses any other count").toContain("ts.length !== want");
   });
 
+  it("the proof step wants every test of the quick match walkthrough: QUICK_MATCH_TESTS is how many the spec declares", () => {
+    const proof = seazn().find((s) => /must have RUN/.test(nameOf(s))) ?? "";
+    const spec = readFileSync(join(E2E_DIR, "walkthrough/quick-match-stream.spec.ts"), "utf8");
+    const declared = [...spec.matchAll(/^ *test\(/gm)].length;
+    expect(declared, "anti-vacuity: the spec declares tests").toBeGreaterThan(0);
+    expect(Number(valueOf(proof, "QUICK_MATCH_TESTS"))).toBe(declared);
+    expect(proof, "and holds the report to it").toMatch(/endsWith\("walkthrough\/quick-match-stream\.spec\.ts"\)\), guest\]/);
+  });
+
+  it("the camera card is wanted at every width project there is: the run names them all, and CARD_WIDTHS counts them", async () => {
+    const steps = seazn();
+    const command = /^\s+run: (.+)$/m.exec(steps.find((s) => nameOf(s).startsWith("Run Playwright e2e")) ?? "")?.[1] ?? "";
+    const named = [...command.matchAll(/--project=(\S+)/g)].map((m) => m[1]!).filter((p) => p !== "walkthrough");
+    const projects = ((await configFor(undefined)) as unknown as { projects: { name: string }[] }).projects.map((p) => p.name);
+    const widths = projects.filter((p) => /^(mobile|tablet)-/.test(p));
+    expect(widths.length, "anti-vacuity: the config has width projects").toBeGreaterThan(1);
+    expect([...named].sort()).toEqual([...widths].sort());
+    expect(Number(valueOf(steps.find((s) => /must have RUN/.test(nameOf(s))) ?? "", "CARD_WIDTHS"))).toBe(widths.length);
+    const { CARD_WIDTHS } = await import("../../../e2e/helpers/quick-match-stream-clock");
+    expect(CARD_WIDTHS, "the width count the job's timeout is derived from").toBe(widths.length);
+  });
+
   it("the job's timeout covers the walk's worst case on every attempt CI makes, plus the setup — derived, not picked (n2)", async () => {
     const yml = stripComments(readFileSync(join(WORKFLOWS, "e2e.yml"), "utf8"));
     const job = jobsOf(yml).find((j) => j.name === "e2e-seazn");
@@ -2904,10 +2934,20 @@ describe("e2e-seazn: the one LIVE-on job runs its two files, and proves they RAN
     // second worker; its worst case is added in full (a conservative serial sum — never assumed to hide inside the walk), per attempt.
     expect(CLUB_STYLE_WIDTHS.length, "anti-vacuity: case 13 declares its widths").toBeGreaterThan(0);
     const CASE_13_MS = CLUB_STYLE_WIDTHS.length * clubStyleCaseMs();
-    const needMs = (retries! + 1) * (WALK_MS + CASE_13_MS) + SETUP_ALLOWANCE_MS;
+    // Quick match streaming: its three tests and its card at every width, in full. The tests' waits for the stream-slot pool are left out: one
+    // passes only while another test of this job holds the pool, whose own time is in this sum.
+    const { quickMatchStreamClock, CARD_WIDTHS, CARD_CASE_MS } = await import("../../../e2e/helpers/quick-match-stream-clock");
+    const { poolBudget } = await import("../../../e2e/helpers/stream-slot-pool");
+    const { FAKE_CONNECT_AFTER_MS_DEFAULT } = await import("@/server/relay/fakes");
+    const clock = quickMatchStreamClock(connect);
+    for (const delay of [connect, FAKE_CONNECT_AFTER_MS_DEFAULT]) {
+      expect(quickMatchStreamClock(delay).POOL_HOLD_MS, `at ${delay} ms, its longest hold is one every sibling's wait outlasts`).toBeLessThanOrEqual(poolBudget(delay).holdLimitMs);
+    }
+    const QUICK_MATCH_MS = clock.WORK_MS + CARD_WIDTHS * CARD_CASE_MS;
+    const needMs = (retries! + 1) * (WALK_MS + CASE_13_MS + QUICK_MATCH_MS) + SETUP_ALLOWANCE_MS;
     expect(
       timeouts[0]! * 60_000,
-      `${retries! + 1} attempts × (${WALK_MS} ms walk + ${CASE_13_MS} ms case 13) + ${SETUP_ALLOWANCE_MS} ms setup = ${needMs} ms must fit the ${timeouts[0]}-minute job, or it cancels the retry and loses its trace`,
+      `${retries! + 1} attempts × (${WALK_MS} ms walk + ${CASE_13_MS} ms case 13 + ${QUICK_MATCH_MS} ms quick match streaming) + ${SETUP_ALLOWANCE_MS} ms setup = ${needMs} ms must fit the ${timeouts[0]}-minute job, or it cancels the retry and loses its trace`,
     ).toBeGreaterThanOrEqual(needMs);
   });
 });

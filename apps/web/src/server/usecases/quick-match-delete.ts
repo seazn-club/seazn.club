@@ -4,7 +4,8 @@ import "server-only";
 // by no foreign key the database could cascade along, and its callers act for no organizer:
 //   - the create's compensation (quick-match-create.ts), when a create fails after its competition exists;
 //   - the expiry sweep (quick-match-sweep.ts), for an unsaved match idle past its expiry, and for an orphan competition;
-//   - the saver's Delete on the account's Quick matches (quick-match-owner.ts, plan 3 Task 6, C13), for a match they saved.
+//   - the saver's Delete on the account's Quick matches (quick-match-owner.ts, plan 3 Task 6, C13), for a match they saved;
+//   - staff's Delete on /admin/quick-matches (quick-match-admin.ts), for any quick match (one with a bad stream).
 //
 // `deleteCompetition` cannot serve either: it refuses (409) any competition with score events, and a scored match is
 // exactly what the sweep removes. The database does the rest along §7.8's cascade: competitions → divisions → stages →

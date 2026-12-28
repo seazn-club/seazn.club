@@ -9,7 +9,8 @@ import { captureError } from "@/lib/sentry";
 import { type Row, toSession, readRow } from "./session-row";
 import type { SessionDeps } from "./deps";
 import { apply } from "./apply";
-import { latestPollSample, carriedIngest, reportIngestReadFailure, connectIfWarming } from "./ingest-poll";
+import { latestPollSample, carriedIngest, claimIngestPoll, reportIngestReadFailure, connectIfWarming } from "./ingest-poll";
+import { isTrialOrg } from "./trial";
 
 /** I1 (lane C final review). A passthrough session leaves `warming` only when something OBSERVES its ingest connected —
  *  the organiser's poll in `currentSession`. That poll ran AFTER this expiry, and another court's create (targetHolderFor)
@@ -25,13 +26,19 @@ import { latestPollSample, carriedIngest, reportIngestReadFailure, connectIfWarm
  *  N1 (lane C re-review; orchestrator ruling): a read that THROWS — a 5xx, the network, a revoked token's 401 — is
  *  reported once and answered `true` ("the ingest is unknown"), never thrown: before N1 it escaped ahead of the expiry,
  *  so during an outage a warming session past its WALL CLOCK was never ended, kept its destination (V421), and every
- *  organiser poll and another court's start 500'd. What an unknown blocks is `heldByUnknownIngest`'s to say. */
+ *  organiser poll and another court's start 500'd. What an unknown blocks is `heldByUnknownIngest`'s to say.
+ *
+ *  A QUICK MATCH's stream makes this read only with the poll's own claim (`claimIngestPoll`), one a window and a failed one
+ *  included. Anyone holding its link polls it, so without the claim each poll on a due end read the provider, and while that
+ *  read failed the end was held and every later poll read it again, against the account-wide limit the clubs share. A read not
+ *  claimed is an unknown: the end waits for the next window. A club's stream, polled by its organisers, reads as it did. */
 async function observeIngestBeforeExpiry(sessionId: string, row: Row | null, deps: SessionDeps): Promise<boolean> {
   if (!row || row.mode !== "passthrough" || row.state !== "warming") return false;
   if (evaluate(toSession(row), deps.now()).kind === "none") return false;
   const input = (await sql.begin((tx) => readFirstInput(tx, sessionId))) as Awaited<ReturnType<typeof readFirstInput>>;
   const inputId = input?.ingestInputId ?? null;
   if (!inputId) return false;
+  if (isTrialOrg(row.org_id) && !(await claimIngestPoll(sessionId, deps.now()))) return true;
   let status: Awaited<ReturnType<SessionDeps["drivers"]["ingest"]["inputStatus"]>>;
   try {
     status = await deps.drivers.ingest.inputStatus(inputId, { sessionId });

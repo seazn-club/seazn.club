@@ -2254,12 +2254,14 @@ jobs:
   # Seazn-hosted video, Task 19: the ONE job whose server runs with
   # SEAZN_HOSTED_LIVE=true. Every other job here leaves it off, which is how
   # production runs until the owner turns it on, so the Seazn destination is
-  # hidden there and the specs that need it skip by name. This job runs two
-  # whole walkthrough files against a LIVE-on server: seazn-hosted.spec.ts
-  # (the organiser's Go live to Seazn, the spectator's player, the Stop, the
-  # interim replay) and streaming-destinations.spec.ts (every case reads both
-  # modes; its case 11 runs only here). e2e-serial's build, seed, placement
-  # and server boot, with the walkthrough pieces the two files need (the
+  # hidden there and the specs that need it skip by name. This job runs four
+  # whole files against a LIVE-on server: seazn-hosted.spec.ts (the
+  # organiser's Go live to Seazn, the spectator's player, the Stop, the
+  # interim replay), streaming-destinations.spec.ts (every case reads both
+  # modes; its case 11 runs only here), and quick match streaming, its
+  # walkthrough and its card at the seven widths (without LIVE no quick match
+  # has the card, so both run only here). e2e-serial's build, seed, placement
+  # and server boot, with the walkthrough pieces its files need (the
   # cron secret, the compositor image, the connect delay).
   # ---------------------------------------------------------------------
   e2e-seazn:
@@ -2284,12 +2286,20 @@ jobs:
     # fewer loads and round trips now, and this sum keeps the older figure, so
     # the job only has more margin): 960 s,
     # 16 min per attempt, added in full — the cases run on the second worker
-    # beside the walk, but that overlap is not assumed — so 2 x (26.25 + 16) +
-    # 6 = 90.5 min (5,430,000 ms, as the wiring test prints it), so 91. Too short, and the job cancels the retry: a cancel
+    # beside the walk, but that overlap is not assumed. Quick match streaming
+    # adds its walkthrough, and its card and watch page at the seven widths
+    # (e2e/helpers/quick-match-stream-clock.ts `WORK_MS`, 1755 s, and
+    # `CARD_CASE_MS`, 7 x 260 s), added in full too, without the walkthrough's
+    # waits for the stream-slot pool: such a wait passes only while another
+    # test here holds the pool, and that test's time is in the sum already.
+    # The wiring test prints the sum with today's clocks (the walk is 29.25 min
+    # and case 13 11 min by now): 2 x (29.25 + 11 + 59.6) + 6 = 205.7 min
+    # (12,340,000 ms), so 206. It is a ceiling: the new files take about four
+    # minutes. Too short, and the job cancels the retry: a cancel
     # skips the `if: failure()` report upload and loses the trace.
-    # e2e-ci-wiring.test.ts recomputes this sum from the clock and the
-    # config's retries and reds if 91 falls under it.
-    timeout-minutes: 91
+    # e2e-ci-wiring.test.ts recomputes this sum from the clocks and the
+    # config's retries and reds if 206 falls under it.
+    timeout-minutes: 206
 
     services:
       postgres:
@@ -2566,7 +2576,7 @@ jobs:
           FAKE_INGEST_CONNECT_AFTER_MS: "10000"
           # THIS JOB'S REASON TO EXIST (Seazn-hosted video, Task 19): LIVE on. Read per request (relay/config.ts
           # `seaznHostedLive`); every other job leaves it unset (off), so there the Seazn destination is hidden and
-          # seazn-hosted.spec.ts and streaming-destinations.spec.ts case 11 skip by name. The origins are the bare host the
+          # seazn-hosted.spec.ts, streaming-destinations.spec.ts case 11 and both quick-match-stream.spec.ts files skip by name. The origins are the bare host the
           # browser loads the app from (PLAYWRIGHT_BASE below): a Seazn start refuses 503 seazn_video_unconfigured without them.
           SEAZN_HOSTED_LIVE: "true"
           SEAZN_VIDEO_ORIGINS: localhost
@@ -2622,11 +2632,12 @@ jobs:
       - name: Verify every route's referenced build chunks were written (#19)
         run: npm run check:build-chunks
 
-      # Two WHOLE files of the walkthrough project, and nothing else: the Seazn walk itself, and the Streaming page's
-      # walkthrough, whose cases read both modes (its case 11 runs only here). A file filter, never `-g` (AGENTS.md #21).
-      # The runner is told LIVE is on too: both specs read SEAZN_HOSTED_LIVE to know the mode the server is in.
+      # WHOLE files, and nothing else: the Seazn walk itself; the Streaming page's walkthrough, whose cases read both modes (its
+      # case 11 runs only here); and quick match streaming, its walkthrough and its card at the seven widths (`e2e/mobile/` runs in
+      # the width projects only, so they are named). A file filter, never `-g` (AGENTS.md #21).
+      # The runner is told LIVE is on too: the specs read SEAZN_HOSTED_LIVE to know the mode the server is in.
       - name: Run Playwright e2e (Seazn-hosted, LIVE on)
-        run: npx playwright test --project=walkthrough --workers=2 e2e/walkthrough/seazn-hosted.spec.ts e2e/walkthrough/streaming-destinations.spec.ts
+        run: npx playwright test --project=walkthrough --project=mobile-320 --project=mobile-360 --project=mobile-se --project=mobile-14 --project=mobile-430 --project=tablet-768 --project=tablet-834 --workers=2 e2e/walkthrough/seazn-hosted.spec.ts e2e/walkthrough/streaming-destinations.spec.ts e2e/walkthrough/quick-match-stream.spec.ts e2e/mobile/quick-match-stream.spec.ts
         working-directory: apps/web
         env:
           PLAYWRIGHT_BASE: http://localhost:3000
@@ -2635,13 +2646,13 @@ jobs:
           FAKE_INGEST_CONNECT_AFTER_MS: "10000"
           SEAZN_HOSTED_LIVE: "true"
 
-      # Both files SKIP by name when the runner does not see LIVE on, and a skip is green: drop the flag from this job and it
-      # would pass having walked nothing. This is the one job those cases run in, so it proves they RAN: the Seazn walk, and
-      # the Streaming page's case 11 at every width it declares — CASE_11_WIDTHS of them, exactly — each present in the
-      # report, and not one of them skipped. The wiring itself (the flag on server and runner, the two files, no other job
-      # with LIVE, and CASE_11_WIDTHS equal to the spec's own width list) is pinned in
-      # apps/web/src/lib/__tests__/e2e-ci-wiring.test.ts, which runs everywhere.
-      - name: Seazn walk and case 11 must have RUN, not skipped
+      # These files SKIP by name when the runner does not see LIVE on, and a skip is green: drop the flag from this job and it
+      # would pass having walked nothing. This is the one job those cases run in, so it proves they RAN: the Seazn walk, the
+      # Streaming page's case 11 at every width it declares — CASE_11_WIDTHS of them, exactly — the quick match walkthrough,
+      # all QUICK_MATCH_TESTS of it, and its card at every width project (CARD_WIDTHS), each present in the report, and not one of
+      # them skipped. The wiring itself (the flag on server and runner, the files, no other job with LIVE, and the counts equal to
+      # what is declared) is pinned in apps/web/src/lib/__tests__/e2e-ci-wiring.test.ts, which runs everywhere.
+      - name: The Seazn walk, case 11 and quick match streaming must have RUN, not skipped
         run: |
           node -e '
             const r = JSON.parse(require("fs").readFileSync(process.env.REPORT, "utf8"));
@@ -2654,10 +2665,14 @@ jobs:
             };
             for (const s of r.suites ?? []) walk(s);
             const widths = Number(process.env.CASE_11_WIDTHS);
-            if (!(widths > 0)) { console.log("::error::CASE_11_WIDTHS is not a positive count"); process.exit(1); }
+            const guest = Number(process.env.QUICK_MATCH_TESTS);
+            const cards = Number(process.env.CARD_WIDTHS);
+            if (!(widths > 0) || !(guest > 0) || !(cards > 0)) { console.log("::error::CASE_11_WIDTHS, QUICK_MATCH_TESTS or CARD_WIDTHS is not a positive count"); process.exit(1); }
             const groups = [
               ["the Seazn walk", tests.filter((t) => t.file.endsWith("seazn-hosted.spec.ts")), null],
               ["streaming-destinations case 11", tests.filter((t) => t.file.endsWith("streaming-destinations.spec.ts") && t.title.startsWith("11 @")), widths],
+              ["the quick match streaming walkthrough", tests.filter((t) => t.file.endsWith("walkthrough/quick-match-stream.spec.ts")), guest],
+              ["the camera card at every width", tests.filter((t) => t.file.endsWith("mobile/quick-match-stream.spec.ts")), cards],
             ];
             let bad = false;
             for (const [name, ts, want] of groups) {
@@ -2673,6 +2688,10 @@ jobs:
           REPORT: apps/web/playwright-report/results.json
           # The widths case 11 loops over in streaming-destinations.spec.ts (pinned equal to that list by e2e-ci-wiring).
           CASE_11_WIDTHS: "3"
+          # The tests quick-match-stream.spec.ts (walkthrough) declares.
+          QUICK_MATCH_TESTS: "3"
+          # The width projects the run above names, one card case each.
+          CARD_WIDTHS: "7"
 
       # A test that fails and then passes on retry leaves the job green, so an
       # `if: failure()` upload threw away the only trace and screenshot of the
@@ -3221,7 +3240,7 @@ jobs:
   # `scripts/e2e-specs-check.mjs` is all three, and prints the per-file table into the run summary.
   #
   # NOT COVERED. A walkthrough spec here gets the walkthrough leg's real Stripe key and webhook forwarder (they key on
-  # `matrix.project`), but the whole file runs once, not a slice or a shard. e2e-seazn's two files need a LIVE-on server,
+  # `matrix.project`), but the whole file runs once, not a slice or a shard. e2e-seazn's files need a LIVE-on server,
   # which is a different job, and are not reachable from here.
   # ---------------------------------------------------------------------
   e2e-specs:

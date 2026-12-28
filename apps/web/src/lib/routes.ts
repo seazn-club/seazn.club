@@ -240,6 +240,15 @@ export const routes = {
   quickMatchTv: (token: string) => `/q/${token}/tv`,
   quickMatchTvLink: (token: string, linkId: string) => `/q/${token}/tv/${linkId}`,
   quickMatchTvRegenerate: (token: string, linkId: string) => `/q/${token}/tv/${linkId}/regenerate`,
+  /** A quick match home's streaming doors (quick match streaming, Task 2): GET reads the state (`?fixture=<id>` names the match whose phone
+   *  is asked about); the island appends `/<fixtureId>/code`, `/start`, `/stop` (POST) and `/video` (GET). The home token rides the path,
+   *  never a query string, under the same scrubbed `/q/` root. */
+  quickMatchStream: (token: string) => `/q/${token}/stream`,
+  /** A quick match's video, to watch and nothing else (quick match streaming, the watch link): its watch code (V611), never the home token.
+   *  Its `/watch/` root is a scrubbed secret path (lib/scrub-score-url.ts SECRET_PATH_ROUTES). */
+  quickMatchWatch: (code: string) => `/watch/${code}`,
+  /** What that page reads: the state (GET), and the video at `/<fixtureId>/video` beneath it (GET), which the player appends. */
+  quickMatchWatchStream: (code: string) => `/watch/${code}/stream`,
   /** The quick match setup screen, `/<lang>/play` (plan 2 Task 4). Only the locale-PREFIXED path resolves (proxy.ts rewrites
    *  an unprefixed marketing path only when it is listed). A value that names no shipped locale builds the default's page,
    *  so this never builds a root path (`/join/play`) out of whatever it was handed. */

@@ -191,6 +191,8 @@ describe("autoStartRefusalOf — the mapper from startBroadcast's refusals to th
     // PR 4 D2: at the organisation's courts limit the automatic start is retried after the spacing (V431's CHECK has no word for it):
     // a court that ends frees one, and the next try starts the match.
     ["courts_at_once", new HttpError(402, "x", "courts_at_once", { limit: 1 }), "unavailable"],
+    ["trial_used (quick match's free trial)", new HttpError(409, "x", "trial_used"), "no_credit"],
+    ["trial_busy (quick match's free trial)", new HttpError(409, "x", "trial_busy"), "unavailable"],
     ["active_session is not a refusal", new HttpError(409, "x", "active_session", { sessionId: randomUUID() }), "already_running"],
   ];
   it.each(rows)("%s", (_name, err, want) => {

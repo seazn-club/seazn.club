@@ -52,6 +52,30 @@ export async function expectScorebugNotClipped(page: Page, label: string): Promi
   }
 }
 
+/** The boxes a person reads inside a surface, and the boxes that hold them (never an `<input>`/`<select>`: a field scrolls
+ *  its own text by design). */
+const QM_SCAN = "div,span,p,a,button,label,li,ol,ul,h1,h2,th,td,table,section,summary,legend,small,fieldset,form,details,header";
+
+/** Nothing clipped inside `root` at this width; the count of boxes scanned (zero would pass anything, so it fails). */
+export async function qmNotClipped(page: Page, root: string, label: string): Promise<number> {
+  // A turning chevron mid-transition (a fold's) reads as a clip for ~100 ms on a fast runner: settle every FINITE
+  // animation under the root first (a live dot's pulse is infinite and would never settle, so it is left out).
+  await page.locator(root).evaluate((el) =>
+    Promise.all(
+      el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => null)),
+    ),
+  );
+  const boxes = await page.locator(root).locator(QM_SCAN).count();
+  expect(boxes, `${label}: the scan had boxes to scan`).toBeGreaterThan(0);
+  const { clipped, scrollable } = await overflowingIn(page, root, QM_SCAN, `${label} was not in the DOM`);
+  expect(clipped, `${label} clips content at ${projectTag()}`).toEqual([]);
+  for (const box of scrollable) expect(box, `${label}: a scrolling box is not keyboard-reachable`).toMatch(/tabindex=0$/);
+  return boxes;
+}
+
 /** The project (viewport) this test is running under, e.g. "mobile-430".
  *  helpers.ts's `TAG` is `Date.now().toString(36)`, evaluated once per
  *  worker process — and a single `npx playwright test` invocation starts

@@ -17,9 +17,10 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import en from "@/dictionaries/en/ui.json";
 import { routes } from "@/lib/routes";
+import { CopyLinkField } from "../copy-link";
 import { QuickMatchShare, type QuickMatchShareProps } from "../share";
 import { QuickMatchTv } from "../tv-sheet";
 
@@ -38,7 +39,10 @@ const PROPS: QuickMatchShareProps = { path: routes.quickMatch(TOKEN), labels: LA
 
 type Island = ReturnType<typeof renderIsland<QuickMatchShareProps>>;
 /** As a hydrating browser mounts it: the server's snapshot first, then the live origin and capabilities. */
-const mount = (props: QuickMatchShareProps = PROPS): Island => renderIsland(QuickMatchShare, props, undefined, { hydrate: true });
+/** The island's tree with the link field, a component of its own (copy-link.tsx), opened in it. */
+const withField = (node: ReactNode) =>
+  walk(node).flatMap((el) => (el.type === CopyLinkField ? walk(CopyLinkField(el.props as Parameters<typeof CopyLinkField>[0])) : [el]));
+const mount = (props: QuickMatchShareProps = PROPS): Island => renderIsland(QuickMatchShare, props, withField, { hydrate: true });
 
 /** Settle the clipboard's promises: each await lands on its own macrotask turn. */
 async function flush() {
