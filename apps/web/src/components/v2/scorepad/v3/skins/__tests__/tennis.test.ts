@@ -40,7 +40,7 @@ import {
   tennisSkinV3,
 } from "../tennis";
 import type { Side, TFn } from "../tennis";
-import { dedicatedEventTypes } from "../../pad-host";
+import { dedicatedEventTypes, isPartialDockAnswer } from "../../pad-host";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -1581,6 +1581,37 @@ describe("a pair in a tie-break: no partner is named or saved as server, and Ace
       expect(payload).toEqual({ by: "H" });
       expect(offered).toEqual(["double_fault", "winner", "ue"]);
     }
+  });
+});
+
+// Owner, 2026-12-28: an ace is its server's point and a double fault the other side's gift, so in a pair neither is missing a name. The
+// history on the wide pad and on the phone reads *Partial* from this one answer. Singles has no second question.
+describe("Partial in the history of a pair's match", () => {
+  const lineups = doublesLineups();
+  const squads = initSquads(lineups);
+  /** The next point, tapped for this side after these entries, and the pad once the engine has it with these answers of its dock. */
+  const point = (before: ModuleEvent[], side: Side, ...chips: string[]) => {
+    const tapped = view({ cfg: PAIRS_CFG, state: foldReal(lineups, PAIRS_CFG, before), squads });
+    let payload: Record<string, unknown> = buildScorebug(tapped, t).halves.find((half) => half.side === side)!.tapEvent!.payload;
+    const after = () => view({ cfg: PAIRS_CFG, state: foldReal(lineups, PAIRS_CFG, [...before, { type: "tennis.point", payload }]), squads });
+    for (const id of chips) payload = buildDock("tennis.point", after(), t, payload)!.chips.find((chip) => chip.id === id)!.mutate(payload);
+    return { payload, partial: isPartialDockAnswer(tennisSkinV3(t), "tennis.point", payload, after()), dock: buildDock("tennis.point", after(), t, payload)! };
+  };
+
+  it.each([
+    ["in a game", [start]],
+    ["in a tie-break, where the entry names no server", [start, ...TO_SIX_ALL]],
+  ] as const)("%s: an ace and a double fault are complete, a winner and an error are not until somebody is named", (_, entries) => {
+    const before: ModuleEvent[] = [...entries];
+    // Home serves the first point of both (ITF Rules 14 and 5(b)), so its point can be an ace and the other side's a double fault.
+    expect([point(before, "home", "ace").partial, point(before, "away", "double_fault").partial]).toEqual([false, false]);
+    expect([point(before, "home").partial, point(before, "home", "winner").partial, point(before, "away", "ue").partial]).toEqual([true, true, true]);
+    expect([point(before, "home", "winner", "scorer:H-second").partial, point(before, "away", "ue", "scorer:A-first").partial]).toEqual([false, false]);
+  });
+
+  it("the wide pad still offers the two names after an ace, and the one picked is saved", () => {
+    expect(point([start], "home", "ace").dock.chips.map(({ id }) => id)).toEqual(["scorer:H-first", "scorer:H-second"]);
+    expect(point([start], "home", "ace", "scorer:H-first")).toMatchObject({ payload: { by: "H", server: "H-first", scorer: "H-first", meta: { kind: "ace" } }, partial: false });
   });
 });
 

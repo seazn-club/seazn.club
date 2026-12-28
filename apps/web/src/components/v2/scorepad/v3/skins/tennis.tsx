@@ -1139,6 +1139,8 @@ export function buildDock(
         return {
           title: t("pad.tennis.dock.point.scorer.title"),
           chips: pair.map((member) => scorerChip(member.personId, nameOf(view, member.personId, t))),
+          // An ace is its server's point and a double fault nobody's: without a name neither reads Partial (owner, 2026-12-28).
+          ...(kind === "ace" || kind === "double_fault" ? { optional: true } : {}),
         };
       }
     }
