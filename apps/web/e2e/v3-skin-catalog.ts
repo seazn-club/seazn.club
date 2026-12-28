@@ -146,6 +146,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: SOLO,
     away: SOLO,
     note: "R4 — tapModel S; the halves ARE the point buttons.",
+    phonePad: true,
   },
   {
     key: "volleyball",

@@ -72,7 +72,7 @@ const BESIDE = {
   server: "[@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-2",
   points: "[@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-span-3 [@media(max-height:500px)]:row-start-2 [@media(max-height:500px)]:justify-end",
   /** No wider than that column of 100 px, or they lie over the number of games. */
-  figure: "[@media(max-height:500px)]:text-[length:min(180px,90cqh,84cqw)]",
+  figure: "[@media(max-height:500px)]:text-[length:min(180px,90cqh,80cqw)]",
   periods: "[@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-3 [@media(max-height:500px)]:self-end",
   call: "[@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-4",
 };

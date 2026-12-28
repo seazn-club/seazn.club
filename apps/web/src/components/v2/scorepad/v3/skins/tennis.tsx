@@ -94,16 +94,17 @@ import {
 } from "../types";
 import type { SportTone } from "../sport-theme";
 import { SANCTION_LEVEL_STEP_ID, endsMatchStep } from "./sanction-ending";
+import { tennisPhoneBoard } from "./tennis-phone";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export type Side = "home" | "away";
 
 const SPORT = "tennis";
-const POINT_TYPE = `${SPORT}.point`;
+export const POINT_TYPE = `${SPORT}.point`;
 const SET_SUMMARY_TYPE = `${SPORT}.set_summary`;
-const SANCTION_TYPE = `${SPORT}.sanction`;
-const INTERRUPTION_TYPE = `${SPORT}.interruption`;
-const GAME_AWARD_TYPE = `${SPORT}.game.award`;
+export const SANCTION_TYPE = `${SPORT}.sanction`;
+export const INTERRUPTION_TYPE = `${SPORT}.interruption`;
+export const GAME_AWARD_TYPE = `${SPORT}.game.award`;
 /** S2-7 (TN-TS-1, engine 8.0.0): "Who serves first?". Asked by the Start control, never by the live pad (`startTossQuestion`). */
 const TOSS_TYPE = `${SPORT}.toss`;
 
@@ -169,6 +170,11 @@ interface TennisStateShape {
   /** S2-7 (TN-TS-1): the side a `tennis.toss` gave the first service game. ABSENT until a toss is held (the kernel's own
    *  rule), so a match with no toss reads exactly as before: home serves first. */
   opener?: string;
+  /** Points won in the whole match, tie-breaks included. */
+  pointsWon?: { home?: number; away?: number };
+  /** Code violations, oldest first. Absent until there is one. */
+  sanctions?: readonly { by: string; level: string }[];
+  outcome?: { kind: string; winner?: string; loser?: string } | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -177,7 +183,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function asState(state: unknown): TennisStateShape {
+export function asState(state: unknown): TennisStateShape {
   return asRecord(state) as TennisStateShape;
 }
 /** `NestedState.phase`'s default (the kernel's own `init`). */
@@ -189,12 +195,12 @@ function readPhase(state: TennisStateShape): string {
  *  first fold. Falls back to the literal side name only for a pad mounted
  *  before any state exists, which the server refuses anyway (football's
  *  `entrantOf` takes the identical position). */
-function entrantOf(state: TennisStateShape, side: Side): string {
+export function entrantOf(state: TennisStateShape, side: Side): string {
   const id = state.entrants?.[side];
   return typeof id === "string" && id.length > 0 ? id : side;
 }
 
-function sideOfEntrant(state: TennisStateShape, entrantId: unknown): Side | null {
+export function sideOfEntrant(state: TennisStateShape, entrantId: unknown): Side | null {
   for (const side of SIDES) if (entrantOf(state, side) === entrantId) return side;
   return null;
 }
@@ -206,7 +212,7 @@ function vocabKey(field: string, value: string): MessageKey | null {
   }
   return null;
 }
-function vocabText(field: string, value: unknown, t: TFn): string | undefined {
+export function vocabText(field: string, value: unknown, t: TFn): string | undefined {
   if (typeof value !== "string" || value.length === 0) return undefined;
   const key = vocabKey(field, value);
   return key ? t(key) : value;
@@ -236,7 +242,7 @@ export function resolvePhase(view: Pick<PadHostView, "state">): PadPhase {
  *  CURRENT set only: the kernel's `bankSet` resets both
  *  `state.games` and `state.points` the moment a set closes, so this can
  *  never read a past set as "in progress". */
-function setInProgressOf(state: TennisStateShape): boolean {
+export function setInProgressOf(state: TennisStateShape): boolean {
   if ((state.games?.home ?? 0) > 0 || (state.games?.away ?? 0) > 0) return true;
   return (state.points?.home ?? 0) > 0 || (state.points?.away ?? 0) > 0;
 }
@@ -375,7 +381,7 @@ function serveOrderTrusted(ctx: ServeContext): boolean {
  *  pair (D-3's false premise: a unit is not a person count). `view.squads`
  *  is always populated (`initSquads(lineups)` fallback, `v3/types.ts`'s own
  *  doc), so this never has to branch on singles vs. doubles. */
-function onFieldPlayers(squads: SquadState, side: Side): readonly SquadState["home"]["members"][number][] {
+export function onFieldPlayers(squads: SquadState, side: Side): readonly SquadState["home"]["members"][number][] {
   return squads[side].members
     .filter((member) => member.onField && member.role === "player")
     .slice()
@@ -411,7 +417,7 @@ interface ServingInfo {
  * every point, so the strip still shows the side. `servedSide` below gives
  * the dock the same side for the point just played.
  */
-function servingInfo(view: PadHostView): ServingInfo | null {
+export function servingInfo(view: PadHostView): ServingInfo | null {
   const state = asState(view.state);
   const ctx = deriveServeContext(state, view.squads);
   // Refuse on the engine's verdict, never on "a summary exists". A singles
@@ -1274,6 +1280,7 @@ export function tennisSkinV3(t: TFn): SkinDefV3<PadHostView> {
     sheets: (view) => buildSheets(view, t),
     refusedEventTypes,
     activityDetail: tennisDetail,
+    phoneBoard: tennisPhoneBoard,
     // No swap()/context()/contextSelect() — see this file's header.
   };
 }

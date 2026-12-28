@@ -257,7 +257,7 @@ describe("what a sport with more to say adds to the halves", () => {
 
   it("on a short screen the points beside the rows are no wider than their column, or they lie over the games; only a half with a line for a call has them there", () => {
     const points = (html: string) => [...html.matchAll(/data-role="phone-points" class="([^"]*)"/g)].map((m) => m[1]!.split(" ").filter((name) => name.includes("cqw")));
-    const capped = ["[@media(max-height:500px)]:text-[length:min(180px,90cqh,84cqw)]"];
+    const capped = ["[@media(max-height:500px)]:text-[length:min(180px,90cqh,80cqw)]"];
     expect(points(draw(SETS)), "with a call and with none to say").toEqual([capped, capped]);
     expect(points(draw())).toEqual([[], []]);
   });
