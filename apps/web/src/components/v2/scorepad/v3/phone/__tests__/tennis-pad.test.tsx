@@ -8,6 +8,7 @@ import type { QueueStore } from "../../../queue-store";
 import { resolvePad } from "../../registry";
 import { say } from "../../skins/__tests__/_football-phone";
 import type { PhoneHalvesBoard } from "../types";
+import { seenOf } from "./_last-line";
 import type { Spec } from "./_ledger";
 import { keyIn, mount, one, pass, takeDown } from "./_pad-rig";
 
@@ -83,6 +84,20 @@ describe("how a point was won", () => {
     await pass(12_000);
     expect(pad.sent()).toEqual([{ type: "tennis.point", payload: { by: "H", server: "H1", scorer: "H1", meta: { kind: "winner" } } }]);
     expect(pad.server.standing()).toEqual(pad.sent());
+  });
+});
+
+describe("the first seconds after the match is won", () => {
+  const MATCH_POINT: Spec[] = [["core.start"], ["tennis.set_summary", { home: 6, away: 4 }], ...Array.from({ length: 23 }, (): Spec => ["tennis.point", { by: "H" }])];
+
+  it("the line is whole on the smallest phone, because Back comes only when Add detail goes", async () => {
+    const pad = await open(SINGLES, MATCH_POINT);
+    await pad.point("home");
+    const seen = () => [seenOf(pad.html(), pad.line(), 320, en), pad.has("data-role", "phone-add-detail"), pad.has("data-role", "phone-result-back")];
+    expect(seen()).toEqual(["Match: Mara Lindqvist", true, false]);
+    await pass(12_000);
+    expect(pad.server.standing()).toHaveLength(1);
+    expect(seen()).toEqual(["Match: Mara Lindqvist", false, true]);
   });
 });
 

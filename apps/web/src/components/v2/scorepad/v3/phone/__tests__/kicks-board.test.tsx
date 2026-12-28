@@ -734,7 +734,7 @@ describe("the last kick in the line beside Undo", () => {
   const PLAYER = "Maximiliano-Alexander van der Westhuizen Jr";
   const HISTORY = { en: enUi, es: esUi, fr: frUi, nl: nlUi };
 
-  it("begins with whether it went in, so that is there beside Add detail, Back and Undo, for the longest names, in four languages", async () => {
+  it("begins with whether it went in, so that is there beside Undo and Add detail or Back, for the longest names, in four languages", async () => {
     expect([LONG.home.length, LONG.away.length, PLAYER.length]).toEqual([43, 43, 43]);
     let checked = 0;
     for (const [language, dict] of Object.entries(HISTORY)) {
@@ -754,7 +754,7 @@ describe("the last kick in the line beside Undo", () => {
           const where = `${language}, ${id}, ${taker ?? "nobody"}`;
           expect(said, where).toContain(LONG.away);
           const { detail, back } = lineOf(html);
-          expect([detail !== null, back !== null], `rig, ${where}`).toEqual([taker === null, opened !== LEVEL]);
+          expect([detail !== null, back !== null], `rig, ${where}`).toEqual([taker === null, taker !== null && opened !== LEVEL]);
           for (const width of [320, 360, 390]) {
             expect(seenOf(html, said, width, t).split(" ")[0], `${where}, ${width}`).toBe(went);
             checked++;

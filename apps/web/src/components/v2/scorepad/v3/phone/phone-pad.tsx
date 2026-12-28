@@ -550,8 +550,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return null;
   })();
   const covered = sheet !== null;
-  /** The big keys of a shoot-out take each other's place. */
-  const inPlace = spec?.board.kind === "kicks" ? (spec.board.keys ?? []).map(({ id }) => id).join(" ") : "";
+  /** The big keys of a shoot-out take each other's place, and after the end Back takes Add detail's. */
+  const inPlace = `${spec?.board.kind === "kicks" ? (spec.board.keys ?? []).map(({ id }) => id).join(" ") : ""} ${!covered && hasResult && !canAddDetail}`;
   /** What is over the keys, for the guards: a new value is a new screen under the thumb. */
   const shown = `${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""} ${sheet?.asks ?? ""} ${inPlace}`;
   /** The keys are new under the thumb too, once a sheet has closed over them. */
@@ -698,8 +698,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
               )}
             </>
           )}
-          {/* The match is over: the way out is said in words too, where the scorer's thumb already is. */}
-          {hasResult && (
+          {/* The match is over: the way out is said in words too, where the scorer's thumb already is. Not beside Add detail, which leaves the words
+              no room on a small phone; the bar's arrow is there. */}
+          {hasResult && (lineRefusal || !canAddDetail) && (
             <button type="button" data-role="phone-result-back" onClick={props.onBack} className={`${KEY_CLASS} ${LOOK_CLASS.control} h-11 shrink-0 px-3`}>
               {t(BACK_KEY)}
             </button>

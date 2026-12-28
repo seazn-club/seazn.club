@@ -274,6 +274,21 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     expect(section(html(), "phone-last")).toMatch(/data-role="phone-result-back"[^>]*>Back</);
     expect(mountHost().html()).not.toContain("phone-result-back");
   });
+
+  it("over, with the last tap still held: Add detail in Back's place, and the glass is up when Back comes where it was", async () => {
+    const { pad } = mountHost({ skin: fakeSkin({ dock: () => ({ title: "Who scored?", chips: [CHIP] }), phoneBoard: () => ({ ...BOARD, rows: [], result: "Riverside won" }) }) });
+    await settle();
+    pad().onAction(PLUS_ONE.action);
+    await settle();
+    const own = mountPad(pad());
+    const glass = () => own.island.tree().find((e) => e.type === TapGuard)!.key;
+    const buttons = () => [...section(own.html(), "phone-last").matchAll(/data-(?:role|key)="(phone-add-detail|phone-result-back|undo)"/g)].map(([, name]) => name);
+    expect(buttons()).toEqual(["phone-add-detail", "undo"]);
+    const before = glass();
+    own.island.rerender({ ...pad(), held: null, detail: null });
+    expect(buttons()).toEqual(["phone-result-back", "undo"]);
+    expect(glass()).not.toBe(before);
+  });
 });
 
 describe("what only some boards say", () => {
