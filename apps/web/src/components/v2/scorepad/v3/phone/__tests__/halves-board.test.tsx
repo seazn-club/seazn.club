@@ -299,6 +299,15 @@ describe("what a sport with more to say adds to the halves", () => {
     expect([home, away].map((half) => / disabled=""/.test(half!.attributes))).toEqual([true, true]);
   });
 
+  it("the hint in the corner: one with a name in it is cut where the half ends, one beside a point call gives way on a short screen, and any other is as it was", () => {
+    const hint = (html: string) => [...html.matchAll(/<span class="ml-auto ([^"]*)"><span aria-hidden="true"(?: class="([^"]*)")?>/g)].map((m) => ({ gives: m[1]!.split(" ").includes("min-w-0"), words: m[2] ?? null }));
+    const winner = (half: PhoneHalf): PhoneHalf => ({ ...half, tap: null, opens: "win", hint: { text: `${LONG} won`, says: `${LONG} won` } });
+    const [cut, short, plain] = [{ gives: true, words: "block truncate" }, { gives: false, words: "[@media(max-height:500px)]:hidden" }, { gives: false, words: null }];
+    expect(hint(draw({ halves: [winner(BOARD.halves[0]), winner(BOARD.halves[1])] }))).toEqual([cut, cut]);
+    expect(hint(draw(SETS)), "with a call and with none to say").toEqual([short, short]);
+    expect(hint(draw())).toEqual([plain, plain]);
+  });
+
   it("a half without them is drawn as it was before there were any", () => {
     expect(draw()).toBe(BEFORE);
   });
