@@ -16,8 +16,8 @@ import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { V3_SKIN_CASES, type V3SkinRosterSlot } from "../v3-skin-catalog";
 import { WIDTH_MATRIX_CLOCK_SPORTS } from "../v3-width-matrix-coverage";
 import { consolePanel, openConsolePanel } from "../helpers/console-panels";
-import { answerBowler, answerOpeners, closePhonePad, dismissPhoneSheet, isPhoneWidth, onPhonePad, openPhoneMore, openPhonePad, phoneBoardKey, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phonePad, phoneSheet, startWithToss } from "../helpers/phone-pad";
-import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, v3Sheet } from "./_shared";
+import { answerBowler, answerOpeners, closePhonePad, dismissPhoneSheet, isPhoneWidth, onPhonePad, openPhoneMore, openPhonePad, phoneBoardKey, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phonePad, phoneSheet, phoneStart, startWithToss } from "../helpers/phone-pad";
+import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, dlDict, v3Sheet } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
 
@@ -1242,7 +1242,7 @@ test("carrom v3 pad: the two board tiles and the board sheet's winner/coins step
   await assertV3PadHoldsAtThisWidth(page, "carrom board sheet, coins number step", 4);
 });
 
-test("boardgame v3 pad: the pairing card (pre) and the halves + Draw tile (live) hold the 44px floor, no horizontal scroll", async ({
+test("boardgame v3 pad: before the start (the pairing card; on a phone the start screen) and live (the halves, Draw) hold the 44px floor, no horizontal scroll", async ({
   page,
   request,
 }) => {
@@ -1254,8 +1254,69 @@ test("boardgame v3 pad: the pairing card (pre) and the halves + Draw tile (live)
   // driven here off ONE fixture, the pre half first.
   const fx = await seedRosteredFixture(request, v3SkinSeed("boardgame", "BG"));
 
+  const onPhone = isPhoneWidth(page);
+  const ui = dlDict("en");
   await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
   await dismissCookieBanner(page);
+  if (onPhone) {
+    // Below `md` chess has the phone pad. Its start screen says who has White, and the board number has a key once the game is on.
+    await openPhonePad(page);
+    await expect(phonePad(page).locator('[data-role="phone-start-plate"]')).toHaveText([ui["pad.boardgame.tiebreak.who.white"]!, ui["pad.boardgame.tiebreak.who.black"]!]);
+    await assertTapFloor(phoneStart(page), "boardgame: Start match on the phone");
+    await expectNoHorizontalScroll(page);
+  } else await boardgamePairingCard(page);
+
+  // ---- LIVE. `core.start` posted directly rather than tapped: the Start
+  // control is console chrome OUTSIDE the pad, and this test is about the pad.
+  const state = await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${fx.fixtureId}/state`);
+  expect(state.status, "state read before core.start").toBe(200);
+  const started = await apiJson(request, `/api/v1/fixtures/${fx.fixtureId}/events`, "POST", {
+    expected_seq: state.data!.last_seq,
+    type: "core.start",
+    payload: {},
+  });
+  expect(started.status, `core.start POST: ${JSON.stringify(started.error)}`).toBeLessThan(300);
+
+  if (onPhone) {
+    await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
+    await openPhonePad(page);
+    for (const side of ["home", "away"] as const) await assertTapFloor(phoneHalf(page, side), `boardgame: ${side} half on the phone`);
+    for (const id of ["draw", "swap", "board"]) await assertTapFloor(phoneKey(page, id), `boardgame: ${id} key on the phone`);
+    // The whole pad, and then each sheet a press opens. The five: the two halves and the three keys.
+    await assertV3PadHoldsAtThisWidth(page, "boardgame phone pad, live", 5, phonePad(page));
+    let sheets = 0;
+    for (const [opens, press] of [["the win", phoneHalf(page, "home")], ["the draw", phoneKey(page, "draw")], ["the board number", phoneKey(page, "board")]] as const) {
+      await press.click();
+      await assertTapFloor(phoneSheet(page).getByTestId("pad-sheet-confirm"), `boardgame: the button that records ${opens}`);
+      await assertV3PadHoldsAtThisWidth(page, `boardgame phone pad, ${opens}`, 2, phoneSheet(page));
+      const { clipped } = await overflowingIn(page, '[data-role="phone-sheet"]', "*", `the sheet of ${opens} is not there`);
+      expect(clipped, `${opens}: nothing in the sheet is clipped`).toEqual([]);
+      await phoneSheet(page).locator('[data-role="sheet-quiet"]').click();
+      await expect(phoneSheet(page)).toHaveCount(0);
+      sheets++;
+    }
+    expect(sheets).toBe(3);
+    const ledger = await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`);
+    expect(ledger.data!.map((e) => e.type), "Cancel recorded nothing").toEqual(["core.start"]);
+    return;
+  }
+  await page.reload({ waitUntil: "load" });
+  await assertV3PadHoldsAtThisWidth(page, "boardgame pad, live phase", 3);
+
+  // Tap model S: the halves ARE the result buttons (R7-2, "tap decides, dock
+  // enriches"), so `padHalf`'s `button`-scoped locator resolves here exactly as
+  // it does for the R5 racquet pads — and it is scoped to `button` deliberately,
+  // because a half renders a plain `<div>` at the same grid position when it is
+  // not tappable. Measured, never tapped: a tap commits `boardgame.result` and
+  // DECIDES the match, which unmounts the pad.
+  await assertTouchFloor(padHalf(page, "home"), "boardgame: home result half");
+  await assertTouchFloor(padHalf(page, "away"), "boardgame: away result half");
+  await assertTapFloor(padTile(page, "draw"), "boardgame: Draw / no result tile");
+  await expectNoHorizontalScroll(page);
+});
+
+/** The wide pad before the start: the pairing card, and the first step of its sheet. */
+async function boardgamePairingCard(page: Page): Promise<void> {
   // TWO, not the 4 its siblings carry, and measured rather than guessed: a
   // boardgame pad in "pre" is the sparsest state any v3 skin reaches — the
   // fidelity control and the pairing card, and nothing else. The halves render
@@ -1272,32 +1333,7 @@ test("boardgame v3 pad: the pairing card (pre) and the halves + Draw tile (live)
   await padTile(page, "pairing").click();
   await expect(v3Sheet(page), "the pairing card must open").toBeVisible({ timeout: 20_000 });
   await assertV3PadHoldsAtThisWidth(page, "boardgame pairing card, board step", 2);
-
-  // ---- LIVE. `core.start` posted directly rather than tapped: the Start
-  // control is console chrome OUTSIDE the pad, and this test is about the pad.
-  const state = await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${fx.fixtureId}/state`);
-  expect(state.status, "state read before core.start").toBe(200);
-  const started = await apiJson(request, `/api/v1/fixtures/${fx.fixtureId}/events`, "POST", {
-    expected_seq: state.data!.last_seq,
-    type: "core.start",
-    payload: {},
-  });
-  expect(started.status, `core.start POST: ${JSON.stringify(started.error)}`).toBeLessThan(300);
-
-  await page.reload({ waitUntil: "load" });
-  await assertV3PadHoldsAtThisWidth(page, "boardgame pad, live phase", 3);
-
-  // Tap model S: the halves ARE the result buttons (R7-2, "tap decides, dock
-  // enriches"), so `padHalf`'s `button`-scoped locator resolves here exactly as
-  // it does for the R5 racquet pads — and it is scoped to `button` deliberately,
-  // because a half renders a plain `<div>` at the same grid position when it is
-  // not tappable. Measured, never tapped: a tap commits `boardgame.result` and
-  // DECIDES the match, which unmounts the pad.
-  await assertTouchFloor(padHalf(page, "home"), "boardgame: home result half");
-  await assertTouchFloor(padHalf(page, "away"), "boardgame: away result half");
-  await assertTapFloor(padTile(page, "draw"), "boardgame: Draw / no result tile");
-  await expectNoHorizontalScroll(page);
-});
+}
 
 // --- W2d T18 (HK-TB-2): the hockey goal-type question at every width ------------------------------------------------
 // A hockey goal tap opens "What kind of goal?" before anything is queued (the engine refuses an untyped FIH goal,

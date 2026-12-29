@@ -75,6 +75,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: SOLO,
     away: SOLO,
     note: "R7/A2 — terminal-result sport; the halves commit a RESULT, not a tally.",
+    phonePad: true,
   },
   {
     key: "carrom",

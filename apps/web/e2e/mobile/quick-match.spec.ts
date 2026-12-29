@@ -10,7 +10,7 @@ import { uiEn } from "../match-room-kit";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
-import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneDetails, openPhoneMore, phoneBack, phoneBackToStart, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
+import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneDetails, openPhoneMore, phoneBack, phoneBackOut, phoneBackToStart, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
 import { projectViewport, projectTag, hitFloor, expectPainted, expectScorebugNotClipped, paintedInsideViewport, qmNotClipped } from "./_shared";
 import { DEFAULT_SPORT_PALETTE as BOARD } from "../../src/components/v2/scorepad/v3/sport-theme";
 import { waitForHydration } from "../directory-kit";
@@ -751,8 +751,8 @@ async function qmPressHydrated(control: Locator, label: string): Promise<void> {
   await control.click();
 }
 
-/** The hero's match on the pad, won by `winnerOf(home, away)` with one tap on its half; back by the pad's link once the
- *  pad's events post for the result is answered 201. */
+/** The hero's match on the pad, won by `winnerOf(home, away)` with one tap on its half (on the phone pad, and Record); back by the pad's
+ *  own way once the pad's events post for the result is answered 201. */
 async function qmPlayChess(page: Page, home: string, winnerOf: (h: string, a: string) => string): Promise<void> {
   const hero = page.getByTestId("qm-hero");
   const [h, a] = await Promise.all(["qm-hero-home", "qm-hero-away"].map(async (id) => ((await hero.getByTestId(id).textContent()) ?? "").trim()));
@@ -761,9 +761,12 @@ async function qmPlayChess(page: Page, home: string, winnerOf: (h: string, a: st
   const fixtureId = (await page.locator('[data-testid="qm-match"][data-next="true"]').getAttribute("data-fixture-id"))!;
   await hero.getByTestId("qm-score").click();
   await page.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: QM_NAV_MS });
-  await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
-  await qmPressHydrated(page.getByTestId("score-start-match"), "the pad's Start");
-  const half = page.locator(`[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="${winner === h ? "home" : "away"}"]`);
+  const onPhone = isPhoneWidth(page);
+  const start = onPhone ? phoneStart(page) : page.getByTestId("score-start-match");
+  await expect(onPhone ? start : page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
+  await qmPressHydrated(start, "the pad's Start");
+  const side = winner === h ? "home" : "away";
+  const half = onPhone ? phoneHalf(page, side) : page.locator(`[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="${side}"]`);
   await expect(half).toBeVisible({ timeout: QM_NAV_MS });
   const written = page.waitForResponse(
     (r) =>
@@ -773,8 +776,10 @@ async function qmPlayChess(page: Page, home: string, winnerOf: (h: string, a: st
     { timeout: HOLD_MS + QM_NAV_MS },
   );
   await half.click();
+  if (onPhone) await phoneSheet(page).getByTestId("pad-sheet-confirm").click();
   expect((await written).status(), `${winner} won: the result is written`).toBe(201);
-  await page.getByTestId("quick-match-back-link").click();
+  if (onPhone) await phoneBackOut(page);
+  else await page.getByTestId("quick-match-back-link").click();
   await page.waitForURL((u) => u.pathname === home && u.search === "", { timeout: QM_NAV_MS });
 }
 

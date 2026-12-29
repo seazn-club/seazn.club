@@ -10,7 +10,7 @@ import { ARMAGEDDON_RESULTS, TIEBREAK_RUNGS } from "@seazn/engine/sports/boardga
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { openMatchActions } from "./helpers/match-actions";
-import { phoneGuardGone } from "./helpers/phone-pad";
+import { openPhonePad, phoneDoor, phoneGuardGone, phoneHalf, phoneSheet } from "./helpers/phone-pad";
 import { DEFAULT_SETTLED_POLL_MS } from "../src/components/public-site/match-centre/use-live-fixture";
 
 // W2a spec §9 (format-matrix W2a, loop H): a bracket always finishes.
@@ -700,6 +700,10 @@ async function expectRows(page: Page, ids: readonly string[], what: string) {
   }
 }
 
+/** The widths of the chess pad with the tiles and the sheet these tests walk. Below 768 chess has the phone pad, whose own steps
+ *  `e2e/mobile/match-surfaces.spec.ts` walks at every phone width. */
+const CHESS_PAD_WIDTHS = [1280, 768] as const;
+
 /** A chess knockout game drawn into its tie-break (BG-KO-1): the drawn result moves the fold to phase "tiebreak". */
 async function drawnChessKnockout(r: APIRequestContext, d6?: { names: string[]; people: string[] }, divisionConfig?: Record<string, unknown>) {
   const ko =
@@ -1196,8 +1200,8 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
       const controls = [...sides.map((x) => `forfeit-who-${x}`), ...reasons.map((x) => `forfeit-why-${x}`), "forfeit-confirm"];
       for (const id of controls) expect(await hitsItself(d.getByTestId(id)), `${w}: ${id} is hit-testable`).toBe(true);
       // The probe's negative pair: the pad half under the open dialog's overlay is NOT hit (a probe that always said
-      // "hit" would pass every line above).
-      expect(await hitsItself(half(page, "home")), `${w}: a control under the modal is not hit`).toBe(false);
+      // "hit" would pass every line above). On a phone the button that opens the pad stands there instead.
+      expect(await hitsItself(w < 768 ? phoneDoor(page) : half(page, "home")), `${w}: a control under the modal is not hit`).toBe(false);
       await expectNoHorizontalScroll(page);
       await crop(d, "console-chess-forfeit-dialog", w);
       if (w !== 320) {
@@ -1226,7 +1230,8 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
     ).toHaveCount(1, { timeout: 20_000 });
     await expect(activity, "not the reason-free line").not.toContainText(ui("pad.ribbon.core.forfeit"));
 
-    // The official scorer: the same dock at three widths, no forfeit method, and no Forfeit control at all (X-RS-3).
+    // The official scorer: the same dock at two widths and the same methods on the phone pad, no forfeit method, and no Forfeit
+    // control at all (X-RS-3).
     const official = await officialScorerPage(browser, ready[2]!.id);
     try {
       const p = official.page;
@@ -1244,6 +1249,18 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
         await dismissCookieBanner(p); // the banner would sit over the dock in the crop
         await expect(p.getByText("Void last entry"), `${w}: the official is scoring here`).toBeVisible();
         await expect(p.getByTestId("score-forfeit"), `${w}: no Forfeit control for a scorer`).toHaveCount(0);
+        if (w < 768) {
+          await openPhonePad(p);
+          await phoneHalf(p, "home").click();
+          const asked = phoneSheet(p).locator("[data-choice-option-id]");
+          await expect(asked.first(), `${w}: the phone pad asks how they won`).toBeVisible();
+          const methods = await asked.evaluateAll((els) => els.map((e) => `method:${e.getAttribute("data-choice-option-id")!}`));
+          expect(methods, `${w}: the methods of the wide pad's dock, in its order`).toEqual(organiserChips.filter((id) => id.startsWith("method:")));
+          await expectNoHorizontalScroll(p);
+          await crop(phoneSheet(p), "pad-chess-dock-scorer", w);
+          scorerWidths++;
+          continue;
+        }
         await half(p, "home").click();
         await expect(chip(p, "method:checkmate"), `${w}: the dock opened`).toBeVisible();
         await expect(chip(p, "method:forfeit"), `${w}: no forfeit method`).toHaveCount(0);
@@ -1333,12 +1350,12 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
     }
   });
 
-  test("the pad screens at 1280, 768 and 320: chess live with Draw, the tie-break tile, and each tie-break step — no horizontal scroll", async ({ page, request }) => {
+  test("the pad screens at 1280 and 768: chess live with Draw, the tie-break tile, and each tie-break step — no horizontal scroll", async ({ page, request }) => {
     const live = await knockout(request, "boardgame", "classical");
     await post(request, live.sf.id, "core.start");
     await page.goto(await fixturePath(request, live.sf.id));
     await dismissCookieBanner(page);
-    for (const w of [1280, 768, 320]) {
+    for (const w of CHESS_PAD_WIDTHS) {
       await page.setViewportSize({ width: w, height: 900 });
       await expect(tile(page, "draw")).toBeVisible();
       await expectNoHorizontalScroll(page);
@@ -1348,7 +1365,7 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
     const { sf, shownAs } = await drawnChessKnockout(request, D6);
     await page.goto(await fixturePath(request, sf.id));
     let steps = 0;
-    for (const w of [1280, 768, 320]) {
+    for (const w of CHESS_PAD_WIDTHS) {
       await page.setViewportSize({ width: w, height: 900 });
       await expect(tile(page, "tiebreak")).toBeVisible();
       await expectNoHorizontalScroll(page);
@@ -1418,19 +1435,19 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
       await expect(option(page, "rapid")).toHaveCount(0);
       steps++;
     }
-    expect(steps).toBe(3);
+    expect(steps).toBe(CHESS_PAD_WIDTHS.length);
     // Nothing was written by any of it.
     const events = (await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${sf.id}/events`)).data!;
     expect(events.map((e) => e.type)).toEqual(["core.start", "boardgame.result"]);
   });
 
-  test("the single-rung stage's first screen at 1280, 768 and 320: Black, the round named, no Back, rows — no horizontal scroll", async ({ page, request }) => {
+  test("the single-rung stage's first screen at 1280 and 768: Black, the round named, no Back, rows — no horizontal scroll", async ({ page, request }) => {
     // The flagship case of the skip: a stage that goes straight to the Armageddon (the mockup's own example).
     const { sf, shownAs } = await drawnChessKnockout(request, D6, { tiebreakRungs: ["armageddon"] });
     await page.goto(await fixturePath(request, sf.id));
     await dismissCookieBanner(page);
     let widths = 0;
-    for (const w of [1280, 768, 320]) {
+    for (const w of CHESS_PAD_WIDTHS) {
       await page.setViewportSize({ width: w, height: 900 });
       await expect(tile(page, "tiebreak")).toBeVisible();
       await tile(page, "tiebreak").click();
@@ -1448,11 +1465,11 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
       await expect(option(page, blackId("home"))).toHaveCount(0);
       widths++;
     }
-    expect(widths).toBe(3);
+    expect(widths).toBe(CHESS_PAD_WIDTHS.length);
     expect(((await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${sf.id}/events`)).data!).map((e) => e.type)).toEqual(["core.start", "boardgame.result"]);
   });
 
-  test("the phone composition is a branch, not a shrink: the tie-break pad's control set at 320 equals 1280 — membership, order, repeats", async ({ page, request }) => {
+  test("the tie-break pad's control set at 768 equals 1280 — membership, order, repeats", async ({ page, request }) => {
     // AGENTS.md (phone composition): verify by a control-set diff from the live DOM, never by box sizes. ATTACHED, not
     // visible — a phone fold hides chrome it still holds (rule 22). Tiles, dock chips and every sheet step's options.
     const { sf } = await drawnChessKnockout(request);
@@ -1483,11 +1500,11 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
       return set;
     };
     const wide = await controlSet(1280);
-    const phone = await controlSet(320);
+    const narrow = await controlSet(768);
     let compared = 0;
     for (const k of Object.keys(wide)) {
       expect(wide[k]!.length, `${k}: the 1280 set is not empty`).toBeGreaterThan(0);
-      expect(phone[k], `${k}: 320 vs 1280`).toEqual(wide[k]);
+      expect(narrow[k], `${k}: 768 vs 1280`).toEqual(wide[k]);
       compared++;
     }
     expect(compared).toBe(5);

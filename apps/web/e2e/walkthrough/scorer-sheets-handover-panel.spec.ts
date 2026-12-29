@@ -402,22 +402,22 @@ test("a real 422 on a finalized match renders the localised refusal, never the s
 }, testInfo) => {
   // Per locale: seed + 1 event + finalize (3 reaches), one panel open, a
   // tap and its response; one capture.
-  // Chess, because the match is finalized BEHIND the open panel: a sport with a phone pad reads the match again when the window
+  // Table tennis, because the match is finalized BEHIND the open panel: a sport with a phone pad reads the match again when the window
   // becomes a phone's, finds it over and takes the panel away, so its refusal has no 320 to be looked at.
   test.setTimeout(budgetFor(4, 16, 2));
   for (const locale of ["en", "fr"] as const) {
     const d = locale === "en" ? EN : FR;
     const fx = await seedRosteredFixture(page.request, {
       label: `Sheets Refuse ${locale} ${TAG}`,
-      sportKey: "boardgame",
-      variantKey: "classical",
+      sportKey: "tabletennis",
+      variantKey: "bo5",
       home: [{ fullName: `Sheets R Home ${locale} ${TAG}` }],
       away: [{ fullName: `Sheets R Away ${locale} ${TAG}` }],
       entrantKind: "individual",
       emitCoreStart: true,
       skipLineups: true,
     });
-    await postEvent(page.request, fx.fixtureId, "boardgame.result", { winner: fx.homeEntrantId, method: "resign" });
+    await postEvent(page.request, fx.fixtureId, "core.forfeit", { by: fx.awayEntrantId, reason: "walkover" });
     const path = await fixturePath(page.request, fx.fixtureId);
     await context.clearCookies({ name: "seazn_locale" });
     await setLocale(page, locale);

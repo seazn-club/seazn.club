@@ -102,7 +102,7 @@ async function beat(page: Page): Promise<void> {
  * Stop the page's clock BEFORE the tap that opens a dock, so the hold cannot
  * end under the checks and captures that follow. A dock lives HOLD_MS (3000 in
  * CI) and then closes itself, taking its chips and "Send now" with it, while
- * `shot` takes three full-page captures. In CI run 45738706774 those took
+ * `shot` takes its full-page captures. In CI run 45738706774 those took
  * 2.5s and 2.2s: both tests clicked into a dock that was gone, and each click
  * (the config sets no `actionTimeout`) waited out the whole test.
  *
@@ -128,7 +128,8 @@ let shotNo = 0;
 async function shot(page: Page, caption: string): Promise<void> {
   shotNo += 1;
   const n = String(shotNo).padStart(2, "0");
-  for (const width of [1280, 768, 320]) {
+  // The pad with a dock. Below 768 chess has the phone pad, which has none: e2e/mobile/pads-core.spec.ts has it at every phone width.
+  for (const width of [1280, 768]) {
     await page.setViewportSize({ width, height: 1100 });
     await expectNoHorizontalScroll(page);
     await page.screenshot({ path: `e2e-artifacts/boardgame-result/${n}-${caption}-${width}.png`, fullPage: true });
