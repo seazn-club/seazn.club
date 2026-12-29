@@ -98,7 +98,7 @@ function finalScoreSheet(view: PadHostView, t: TFn): GuidedSheetSpec {
         rows: SIDES.map((side) => ({ side, label: teamOf(view, side, t), initial: tallyOf(state, side) })),
         max: genericPadRules.maxPlausibleScore,
         blocked: (scores) => (endsWith(view, typed(scores)) === null ? t("pad.generic.phone.levelFinal") : null),
-        confirmLabel: "pad.generic.phone.save",
+        submit: "pad.generic.phone.save",
       },
     ],
     buildPayload: ({ scores = "" }) => typed(scores.split(" ").map(Number)),
@@ -109,7 +109,7 @@ function recordSheet(title: string, payload: Record<string, unknown>): GuidedShe
   return {
     event: RESULT_TYPE,
     asks: title,
-    steps: [{ id: "record", kind: "confirm", title: "pad.generic.phone.record", titleText: title, summary: () => "", confirmLabel: "pad.generic.phone.record" }],
+    steps: [{ id: "record", kind: "confirm", title: "pad.generic.phone.record", titleText: title, summary: () => "", submit: "pad.generic.phone.record" }],
     buildPayload: () => payload,
   };
 }
@@ -182,7 +182,7 @@ function pointsBoard(view: PadHostView, live: boolean, t: TFn): Pick<PhoneBoardS
   const [endKey, finalKey] = [`phone-end:${score}`, `phone-final:${score}`];
   const typeIt: PhoneBoardKey = { id: "final", label: t("pad.generic.tile.scoreEntry"), says: t("pad.generic.tile.scoreEntry"), press: { sheet: finalKey }, means: "final", covers: [SCORE_ENTRY_TILE_ID, RESULT_TYPE] };
   const sheets = { [finalKey]: finalScoreSheet(view, t) };
-  if (!counts) return { board, rows: [{ height: "action", keys: [{ board: { ...typeIt, fill: true } }] }], sheets: () => sheets };
+  if (!counts) return { board, rows: [{ height: "action", keys: [{ board: { ...typeIt, filled: true } }] }], sheets: () => sheets };
 
   const scored = SIDES.some((side) => tallyOf(state, side) > 0);
   const ends = scored ? endsWith(view, {}) : null;

@@ -315,6 +315,18 @@ describe("what only some boards say", () => {
     expect([/border-\[2\.5px\] border-phone-led/.test(lit!), /font-bold/.test(lit!), /text-phone-led/.test(lit!)]).toEqual([true, true, true]);
   });
 
+  it("the one thing to do now is a filled key: its words are as large as on the keys beside it, and larger on a board that fills the screen", () => {
+    const squares: PhoneBoardSpec["board"] = { kind: "squares", title: "In play", line: "Draws allowed", columns: [{ side: "home", name: "Riverside", score: "3", main: null }, { side: "away", name: "Hillcrest", score: "1", main: null }] };
+    const looks = [BOARD.board, squares].map((board) => {
+      const [filled, plain] = [{ filled: true }, {}].map((over) => keyTag(phoneMarkup({ phoneBoard: () => ({ ...withEnd(over), board }) }), "end").match(/class="([^"]*)"/)![1]!.split(" "));
+      return filled!.filter((name) => !plain!.includes(name)).sort();
+    });
+    expect(looks).toEqual([
+      ["active:enabled:brightness-90", "bg-phone-led!", "text-phone-ground"],
+      ["active:enabled:bg-phone-led!", "active:enabled:opacity-80", "bg-phone-led", "font-bold", "text-phone-ground", "text-xl"],
+    ]);
+  });
+
   it("an empty place in a row is as wide and as high as a key, so the keys beside it stay where they are, and there is nothing to press", () => {
     const row = (keys: PhoneBoardSpec["rows"][number]["keys"]) => phoneMarkup({ phoneBoard: () => ({ ...BOARD, rows: [{ height: "action", keys }] }) }).match(/<div data-role="phone-key-row"[\s\S]*?<\/div>/)![0];
     const [full, empty] = [row([{ board: end() }, { board: end({ id: "again" }) }, { control: "more" }]), row([{ gap: "a" }, { gap: "b" }, { control: "more" }])];

@@ -1035,8 +1035,6 @@ export interface SheetConfirmStep {
   titleText?: string;
   /** Empty: the title says it all, and there is no box. */
   summary(answers: Readonly<Record<string, string>>): string;
-  /** What the one key says, where it is not "Confirm". */
-  confirmLabel?: MessageKey;
   when?: StepPredicate;
   /** The same quiet context block a choice step may carry (`SheetChoiceStep.context`): the read-back sits under who is White and who is Black. */
   context?(answers: Readonly<Record<string, string>>): readonly SheetContextLine[];
@@ -1073,7 +1071,8 @@ export interface SheetScoresStep {
   max: number;
   /** Why these two cannot be saved, already in words. Null: they can. Its line is there from the start, so the key never moves. */
   blocked(scores: readonly number[]): string | null;
-  confirmLabel?: MessageKey;
+  /** The word on the button. */
+  submit: MessageKey;
   when?: StepPredicate;
 }
 export type GuidedSheetStep = SheetChoiceStep | SheetPersonStep | SheetNumberStep | SheetNumbersStep | SheetConfirmStep | SheetScoresStep;

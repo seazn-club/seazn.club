@@ -773,7 +773,7 @@ function renderConfirmStep(
         style={{ minHeight: 44 }}
         className={confirmButtonClass}
       >
-        {t(step.confirmLabel ?? "scorepad.action.confirm")}
+        {t("scorepad.action.confirm")}
       </button>
     </div>
   );
@@ -821,7 +821,7 @@ function renderScoresStep(step: SheetScoresStep, typed: readonly string[], t: TF
         style={{ minHeight: 44 }}
         className={`${confirmButtonClass} disabled:cursor-not-allowed disabled:opacity-40`}
       >
-        {t(step.confirmLabel ?? "scorepad.action.confirm")}
+        {t(step.submit)}
       </button>
     </div>
   );

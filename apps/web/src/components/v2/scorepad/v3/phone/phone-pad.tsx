@@ -115,7 +115,7 @@ const ROW_HEIGHT_CLASS: Record<PhoneRow["height"], string> = {
 };
 
 /** Outlines on the board's ground: the led for the keys that matter, caution for extras and a loss, a plain line for the rest. */
-const LOOK_CLASS: Record<PhoneKeyLook | "control" | "lit" | "fill", string> = {
+const LOOK_CLASS: Record<PhoneKeyLook | "control" | "lit", string> = {
   run: "border-[1.5px] border-phone-line font-bold leading-none",
   boundary: "border-[1.5px] border-phone-led font-bold leading-none text-phone-led",
   extra: "border-[1.5px] border-phone-line bg-phone-surface text-lg font-semibold leading-[1.05] text-phone-caution",
@@ -123,14 +123,17 @@ const LOOK_CLASS: Record<PhoneKeyLook | "control" | "lit" | "fill", string> = {
   plain: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   control: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   lit: "border-[2.5px] border-phone-led text-lg font-bold leading-[1.05] text-phone-led",
-  fill: "bg-phone-led text-xl font-bold leading-[1.05] text-phone-ground active:enabled:bg-phone-led! active:enabled:opacity-80",
 };
 /** An answer in the keys' place: a key that matters, with words on it. */
 const ANSWER_CLASS = "border-[1.5px] border-phone-led font-semibold leading-[1.05]";
 /** Four keys of words side by side: in letters of 18 px the longest of them are wider than the narrowest phones. */
 const WORDS_CLASS = "[@media(max-width:359px)]:text-base";
-/** The one thing to do now. It keeps its colour under a finger, where every other key takes one. */
-const FILLED_CLASS = "bg-phone-led! text-lg font-semibold leading-[1.05] text-phone-ground active:enabled:brightness-90";
+/** The one thing to do now. It keeps its colour under a finger, where every other key takes one. Its words are as large as those of the keys beside
+ *  it; on a board that fills the screen (`framed`) they are larger and bolder, as on that board's own keys. */
+const FILLED_CLASS = {
+  plain: "bg-phone-led! text-lg font-semibold leading-[1.05] text-phone-ground active:enabled:brightness-90",
+  framed: "bg-phone-led text-xl font-bold leading-[1.05] text-phone-ground active:enabled:bg-phone-led! active:enabled:opacity-80",
+};
 /** Where a long notice lies on a board whose keys it may not move. With a clock: under it, over the names. In a shoot-out: over its two rows. With two
  *  squares: over the names and what is above them. On a question's board: over the question. With two halves: over the last-tap line and the row of keys
  *  under it, as high as the two at least. Over the halves once the match is over, when they take no tap, so Undo and Back stay free; and while a question
@@ -647,13 +650,13 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       );
     }
     if (key.kind === "board") {
-      const { id, label, says, lit, filled, fill } = key.key;
+      const { id, label, says, lit, filled } = key.key;
       const rest = key.key.rests === true && spec?.board.kind === "kicks" ? kickRest : null;
       const press = () => {
         if (rest?.tooSoon() !== true) pressKey(key.key);
       };
       return (
-        <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key) || rest?.on === true} onClick={press} className={`relative ${KEY_CLASS} ${filled === true ? FILLED_CLASS : LOOK_CLASS[lit === true ? "lit" : fill === true ? "fill" : "plain"]} ${height}`}>
+        <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key) || rest?.on === true} onClick={press} className={`relative ${KEY_CLASS} ${filled === true ? FILLED_CLASS[framed ? "framed" : "plain"] : LOOK_CLASS[lit === true ? "lit" : "plain"]} ${height}`}>
           <span aria-hidden className="-my-1 line-clamp-2 max-w-full break-words py-1">{label}</span>
           <span className="sr-only">{says}</span>
         </button>

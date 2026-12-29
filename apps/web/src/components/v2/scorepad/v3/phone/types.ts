@@ -35,12 +35,10 @@ export interface PhoneBoardKey {
   glyph?: "swap";
   /** What it ends has been played out, so it is due. In the bottom row only: another look and the same size. */
   lit?: true;
-  /** It is all there is to do on this board: filled, as the big keys are. In the bottom row only. */
-  fill?: true;
   /** Off too while the keys of a shoot-out rest (`PhoneKicksBoard.rest`): it means the other team after an attempt, as they do. In the bottom row only.
    *  A press on it starts no rest. */
   rests?: true;
-  /** The one thing to do now: a filled key. In the bottom row only. */
+  /** The one thing to do now, or all there is to do on this board: a filled key. In the bottom row only. */
   filled?: true;
 }
 
