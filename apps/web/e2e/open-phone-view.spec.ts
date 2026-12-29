@@ -1,6 +1,7 @@
 import { test, expect, type Frame, type Locator, type Page } from "@playwright/test";
-import { apiJson, fixturePath, seedRosteredFixture, TAG } from "./helpers";
+import { apiJson, fixturePath, seedRosteredFixture, TAG, withDb } from "./helpers";
 import { phoneBack, phoneBackOut, phoneBoardKey, phoneEnter, phoneGuardGone, phoneOption, phonePad, phoneSheet, phoneStart } from "./helpers/phone-pad";
+import { anonymousBrowser, makeQuickMatch } from "./helpers/quick-match-guest";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
 
 // "Phone view" on a wide page with a pad (the desktop Scoring card, a scoring link's page): the same match at its phone pad, in a new tab. The tab is as
@@ -18,6 +19,13 @@ const squad = (side: string) => ["Keeper", "Second", "Third"].map((name, index) 
 const hockeyMatch = (page: Page, label: string, emitCoreStart: boolean) =>
   seedRosteredFixture(page.request, { label: `${label} ${TAG}`, sportKey: "hockey", variantKey: "fih-shootout", home: squad("Home"), away: squad("Away"), emitCoreStart });
 
+/** The one frame of a tab. */
+async function frameOf(tab: Page): Promise<Frame> {
+  const holder = tab.locator("iframe");
+  await expect(holder).toHaveCount(1, { timeout: LOAD_MS });
+  return (await (await holder.elementHandle())!.contentFrame())!;
+}
+
 /** Press the link on a wide page. The tab it opens is as wide, and the match is in the one frame there. */
 async function openPhoneView(wide: Page, fixtureId: string, place: "start" | "open"): Promise<{ tab: Page; phone: Frame }> {
   const asked: { url: string; by: Frame }[] = [];
@@ -32,9 +40,7 @@ async function openPhoneView(wide: Page, fixtureId: string, place: "start" | "op
   // Compared here and not by `expect`, which would print a scoring link's secret.
   const same = (at: Page | Frame) => address(at)?.pathname === new URL(wide.url()).pathname;
   await expect.poll(() => same(tab), { message: "the same page", timeout: LOAD_MS }).toBe(true);
-  const holder = tab.locator("iframe");
-  await expect(holder).toHaveCount(1, { timeout: LOAD_MS });
-  const phone = (await (await holder.elementHandle())!.contentFrame())!;
+  const phone = await frameOf(tab);
   await expect.poll(() => address(phone)?.searchParams.get("pad"), { message: "the frame's page is asked for at its pad", timeout: LOAD_MS }).toBe(place);
   expect(same(phone), "the same page in the frame").toBe(true);
   await expect(phonePad(phone)).toBeVisible({ timeout: LOAD_MS });
@@ -131,5 +137,41 @@ test("scoring link: Phone view opens the same link's phone pad in a new tab, wit
     await expect(tab.locator("iframe")).toHaveCount(1);
   } finally {
     await signedOut.close();
+  }
+});
+
+// The quick match's own page, made the way a guest makes it: three sides, so three matches. Badminton, `makeQuickMatch`'s sport.
+test("quick match: Back is its own page in the frame, where another match can be scored, and a reload shows that match", async ({ browser }) => {
+  test.setTimeout(60_000 + 10 * LOAD_MS);
+  const guest = await anonymousBrowser(browser, { width: 1280, height: 800 });
+  try {
+    const wide = await guest.newPage();
+    const { path: home, fixtureId } = await makeQuickMatch(wide, `Phone View ${TAG}`, ["Ravi", "Priya", "Ana"]);
+    await expect(wide.getByTestId("qm-hero"), "rig: the third side is not in the first match").not.toContainText("Ana");
+    await wide.getByTestId("qm-hero").getByTestId("qm-score").click();
+    await wide.getByTestId("score-start-match").click();
+    await expect(wide.locator('[data-role="pad-v3"]'), "the first match is under way: its keys work").toBeVisible({ timeout: LOAD_MS });
+    const { tab, phone } = await openPhoneView(wide, fixtureId, "open");
+
+    await phoneBackOut(phone);
+    const second = phone.locator('[data-testid="qm-match"]').filter({ hasText: "Ana" }).first();
+    await expect(second).toBeVisible({ timeout: LOAD_MS });
+    // Addresses are compared here and not by `expect`: this one scores the matches too.
+    expect(new URL(phone.url()).pathname === home, "the quick match's page, in the frame").toBe(true);
+    await expect(tab.locator("iframe")).toHaveCount(1);
+    const secondId = await second.getAttribute("data-fixture-id");
+    await second.getByTestId("qm-score").click();
+    await expect(phonePad(phone)).toContainText("Ana", { timeout: LOAD_MS });
+    await press(phone, phoneStart(phone));
+    await expect(phoneStart(phone)).toHaveCount(0, { timeout: LOAD_MS });
+
+    await tab.reload();
+    const again = await frameOf(tab);
+    await expect(phonePad(again)).toBeVisible({ timeout: LOAD_MS });
+    await expect(phonePad(again), "the match that was in the frame").toContainText("Ana");
+    const started = await withDb((sql) => sql<{ fixture_id: string }[]>`select fixture_id from score_events where type = 'core.start' and fixture_id in ${sql([fixtureId, secondId!])}`);
+    expect(started.map((row) => row.fixture_id).sort(), "each match started once").toEqual([fixtureId, secondId!].sort());
+  } finally {
+    await guest.close();
   }
 });

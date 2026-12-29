@@ -29,12 +29,13 @@ export function padAddress(href: string, place: PadPlace): string {
 /** The same page with the pad at `place`, as a link on that page. What else its address says is for the tab it is in, and stays out. */
 export const padSearch = (place: Exclude<PadPlace, "page">): string => `?${PARAM}=${VALUE[place]}`;
 
-/** Null when the address does not say, and where there is no address: the page's refreshes ask this too, and they can run without a browser. */
-export function placeInAddress(): Exclude<PadPlace, "page"> | null {
-  if (typeof window === "undefined") return null;
-  const value = new URLSearchParams(window.location.search).get(PARAM);
+/** Null when the address does not say. */
+export function placeIn(search: string): Exclude<PadPlace, "page"> | null {
+  const value = new URLSearchParams(search).get(PARAM);
   return value === VALUE.start ? "start" : value === VALUE.pad ? "pad" : null;
 }
+/** Null too where there is no address: the page's refreshes ask this too, and they can run without a browser. */
+const placeInAddress = () => (typeof window === "undefined" ? null : placeIn(window.location.search));
 /** Does the pad or its start screen cover the page? Read from the address now, for what runs after a wait. */
 export const padIsOpen = (): boolean => placeInAddress() !== null;
 

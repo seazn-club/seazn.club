@@ -42,8 +42,12 @@ describe("PhoneViewLink", () => {
     const off = registerPadFlush(flush);
     try {
       const preventDefault = vi.fn();
-      (link("pad").props.onClick as (event: unknown) => void)({ preventDefault });
+      const { props } = link("pad");
+      (props.onClick as (event: unknown) => void)({ preventDefault });
       expect(flush).toHaveBeenCalledTimes(1);
+      // The middle button opens a link in a new tab too, and is no click to a browser.
+      (props.onAuxClick as (event: unknown) => void)({ preventDefault });
+      expect(flush).toHaveBeenCalledTimes(2);
       expect([open.mock.calls, preventDefault.mock.calls]).toEqual([[], []]);
     } finally {
       off();

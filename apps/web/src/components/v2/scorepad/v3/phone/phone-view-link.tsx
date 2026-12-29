@@ -26,6 +26,8 @@ export function PhoneViewLink({ place, onDark = false }: PhoneViewLinkProps): Re
       rel="noopener"
       // An entry still in its wait would be picked up by the second pad too, and stay there after it is taken back here. So it is sent now.
       onClick={() => void flushMountedPads()}
+      // The other buttons are no click. The middle one opens the link too, and the right one's menu can.
+      onAuxClick={() => void flushMountedPads()}
       aria-label={msg("console.phone.openViewAria")}
       data-testid="phone-view-open"
       // Not for a finger: a tablet has no use for a small phone in a tab of its own.
