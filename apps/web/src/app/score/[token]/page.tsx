@@ -35,6 +35,8 @@ import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
 import { EntriesStillHere, type EntriesStillHereProps } from "@/components/v2/scorepad/entries-still-here";
 import { ScanWaiting } from "@/components/v2/scan-waiting";
 import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
+import { asksPhoneView } from "@/components/v2/scorepad/v3/phone/phone-view";
+import { PhoneViewTab } from "@/components/v2/scorepad/v3/phone/phone-view-tab";
 import { askFreshLinkKey, deadLinkKey, fixtureTimeLabel, scanScreen } from "@/lib/scan-screen";
 import { resultCarriedForward } from "@/server/usecases/carried-forward";
 import { scanMatchNames } from "@/server/usecases/scan-match-names";
@@ -59,14 +61,26 @@ import type { ReactNode } from "react";
 
 export default async function ScorePadPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams?: Promise<{ view?: string | string[] }>;
 }) {
   const { token } = await params;
   // First, so even the dead-link screen speaks the scorer's language: the
   // resolver's own messages are English and never reach a screen (P12).
   const locale = await resolveLocale();
   const t = (k: MessageKey, v?: Record<string, string | number>) => msgFor(locale, k, v);
+
+  // The tab of the phone view: this page is in its frame, and says there whatever there is to say of the link.
+  if (asksPhoneView((await searchParams) ?? {})) {
+    return (
+      <>
+        <HtmlLang lang={locale} />
+        <PhoneViewTab title={t("console.phone.openView")} />
+      </>
+    );
+  }
 
   let link;
   try {

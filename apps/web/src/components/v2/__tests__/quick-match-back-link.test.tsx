@@ -297,30 +297,24 @@ describe("the quick match back link sends the held point before it leaves (spec 
   });
 });
 
-describe("Open phone view, which leaves this pad open and shows the match in a second window", () => {
-  it("an entry in its wait is sent on the click, so the phone window never holds a copy of its own; the window does not wait for it", async () => {
+describe("Phone view, which leaves this pad open and shows the match in a second tab", () => {
+  it("an entry in its wait is sent on the click, so the pad in that tab never holds a copy of its own; the tab does not wait for it", async () => {
     const { transport, appendCalls } = fakeTransport([success(1)]);
     const pad = mountPipeline(params(transport));
     await settle();
     await pad.current.submitHeld("generic.score", { by: "H", points: 1 }, HOLD_MS, () => void pad.current.retryDrain());
     expect(appendCalls, "precondition: a held tap has not been sent").toHaveLength(0);
-    const opened: number[] = [];
-    vi.stubGlobal("window", {
-      open: () => {
-        opened.push(appendCalls.length);
-        return { location: { pathname: "blank", replace: () => {} }, focus: () => {} };
-      },
-    });
-    const link = PhoneViewLink({ fixtureId: "fx-qm", place: "pad", label: "Open phone view" }) as ReactElement<{ onClick: (e: unknown) => void }>;
+    const anchor = renderIsland(PhoneViewLink, { place: "pad" }).tree()[0] as ReactElement<{ onClick: (e: unknown) => void }>;
     const start = Date.now();
-    link.props.onClick({ ...click(), currentTarget: { href: "https://club.test/score/x?pad=open", pathname: "/score/x" } });
-    expect(opened, "in the click itself, or the browser blocks it").toEqual([0]);
+    const e = click();
+    anchor.props.onClick(e);
+    expect(e.preventDefault, "the browser follows the link in the click itself").not.toHaveBeenCalled();
+    expect(appendCalls, "nothing was waited for").toHaveLength(0);
 
     await vi.waitFor(() => expect(appendCalls).toHaveLength(1), { timeout: 1_500 });
     expect(Date.now() - start, "the click sent it, not the end of the wait").toBeLessThan(HOLD_MS);
     expect(appendCalls[0]!.body.payload).toEqual({ by: "H", points: 1 });
-    await vi.waitFor(async () => expect(await pad.current.queueStore.list(), "nothing left for a second window to pick up").toEqual([]));
-    vi.unstubAllGlobals();
+    await vi.waitFor(async () => expect(await pad.current.queueStore.list(), "nothing left for the second pad to pick up").toEqual([]));
     pad.unmount();
   });
 });

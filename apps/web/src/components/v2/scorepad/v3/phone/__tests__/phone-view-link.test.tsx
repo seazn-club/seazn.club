@@ -1,81 +1,77 @@
-// "Open phone view": a small window of its own on the match page. The browser is a fake that keeps its windows by name, as a real one
-// does; that a real one gives a window this wide is `e2e/open-phone-view.spec.ts`.
+// "Phone view": the link on a wide page that opens the match at its phone pad in a new tab. What that tab shows is phone-view-tab.test.tsx, and that a
+// real browser gives the pad a phone's width there is `e2e/open-phone-view.spec.ts`.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { ArrowUpRight, Smartphone } from "lucide-react";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
+import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
+import { registerPadFlush } from "../../../pad-flush";
+import { asksPhoneView } from "../phone-view";
 import { PhoneViewLink } from "../phone-view-link";
-import { isPhoneViewport } from "../use-phone-pad";
 
-const PAGE = "https://club.test/o/acme/c/cup/d/open/f/7";
-const NAME = "seazn-phone-f1";
+const PAGE = "https://club.test/score/dl_secret?stream=open#start-match";
 
-function browser({ blocked = false } = {}) {
-  const windows = new Map<string, { features: string; loads: string[]; focused: number }>();
-  vi.stubGlobal("window", {
-    open: (url: string, name: string, features: string) => {
-      if (blocked) return null;
-      const found = windows.get(name) ?? { features, loads: [], focused: 0 };
-      windows.set(name, found);
-      if (url !== "") found.loads.push(url);
-      return {
-        get location() {
-          return { pathname: new URL(found.loads.at(-1) ?? "about:blank").pathname, replace: (to: string) => void found.loads.push(to) };
-        },
-        focus: () => void (found.focused += 1),
-      };
-    },
-  });
-  return windows;
-}
-
-/** The link on the match page, and a click on it: does the browser still follow the link itself? */
-function link(place: "start" | "pad") {
-  const island = renderIsland(PhoneViewLink, { fixtureId: "f1", place, label: "Open phone view" });
-  const props = propsOf(island.tree()[0]!);
-  const url = new URL(props.href as string, `${PAGE}?stream=open#start-match`);
-  return {
-    props,
-    url,
-    click: (keys: { metaKey?: boolean } = {}) => {
-      const preventDefault = vi.fn();
-      (props.onClick as (event: unknown) => void)({ currentTarget: { href: url.href, pathname: url.pathname }, preventDefault, ...keys });
-      return { followed: preventDefault.mock.calls.length === 0 };
-    },
-  };
+function link(place: "start" | "pad", onDark = false) {
+  const anchor = renderIsland(PhoneViewLink, { place, onDark }).tree()[0]!;
+  const props = propsOf(anchor);
+  return { anchor, props, url: new URL(props.href as string, PAGE) };
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("PhoneViewLink", () => {
-  it("opens the match page at its phone pad in a window of a phone's size", () => {
-    const windows = browser();
-    expect(link("pad").click()).toEqual({ followed: false });
-    const { features, loads, focused } = windows.get(NAME)!;
-    expect({ loads, focused }).toEqual({ loads: [`${PAGE}?pad=open`], focused: 1 });
-    const [, width, height] = /width=(\d+),height=(\d+)/.exec(features)!.map(Number);
-    expect([width, height]).toEqual([390, 844]);
-    expect(isPhoneViewport(width!, height!), "the pad takes its phone layout at this size").toBe(true);
+  it("is an ordinary link to a new tab: the same page, asked for its phone view at the pad or at the start screen", () => {
+    let checked = 0;
+    for (const [place, value] of [["pad", "open"], ["start", "start"]] as const) {
+      const { props, url } = link(place);
+      expect(url.pathname, place).toBe("/score/dl_secret");
+      expect(url.searchParams.get("pad"), place).toBe(value);
+      expect(asksPhoneView(Object.fromEntries(url.searchParams)), `${place}: the page reads it back`).toBe(true);
+      expect({ target: props.target, rel: props.rel }, place).toEqual({ target: "_blank", rel: "noopener" });
+      checked += 1;
+    }
+    expect(checked).toBe(2);
   });
 
-  it("pressed again it brings that window forward, and does not load it again under a scorer who is using it", () => {
-    const windows = browser();
-    link("start").click();
-    link("pad").click();
-    expect([...windows.keys()]).toEqual([NAME]);
-    expect(windows.get(NAME)).toMatchObject({ loads: [`${PAGE}?pad=start`], focused: 2 });
+  it("a press sends what is on hold on this page, opens no window by itself, and leaves the browser to follow the link", () => {
+    const open = vi.fn();
+    vi.stubGlobal("window", { open });
+    const flush = vi.fn(async () => undefined);
+    const off = registerPadFlush(flush);
+    try {
+      const preventDefault = vi.fn();
+      (link("pad").props.onClick as (event: unknown) => void)({ preventDefault });
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect([open.mock.calls, preventDefault.mock.calls]).toEqual([[], []]);
+    } finally {
+      off();
+    }
   });
 
-  it("is not offered below the pad's own width, or to a finger: a tablet would only open the same page in a tab", () => {
-    const classes = String(link("pad").props.className).split(" ");
-    expect(classes).toEqual(expect.arrayContaining(["max-md:hidden", "pointer-coarse:hidden"]));
+  it("has a phone, the words and a new-tab arrow; its name says that it is a new tab, in every language", () => {
+    const { anchor, props } = link("pad");
+    const icons = walk(anchor).filter((el) => el.type === Smartphone || el.type === ArrowUpRight);
+    expect(icons.map((el) => el.type)).toEqual([Smartphone, ArrowUpRight]);
+    for (const icon of icons) expect(propsOf(icon)["aria-hidden"]).toBe(true);
+    expect(textOf(anchor)).toBe("Phone view");
+    expect(props["aria-label"]).toBe("Phone view (opens in a new tab)");
+    let checked = 0;
+    for (const words of [en, es, fr, nl]) {
+      // What is read out starts with what is seen, for somebody who says the button's words (WCAG 2.5.3).
+      expect(words["console.phone.openViewAria"].startsWith(`${words["console.phone.openView"]} (`)).toBe(true);
+      checked += 1;
+    }
+    expect(checked).toBe(4);
   });
 
-  it("is a link all the same: the browser follows it when it blocks the window, and when a key asks for a tab", () => {
-    browser({ blocked: true });
-    const { props, url, click } = link("pad");
-    expect(click()).toEqual({ followed: true });
-    expect({ href: url.href, target: props.target }).toEqual({ href: `${PAGE}?pad=open`, target: NAME });
-    const windows = browser();
-    expect(click({ metaKey: true })).toEqual({ followed: true });
-    expect(windows.size).toBe(0);
+  it("is a button with an edge on the white page and on the dark one, and not offered below the pad's own width, or to a finger", () => {
+    const looks = [false, true].map((onDark) => String(link("pad", onDark).props.className).split(" "));
+    for (const classes of looks) {
+      expect(classes).toEqual(expect.arrayContaining(["max-md:hidden", "pointer-coarse:hidden"]));
+      expect(classes.some((name) => name === "btn-ghost" || name === "border"), classes.join(" ")).toBe(true);
+    }
+    expect(looks[0]).not.toEqual(looks[1]);
   });
 });

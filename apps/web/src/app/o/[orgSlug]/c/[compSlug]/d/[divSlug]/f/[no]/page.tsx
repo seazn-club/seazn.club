@@ -34,6 +34,8 @@ import {
   type LineupSlotIn,
 } from "@/components/v2/fixture-console";
 import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
+import { asksPhoneView } from "@/components/v2/scorepad/v3/phone/phone-view";
+import { PhoneViewTab } from "@/components/v2/scorepad/v3/phone/phone-view-tab";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
 import { matchRulesBlockProps, offersMatchRules } from "@/components/v2/match-rules-block-model";
@@ -73,12 +75,14 @@ export default async function FixturePage({
 }: {
   params: Promise<{ orgSlug: string; compSlug: string; divSlug: string; no: string }>;
   /** The checkout return (relay-checkout/route.ts) and the run-sheet chip land here with `?stream=open`. */
-  searchParams: Promise<{ stream?: string | string[]; start?: string | string[]; checkout?: string | string[]; session_id?: string | string[] }>;
+  searchParams: Promise<{ view?: string | string[]; stream?: string | string[]; start?: string | string[]; checkout?: string | string[]; session_id?: string | string[] }>;
 }) {
   const [{ orgSlug, compSlug, divSlug, no }, sp] = await Promise.all([params, searchParams]);
   const fixtureNo = Number(no);
   if (!Number.isInteger(fixtureNo) || fixtureNo < 1) notFound();
   const page = await requireFixturePage(orgSlug, compSlug, divSlug, fixtureNo, { search: searchOf(sp) });
+  // The tab of the phone view: this page is in its frame, and reads the match there.
+  if (asksPhoneView(sp)) return <PhoneViewTab title={t(await getDictionary(await resolveLocale(), "ui"), "console.phone.openView")} />;
   const { auth, canScore, canEdit } = page;
   const id = page.fixtureId;
   // Accepted officials scoring without edit rights get the courtside chrome.

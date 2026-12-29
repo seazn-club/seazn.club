@@ -2401,7 +2401,7 @@ export function FixtureConsole({
           {!onPhone && <div className={`mb-3 flex flex-wrap items-center justify-between gap-2${started || sizing ? " max-md:hidden" : ""}`}>
             <h2 className="text-sm font-semibold text-slate-700 max-md:hidden">{msg("score.scoring")}</h2>
             <div className="flex flex-wrap items-center gap-2">
-              {framed && <PhoneViewLink fixtureId={fixture.id} place={started ? "pad" : "start"} label={msg("console.phone.openView")} />}
+              {framed && <PhoneViewLink place={started ? "pad" : "start"} />}
               {!started && !start.asking && (
                 <button
                   type="button"

@@ -2631,6 +2631,7 @@ export type DictionaryKey =
   | "console.phone.hideDetails"
   | "console.phone.lineup"
   | "console.phone.openView"
+  | "console.phone.openViewAria"
   | "console.phone.showDetails"
   | "console.phone.viewScore"
   | "constraints.blackout.add"

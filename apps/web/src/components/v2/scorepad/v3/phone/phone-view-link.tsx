@@ -1,52 +1,39 @@
 "use client";
 
-// "Open phone view", on a wide page with a pad (the match page's Scoring card, a scoring link's page): the same page again, at its phone
-// pad, in a small window of its own. The pad takes its phone layout from the width of the window it is in (`use-phone-pad.ts`), and a
-// browser gives a tab the width of the others, so it has to be a window.
-import type { MouseEvent, ReactNode } from "react";
+// "Phone view", on a wide page with a pad (the match page's Scoring card, a scoring link's page): the match at its phone pad, in a new tab
+// (`phone-view-tab.tsx`).
+import type { ReactNode } from "react";
+import { ArrowUpRight, Smartphone } from "lucide-react";
+import { useMsg } from "@/components/i18n/dict-provider";
 import { flushMountedPads } from "../../pad-flush";
+import { PHONE_VIEW } from "./phone-view";
 import { padSearch, type PadPlace } from "./use-pad-place";
 
-/** The size of a phone's screen. */
-const FEATURES = "popup,width=390,height=844";
-
 export interface PhoneViewLinkProps {
-  fixtureId: string;
   /** Where the phone view opens. */
   place: Exclude<PadPlace, "page">;
-  label: string;
-  /** Its colour, for a page that is not white. */
-  ink?: string;
+  /** On the dark page of a scoring link, not on a white card. */
+  onDark?: boolean;
 }
 
-export function PhoneViewLink({ fixtureId, place, label, ink = "text-purple-700" }: PhoneViewLinkProps): ReactNode {
-  /** One window for each match. Never the page's address: a scoring link's holds its secret. */
-  const name = `seazn-phone-${fixtureId}`;
-  const openWindow = (event: MouseEvent<HTMLAnchorElement>) => {
-    // An entry still in its wait would be picked up by the second page too, and stay there after it is taken back here. So it is sent
-    // now. Not waited for: a browser blocks a window that is not opened in the click itself.
-    void flushMountedPads();
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const { href, pathname } = event.currentTarget;
-    // No address yet: with one, a window that is open already would load again under the scorer who is using it.
-    const phone = window.open("", name, FEATURES);
-    // Blocked: the browser follows the link.
-    if (phone === null) return;
-    event.preventDefault();
-    // A new window is blank, and an old one may have been taken to another page.
-    if (phone.location.pathname !== pathname) phone.location.replace(href);
-    phone.focus();
-  };
+export function PhoneViewLink({ place, onDark = false }: PhoneViewLinkProps): ReactNode {
+  const msg = useMsg();
   return (
     <a
-      href={padSearch(place)}
-      target={name}
-      onClick={openWindow}
+      // The page's own address, which a scoring link's secret is in, is not written out here.
+      href={`${padSearch(place)}&${PHONE_VIEW}`}
+      target="_blank"
+      rel="noopener"
+      // An entry still in its wait would be picked up by the second pad too, and stay there after it is taken back here. So it is sent now.
+      onClick={() => void flushMountedPads()}
+      aria-label={msg("console.phone.openViewAria")}
       data-testid="phone-view-open"
-      // Not for a finger: a tablet or a sideways phone opens a whole tab, the same page again. As tall as a finger needs for a hybrid with a mouse.
-      className={`-my-3 inline-flex min-h-11 items-center text-sm font-medium ${ink} hover:underline max-md:hidden pointer-coarse:hidden`}
+      // Not for a finger: a tablet has no use for a small phone in a tab of its own.
+      className={`btn min-h-9 px-3 py-1.5 ${onDark ? "border border-slate-500 bg-slate-900 text-slate-100 hover:border-slate-300" : "btn-ghost"} max-md:hidden pointer-coarse:hidden`}
     >
-      {label}
+      <Smartphone aria-hidden className="h-4 w-4" />
+      {msg("console.phone.openView")}
+      <ArrowUpRight aria-hidden className="h-3.5 w-3.5" />
     </a>
   );
 }
