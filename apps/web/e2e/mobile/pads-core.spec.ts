@@ -86,23 +86,26 @@ async function expectPhoneComposition(page: Page, model: "S" | "T"): Promise<voi
       model === "S"
         ? page.locator('button[data-role="v3-scorebug-half"]').first()
         : phoneDoor(page);
-    const box = await target.boundingBox();
-    expect(box, "primary tap target must render").not.toBeNull();
+    // Both boxes in one read: the refresh the phone pad held back comes a moment after it closes and takes "Check-in QR" off the page, so
+    // everything below moves up 42px. Read one after the other, the bar stood above the button.
+    await expect(target, "primary tap target must render").toBeVisible();
+    const { box, barTop } = await target.evaluate((el) => {
+      const { y, height } = el.getBoundingClientRect();
+      return { box: { y, height }, barTop: document.querySelector('[data-role="console-panel-bar"]')?.getBoundingClientRect().y ?? null };
+    });
     // Claim 3 evidence: printed regardless of pass/fail, since Playwright
     // only echoes the assertion message on FAILURE and this task's report
     // needs the real measured numbers even from a passing run.
     console.log(
-      `[phone-composition ${vp.width}x${vp.height}] primary tap target ("${model}"): y=${Math.round(box!.y)} height=${Math.round(box!.height)} bottom=${Math.round(box!.y + box!.height)} (first screen is ${vp.height}px)`,
+      `[phone-composition ${vp.width}x${vp.height}] primary tap target ("${model}"): y=${Math.round(box.y)} height=${Math.round(box.height)} bottom=${Math.round(box.y + box.height)} (first screen is ${vp.height}px)`,
     );
     expect(
-      box!.y + box!.height,
-      `primary tap target bottom edge (${Math.round(box!.y + box!.height)}px) must sit inside the ${vp.height}px first screen`,
+      box.y + box.height,
+      `primary tap target bottom edge (${Math.round(box.y + box.height)}px) must sit inside the ${vp.height}px first screen`,
     ).toBeLessThanOrEqual(vp.height);
     // Chrome down (design 2026-09-02): the panel bar sits BELOW the pad on a phone, so it never pushes the pad off the first screen.
-    if ((await bar.count()) > 0) {
-      const barTop = (await bar.boundingBox())!.y;
-      expect(barTop, `the panel bar (top ${Math.round(barTop)}px) sits below the pad's primary tap (bottom ${Math.round(box!.y + box!.height)}px)`).toBeGreaterThanOrEqual(box!.y + box!.height);
-    }
+    expect(barTop, "the panel bar is on the page").not.toBeNull();
+    expect(barTop!, `the panel bar (top ${Math.round(barTop!)}px) sits below the pad's primary tap (bottom ${Math.round(box.y + box.height)}px)`).toBeGreaterThanOrEqual(box.y + box.height);
     // Nothing overlays it at its centre — a 44px box under a sheet is still a miss.
     expect(
       await target.evaluate((el) => {
