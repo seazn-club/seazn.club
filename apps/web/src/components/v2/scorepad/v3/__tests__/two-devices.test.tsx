@@ -118,7 +118,11 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
       const line = host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-role"] === "v3-rejection");
       return line === undefined ? null : String((propsOf(line) as { children: unknown }).children);
     };
-    return { fixtureId, again, net, refused, shown, pad, amend, undo, said, waiting: async () => (await indexedDbQueueStore(props.queueDbName!).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
+    const dismiss = () =>
+      layout === "phone"
+        ? (pad() as unknown as { refusal: { onDismiss: () => void } }).refusal.onDismiss()
+        : (propsOf(host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-testid"] === "pad-rejection-dismiss")!) as unknown as { onClick: () => void }).onClick();
+    return { fixtureId, again, net, refused, shown, pad, amend, undo, said, dismiss, waiting: async () => (await indexedDbQueueStore(props.queueDbName!).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
   };
   const devices = Array.from({ length: pads }, device);
   /** The score of these entries, by the engine. */
@@ -252,6 +256,95 @@ describe("an entry outrun twice in one pass goes by itself", () => {
       again();
       await vi.advanceTimersByTimeAsync(60_000);
       expect([server.rows.filter((row) => row.type === ENTRIES[sport]!.type).length, await waiting()], "recorded once").toEqual([1, 0]);
+    },
+  );
+});
+
+// Review I3, 2026-12-29: a refusal nobody had dismissed, and then a sign-out. The pad called the refused entry saved, and told him not to enter it again. Over a
+// session only: when a link ends, another screen takes the pad's place. The words are typed here, not read from the dictionary.
+describe("an entry that is lost, and one that is kept because the session has ended", () => {
+  const SESSIONS = CASES.filter(({ door }) => door === "a session");
+  const KEPT = "Not recorded — your session has ended. What you entered is saved on this device and is sent when you sign in and open this match here again. Do not enter it again.";
+  const LOST = "Not recorded — that action isn't valid here.";
+  /** The lost entry by its name, its own reason, and nothing behind that. */
+  const EARLIER = /^An earlier entry was not recorded \(.+\)\. That action isn't valid here\.$/;
+  const signedIn = async (sport: string, layout: "wide" | "phone") => {
+    const match = mount(sport, layout, "a session");
+    await vi.advanceTimersByTimeAsync(0);
+    const asked = () => match.server.posts.length + match.refused.filter((method) => method === "POST").length;
+    /** A tap, its answer, and what the pad says then. */
+    const answered = async (tap: () => void) => {
+      const before = asked();
+      tap();
+      for (let waited = 0; asked() === before && waited < 60_000; waited += 50) await vi.advanceTimersByTimeAsync(50);
+      expect(asked(), "rig: it was sent").toBeGreaterThan(before);
+      await vi.advanceTimersByTimeAsync(1_000);
+      return match.said();
+    };
+    return { ...match, enter: () => answered(() => match.tap([ENTRIES[sport]!.type, ENTRIES[sport]!.payload])), takeBack: () => answered(() => match.undo(match.shown.events.at(-1)!.id)) };
+  };
+  /** Two sentences: the lost entry's, and the kept one's behind it. */
+  const expectBoth = (said: string | null) => {
+    expect(said?.endsWith(` ${KEPT}`), said ?? "nothing said").toBe(true);
+    expect(said!.slice(0, -KEPT.length - 1)).toMatch(EARLIER);
+  };
+
+  /** Board games: the first entry is the match, so there is no second beside one that is kept. */
+  const SECOND = SESSIONS.filter(({ sport }) => sport !== "boardgame");
+
+  it("covers every sport of the registry", () => {
+    expect([SESSIONS, SECOND].map((rows) => new Set(rows.map(({ sport }) => sport)).size)).toEqual([builtinModules.length, builtinModules.length - 1]);
+  });
+
+  it.each(SESSIONS)("$sport, $layout: refused, then the session ends: both are said, and after he has signed in only the lost one, until he closes it", async ({ sport, layout }) => {
+    const { server, net, enter, takeBack, said, dismiss, waiting } = await signedIn(sport, layout);
+    server.refusing = true;
+    expect(await enter()).toBe(LOST);
+    server.refusing = false;
+    net.ended = true;
+    const both = await enter();
+    expectBoth(both);
+    expect([await takeBack(), await waiting()], "said once, however often he taps").toEqual([both, 2]);
+    net.ended = false;
+    const left = await enter();
+    expect(left).toMatch(EARLIER);
+    expect([await waiting(), server.rows.map(({ type }) => type)], "all sent, once, in order").toEqual([0, ["core.start", ENTRIES[sport]!.type, "core.void", ENTRIES[sport]!.type]]);
+    expect(await takeBack(), "a refusal does not go with a tap").toBe(left);
+    dismiss();
+    expect(said()).toBeNull();
+  });
+
+  it.each(SECOND.flatMap((row) => [false, true].map((endsAgain) => ({ ...row, endsAgain }))))(
+    "$sport, $layout: the session ends, he signs in, and the kept entry is refused: no more is it called saved (it ends again: $endsAgain)",
+    async ({ sport, layout, endsAgain }) => {
+      const { server, net, enter, waiting } = await signedIn(sport, layout);
+      net.ended = true;
+      expect(await enter()).toBe(KEPT);
+      net.ended = false;
+      let judged = 0;
+      server.refusing = () => judged++ === 0 && ((net.ended = endsAgain), true);
+      const said = await enter();
+      if (endsAgain) expectBoth(said);
+      else expect(said).toMatch(EARLIER);
+      expect(await waiting()).toBe(endsAgain ? 1 : 0);
+    },
+  );
+
+  it.each(SESSIONS.flatMap((row) => (["before", "after"] as const).map((closed) => ({ ...row, closed }))))(
+    "$sport, $layout: he closes the refusal $closed the session ends: the next tap says only that its entry is kept",
+    async ({ sport, layout, closed }) => {
+      const { server, net, enter, takeBack, said, dismiss } = await signedIn(sport, layout);
+      server.refusing = true;
+      expect(await enter()).toBe(LOST);
+      server.refusing = false;
+      if (closed === "before") dismiss();
+      net.ended = true;
+      if (closed === "after") {
+        expectBoth(await enter());
+        dismiss();
+      }
+      expect(said()).toBeNull();
+      expect(await (closed === "before" ? enter() : takeBack())).toBe(KEPT);
     },
   );
 });

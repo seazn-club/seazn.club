@@ -111,6 +111,7 @@ export const REFUSAL_FALLBACK: MessageKey = "scorepad.rejection.fallback";
  */
 export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console", control?: string): string | null {
   if (!rejection) return null;
+  if (rejection.signedOut === true) return `${refusalText({ ...rejection, signedOut: undefined }, m, surface, control)} ${m("scorepad.refusal.signedOut")}`;
   const there = m("scorepad.rejection.goalThere");
   if (rejection.code === RECORDED_MEANWHILE) return there;
   const reason = whyRefused(rejection, m, surface, control);

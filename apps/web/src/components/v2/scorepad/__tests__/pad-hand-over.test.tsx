@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
+import { t } from "@/lib/i18n-runtime";
+import { messages } from "@/lib/messages";
 import type { SideInfo } from "@/components/v2/fixture-console";
 import { resolveModuleClient } from "../module-client";
 import type { AppendEventBody } from "../pipeline";
@@ -12,6 +14,7 @@ import { releaseHeld } from "../queue";
 import { indexedDbQueueStore } from "../queue-store";
 import { lineupPairFrom } from "../registry";
 import { deviceLinkTransport } from "../transport";
+import { refusalText } from "../refusal-copy";
 import type { OwnIdentity, PendingEvent } from "../types";
 import { elapsedOf, latestClockAnchor, reconcileClock } from "../v3/clock";
 import { usePadPipeline, type UsePadPipelineParams, type UsePadPipelineResult } from "../use-pad-pipeline";
@@ -104,7 +107,7 @@ function door(sides: Sides) {
   const ledger: LedgerRow[] = [{ id: "e-1", seq: 1, type: "core.start", payload: {}, recorded_at: START.recordedAt, recorded_by: null, voids_event_id: null, device_link_id: null }];
   const posts: AppendEventBody[] = [];
   /** `aheadMs`: the server's clock minus this device's, as its rows and its `Date` header say it. Null: neither says anything of it. */
-  const state = { sides, down: false, ended: false, gates: [] as Promise<void>[], open: 0, most: 0, aheadMs: null as number | null };
+  const state = { sides, down: false, ended: false, code: "LINK_REVOKED", gates: [] as Promise<void>[], open: 0, most: 0, aheadMs: null as number | null };
   const serverNow = () => (state.aheadMs === null ? null : new Date(Date.now() + state.aheadMs));
   const byKey = new Map<string, LedgerRow>();
   const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: state.aheadMs === null ? {} : { date: serverNow()!.toUTCString() } });
@@ -122,7 +125,7 @@ function door(sides: Sides) {
     try {
       await (state.gates.shift() ?? turn());
       if (state.down) throw new TypeError("offline");
-      if (state.ended) return refuse(401, "LINK_REVOKED");
+      if (state.ended) return refuse(401, state.code);
       const again = byKey.get(body.idempotency_key);
       const ok = (row: LedgerRow) => answer(201, { ok: true, data: { seq: row.seq, state_summary: null, outcome: null, status: "in_play", event_id: row.id } });
       if (again !== undefined) return ok(again);
@@ -222,6 +225,87 @@ describe("a pad that replaces one still sending", () => {
     const pad = mount(d, NEW);
     await settle();
     expect([d.posts.length, d.notes(), pad.shown(), pad.current.lastRejection?.code, await queue()]).toEqual([3, [], ["core.start"], "FIXTURE_PLAYERS_CHANGED", []]);
+  });
+
+  // The link or the session had ended at the entry's first send, so it stayed on the device. The players it was made for have gone since.
+  describe.each(["LINK_REVOKED", "LINK_EXPIRED", "LINK_INVALID", "UNAUTHENTICATED"])("new players, and an entry whose first send met %s", (code) => {
+    /** The old pad, and an end that its next send meets. */
+    const atTheEnd = async () => {
+      const d = door(OLD);
+      const old = mount(d, OLD);
+      await settle(20);
+      return { d, old, end: () => void Object.assign(d.state, { ended: true, code }) };
+    };
+    /** The pad that may score the match, for the new players. */
+    const forTheNew = async (d: Door, old: { unmount: () => void }) => {
+      old.unmount();
+      await settle();
+      Object.assign(d.state, { ended: false, sides: NEW });
+      return mount(d, NEW);
+    };
+    const waiting = async () => (await queue()).map((entry) => [(entry.payload as { text?: string }).text ?? entry.type, entry.sides]);
+
+    it.each([[["a"]], [["a", "b", "c"]]])("%j: kept, then refused for them and said, and their own tap is recorded", async (taps) => {
+      const { d, old, end } = await atTheEnd();
+      end();
+      for (const text of taps) void old.note(text);
+      await settle();
+      expect(await waiting(), "rig: kept").toEqual(taps.map((text) => [text, OLD]));
+      const answer = hold(d);
+      const pad = await forTheNew(d, old);
+      await settle(40);
+      void pad.note("new");
+      await settle(20);
+      answer();
+      await settle();
+      expect([d.notes(), pad.shown(), pad.current.queueDepth, await queue()]).toEqual([["new"], ["core.start", "new"], 0, []]);
+      expect(pad.current.lastRejection).toMatchObject({ code: "FIXTURE_PLAYERS_CHANGED", lost: taps.map((text) => ({ type: "core.note", payload: { text } })) });
+    });
+
+    it.each(["when the link ended", "still when they came"])("on hold %s", async (until) => {
+      const { d, old, end } = await atTheEnd();
+      end();
+      const held = await old.current.submitHeld("core.note", { text: "a" }, 60_000, () => void old.current.retryDrain());
+      if (until === "when the link ended") await releaseHeld(old.current.queueStore, held!.heldId);
+      const pad = await forTheNew(d, old);
+      await settle();
+      if (until !== "when the link ended") {
+        await releaseHeld(pad.current.queueStore, held!.heldId);
+        await pad.current.retryDrain();
+        await settle();
+      }
+      expect([d.notes(), pad.shown(), pad.current.lastRejection?.code, await queue()]).toEqual([[], ["core.start"], "FIXTURE_PLAYERS_CHANGED", []]);
+    });
+
+    it("its answer still out when they came", async () => {
+      const { d, old, end } = await atTheEnd();
+      const answer = hold(d);
+      for (const text of ["a", "b"]) void old.note(text);
+      await settle(40);
+      expect(d.posts.length, "rig: on its way").toBe(1);
+      old.unmount();
+      const pad = mount(d, NEW);
+      end();
+      answer();
+      await settle();
+      expect(await waiting(), "rig: kept").toEqual([["a", OLD], ["b", OLD]]);
+      Object.assign(d.state, { ended: false, sides: NEW });
+      await pad.current.retryDrain();
+      await settle();
+      expect([d.notes(), pad.shown(), pad.current.lastRejection?.code, await queue()]).toEqual([[], ["core.start"], "FIXTURE_PLAYERS_CHANGED", []]);
+    });
+
+    it("an Undo of an entry that was recorded for the old ones", async () => {
+      const { d, old, end } = await atTheEnd();
+      await old.note("there");
+      end();
+      void old.current.submit("core.void", { event_id: old.current.events.at(-1)!.id });
+      await settle();
+      expect(await waiting(), "rig: kept").toEqual([["core.void", OLD]]);
+      const pad = await forTheNew(d, old);
+      await settle();
+      expect([d.ledger.map((row) => row.type), pad.current.lastRejection?.code, await queue()]).toEqual([["core.start", "core.note"], "FIXTURE_PLAYERS_CHANGED", []]);
+    });
   });
 
   it("says a tap refused after the change even when it was the old pad that sent it", async () => {
@@ -488,6 +572,80 @@ describe("a goal that is only for what nobody has recorded yet (unlessRecorded)"
     await settle();
     expect([goals(d), pad.shown(), await queue()]).toEqual([1, ["core.start", "a", "football.goal"], []]);
     expect([pad.current.lastRejection?.code, refused], "nothing was refused, and one that is left out is said").toEqual([theirs ? "RECORDED_MEANWHILE" : undefined, []]);
+  });
+
+  it.each(["LINK_REVOKED", "LINK_EXPIRED", "LINK_INVALID", "UNAUTHENTICATED"].flatMap((code) => (["nobody recorded it", "another scorer did", "the match has new players"] as const).map((since) => ({ code, since }))))(
+    "its first send met $code, and $since: the next pad sends it only if it is still missing, and only for its own players",
+    async ({ code, since }) => {
+      const d = door(OLD);
+      const old = mount(d, OLD, [START], football);
+      await settle(20);
+      Object.assign(d.state, { ended: true, code });
+      void old.current.submit("football.goal", GOAL, { unlessRecorded: SINCE_THE_START });
+      await settle();
+      expect([d.posts.length, (await queue()).length, goals(d)], "rig: kept").toEqual([1, 1, 0]);
+      old.unmount();
+      await settle();
+      if (since === "another scorer did") Object.assign(d.foreign("theirs"), { type: "football.goal", payload: GOAL });
+      const sides = since === "the match has new players" ? NEW : OLD;
+      Object.assign(d.state, { ended: false, sides });
+      const pad = mount(d, sides, [START], football);
+      await settle();
+      const [stand, said] = { "nobody recorded it": [1, undefined], "another scorer did": [1, "RECORDED_MEANWHILE"], "the match has new players": [0, "FIXTURE_PLAYERS_CHANGED"] }[since];
+      expect([goals(d), pad.current.lastRejection?.code, await queue()]).toEqual([stand, said, []]);
+    },
+  );
+
+  // Review I3: what is said of one entry is not said of another. The first case of the real pad is in v3/__tests__/two-devices.test.tsx.
+  describe("said beside an entry that is kept because the session has ended", () => {
+    const THERE = "The goal was already recorded.";
+    const KEPT = "Not recorded — your session has ended. What you entered is saved on this device and is sent when you sign in and open this match here again. Do not enter it again.";
+    const signedIn = async () => {
+      const d = door(OLD);
+      const pad = mount(d, OLD, [START], football);
+      await settle(20);
+      let taps = 0; // each another one: the same within moments is one press
+      const does = (act: () => Promise<unknown> | undefined) => async () => {
+        void act();
+        await settle();
+        return refusalText(pad.current.lastRejection, (key, params) => t(messages, key, params));
+      };
+      return { d, pad, signedOut: (ended: boolean) => void Object.assign(d.state, { ended, code: "UNAUTHENTICATED" }), taps: does(() => pad.note(`tap ${++taps}`)), adds: does(() => pad.current.submit("football.goal", GOAL, { unlessRecorded: SINCE_THE_START })) };
+    };
+    const theirGoal = (d: Door) => void Object.assign(d.foreign("theirs"), { type: "football.goal", payload: GOAL });
+
+    it("the goal was there, then the session ends: both are said, and after he has signed in only the first", async () => {
+      const { d, pad, signedOut, taps, adds } = await signedIn();
+      theirGoal(d);
+      expect(await adds()).toBe(THERE);
+      signedOut(true);
+      expect([await taps(), await taps()]).toEqual([`${THERE} ${KEPT}`, `${THERE} ${KEPT}`]);
+      signedOut(false);
+      expect([await taps(), pad.current.queueDepth, goals(d)]).toEqual([THERE, 0, 1]);
+    });
+
+    it("the session ends, he signs in, and the goal that was kept is there by then: it is no more called saved", async () => {
+      const { d, pad, signedOut, taps, adds } = await signedIn();
+      signedOut(true);
+      expect(await adds()).toBe(KEPT);
+      theirGoal(d);
+      signedOut(false);
+      expect([await taps(), pad.current.queueDepth, goals(d)]).toEqual([THERE, 0, 1]);
+    });
+
+    it("an entry is lost, a goal was there, and the session ends: all three", async () => {
+      const { d, pad, signedOut, taps, adds } = await signedIn();
+      Object.assign(d.state, { sides: NEW });
+      expect(await taps()).toBe("Not recorded — the players in this match have changed. Check the names before you go on.");
+      Object.assign(d.state, { sides: OLD });
+      theirGoal(d);
+      await adds();
+      signedOut(true);
+      const lost = "An earlier entry was not recorded (Note). The players in this match have changed. Check the names before you go on.";
+      expect(await taps()).toBe(`${lost} ${THERE} ${KEPT}`);
+      signedOut(false);
+      expect([await taps(), pad.current.queueDepth]).toEqual([`${lost} ${THERE}`, 0]);
+    });
   });
 
   it("a sport that does not tell which entries record the same: the goal is sent", async () => {

@@ -526,6 +526,9 @@ export interface RejectionInfo {
   setRule?: SetScoreRule;
   /** An added goal was not sent either, because it was there already (`RECORDED_MEANWHILE`). Said after this one. */
   goalThere?: true;
+  /** A later entry is kept on the device, because the session has ended (`UNAUTHENTICATED`). Said after this one, and never of its lost entries: those are
+   *  not kept. It goes with the next tap, and this stays. */
+  signedOut?: true;
   /** The entries the server refused since the scorer last closed the notice, in the order they were made, but none that he had taken back himself. The
    *  rest of this is about the last. */
   lost?: readonly LostEntry[];
@@ -939,24 +942,29 @@ function mergeEnvelopesIntoLedger(
  *  may record the very tap it refused (the help page tells the scorer to enter a not-recorded ball again, so a guess left up over a
  *  recorded ball is a double count). The duplicate-press notice lost nothing either. Neither is sticky. */
 function isSticky(rejection: RejectionInfo): boolean {
-  if (rejection.code === "UNAUTHENTICATED" && rejection.lost === undefined) return false; // kept, and said again by the next tap that is
+  if (rejection.code === "UNAUTHENTICATED") return false; // nothing is lost: kept, and said again by the next tap that is
   return rejection.source !== "fold" && rejection.code !== "DOUBLE_SUBMIT";
 }
 
 /** What a refusal leaves there. That an added goal was there already is said beside it, and not in its place: neither may hide the other. Nor may the
- *  refusal of one entry hide that another was lost. */
-function beside(prev: RejectionInfo | null, next: RejectionInfo): RejectionInfo {
-  if (next.code === RECORDED_MEANWHILE) return prev !== null && isSticky(prev) && prev.code !== RECORDED_MEANWHILE ? { ...prev, goalThere: true } : next;
-  const all = prev?.lost === undefined ? next : { ...next, lost: [...prev.lost, ...(next.lost ?? [])] };
-  return prev?.code === RECORDED_MEANWHILE || prev?.goalThere === true ? { ...all, goalThere: true } : all;
+ *  refusal of one entry hide that another was lost. That an entry is kept after a sign-out is said beside a lost one too, which is an earlier entry then. */
+function beside(before: RejectionInfo | null, next: RejectionInfo): RejectionInfo {
+  const prev = afterNextTap(before); // a refusal is the answer to somebody signed in; if he is not, the next try says so again
+  if (prev === null) return next;
+  if (next.code === "UNAUTHENTICATED") return { ...prev, earlier: true, signedOut: true };
+  if (next.code === RECORDED_MEANWHILE) return prev.code === RECORDED_MEANWHILE ? next : { ...prev, goalThere: true };
+  const all = prev.lost === undefined ? next : { ...next, lost: [...prev.lost, ...(next.lost ?? [])] };
+  return prev.code === RECORDED_MEANWHILE || prev.goalThere === true ? { ...all, goalThere: true } : all;
 }
 
 /** What a new tap leaves on the pad's refusal line (P0, 2026-12). A refusal that is evidence - the server's 422 or a dead-lettered write -
  *  stays reported until the scorer dismisses it (`dismissRejection`): a later tap that lands must not erase the only evidence that an
  *  earlier one did not, which is how six rapid cricket taps read as four with nothing said. The others (`isSticky`) go with the next tap:
- *  a fold's refusal is raised again by the render if the fold still throws, and the duplicate-press notice lost nothing. */
+ *  a fold's refusal is raised again by the render if the fold still throws, and the duplicate-press notice lost nothing. So does what is said of an
+ *  entry that is kept after a sign-out. */
 function afterNextTap(prev: RejectionInfo | null): RejectionInfo | null {
-  return prev !== null && !isSticky(prev) ? null : prev;
+  if (prev === null || !isSticky(prev)) return null;
+  return prev.signedOut === undefined ? prev : { ...prev, signedOut: undefined };
 }
 
 /** What a double press leaves there: its own notice, but never over a refusal that is evidence. The notice goes with the next tap, and the

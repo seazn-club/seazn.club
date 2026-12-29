@@ -210,6 +210,17 @@ describe("an added goal that was there already is said, and hides no refusal", (
   });
 });
 
+describe("that a later entry is kept because the session has ended follows the words of what stands there, and hides none of them", () => {
+  it.each(Object.entries({ en, es, fr, nl } as Record<string, Record<string, string>>))("%s", (_locale, d) => {
+    const say = (rejection: Parameters<typeof refusalText>[0]) => refusalText(rejection, ((key: string) => d[key]) as MsgFn);
+    const kept = d["scorepad.refusal.signedOut"];
+    expect(kept).toBeTruthy();
+    for (const stands of [{ code: "NOT_FOUND" }, { code: "NOT_FOUND", goalThere: true }, { code: "RECORDED_MEANWHILE" }] as const) {
+      expect(say({ ...stands, message: "", signedOut: true })).toBe(`${say({ ...stands, message: "" })} ${kept}`);
+    }
+  });
+});
+
 describe("every refusal key has real copy in the shipped dictionary", () => {
   it("resolves to a non-empty English string, and never to the key itself", () => {
     const keys: MessageKey[] = [...Object.values(REFUSAL_KEY), REFUSAL_FALLBACK];
