@@ -2,14 +2,17 @@
 // have been had the entry arrived in the ordinary way, before the tap: the board, the question that is open, what Undo takes back and what the server
 // has. The real pad and the real engine, on both sides. For the three sports with a clock on the phone board, whose questions, cards and
 // periods can be about the missing entry. Every sport's list and score after a lost race: two-devices.test.tsx.
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LineupPair } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
+import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import enUi from "@/dictionaries/en/ui.json";
 import { HOLD_MS } from "../../../queue";
 import type { QueueStore } from "../../../queue-store";
 import { lineupsFor } from "../../__tests__/_period-fold";
 import { resolvePad } from "../../registry";
+import { ActivityPanel, type ActivityPanelProps } from "../../activity";
 import { sideWordsFrom, withSideWords } from "../../side-words";
 import { numbered, say } from "../../skins/__tests__/_football-phone";
 import type { Payload, Spec } from "./_ledger";
@@ -148,4 +151,44 @@ describe.each(Object.keys(SPORTS) as Sport[])("%s", (sport) => {
       expect({ ...raced.now, standing: raced.standing, rows: raced.rows }).toEqual({ ...heard.now, standing: heard.standing, rows: heard.rows });
     },
   );
+});
+
+// The answer to an entry gives its row the server's id (`append-event.ts` makes one for every entry), so the row the scorer has just armed is another one to a
+// list that knows it by its old id: Confirm went from under his finger, and nothing was voided.
+it.each(Object.keys(SPORTS) as Sport[])("%s: a goal armed for Void in the Activity stays armed when its answer comes, and Confirm voids it", async (sport) => {
+  const { first, kind } = SPORTS[sport];
+  const { cfg, lineups, people } = teams(sport);
+  const time = { at: { period: first, elapsed: 240 } };
+  const pad = await mountPad({
+    sport, skin: resolvePad(sport, en)!, cfg, lineups, names: NAMES, sideWords: WORDS, personNames: people,
+    opened: [["core.start"], [`${sport}.clock`, { running: false, ...time }], [`${sport}.goal`, { by: "A", ...kind, ...time }]],
+  });
+  pad.server.answerMs = 3_000;
+  await pad.key("goal-home");
+  await pass(400);
+  if (sport === "hockey") await pad.tap("data-choice-option-id", "fg");
+  await pass(400);
+  if (pad.sheet() !== null) await pad.outside();
+  for (let i = 0; pad.server.posts.length === 0 && i < 100; i++) await pass(100);
+  expect(pad.server.posts.map(({ type }) => type), "rig: the goal is on its way").toEqual([`${sport}.goal`]);
+
+  const props = () => propsOf(pad.fromHost().activity(() => {}) as ReactElement) as unknown as ActivityPanelProps;
+  const list = renderIsland(ActivityPanel, props());
+  const newest = () => list.tree().find((e) => propsOf(e)["data-role"] === "v3-activity-row")!;
+  const press = (role: string) => {
+    const [key] = walk(newest()).filter((e) => propsOf(e)["data-role"] === role);
+    expect(key, `${role} in the newest row`).toBeDefined();
+    (propsOf(key!).onClick as () => void)();
+  };
+  const sentAs = propsOf(newest())["data-event-id"];
+  press("v3-activity-void");
+  await pass(3_100);
+  list.rerender(props());
+  const recordedAs = pad.server.rows.at(-1)!.id;
+  expect([propsOf(newest())["data-event-id"], sentAs === recordedAs], "rig: the row has the server's id now, which is not the one it was armed by").toEqual([recordedAs, false]);
+  press("v3-activity-void-confirm");
+  await pass(HOLD_MS + 5_000);
+  expect(pad.server.standing(), "our goal is taken back, and no other").toEqual([]);
+  expect(pad.server.rows.at(-1)!.voids_event_id).toBe(recordedAs);
+  list.unmount();
 });

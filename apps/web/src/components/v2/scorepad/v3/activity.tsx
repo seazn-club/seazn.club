@@ -516,6 +516,8 @@ export interface ActivityPanelProps {
    *  Omitted by a surface with no pad behind it (the console), where nothing is
    *  ever held. */
   heldEventId?: string | null;
+  /** The id a row has now, by one it had before (the pipeline's `idNow`). Without it, for a list whose rows keep theirs: the match page's. */
+  idNow?: (id: string) => string | null;
   /** The row whose amendment is in flight — its badge is inert until the void
    *  and the re-append are both enqueued. `voidingId`'s twin, and separate
    *  from it on purpose: the two controls can never be busy for the same
@@ -661,6 +663,7 @@ export function ActivityPanel({
   onAmend,
   amendingId = null,
   heldEventId = null,
+  idNow,
   authority = false,
   footer,
   collapsible = false,
@@ -679,6 +682,8 @@ export function ActivityPanel({
     const timer = setTimeout(() => setArmedId(null), VOID_ARM_MS);
     return () => clearTimeout(timer);
   }, [armedId]);
+  /** The armed row as the list has it now: the answer to an entry gives its row another id. */
+  const armedRow = armedId === null ? null : (idNow?.(armedId) ?? armedId);
   // `rows` is `orderedActivity`'s NEWEST-FIRST output (this file's own doc,
   // above `latestRowDetail`) — a bare reverse of the chronological `events`
   // list, not a seq sort — so the newest row is simply `rows[0]`. No reduce
@@ -746,7 +751,7 @@ export function ActivityPanel({
               <li
                 key={event.id}
                 className={`flex items-start gap-3 border-l-[3px] px-4 py-2 ${stripe}${
-                  armedId === event.id ? " flex-wrap" : ""
+                  armedRow === event.id ? " flex-wrap" : ""
                 }${
                   collapsed && event.id !== latestId ? " max-md:hidden" : ""
                 }`}
@@ -888,7 +893,7 @@ export function ActivityPanel({
                   )}
                 </span>
                 {wicketBehindBall && onVoidBack && ownedByMe && !!onVoid ? (
-                  armedId === event.id && voidingId !== event.id ? (
+                  armedRow === event.id && voidingId !== event.id ? (
                     <ArmedKeys eventId={event.id} className="flex-col">
                       <span data-role="v3-activity-void-back-hint" className="text-xs text-slate-600">
                         {t("pad.activity.voidBackHint", { count: voidBackIds(event, events).length })}
@@ -928,7 +933,7 @@ export function ActivityPanel({
                     </button>
                   )
                 ) : canVoid ? (
-                  armedId === event.id && voidingId !== event.id ? (
+                  armedRow === event.id && voidingId !== event.id ? (
                     <ArmedKeys eventId={event.id} className="max-md:justify-end">
                       <button
                         type="button"
