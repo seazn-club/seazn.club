@@ -167,14 +167,14 @@ async function expectPadA11yClean(page: Page, opts: { phonePad?: boolean } = {})
 }
 
 /**
- * Football, ice hockey and tennis have the phone pad at this file's width: the page has the way to it, and the match starts there. Tennis asks
- * who serves first (S2-7); home keeps the serve order its test was written against.
+ * Football, ice hockey, tennis and volleyball have the phone pad at this file's width: the page has the way to it, and the match starts there. The
+ * last two ask who serves first (S2-7); home keeps the serve order the tests were written against.
  */
-async function openLivePhonePad(page: Page, fx: { fixtureId: string }, opts: { tennis?: boolean } = {}): Promise<void> {
+async function openLivePhonePad(page: Page, fx: { fixtureId: string }, opts: { serves?: boolean } = {}): Promise<void> {
   await page.goto(await fixturePath(page.request, fx.fixtureId));
   await openPhonePad(page);
   await phoneStart(page).click();
-  if (opts.tennis === true) await phoneStartAnswers(page).nth(0).click();
+  if (opts.serves === true) await phoneStartAnswers(page).nth(0).click();
   await expect
     .poll(async () => (await ledger(page.request, fx.fixtureId)).map((e) => e.type), { timeout: 20_000 })
     .toContain("core.start");
@@ -221,15 +221,6 @@ async function sendHeldNow(page: Page): Promise<void> {
 
 /** The break that ends the first quarter, in words. */
 const QUARTER_TIME = "Quarter-time";
-
-/** One half of the v3 scorebug, home first — the visible score, which is what
- *  the pre-conversion versions of these tests asserted through the v2 skin's
- *  own "0 - 0"/"1 - 0" string. v3 renders the two sides as separate cells
- *  (`ScorebugSpec.halves`, scorebug.tsx) with no per-half `data-*` of their
- *  own, so this indexes the two children of the halves grid. */
-function scorebugHalf(page: Page, index: 0 | 1) {
-  return pad(page).locator('[data-role="v3-scorebug"] .grid > *').nth(index);
-}
 
 test("cricket skin: real roster, a couple of balls scored", async ({ page, request }) => {
   test.setTimeout(120_000);
@@ -299,7 +290,7 @@ test("tennis skin: play points to deuce", async ({ page, request }) => {
     home: [{ fullName: `Skins Tennis Home ${TAG}` }],
     away: [{ fullName: `Skins Tennis Away ${TAG}` }],
   });
-  await openLivePhonePad(page, fx, { tennis: true });
+  await openLivePhonePad(page, fx, { serves: true });
 
   // The two halves of the phone's board ARE the point buttons, as the scoreboard's are on the wide pad. Reaching deuce is 6 taps: 3
   // each, alternating — never two of the same side in a row, which matters
@@ -349,41 +340,20 @@ test("volleyball skin: a set summary then a rally", async ({ page, request }) =>
     home: [{ fullName: `Skins VB Home ${TAG}` }],
     away: [{ fullName: `Skins VB Away ${TAG}` }],
   });
-  await openLiveConsole(page, fx);
+  // The start asks who serves first; the answer goes in with the first point.
+  await openLivePhonePad(page, fx, { serves: true });
 
-  // R5/C3 cutover — v3 tapModel S: the scoreboard halves ARE the rally
-  // buttons (v3/skins/volleyball.tsx), so the v2-era one-tap "Home"/"Away"
-  // pair this test used to click no longer exists, and neither does the v2
-  // `[data-role="racquet-header"]` this test used to read the score off.
-  // Every half's own `who` is the SIDE label ("Home"/"Away") plus hint text,
-  // so it is addressed POSITIONALLY, never by an exact accessible name — the
-  // identical badminton/tennis reasoning `scorebugHalf`'s own doc states.
-  //
   // ORDER IS LOAD-BEARING (setbased/kernel.ts's own fold, via the server's
   // actual rejection): a set is scored EITHER rally-by-rally OR by summary,
   // never both, so the only way to drive both actions for real is to close
   // set 1 by summary FIRST, then open+score set 2 with a rally.
-  // R5 — THE SET SCORE SHEET IS GUIDED, one field per STEP. The three lines
-  // that used to stand here were written against the v2 form and had never
-  // been run since the cutover: `getByLabel("Points — Away")` timed out at
-  // 120s, and `[data-role="confirm"]` has ZERO producers anywhere in v3. Same
-  // idiom as `scorepad-v3-volleyball.spec.ts`, which does run: fill the ONE
-  // spinbutton the current step shows, Confirm, and the sheet advances to the
-  // next. HOME is step one, AWAY step two — the order the sheet asks in.
-  await v3Tile(page, "setScore").click();
-  const setScoreSheet = v3Sheet(page);
-  await expect(setScoreSheet).toBeVisible({ timeout: 20_000 });
-  for (const value of ["25", "20"]) {
-    const field = setScoreSheet.getByRole("spinbutton");
-    // The retry wraps BOTH the fill and the read-back: the step's own field
-    // remounts between steps, so a fill racing that remount lands in a node
-    // that is already gone.
-    await expect(async () => {
-      await field.fill(value);
-      await expect(field).toHaveValue(value, { timeout: 1_000 });
-    }).toPass({ timeout: 20_000 });
-    await setScoreSheet.getByRole("button", { name: "Confirm", exact: true }).click();
-  }
+  // Both scores are in one step.
+  await phoneKey(page, "setScore").click();
+  const fields = phoneSheet(page).getByRole("spinbutton");
+  await expect(fields).toHaveCount(2, { timeout: 20_000 });
+  await fields.nth(0).fill("25");
+  await fields.nth(1).fill("20");
+  await phoneSheet(page).getByTestId("pad-sheet-confirm").click();
   await expect
     .poll(
       async () => (await ledger(request, fx.fixtureId)).filter((e) => e.type === "volleyball.set.summary").length,
@@ -391,12 +361,11 @@ test("volleyball skin: a set summary then a rally", async ({ page, request }) =>
     )
     .toBe(1);
 
-  await expect(pad(page).locator('[data-role="v3-scorebug"] button'), "both halves must be live (tappable) before the tap").toHaveCount(
-    2,
-    { timeout: 20_000 },
-  );
-  const homeHalf = scorebugHalf(page, 0);
+  // The halves ARE the rally buttons. The set entered by its score says nothing about the serve, so the first point of the next one asks.
+  const homeHalf = phoneHalf(page, "home");
+  for (const side of ["home", "away"] as const) await expect(phoneHalf(page, side), "both halves must be live (tappable) before the tap").toBeEnabled({ timeout: 20_000 });
   await homeHalf.click();
+  await phoneOption(page, "home").click();
   await expect
     .poll(
       async () => (await ledger(request, fx.fixtureId)).filter((e) => e.type === "volleyball.rally").length,
@@ -404,23 +373,18 @@ test("volleyball skin: a set summary then a rally", async ({ page, request }) =>
     )
     .toBe(1);
 
-  // v3 renders each half's OWN points via `ScorebugHalf.big`, not the v2
-  // header's combined "Points" field this test used to read; the sets tally
-  // moved to the strip's own "games"-id item (D-11's retirement of the old
-  // three-times-stated score, the identical proof the siblings' own tests
-  // make).
+  // Its own points, and the sets it has won in its box.
   await expect(homeHalf).toContainText("1");
-  const strip = pad(page).locator('[data-role="v3-scorebug"] [data-strip-item-id="games"]');
-  await expect(strip).toContainText("1–0");
+  await phoneGuardGone(page);
   // S13/#422 W11 cutover — volleyball's own scan.
-  await expectPadA11yClean(page);
+  await expectPadA11yClean(page, { phonePad: true });
   await expectNoHorizontalScroll(page);
 
   const rows = await ledger(request, fx.fixtureId);
   const summary = rows.find((e) => e.type === "volleyball.set.summary")!;
   const rally = rows.find((e) => e.type === "volleyball.rally")!;
   expect(summary.payload).toMatchObject({ home: 25, away: 20 });
-  expect(rally.payload).toMatchObject({ wonBy: fx.homeEntrantId });
+  expect(rally.payload).toMatchObject({ wonBy: fx.homeEntrantId, serving: fx.homeEntrantId });
 });
 
 test("football skin: a side-only goal", async ({ page, request }) => {

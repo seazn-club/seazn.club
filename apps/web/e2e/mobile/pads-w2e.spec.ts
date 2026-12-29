@@ -365,7 +365,7 @@ for (const sport of ENDING_SPORTS) {
 // visible, never on a width literal) and assert it again. The picker is opened and NOT answered: answering commits an event
 // and starts the soft-commit hold, which a width gate has no reason to pay for.
 //
-// The phone pads of football and ice hockey have the control in More, and its picker in a sheet: there "with the folds opened" is the pad opened again
+// The phone pads of football, volleyball and ice hockey have the control in More, and its picker in a sheet: there "with the folds opened" is the pad opened again
 // over the page the folds are on. Field hockey's phone pad has no such row, by design: its teams change players as often as they like, so
 // one who is hurt simply comes off. There the tile is held from 768 up.
 //
@@ -431,8 +431,8 @@ for (const sport of RETIREMENT_SPORTS) {
     });
 
     const onPhone = onPhonePad(page, sport.sportKey);
-    // The phone pads of the period sports name the row after what happened, football's after its tile.
-    const inMore = sport.sportKey === "icehockey" ? "injured" : "retire";
+    // The phone pads name the row after what happened, football's after its tile.
+    const inMore = sport.sportKey === "football" ? "retire" : "injured";
     const injured = (side: "home" | "away") => (onPhone ? phoneSheet(page).locator(`[data-more="${inMore}-${side}"]`) : padTile(page, `retire-${side}`));
 
     await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
@@ -504,24 +504,34 @@ test("volleyball v3 pad: the field-six question and both answers hold the 44px f
 
   await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
   await dismissCookieBanner(page);
-  await assertV3PadHoldsAtThisWidth(page, "volleyball pad at rest", 4);
+  const onPhone = onPhonePad(page, "volleyball");
+  if (onPhone) await openPhonePad(page);
+  await assertV3PadHoldsAtThisWidth(page, "volleyball pad at rest", 4, onPhone ? phonePad(page) : undefined);
+  // The phone pad covers the folds: they are opened on the page under it.
+  if (onPhone) await closePhonePad(page);
   // Non-vacuous by construction: openEveryPhoneFold hard-expects the Lineup panel to open (a count >0 would be a tautology).
   await openEveryPhoneFold(page);
 
-  await assertTapFloor(padTile(page, "sanction-home"), "volleyball: home sanction tile, every fold open");
-  await padTile(page, "sanction-home").click();
-  const sheet = v3Sheet(page);
+  if (onPhone) {
+    await openPhonePad(page);
+    await openPhoneMore(page);
+  }
+  const sanction = onPhone ? phoneSheet(page).locator('[data-more="sanction-home"]') : padTile(page, "sanction-home");
+  await assertTapFloor(sanction, "volleyball: home sanction, every fold open");
+  await sanction.click();
+  const sheet = onPhone ? phoneSheet(page) : v3Sheet(page);
   await expect(sheet, "the sanction sheet must open").toBeVisible({ timeout: 20_000 });
   const levelLabel = uiEn[`sanction.${FIELD_SIX_LEVEL}`];
   expect(levelLabel, `the dictionary names the ${FIELD_SIX_LEVEL} level`).toBeTruthy();
-  await sheet.getByRole("button", { name: levelLabel!, exact: true }).click();
+  // On the phone a level also says what it does, so there it is found by its id.
+  await (onPhone ? sheet.locator(`[data-choice-option-id="${FIELD_SIX_LEVEL}"]`) : sheet.getByRole("button", { name: levelLabel!, exact: true })).click();
   // WHO: the first on-field player (a team sheet is declared, so the person step is asked before the question).
   await sheet.locator("[data-candidate-id]").first().click();
 
   await expect(sheet, "the question is asked").toContainText(/still field six players\?/i);
   await assertTapFloor(sheet.locator('[data-choice-option-id="yes"]'), "field-six: Yes");
   await assertTapFloor(sheet.locator('[data-choice-option-id="no"]'), "field-six: No");
-  const o = await overflowingIn(page, '[data-role="v3-sheet"]', "*", "the field-six sheet is missing");
+  const o = await overflowingIn(page, onPhone ? '[data-role="phone-sheet"]' : '[data-role="v3-sheet"]', "*", "the field-six sheet is missing");
   expect(o.clipped, `nothing in the field-six sheet is clipped at ${page.viewportSize()!.width}`).toEqual([]);
   await expectNoHorizontalScroll(page);
   // Asking wrote nothing.

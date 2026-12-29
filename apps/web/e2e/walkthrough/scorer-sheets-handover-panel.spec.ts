@@ -96,9 +96,9 @@ async function hitTest(button: Locator, label: string) {
 
 /** One panel state at every width: layout checks, hit-tests, a screenshot
  *  attached to the report, and the control-set parity between 320 and 1280. */
-async function capture(page: Page, panel: Locator, testInfo: TestInfo, name: string) {
+async function capture(page: Page, panel: Locator, testInfo: TestInfo, name: string, widths: readonly number[] = WIDTHS) {
   const perWidth: { w: number; buttons: string[] }[] = [];
-  for (const w of WIDTHS) {
+  for (const w of widths) {
     await page.setViewportSize({ width: w, height: 900 });
     await expect(panel).toBeVisible();
     await panel.scrollIntoViewIfNeeded();
@@ -119,7 +119,7 @@ async function capture(page: Page, panel: Locator, testInfo: TestInfo, name: str
     await panel.screenshot({ path, animations: "disabled" });
     await testInfo.attach(`${name}-${w}`, { path, contentType: "image/png" });
   }
-  expect(perWidth[0]!.buttons, `${name}: same controls, same order at 320 and 1280`).toEqual(perWidth[2]!.buttons);
+  expect(perWidth[0]!.buttons, `${name}: same controls, same order at ${widths[0]} and ${widths.at(-1)}`).toEqual(perWidth.at(-1)!.buttons);
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
@@ -402,8 +402,8 @@ test("a real 422 on a finalized match renders the localised refusal, never the s
 }, testInfo) => {
   // Per locale: seed + 1 event + finalize (3 reaches), one panel open, a
   // tap and its response; one capture.
-  // Table tennis, because the match is finalized BEHIND the open panel: a sport with a phone pad reads the match again when the window
-  // becomes a phone's, finds it over and takes the panel away, so its refusal has no 320 to be looked at.
+  // The match is finalized BEHIND the open panel. The page reads the match again when the window becomes a phone's, finds it over and takes
+  // the panel away, so its refusal has no 320 to be looked at.
   test.setTimeout(budgetFor(4, 16, 2));
   for (const locale of ["en", "fr"] as const) {
     const d = locale === "en" ? EN : FR;
@@ -449,6 +449,6 @@ test("a real 422 on a finalized match renders the localised refusal, never the s
     // run after the state they prove.
     await expect(panel.getByTestId("device-link-mint")).toHaveCount(0);
     await expect(panel.getByRole("button")).toHaveCount(0);
-    await capture(page, panel, testInfo, `${locale}-8-refused`);
+    await capture(page, panel, testInfo, `${locale}-8-refused`, [768, 1280]);
   }
 });
