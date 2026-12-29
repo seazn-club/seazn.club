@@ -8,7 +8,42 @@ related: scoring/basics, scoring/fidelity, scoring/lineups, scoring/attribution
 
 You score volleyball by tapping the half of the side that won the rally. Each half carries its side's name. The strip below them follows the set, the server and, indoors, the rotation.
 
-![The volleyball pad at 7 to 4 in the first set of a Beach match, as it looks on a phone. The score board reads Best of 3, Set 1, with Home 7 and Away 4, and the strip reads Sets 0–0 and Serving Home. Under the board are a Sanction and a Time-out tile for each side, then the notice Rally recorded with Take back, then the Recording chip set to Every detail.](/help/sports/volleyball-pad.webp "The volleyball pad in set 1 of a Beach match")
+![The volleyball pad of a tablet or a computer at 7 to 4 in the first set of a Beach match. The score board reads Best of 3, Set 1, with Home 7 and Away 4, and the strip reads Sets 0–0 and Serving Home. Under the board are a Sanction and a Time-out tile for each side, then the notice Rally recorded with Take back, then the Recording chip set to Every detail.](/help/sports/volleyball-pad.webp "The volleyball pad in set 1 of a Beach match")
+
+## On a phone
+
+On a phone, volleyball has a pad of its own that fills the screen. A [scoring link](/help/scoring/device-links) opens on it. On the match page, press **Start match**, or **Score** once the match is under way, to open it. When the match is over the button is **View score**.
+
+The arrow at the top left goes back one step at a time, during the match and after it: from the pad to the match's start screen, and from there to the match page. **Continue scoring** on the start screen returns to the pad. Nothing is lost on the way, also not a tap that is still waiting to be sent.
+
+Press **Start match** and the pad asks **Who serves first?** Tap the team. Then the screen has two halves, one for each team. Tap the half of the team that won the point.
+
+- Each half shows the team's points in this set, its points in the finished sets and the sets it has won.
+- The half that serves says **Serving**. Indoors it also says which **Rotation** the team is in. On the beach it names the player who serves, when the lineup gives the serving order.
+- A half says **Set point** or **Match point** when that team can win it with the next point.
+- The line at the top says which set it is, for example "Set 2 of 5", and how many points it goes to. **Win by 2** and **Ends changed** stand between them.
+- Under the points a half counts the team's time-outs in this set and, indoors, its substitutions, for example "T/O 1/2" and "Subs 3/6". The count tells you, and the pad does not stop you at it.
+- The strongest sanction of a team in this set is marked on its half.
+- **Undo** takes back your latest entry. Press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone. [Fixing a mistake](/help/scoring/corrections) says what to press then.
+- Two buttons are at the top right. The clock opens **Activity**, where each entry that you can take back has a **Void** button. The **i** opens **Match details**, with the court, the time, the match rules and the recording level.
+
+When the last point is won, the pad says who won the match. **Undo** still takes that point back, until the result moves the competition on.
+
+From [Choose the format](#choose-the-format) on, this page describes the pad you get on a tablet, a computer or a phone turned on its side. The rules and the entries are the same on both.
+
+### The keys on a phone
+
+One row of keys is under the halves. **Time-out**, **Sub** and **Libero** have one key each, and the pad asks for the team.
+
+- **Time-out** is recorded when you tap the team.
+- **Sub** then asks who comes off and who comes on. Without a team sheet it records the substitution for the team. Beach has no substitutions.
+- **Libero** is there when a team sheet names a libero. It asks who comes off, and the libero comes on. When the libero is on court, tap the libero first and then the player who comes back.
+- **Set score** asks for both teams' points in a finished set together. The key is there until the first point of a set, and comes back with the next one.
+- **More** has **Sanction** for each team, and **Injured, no sub** for a team with a team sheet. **Penalty** gives the other team a point, and the pad does not add it: the line beside **Undo** says which half to tap. After **Expulsion** or **Disqualification** the pad asks whether the team can still field six players, or two on the beach. **No** ends the match.
+
+The pad asks who serves first again in the deciding set, with the first point. It also asks when it cannot know, for example after a set that you entered with **Set score**.
+
+It does not stop to ask who won the point. Press **Add detail**, beside **Undo**, to name the player. The button is there for a few seconds after the tap, or until your next one.
 
 ## Choose the format
 
