@@ -7911,7 +7911,7 @@
   "scorepad.refusal.invalid": "Niet vastgelegd — die actie is hier niet geldig.",
   "scorepad.refusal.setScoreUnreachable": "Niet vastgelegd — die eindstand is niet mogelijk. Er wordt gespeeld tot {target}, met {winBy} verschil, tot maximaal {cap}.",
   "scorepad.refusal.setScoreUnreachableNoCap": "Niet vastgelegd — die eindstand is niet mogelijk. Er wordt gespeeld tot {target}, met {winBy} verschil.",
-  "scorepad.refusal.signedOut": "Niet vastgelegd — je sessie is beëindigd. Meld je opnieuw aan en probeer het nog eens.",
+  "scorepad.refusal.signedOut": "Niet vastgelegd — je sessie is beëindigd. Wat je hebt ingevoerd, staat nog op dit apparaat en wordt verstuurd zodra je je aanmeldt en deze wedstrijd hier weer opent. Voer het niet opnieuw in.",
   "scorepad.refusal.planLocked": "Niet vastgelegd — voor deze actie is een hoger abonnement nodig.",
   "scorepad.refusal.notAllowed": "Niet vastgelegd — je hebt geen rechten om dit vast te leggen.",
   "scorepad.refusal.missing": "Niet vastgelegd — deze wedstrijd is niet meer beschikbaar.",

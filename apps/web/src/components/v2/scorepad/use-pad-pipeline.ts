@@ -939,6 +939,7 @@ function mergeEnvelopesIntoLedger(
  *  may record the very tap it refused (the help page tells the scorer to enter a not-recorded ball again, so a guess left up over a
  *  recorded ball is a double count). The duplicate-press notice lost nothing either. Neither is sticky. */
 function isSticky(rejection: RejectionInfo): boolean {
+  if (rejection.code === "UNAUTHENTICATED" && rejection.lost === undefined) return false; // kept, and said again by the next tap that is
   return rejection.source !== "fold" && rejection.code !== "DOUBLE_SUBMIT";
 }
 
@@ -1555,8 +1556,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
    *  current, and would arm a retry for a pad that is not on the page. */
   const mountedRef = useRef(true);
   const runDrainRef = useRef<(by?: "pad") => Promise<void>>(async () => {});
-  /** The link or the session had ended when the pad last tried a waiting entry by itself: it stays queued, and the next try is the scorer's or the next pad's. */
-  const endedRef = useRef(false);
+  /** The code, when the link or the session had ended at the last send: the entry stays queued, and the next try is the scorer's or the next pad's. */
+  const endedRef = useRef<string | null>(null);
   /** The refusal of an entry whose change, on hold under this key, is to go in its place. Not said, unless the scorer drops that change. */
   const unsaidRef = useRef(new Map<string, RejectionInfo>());
   /** The one retry there is, in place of any other. */
@@ -2164,8 +2165,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       else if (!(await share.running)) return;
     }
     const own = by === "pad" || !mountedRef.current; // a hold that ends after the pad has gone has nobody to be told either
-    if (own && endedRef.current) return;
-    endedRef.current = false;
+    if (own && endedRef.current !== null) return;
+    endedRef.current = null;
     const run = (async (): Promise<boolean> => {
       // True when this pass stopped on an entry that did not go FOR A REASON A RETRY CAN CURE (the network, a
       // throttle, an indeterminate 409, an unreadable void target, another device's entry in its place), as opposed to
@@ -2336,11 +2337,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         const outcome = await sendOne(
           {
             ...wire,
-            // Sent again by the pad itself, to be told that the link or the session has ended: not an answer about the entry, which is kept as without one.
+            // That the link or the session has ended is no answer about the entry, which is kept as without one, and with it those behind it.
             appendEvent: async (id, body) => {
               const answer = await wire.appendEvent(id, body);
-              endedRef.current = own && next.attempts > 0 && answer.kind === "rejected" && ACCESS_ENDED_CODES.has(answer.code);
-              return endedRef.current ? { kind: "network-error", message: "access ended" } : answer;
+              endedRef.current = answer.kind === "rejected" && ACCESS_ENDED_CODES.has(answer.code) ? answer.code : null;
+              return endedRef.current === null ? answer : { kind: "network-error", message: "access ended" };
             },
             // What took this entry's number is on the pad from here on, and not only a reason to send it again.
             listEventsSince: async (id, since) => {
@@ -2589,11 +2590,13 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         } else {
           // stayed-queued: network failure, throttling, or an indeterminate
           // 409 — stop here, in order: nothing behind it may jump ahead.
-          setOffline(outcome.reason === "network" && !endedRef.current);
+          setOffline(outcome.reason === "network" && endedRef.current === null);
           setThrottled(outcome.reason === "throttled");
           setSlow(outcome.reason === "server");
-          if (endedRef.current) {
+          if (endedRef.current !== null) {
             commitPendingEnvelopes(new Map(pendingEnvelopesRef.current)); // told to the page around the pad, which reads, and says that it has ended
+            // The organiser's page has no screen for that, so after a sign-out the pad says it. Not to the next pad: he has signed in by then.
+            if (endedRef.current === "UNAUTHENTICATED" && mountedRef.current) sayRefused({ code: endedRef.current, message: "" });
             return true; // a tap that waited for this pass has one of its own
           }
           stalled = outcome.reason !== "conflict-again";
@@ -2863,7 +2866,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // page and takes the queue as it always has. With none there, anything still held is released and sent now rather than at the end of a
   // hold nobody can act on.
   // What waits without a hold (its number was taken, or the network was gone) has no timer any more either, and goes now too (2026-12-28). But the pad
-  // also leaves when its link has ended, and an entry sent with that is refused and gone: so the server is asked first whether it still answers this pad.
+  // also leaves when its link has ended, and a write with that is only refused: so the server is asked first whether it still answers this pad.
   // And not an entry that it refuses at its own number: each try counts against that one, and they are the scorer's (`drainUnasked`).
   useEffect(() => {
     // Like the mount effect above: a browser concern. Without a window (the server render, the node-only unit suites that model a RELOAD

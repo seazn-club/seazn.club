@@ -7911,7 +7911,7 @@
   "scorepad.refusal.invalid": "No se registró: esa acción no es válida aquí.",
   "scorepad.refusal.setScoreUnreachable": "No se registró: ese no es un resultado final posible. Se juega a {target}, con {winBy} de ventaja, hasta {cap}.",
   "scorepad.refusal.setScoreUnreachableNoCap": "No se registró: ese no es un resultado final posible. Se juega a {target}, con {winBy} de ventaja.",
-  "scorepad.refusal.signedOut": "No se registró: tu sesión ha terminado. Inicia sesión y vuelve a intentarlo.",
+  "scorepad.refusal.signedOut": "No se registró: tu sesión ha terminado. Lo que has anotado sigue guardado en este dispositivo y se enviará cuando inicies sesión y vuelvas a abrir aquí este partido. No lo anotes otra vez.",
   "scorepad.refusal.planLocked": "No se registró: esta acción requiere mejorar el plan.",
   "scorepad.refusal.notAllowed": "No se registró: no tienes permiso para registrar esto.",
   "scorepad.refusal.missing": "No se registró: este partido ya no está disponible.",

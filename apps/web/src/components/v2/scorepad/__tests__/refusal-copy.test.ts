@@ -500,7 +500,7 @@ describe("the entries that were lost are named", () => {
   it.each(LOCALES)("%s: a reason that asks him to do it over tells him to try again, and not to make the entry again", (locale, said) => {
     const again = { en: /try again\.$/, es: /vuelve a intentarlo\.$/, fr: /(réessayez|recommencez)\.$/, nl: /probeer het (opnieuw|nog eens)\.$/ }[locale];
     expect(again, "a locale without its words").toBeDefined();
-    for (const code of ["UNAUTHENTICATED", "FIXTURE_RULES_CHANGED", "QUEUE_STALLED"]) {
+    for (const code of ["FIXTURE_RULES_CHANGED", "QUEUE_STALLED"]) {
       expect(refusalText({ code, message: "raw", lost: [change(GOAL)] }, say(said)), code).toMatch(again!);
     }
   });

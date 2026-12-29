@@ -105,6 +105,8 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
     const props: PadHostV3Props = { ...(given.props as PadHostV3Props), transport: over(fetchFn) };
     const host = renderIsland<PadHostV3Props>(PadHostV3, props);
     mounted.push(() => host.unmount());
+    /** The match opened here once more: a new pad, over what the server has by then. */
+    const again = () => void mounted.push(renderIsland<PadHostV3Props>(PadHostV3, { ...props, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[] }).unmount);
     const pad = () => propsOf((host.tree().find((e) => e.type === (layout === "wide" ? TileGrid : PhonePad)))!) as unknown as { tiles: readonly TileSpec[]; onAction: (action: TileSpec["action"]) => void };
     // The activity list is the pad's own on a phone, and a panel beside the board elsewhere.
     const list = () => propsOf(host.tree().find((e) => e.type === (layout === "wide" ? ActivityPanel : PhonePad))!) as unknown as { onAmend: (eventId: string) => Promise<string | null>; onUndo: (() => void) | null; onVoid: (eventId: string) => void };
@@ -116,7 +118,7 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
       const line = host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-role"] === "v3-rejection");
       return line === undefined ? null : String((propsOf(line) as { children: unknown }).children);
     };
-    return { fixtureId, net, refused, shown, pad, amend, undo, said, waiting: async () => (await indexedDbQueueStore(props.queueDbName!).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
+    return { fixtureId, again, net, refused, shown, pad, amend, undo, said, waiting: async () => (await indexedDbQueueStore(props.queueDbName!).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
   };
   const devices = Array.from({ length: pads }, device);
   /** The score of these entries, by the engine. */
@@ -232,21 +234,26 @@ describe("an entry outrun twice in one pass goes by itself", () => {
     expect((await endedScreen(fixtureId)).at(-1), "and the screen that takes the pad's place says so").toBe("one waits");
   });
 
-  // Tapped before the page knew, and the page takes the pad away: the pad sends it as it leaves, the server refuses it, and it is taken out. It is not saved,
-  // so it must be entered again.
-  const LATE: string[] = [];
-  it.each(CASES)("$sport, $layout, over $door: an entry made after the end is never called saved", async ({ sport, layout, door }) => {
-    const { fixtureId, net, refused, tap, leave, waiting } = mount(sport, layout, door);
-    await vi.advanceTimersByTimeAsync(0);
-    net.ended = true;
-    tap([ENTRIES[sport]!.type, ENTRIES[sport]!.payload]);
-    await vi.advanceTimersByTimeAsync(0);
-    if ((await waiting()) === 1) LATE.push(sport);
-    leave();
-    expect(new Set(await endedScreen(fixtureId))).toEqual(new Set([""]));
-    expect([refused.filter((method) => method === "POST").length, await waiting()], "sent once, refused, and not on the device").toEqual([1, 0]);
-  });
-  it("premise: in most of them it was still there when the pad left", () => expect(LATE.length, LATE.join()).toBeGreaterThan(CASES.length / 2));
+  // Seen in the browser on 2026-12-29: the goal's first send met a link that had been replaced. It was gone from the phone, and nothing said so.
+  it.each(CASES.flatMap((row) => (["it is sent", "the page takes the pad away"] as const).map((then) => ({ ...row, then }))))(
+    "$sport, $layout, over $door: an entry made after the end, and $then: kept, said, and recorded once by the pad that may",
+    async ({ sport, layout, door, then }) => {
+      const { fixtureId, server, net, refused, tap, leave, waiting, again } = mount(sport, layout, door);
+      await vi.advanceTimersByTimeAsync(0);
+      net.ended = true;
+      tap([ENTRIES[sport]!.type, ENTRIES[sport]!.payload]);
+      const posts = () => refused.filter((method) => method === "POST").length;
+      for (let waited = 0; then === "it is sent" && posts() === 0 && waited < 60_000; waited += 50) await vi.advanceTimersByTimeAsync(50);
+      leave();
+      expect((await endedScreen(fixtureId)).at(-1), "the screen that takes the pad's place says so").toBe("one waits");
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect([posts(), await waiting(), server.posts.length], "asked once").toEqual([1, 1, 0]);
+      net.ended = false;
+      again();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([server.rows.filter((row) => row.type === ENTRIES[sport]!.type).length, await waiting()], "recorded once").toEqual([1, 0]);
+    },
+  );
 });
 
 describe("what the other device recorded is on this pad after a lost race", () => {

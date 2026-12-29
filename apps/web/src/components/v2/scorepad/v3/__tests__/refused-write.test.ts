@@ -308,7 +308,6 @@ describe("a refused write is never rendered as recorded (R6 fix pass 3, gap 1)",
 describe("every permanent refusal rolls back, not just the entitlement one", () => {
   const CASES: readonly { status: number; code: string; note: string }[] = [
     { status: 400, code: "VALIDATION", note: "a payload the route schema refused" },
-    { status: 401, code: "UNAUTHENTICATED", note: "the session expired mid-match" },
     { status: 402, code: "PAYMENT_REQUIRED", note: "the band-1 entitlement gate" },
     { status: 403, code: "FORBIDDEN", note: "a device link revoked mid-match" },
     { status: 404, code: "NOT_FOUND", note: "the fixture was deleted under the pad" },
@@ -331,6 +330,18 @@ describe("every permanent refusal rolls back, not just the entitlement one", () 
       expect(pad.current.offline).toBe(false);
     });
   }
+});
+
+// Not an answer about the entry: it stays, on the pad and in the queue, and the pad says why. The other three codes: use-pad-pipeline.test.tsx.
+it("401 UNAUTHENTICATED (the session expired mid-match) keeps the entry, and says so", async () => {
+  const { fn } = refusingFetch(401, { ok: false, error: { code: "UNAUTHENTICATED", message: "raw prose" } });
+  const pad = mountPad(fn);
+  await settle();
+  await pad.current.submit(TYPES.suspStart, { by: "H", class: "minor" });
+  await settle();
+  const { activityTypes, banner } = padSurfaces(pad.current);
+  expect(activityTypes).toEqual(["core.start", TYPES.suspStart]);
+  expect([banner, pad.current.queueDepth, pad.current.offline]).toEqual(["scorepad.refusal.signedOut", 1, false]);
 });
 
 // ---------------------------------------------------------------------------

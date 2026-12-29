@@ -8355,7 +8355,7 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     expect([await held(), server.ours()]).toEqual([[], [ENTRY, { by: "H", points: 2 }]]);
   });
 
-  // The pad also goes from the page because its link has ended. A request with that link is a refusal, and a refused entry is not kept.
+  // The pad also goes from the page because its link has ended. A write with that link would only be refused.
   it.each([
     ["its link has ended", { kind: "rejected", code: "LINK_REVOKED", message: "raw" }],
     ["there is no network", { kind: "network-error", message: "offline" }],
@@ -8378,6 +8378,8 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
   // The 401s that `resolveDeviceLinkToken` (server/usecases/device-links.ts) and a session that is over give.
   const ENDS = ["LINK_REVOKED", "LINK_EXPIRED", "LINK_INVALID", "UNAUTHENTICATED"].map((code): AppendCallResult => ({ kind: "rejected", code, message: "raw" }));
   const queuedIn = async (dbName: string) => (await queueStoreRegistry.get(dbName)!.list()).map((entry) => entry.payload);
+  /** After a sign-out the pad says why its entries wait. A link's page has a screen for it, so there the pad says nothing. */
+  const SAID = (says: AppendCallResult) => ((says as { code: string }).code === "UNAUTHENTICATED" ? { code: "UNAUTHENTICATED", message: "" } : null);
   /** What the scorer taps after ENTRY. */
   const NEXT = { by: "H", points: 2 };
   /** An entry waits, and the link or the session ends. */
@@ -8401,7 +8403,8 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
       server.other();
       await vi.advanceTimersByTimeAsync(10 * MINUTE);
       expect([server.posts.length - posts, await queuedIn(dbName)], "tried once").toEqual([1, [ENTRY]]);
-      expect([pad.current.queueDepth, pad.current.offline, pad.current.slow, pad.current.lastRejection], "it waits: neither offline nor refused").toEqual([1, false, false, null]);
+      expect([pad.current.queueDepth, pad.current.offline, pad.current.slow], "it waits, and not for the network").toEqual([1, false, false]);
+      expect(pad.current.lastRejection, "a link's page says that it has ended; after a sign-out only the pad can").toEqual(SAID(says));
       expect(pad.current.events, "the page around the pad is told").not.toBe(shown);
       leaveFor(pad, dbName);
       await vi.advanceTimersByTimeAsync(10 * SECOND);
@@ -8417,14 +8420,24 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     expect([await queuedIn(dbName), pad.current.lastRejection?.code]).toEqual([[], "FORBIDDEN"]);
   });
 
-  // The scorer's own tap is told that the link has ended, and what waits in front of it goes with it.
-  it.each([0, 100, 350, 450, 3_000])("a tap %s ms after it ended, also while the pad's own try is on its way: refused and said, and nothing waits unseen", async (after) => {
-    const { server, pad, dbName } = await ended(ENDS[0]!, "after a lost race");
-    server.wayMs = 200;
-    await vi.advanceTimersByTimeAsync(after);
-    await Promise.all([pad.current.submit("generic.score", NEXT), vi.advanceTimersByTimeAsync(MINUTE)]);
-    expect([await queuedIn(dbName), pad.current.lastRejection?.code, pad.current.queueDepth, server.most]).toEqual([[], "LINK_REVOKED", 0, 1]);
-  });
+  it.each(ENDS.flatMap((says) => [0, 100, 350, 450, 3_000].map((after) => ({ code: (says as { code: string }).code, says, after }))))(
+    "$code, and a tap $after ms after it, also while the pad's own try is on its way: both are kept, asked at most once each, and go in order with the next pad",
+    async ({ says, after }) => {
+      const { server, pad, dbName, posts } = await ended(says, "after a lost race");
+      server.wayMs = 200;
+      await vi.advanceTimersByTimeAsync(after);
+      await Promise.all([pad.current.submit("generic.score", NEXT), vi.advanceTimersByTimeAsync(10 * MINUTE)]);
+      expect([await queuedIn(dbName), pad.current.queueDepth, server.most]).toEqual([[ENTRY, NEXT], 2, 1]);
+      expect(server.posts.length - posts, "the pad's own try and the tap's").toBeLessThanOrEqual(2);
+      expect(pad.current.lastRejection).toEqual(SAID(says));
+      leaveFor(pad, dbName);
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      server.says = null;
+      await mount(server, { dbName });
+      await vi.advanceTimersByTimeAsync(SECOND);
+      expect([server.ours(), await queuedIn(dbName)]).toEqual([[ENTRY, NEXT], []]);
+    },
+  );
 
   it.each([
     ["the page closes", () => void window.dispatchEvent(new Event("pagehide"))],
@@ -8446,15 +8459,43 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     expect(await queuedIn(dbName)).toEqual([ENTRY, NEXT]);
   });
 
-  it("a tap that was never sent is the scorer's own, also when his leaving sends it: refused, and said by the next pad", async () => {
+  // Seen in the browser on 2026-12-29: the goal was gone, and nothing said so.
+  it.each(ENDS.flatMap((says) => (["at once", "after its hold", "as he leaves"] as const).map((sent) => ({ code: (says as { code: string }).code, says, sent }))))(
+    "$code to the first send of a tap, which goes $sent: asked once, kept, and recorded once by the next pad that may",
+    async ({ says, sent }) => {
+      const server = contended(0);
+      server.says = () => says;
+      const { pad, dbName } = await mount(server);
+      if (sent === "at once") await pad.current.submit("generic.score", NEXT);
+      else await pad.current.submitHeld("generic.score", NEXT, HOLD_MS, () => void pad.current.retryDrain());
+      if (sent === "after its hold") await vi.advanceTimersByTimeAsync(HOLD_MS + SECOND);
+      if (sent !== "as he leaves") expect([server.posts.length, pad.current.lastRejection]).toEqual([1, SAID(says)]);
+      leaveFor(pad, dbName);
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      const asked = server.posts.length;
+      expect([asked, await queuedIn(dbName)]).toEqual([1, [NEXT]]);
+      server.says = null;
+      const next = await mount(server, { dbName });
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      expect([server.ours(), await queuedIn(dbName), next.pad.current.lastRejection]).toEqual([[NEXT], [], null]);
+    },
+  );
+
+  it("signed out: every tap says so, and once he has signed in the next tap sends them all, in order, and the notice goes", async () => {
     const server = contended(0);
-    server.says = () => ENDS[0]!;
+    const over = ENDS.find((says) => (says as { code: string }).code === "UNAUTHENTICATED")!;
+    server.says = () => over;
     const { pad, dbName } = await mount(server);
-    await pad.current.submitHeld("generic.score", NEXT, HOLD_MS, () => void pad.current.retryDrain());
-    leaveFor(pad, dbName);
-    await vi.advanceTimersByTimeAsync(MINUTE);
-    const next = await mount(server, { dbName });
-    expect([server.posts.length, await queuedIn(dbName), next.pad.current.lastRejection?.code]).toEqual([1, [], "LINK_REVOKED"]);
+    const taps = [3, 4, 5].map((points) => ({ by: "H", points }));
+    for (const [i, tap] of taps.entries()) {
+      await pad.current.submit("generic.score", tap);
+      expect([server.posts.length, pad.current.lastRejection, pad.current.queueDepth]).toEqual([i + 1, SAID(over), i + 1]);
+      await vi.advanceTimersByTimeAsync(SECOND);
+    }
+    server.says = null;
+    await pad.current.submit("generic.score", NEXT);
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.ours(), await queuedIn(dbName), pad.current.lastRejection]).toEqual([[...taps, NEXT], [], null]);
   });
 
   it("leaving spends no try of an entry the server will not have, which is the scorer's", async () => {
