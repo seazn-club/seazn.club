@@ -19,6 +19,7 @@ import {
   fixturePath,
 } from "./helpers";
 import { closePhonePad, openPhonePad, phoneGuardGone, phoneHalf, phonePad } from "./helpers/phone-pad";
+import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 
 // design/v6 (PROMPT-48..50): tennis on the nested kernel, ice/field hockey on
 // the period kernel — pads, phase machine, suspensions/strength, shootouts,
@@ -144,6 +145,8 @@ test("tennis: device-width pad speaks the score, banks a tie-break set, undo res
   page,
   request,
 }) => {
+  // Three taps wait out the pad's hold before the ledger has them, on top of about 55 entries sent one by one and four loads of the page.
+  test.setTimeout(90_000 + 3 * HOLD_MS);
   const { fixtureId, entrantIds } = await makeDivision(request, {
     comp: `Tennis rally ${TAG}`,
     sport: "tennis",
