@@ -2547,9 +2547,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           const queuedAfter = await store.list();
           // By what was sent: a change whose own entry was refused goes as that entry (`settleCorrectionsOf`). Any other leaves its entry recorded.
           const change = eventToSend.replaces !== undefined;
-          const undone = !change && takenBack(queuedAfter, next.idempotencyKey);
-          const followers = (meanwhile || undone ? allAbout : boundTo)(queuedAfter, next.idempotencyKey);
-          const changed = !change && queuedAfter.some((entry) => entry.replaces === next.idempotencyKey && !followers.includes(entry.idempotencyKey));
+          const undone = takenBack(queuedAfter, next.idempotencyKey);
+          // The Undo of a refused change takes its entry back, so it is still sent.
+          const followers = (meanwhile || (undone && !change) ? allAbout : boundTo)(queuedAfter, next.idempotencyKey);
+          const changed = queuedAfter.some((entry) => entry.replaces === next.idempotencyKey && !followers.includes(entry.idempotencyKey));
           // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
           // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
           // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.

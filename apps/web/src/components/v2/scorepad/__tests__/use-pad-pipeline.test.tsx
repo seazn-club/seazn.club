@@ -5183,20 +5183,24 @@ describe("R55 — a Correct is ONE request", () => {
       expect([server.appendCalls.length, pad.current.lastRejection]).toEqual([1, { code: "NON_MONOTONIC_TIME", message: "refused", lost: [entry(ORIGINAL)] }]);
     });
 
-    it("a change refused while a newer change waits is said: the entry it was made to is recorded", async () => {
+    it.each([
+      { answer: "taken", refusals: [TOO_EARLY], stands: { person: "H-p2" }, lost: undefined },
+      { answer: "refused too", refusals: [TOO_EARLY, TOO_EARLY], stands: null, lost: [{ ...entry({ ...DETAILED, person: "H-p2" }), change: true }] },
+    ])("a change refused while a newer change waits: that one goes in its place, and what comes of it is said ($answer)", async ({ answer, refusals, stands, lost }) => {
       const server = correctServer();
-      const { pad, amend, holdRunsOut } = await scoredPad(server, "change-changed");
-      server.script.push("network-error", TOO_EARLY);
+      const { pad, amend, holdRunsOut } = await scoredPad(server, `change-changed-${answer}`);
+      server.script.push("network-error", ...refusals);
       const first = await amend();
       await vi.advanceTimersByTimeAsync(HOLD_MS + 50);
       await pad.current.submitCorrection("generic.score", { ...DETAILED, person: "H-p2" }, first!, HOLD_MS, () => void pad.current.retryDrain());
       await pad.current.retryDrain();
-      expect(pad.current.lastRejection?.lost).toEqual([{ ...entry(DETAILED), change: true }]);
+      expect(pad.current.lastRejection, "nothing is lost yet").toBeNull();
       await holdRunsOut();
-      expect(await pad.current.queueStore.list()).toEqual([]);
+      expect([pad.current.state, await pad.current.queueStore.list()]).toEqual([engineState([stands === null ? ORIGINAL : { ...DETAILED, ...stands }]), []]);
+      expect(pad.current.lastRejection?.lost).toEqual(lost);
     });
 
-    it("a change refused while an Undo of it waits: the entry stands, and both are said", async () => {
+    it("a change refused while an Undo of it waits: the entry is taken back, and nothing is said", async () => {
       const server = correctServer();
       const { pad, amend, holdRunsOut } = await scoredPad(server, "change-undone");
       server.script.push("network-error", "network-error", TOO_EARLY);
@@ -5204,8 +5208,8 @@ describe("R55 — a Correct is ONE request", () => {
       await holdRunsOut();
       await pad.current.submit("core.void", { event_id: changed });
       await vi.advanceTimersByTimeAsync(60_000);
-      expect([server.ledger(), pad.current.state, await pad.current.queueStore.list()]).toEqual([[["srv-1", "generic.score", null]], engineState([ORIGINAL]), []]);
-      expect(pad.current.lastRejection).toEqual({ code: "VOID_TARGET_UNKNOWN", message: "", lost: [{ ...entry(DETAILED), change: true }] });
+      expect([server.ledger().map(([, type]) => type), pad.current.state, await pad.current.queueStore.list()]).toEqual([["generic.score", "core.void"], engineState([]), []]);
+      expect(pad.current.lastRejection).toBeNull();
     });
 
     it("a refusal that ends what this pad may do is said, also of an entry that was taken back", async () => {
