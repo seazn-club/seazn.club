@@ -647,7 +647,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
           >
             <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
               <span id={titleId} className="min-w-0 text-[15px] font-semibold text-cream [overflow-wrap:anywhere] @xs:text-base">{drawn.title}</span>
-              {step === "idle" && view.next !== null ? beta("") : null}
+              {step === "idle" ? beta("") : null}
             </span>
             {drawn.aside ? <span className="max-w-[44%] flex-none text-right text-xs font-medium text-[color:var(--mk-lime)] @xs:text-[13px]">{drawn.aside}</span> : null}
             <ChevronDown aria-hidden="true" className="h-5 w-5 flex-none text-[#b7aede]" strokeWidth={2} />

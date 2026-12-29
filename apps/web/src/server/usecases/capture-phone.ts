@@ -678,7 +678,8 @@ export async function runBeat(scope: BeatScope, body: Beat, deps: SessionDeps, n
     if (body.claim !== null || body.stopped !== null) {
       // NO KEY UPDATE for the reason at the pairing's lock below: a session references its code too. Two claims still wait for each other.
       // A NEW claim keeps FOR UPDATE: it may take the slot from another phone, so it must wait for a Go live in flight (whose insert
-      // holds the code's key) and then see its session, or that session would stay with the phone it was taken from.
+      // holds the code's key) and then see its session, or that session would stay with the phone it was taken from. So a new scan at the
+      // moment of a Stop can still deadlock with it; the one that is refused can be tried again.
       await tx`select id from fixture_stream_codes where id = ${scope.codeId} ${body.claim === "new" ? tx`for update` : tx`for no key update`}`;
     }
     const open = await scope.openSession(tx);

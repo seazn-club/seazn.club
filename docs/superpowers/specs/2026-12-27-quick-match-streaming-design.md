@@ -208,6 +208,6 @@ matches have the same sides.
 
 ## 14. The card starts closed (owner, 2026-12-29)
 
-A card with nothing to play (the offer, and every free stream used with no replay) starts as one row: "Stream it live", the Beta tag and
-the streams left. Set-up, a stream, the wait for a replay and a replay are open as before. This device keeps both choices for the quick
+A card with nothing to play (the offer, and every free stream used with no replay) starts as one row. The offer's row says "Stream it live",
+with the Beta tag and the streams left; the other says that the free streams are used. Set-up, a stream, the wait for a replay and a replay are open as before. This device keeps both choices for the quick
 match: a card somebody closed stays closed, and one they opened stays open.

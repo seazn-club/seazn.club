@@ -19,7 +19,7 @@ Watching needs only a browser, on any phone or computer.
 
 ## Go live
 
-1. On the quick match's page, press **Stream it live** to open the card, then press **Live Stream**. A QR code opens.
+1. On the quick match's page, press **Live Stream**. A QR code opens. If you see only one line that says **Stream it live**, press that line first to open the card.
 2. On the Android phone that will film, open the Seazn Sports Mobile App, tap **Live Stream** and scan the code. If the page is open on that same phone, press **Filming with this phone? Open the app** instead.
 3. Put the phone where it can see the match. The page changes to **Go live when you are ready** once the phone connects.
 4. Press **Go live**. The page reads **Starting the stream**, then **Live now**, with the video at the top.
