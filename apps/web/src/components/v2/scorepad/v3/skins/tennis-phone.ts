@@ -132,6 +132,7 @@ function rowOf(view: PadHostView, state: State, t: TFn): PhoneRow {
     tiles.some((tile) => offered.has(tile)) ? [{ board: { id, label: t(label), says: t(`pad.tennis.action.${id}`), press: { sheet }, covers: [...tiles, type] } }] : [];
   return {
     height: "action",
+    words: true,
     keys: [
       ...own("sanction", SANCTION_TYPE, SIDES.map(sanctionSheetKey), "pad.tennis.phone.key.sanction"),
       ...own("interruption", INTERRUPTION_TYPE, ["interruption"], "pad.tennis.action.interruption"),
@@ -256,6 +257,7 @@ export function tennisFollowUp(eventType: string, view: PadHostView, payload: Re
     ],
     skip: t("pad.phone.ask.dontKnow"),
     onRequest: true,
+    place: "keys",
   };
 }
 
@@ -376,7 +378,8 @@ export function tennisPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | nu
     undo: "line",
     ...(last === undefined ? {} : { last }),
     question: null,
-    result: winner === null || result === null ? result : [result, ...sets.map(setText)].join(" "),
+    result,
+    ...(winner === null || result === null ? {} : { resultScores: sets.map(setText) }),
     extraActions: [],
     players: null,
   };

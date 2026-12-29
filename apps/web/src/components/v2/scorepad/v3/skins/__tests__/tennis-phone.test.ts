@@ -262,7 +262,7 @@ describe("the end", () => {
 
   it("after two sets: who won and how, a box for each set and one for the sets won", () => {
     const view = viewOf(TWO_SETS);
-    expect(spec(view)).toMatchObject({ result: "Mara Lindqvist won 6–4 7–6(5)", rows: [] });
+    expect(spec(view)).toMatchObject({ result: "Mara Lindqvist won", resultScores: ["6–4", "7–6(5)"], rows: [] });
     expect(tennis.summary(view.state as Parameters<typeof tennis.summary>[0]).headline, "the engine writes the sets the same way").toMatch(/ 6–4 7–6\(5\)$/);
     expect(board(view)).toMatchObject({ tally: "2:0", left: "Final", right: null });
     expect(board(view).middle, "left out: the right place may have the whole line").toBeUndefined();
@@ -279,12 +279,12 @@ describe("the end", () => {
   });
 
   it("the top side's games come first, also when the other side won", () => {
-    expect(spec(viewOf([setScore(4, 6), ["tennis.set_summary", { home: 6, away: 7, tb: { home: 3, away: 7 } }]])).result).toBe("Ines Carvalho won 4–6 6–7(3)");
+    expect(spec(viewOf([setScore(4, 6), ["tennis.set_summary", { home: 6, away: 7, tb: { home: 3, away: 7 } }]]))).toMatchObject({ result: "Ines Carvalho won", resultScores: ["4–6", "6–7(3)"] });
   });
 
   it("after a match tie-break: it is a box of its own, and in square brackets in the result", () => {
     const view = viewOf([setScore(6, 4), setScore(4, 6), ...points("HAHAHAHAHAHAHHHH")], { cfg: DOUBLES, lineups: PAIRS });
-    expect(spec(view).result).toBe("Mara Lindqvist won 6–4 4–6 [10–6]");
+    expect(spec(view)).toMatchObject({ result: "Mara Lindqvist won", resultScores: ["6–4", "4–6", "[10–6]"] });
     expect(each(view, (half) => half.final!.boxes.at(-1))).toEqual([{ label: "MTB", value: "10", won: true }, { label: "MTB", value: "6", won: false }]);
   });
 
@@ -340,7 +340,7 @@ function keysOf(view: PadHostView) {
   return {
     offered: [...offered.map(({ id }) => id), ...actions.map(({ type }) => type)],
     more: [...more.map(({ id }) => id), ...actions.map(({ type }) => type).filter((type) => !covered.has(type))],
-    rows: rows.map(({ keys, stays }) => ({ keys: keys.map((key) => (key.kind === "tile" ? key.tile.id : key.kind === "board" ? key.key.id : key.control)), ...(stays ? { stays } : {}) })),
+    rows: rows.map(({ keys, stays, words }) => ({ words, keys: keys.map((key) => (key.kind === "tile" ? key.tile.id : key.kind === "board" ? key.key.id : key.control)), ...(stays ? { stays } : {}) })),
   };
 }
 
@@ -349,16 +349,16 @@ describe("the keys", () => {
 
   it("one row. Set score is in it until the first point of a set, and is back when the next one starts", () => {
     const rows = (entries: Entry[], over = {}) => keysOf(viewOf(entries, over)).rows;
-    expect(rows([])).toEqual([{ keys: [...ALL, "setScore"] }]);
-    expect(rows(points("H"))).toEqual([{ keys: ALL, stays: true }]);
-    expect(rows([...points("H"), ["core.void", {}, "e-1"]]), "taken back").toEqual([{ keys: [...ALL, "setScore"] }]);
-    expect(rows(games(FIRST_SET)), "set 2 has no point yet").toEqual([{ keys: [...ALL, "setScore"] }]);
-    expect(rows([...games(FIRST_SET), ...games("H")])).toEqual([{ keys: ALL, stays: true }]);
+    expect(rows([])).toEqual([{ words: true, keys: [...ALL, "setScore"] }]);
+    expect(rows(points("H"))).toEqual([{ words: true, keys: ALL, stays: true }]);
+    expect(rows([...points("H"), ["core.void", {}, "e-1"]]), "taken back").toEqual([{ words: true, keys: [...ALL, "setScore"] }]);
+    expect(rows(games(FIRST_SET)), "set 2 has no point yet").toEqual([{ words: true, keys: [...ALL, "setScore"] }]);
+    expect(rows([...games(FIRST_SET), ...games("H")])).toEqual([{ words: true, keys: ALL, stays: true }]);
   });
 
   it("no game can be awarded in a tie-break of either kind, so its key is gone", () => {
-    expect(keysOf(viewOf([...games(SIX_ALL), ...points("H")])).rows).toEqual([{ keys: ["sanction", "interruption"], stays: true }]);
-    expect(keysOf(viewOf([setScore(6, 4), setScore(4, 6)], { cfg: DOUBLES })).rows).toEqual([{ keys: ["sanction", "interruption", "setScore"] }]);
+    expect(keysOf(viewOf([...games(SIX_ALL), ...points("H")])).rows).toEqual([{ words: true, keys: ["sanction", "interruption"], stays: true }]);
+    expect(keysOf(viewOf([setScore(6, 4), setScore(4, 6)], { cfg: DOUBLES })).rows).toEqual([{ words: true, keys: ["sanction", "interruption", "setScore"] }]);
   });
 
   it("a key has short words and says the whole of it", () => {
@@ -445,7 +445,7 @@ function point(before: Entry[], by: "H" | "A", answers: readonly string[] = [], 
 describe("how a point was won", () => {
   it("the server can serve an ace, and only the receiver can be given a double fault. It is asked when the scorer wants to say it", () => {
     const { open, options } = point([], "H");
-    expect(open).toMatchObject({ title: "How was the point won?", onRequest: true, skip: "Don't know", note: null, switches: [] });
+    expect(open).toMatchObject({ title: "How was the point won?", onRequest: true, place: "keys", skip: "Don't know", note: null, switches: [] });
     expect(options, "home serves the first game").toEqual(["Ace", "Winner", "Unforced error"]);
     expect(point([], "A").options).toEqual(["Double fault", "Winner", "Unforced error"]);
   });
@@ -458,7 +458,7 @@ describe("how a point was won", () => {
 
   it("in a pair: which partner of the side that won it, and then nothing more", () => {
     const first = point([], "A", ["Unforced error"], { lineups: PAIRS });
-    expect([first.open?.title, first.options, first.open?.onRequest]).toEqual(["Who won the point?", ["Ines Carvalho", "Petra Moreau"], true]);
+    expect([first.open?.title, first.options, first.open?.onRequest, first.open?.place]).toEqual(["Who won the point?", ["Ines Carvalho", "Petra Moreau"], true, "keys"]);
     const { titles, open, payload } = point([], "H", ["Winner", "Tola Okafor"], { lineups: PAIRS });
     expect([titles, open]).toEqual([["How was the point won?", "Who won the point?"], null]);
     expect(payload).toEqual({ by: "H", server: "H1", scorer: "H2", meta: { kind: "winner" } });

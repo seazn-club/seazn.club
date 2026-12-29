@@ -563,7 +563,7 @@ test("tennis v3 pad (singles): the scoreboard half holds the 44px floor, live an
   await homeHalf.click();
   // The phone's board asks nothing by itself: its Add detail does.
   if (onPhone) await phonePad(page).locator('[data-role="phone-add-detail"]').click();
-  const dock = onPhone ? phoneSheet(page) : pad.locator('[data-role="v3-dock"]');
+  const dock = onPhone ? phonePad(page).locator('[data-role="phone-answers"]') : pad.locator('[data-role="v3-dock"]');
   await expect(dock, "the question about the point must open").toBeVisible({ timeout: 10_000 });
   if (onPhone) await expect(dock).toHaveAttribute("aria-label", "How was the point won?");
   else await expect(dock).toContainText("How was the point won?");

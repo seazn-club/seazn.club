@@ -23,16 +23,17 @@ export const lineOf = (html: string) => {
   const tag = (pattern: RegExp) => row.match(pattern)?.[0] ?? null;
   return {
     row: tag(/^<div[^>]*>/)!, words: tag(/<p aria-live[^>]*>/)!, undo: tag(/<button[^>]*data-key="undo"[^>]*>/)!,
-    detail: tag(/<button[^>]*data-role="phone-add-detail"[^>]*>/), back: tag(/<button[^>]*data-role="phone-result-back"[^>]*>/),
+    detail: tag(/<button[^>]*data-role="phone-(?:add-detail|follow-up-skip)"[^>]*>/), beside: row.match(/data-role="phone-(?:add-detail|follow-up-skip)"[^>]*>([^<]*)</)?.[1] ?? "", back: tag(/<button[^>]*data-role="phone-result-back"[^>]*>/),
   };
 };
 
 /** The text line by line, as many as it needs. Without kerning, which only makes it narrower. */
 const broken = (html: string, text: string, width: number, t: TFn): string[] => {
-  const { row, words, detail, back, undo } = lineOf(html);
+  const { row, words, detail, beside, back, undo } = lineOf(html);
   const gap = px(row, "gap", width);
   const size = px(`class="${[...classes(words), ...classes(row)].join(" ")}"`, "text", width);
-  const add = t("pad.phone.addDetail");
+  // The rig's host has English words of its own, and the measure is of this language's.
+  const add = beside === "Add detail" ? t("pad.phone.addDetail") : beside.replace("&#x27;", "'");
   const besideDetail = detail === null ? 0 : gap + Math.max(minContentWidth(BARLOW, add, 16), Math.min(textWidth(BARLOW, add, 16), px(detail, "max-w", width))) + 2 * px(detail, "px", width);
   // The key's border is 1.5 px, and its letters are 18.
   const besideBack = back === null ? 0 : gap + textWidth(BARLOW, t("pad.sheet.back"), 18) + 2 * px(back, "px", width) + 3;

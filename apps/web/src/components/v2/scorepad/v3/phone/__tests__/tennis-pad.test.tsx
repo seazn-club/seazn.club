@@ -4,9 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LineupPair } from "@seazn/engine/core";
 import { tennis } from "@seazn/engine/sports/tennis";
 import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
 import type { QueueStore } from "../../../queue-store";
 import { resolvePad } from "../../registry";
 import { say } from "../../skins/__tests__/_football-phone";
+import { tennisFollowUp } from "../../skins/tennis-phone";
+import type { PadHostView } from "../../types";
 import type { PhoneHalvesBoard } from "../types";
 import { seenOf } from "./_last-line";
 import type { Spec } from "./_ledger";
@@ -51,10 +56,11 @@ afterEach(async () => {
 
 const team = (entrantId: string, ...people: string[]): LineupPair["home"] => ({ entrantId, slots: people.map((personId, i) => ({ personId, slot: "starting", orderNo: i + 1, ...(people.length > 1 ? { pairOrder: i + 1 } : {}) })) });
 const SINGLES: LineupPair = { home: team("H", "H1"), away: team("A", "A1") };
+const MATCH_POINT: Spec[] = [["core.start"], ["tennis.set_summary", { home: 6, away: 4 }], ...Array.from({ length: 23 }, (): Spec => ["tennis.point", { by: "H" }])];
 const PAIRS: LineupPair = { home: team("H", "H1", "H2"), away: team("A", "A1", "A2") };
 
-async function open(lineups = SINGLES, opened: readonly Spec[] = [["core.start"]]) {
-  const pad = await mount({ sport: "tennis", skin: resolvePad("tennis", en)!, cfg: tennis.configSchema.parse(tennis.variants.tour), lineups, names: { home: "Mara Lindqvist", away: "Ines Carvalho" }, opened });
+async function open(lineups = SINGLES, opened: readonly Spec[] = [["core.start"]], skin = resolvePad("tennis", en)!) {
+  const pad = await mount({ sport: "tennis", skin, cfg: tennis.configSchema.parse(tennis.variants.tour), lineups, names: { home: "Mara Lindqvist", away: "Ines Carvalho" }, opened });
   return {
     ...pad,
     /** The tap of a half, which draws itself and keeps something between presses, so it is not among the rig's buttons (halves-board.test.tsx). */
@@ -73,23 +79,115 @@ async function open(lineups = SINGLES, opened: readonly Spec[] = [["core.start"]
 }
 
 describe("how a point was won", () => {
-  it("nothing opens by itself; Add detail asks, and the one entry goes out with the answer", async () => {
+  /** What is on the screen: the line's words, the answers in the keys' place, the keys, and how many halves take a tap. */
+  const seen = (pad: Awaited<ReturnType<typeof open>>) => {
+    const html = pad.html();
+    return {
+      sheet: pad.sheet(),
+      line: pad.line(),
+      answers: [...html.matchAll(/data-answer="([^"]+)"/g)].map(([, id]) => id),
+      keys: html.includes('data-role="phone-keys"'),
+      halves: [...html.matchAll(/<button[^>]*data-half="[^>]*>/g)].filter(([tag]) => !tag.includes('disabled=""')).length,
+    };
+  };
+  const HOW = { sheet: null, line: "How was the point won?", answers: ["ace", "winner", "ue"], keys: false, halves: 2 };
+  const POINT = { sheet: null, line: "Point: Mara Lindqvist", answers: [], keys: true, halves: 2 };
+  const detail = (pad: Awaited<ReturnType<typeof open>>) => pad.choose("data-role", "phone-add-detail");
+
+  it("nothing opens by itself; Add detail asks where the keys are, over an open board, and the one entry goes out with the answer", async () => {
     const pad = await open();
     await pad.point("home");
-    expect([pad.sheet(), pad.server.posts.length, pad.has("data-role", "phone-add-detail")]).toEqual([null, 0, true]);
-    await pad.choose("data-role", "phone-add-detail");
-    expect(pad.sheet()).toBe("How was the point won?");
+    expect([seen(pad), pad.server.posts.length]).toEqual([POINT, 0]);
+    await detail(pad);
+    expect(seen(pad)).toEqual(HOW);
+    expect([pad.has("data-role", "phone-add-detail"), pad.has("data-key", "undo")], "Undo stays, and the way out has Add detail's place").toEqual([false, true]);
     await pad.choose("data-answer", "winner");
-    expect(pad.sheet()).toBeNull();
+    expect(seen(pad)).toEqual({ ...POINT, line: "Winner: Mara Lindqvist" });
     await pass(12_000);
     expect(pad.sent()).toEqual([{ type: "tennis.point", payload: { by: "H", server: "H1", scorer: "H1", meta: { kind: "winner" } } }]);
     expect(pad.server.standing()).toEqual(pad.sent());
   });
+
+  it("a pair: the second question has the same place, and then the keys are back", async () => {
+    const pad = await open(PAIRS);
+    await pad.point("home");
+    await detail(pad);
+    await pad.choose("data-answer", "winner");
+    expect(seen(pad)).toEqual({ ...HOW, line: "Who won the point?", answers: ["scorer:H1", "scorer:H2"] });
+    await pad.choose("data-answer", "scorer:H2");
+    expect(seen(pad)).toEqual({ ...POINT, line: "Winner: Mara Lindqvist" });
+    await pass(12_000);
+    expect(pad.server.standing()).toEqual([{ type: "tennis.point", payload: { by: "H", server: "H1", scorer: "H2", meta: { kind: "winner" } } }]);
+  });
+
+  it("Don't know brings the keys back, and the point stays as it was", async () => {
+    const pad = await open();
+    await pad.point("home");
+    await detail(pad);
+    expect(seen(pad)).toEqual(HOW);
+    expect(one(pad.html(), "data-role", "phone-follow-up-skip").text).toBe("Don&#x27;t know");
+    await pad.choose("data-role", "phone-follow-up-skip");
+    expect(seen(pad)).toEqual(POINT);
+    await pass(12_000);
+    expect(pad.server.standing()).toEqual([{ type: "tennis.point", payload: { by: "H", server: "H1", scorer: "H1" } }]);
+  });
+
+  it("the next point is a tap away: it closes the question, and both points count", async () => {
+    const pad = await open();
+    await pad.point("home");
+    await detail(pad);
+    expect(seen(pad)).toEqual(HOW);
+    await pad.point("away");
+    expect(seen(pad)).toEqual({ ...POINT, line: "Point: Ines Carvalho" });
+    await pass(12_000);
+    expect(pad.server.standing()).toEqual([{ by: "H", scorer: "H1" }, { by: "A", scorer: "A1" }].map((point) => ({ type: "tennis.point", payload: { ...point, server: "H1" } })));
+  });
+
+  it("the second tap of a quick double gives no answer", async () => {
+    const pad = await open();
+    await pad.point("home");
+    await pad.tap("data-role", "phone-add-detail");
+    await pad.tap("data-answer", "winner");
+    expect(seen(pad)).toEqual(HOW);
+    await pass(400);
+    await pad.tap("data-answer", "winner");
+    expect(seen(pad).answers).toEqual([]);
+  });
+
+  it("the point that wins the match: there are no keys, so the answers get a row for as long as it asks", async () => {
+    const pad = await open(SINGLES, MATCH_POINT);
+    await pad.point("home");
+    const over = { sheet: null, line: "Match: Mara Lindqvist", answers: [], keys: false, halves: 0 };
+    expect(seen(pad)).toEqual(over);
+    await detail(pad);
+    // The side that lost the point served it, so there is no ace.
+    const asked = { ...HOW, answers: ["double_fault", "winner", "ue"], halves: 0 };
+    expect(seen(pad)).toEqual(asked);
+    // The hold is over, the question is not: Back has no room beside it.
+    await pass(12_000);
+    expect([seen(pad), pad.has("data-role", "phone-result-back")]).toEqual([asked, false]);
+    await pad.choose("data-answer", "winner");
+    expect(seen(pad)).toEqual({ ...over, line: "Winner: Mara Lindqvist" });
+  });
+
+  it("on the smallest phone both questions are whole beside the way out and Undo, in four languages", async () => {
+    let checked = 0;
+    for (const dict of [enUi, esUi, frUi, nlUi]) {
+      const t = say(dict);
+      const pad = await open(PAIRS, undefined, { ...resolvePad("tennis", t)!, phoneFollowUp: (type, view, payload) => tennisFollowUp(type, view as PadHostView, payload, t) });
+      await pad.point("home");
+      await detail(pad);
+      for (const title of ["pad.tennis.dock.point.title", "pad.tennis.dock.point.scorer.title"]) {
+        expect(pad.line(), title).toBe(t(title));
+        expect(seenOf(pad.html(), t(title), 320, t)).toBe(t(title));
+        if (++checked % 2 === 1) await pad.choose("data-answer", "winner");
+      }
+    }
+    expect(checked).toBe(8);
+  });
 });
 
 describe("the first seconds after the match is won", () => {
-  const MATCH_POINT: Spec[] = [["core.start"], ["tennis.set_summary", { home: 6, away: 4 }], ...Array.from({ length: 23 }, (): Spec => ["tennis.point", { by: "H" }])];
-
   it("the line is whole on the smallest phone, because Back comes only when Add detail goes", async () => {
     const pad = await open(SINGLES, MATCH_POINT);
     await pad.point("home");

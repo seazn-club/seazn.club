@@ -43,8 +43,9 @@ export interface PhoneBoardKey {
  *  are when a key comes there. */
 export type PhoneKey = { tile: string; look: PhoneKeyLook } | { board: PhoneBoardKey } | { control: "undo" | "more" } | { gap: string; tile?: never };
 
-/** `stays`: left without a key the row keeps its height, because one comes back while the board above must not change size. */
-export type PhoneRow = { height: "run" | "extra" | "action"; keys: readonly PhoneKey[]; stays?: true };
+/** `stays`: left without a key the row keeps its height, because one comes back while the board above must not change size. `words`: its keys have words
+ *  on them, so none is narrower than its longest word, and those with short words give way. Without it they are all as wide. */
+export type PhoneRow = { height: "run" | "extra" | "action"; keys: readonly PhoneKey[]; stays?: true; words?: true };
 
 export interface PhonePerson {
   id: string;
@@ -296,6 +297,9 @@ export interface PhoneFollowUp {
   /** It does not open by itself: *Add detail* opens it, and so does the entry's row in the activity. The entry waits for it as for a panel. With another
    *  device in the match an entry with a time goes at once, and *Add detail* is there for as long as it is the last one: the answers are corrections. */
   onRequest?: true;
+  /** "keys": it stands where the keys are, with the title and *skip* in the last-tap line, and the board stays open: the next entry closes it. For a board
+   *  with one row of keys, and for two or three short answers: a note, a heading, a switch, a number and `adds` are not drawn there. Absent: a sheet. */
+  place?: "keys";
   /** A number to change by one, between two keys over the rows. The question stays open. `usual` stands under the number. `words`: the two keys and the
    *  number with their unit; without them "−1", the number and "+1". */
   stepper?: { label: string; value: number; min: number; max: number; usual: string; answer: (value: number) => PhoneAnswer; words?: { less: string; value: string; more: string } };
@@ -326,6 +330,8 @@ export interface PhoneBoardSpec {
   /** Ids of tiles that wait for the question's answer although the desktop pad lets them through. */
   waiting?: readonly string[];
   result: string | null;
+  /** After it, on the same line: how each period ended, "7–6(5)". No line ends inside one of them. */
+  resultScores?: readonly string[];
   /** A second line under the result. */
   resultNote?: string;
   /** The last entry in the line beside Undo, where the history's own sentence is too long for it. What must not be cut off comes first. */

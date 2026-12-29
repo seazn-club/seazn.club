@@ -15,11 +15,15 @@ const PLATE = "shrink-0 bg-phone-led px-2 py-[3px] text-[15px] font-bold leading
 const MANY = 4;
 const WORD = "font-sans text-[13px] leading-4 text-phone-ink-2";
 
-/** A long name is in smaller letters before it is cut: as large as lets the longest line fit its place, down to 15 px. The letters of a name
- *  in this type are 0.42 of their size wide at most, on average. One name has two lines, and seldom breaks in the middle. */
+/** The size that lets a line of so many letters fit the box around it, between these two. The letters of a name in this type are 0.42 of their size wide at
+ *  most, on average. */
+export const fitLetters = (letters: number, smallest: number, largest: number) => `clamp(${smallest}px, ${Math.floor(1000 / (0.42 * letters)) / 10}cqw, ${largest}px)`;
+
+/** A long name is in smaller letters before it is cut: as large as lets the longest line fit its place, down to 15 px. One name has two lines, and seldom
+ *  breaks in the middle. */
 function nameSize(names: readonly string[]): CSSProperties {
   const letters = names.length === 1 ? names[0]!.length / 2 + 4 : Math.max(...names.map(({ length }) => length)) + " /".length;
-  return { fontSize: `clamp(15px, ${Math.floor(1000 / (0.42 * letters)) / 10}cqw, 19px)` };
+  return { fontSize: fitLetters(letters, 15, 19) };
 }
 
 /** One name may take the two lines. Of two, each has a line of its own unless both fit on one, so neither pushes the other out. */

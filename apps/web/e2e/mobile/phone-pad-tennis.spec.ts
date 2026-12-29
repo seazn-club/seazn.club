@@ -213,8 +213,27 @@ const sides = (letters: string): Side[] => [...letters].map((letter) => (letter 
 const types = (entries: readonly Entry[]): string[] => entries.map(({ type }) => type.replace("tennis.", ""));
 const lastLine = (page: Page): Locator => phonePad(page).locator('[data-role="phone-last"] [aria-live="polite"]');
 const addDetail = (page: Page): Locator => phonePad(page).locator('[data-role="phone-add-detail"]');
-const answer = (page: Page, id: string): Locator => phoneSheet(page).locator(`[data-role="phone-follow-up"] [data-answer="${id}"]`);
-const answers = (page: Page): Promise<string[]> => phoneSheet(page).locator("[data-role='phone-follow-up'] [data-answer]").evaluateAll((all) => all.map((el) => el.getAttribute("data-answer")!));
+/** The question about a point, in the place of the keys. */
+const question = (page: Page): Locator => phonePad(page).locator('[data-role="phone-answers"]');
+const answer = (page: Page, id: string): Locator => question(page).locator(`[data-answer="${id}"]`);
+const answers = (page: Page): Promise<string[]> => question(page).locator("[data-answer]").evaluateAll((all) => all.map((el) => el.getAttribute("data-answer")!));
+/** What is asked stands above the answers, the first of them has the focus, and the board is as open as without a question. */
+async function expectAsked(page: Page, title: string, ids: readonly string[]): Promise<void> {
+  await expect(lastLine(page)).toHaveText(title);
+  await expect(question(page)).toHaveAttribute("aria-label", title);
+  expect(await answers(page), title).toEqual(ids);
+  await expect(answer(page, ids[0]!)).toBeFocused();
+  await expect(phoneKeys(page)).toHaveCount(0);
+  await expect(phoneSheet(page)).toHaveCount(0);
+  for (const side of SIDES) await expect(half(page, side)).toBeEnabled();
+  await expectFits(page, title);
+}
+/** It is over: the keys are back, and no focus is lost. */
+async function expectAnswered(page: Page, why: string): Promise<void> {
+  await expect(question(page), why).toHaveCount(0);
+  await expect(phoneKeys(page)).toBeVisible();
+  await expect(undo(page)).toBeFocused();
+}
 const card = (page: Page, side: Side): Locator => half(page, side).locator('[data-role="phone-card"]');
 const result = (page: Page): Locator => phonePad(page).locator('[data-role="phone-result"]');
 const confirm = (page: Page): Locator => phoneSheet(page).getByTestId("pad-sheet-confirm");
@@ -333,11 +352,10 @@ test.describe("on a phone", () => {
       // Her first point is an ace, said afterwards.
       await point("away");
       await addDetail(page).tap();
-      await expect(phoneSheet(page)).toHaveAttribute("aria-label", "How was the point won?");
-      expect(await answers(page), "she serves, so it can be an ace and no double fault").toEqual(["ace", "winner", "ue"]);
-      await expectNoScroll(page, "how was it won");
+      // She serves, so it can be an ace and no double fault.
+      await expectAsked(page, "How was the point won?", ["ace", "winner", "ue"]);
       await answer(page, "ace").tap();
-      await expect(phoneSheet(page), "in singles nobody else is asked for").toHaveCount(0);
+      await expectAnswered(page, "in singles nobody else is asked for");
       await expect(lastLine(page)).toHaveText(`Ace: ${name.away}`);
       await agrees("after the ace");
       await lands("the ace", { type: "tennis.point", payload: { by: entrant.away, server: people.away[0], scorer: people.away[0], meta: { kind: "ace" } } });
@@ -462,14 +480,13 @@ test.describe("on a phone", () => {
 
     // The first point: her partner won it.
     await point("home");
-    await expect(phoneSheet(page), "a point opens nothing by itself").toHaveCount(0);
+    await expect(phoneKeys(page), "a point opens nothing by itself").toBeVisible();
+    await expect(question(page)).toHaveCount(0);
     await addDetail(page).click();
     await answer(page, "winner").click();
-    await expect(phoneSheet(page)).toHaveAttribute("aria-label", "Who won the point?");
-    expect(await answers(page), "only the pair that won it").toEqual(people.home.map((id) => `scorer:${id}`));
-    await expectNoScroll(page, "who won the point");
+    await expectAsked(page, "Who won the point?", people.home.map((id) => `scorer:${id}`));
     await answer(page, `scorer:${people.home[1]}`).click();
-    await expect(phoneSheet(page)).toHaveCount(0);
+    await expectAnswered(page, "both questions are answered");
     await expect(lastLine(page)).toHaveText(`Winner: ${names.home[1]}`);
     await lands("the winner", { type: "tennis.point", payload: { by: entrant.home, server: people.home[0], scorer: people.home[1], meta: { kind: "winner" } } });
 
@@ -513,7 +530,7 @@ test.describe("on a phone", () => {
     await expect(addDetail(page), "premise: it still waits on the phone").toBeVisible();
     await addDetail(page).click();
     await answer(page, "ace").click();
-    await expect(phoneSheet(page), "an ace is its server's, so nobody is asked for").toHaveCount(0);
+    await expectAnswered(page, "an ace is its server's, so nobody is asked for");
     await lands("no server", { type: "tennis.point", payload: { by: entrant.home, meta: { kind: "ace" } } });
     await openPhoneActivity(page);
     await expect(phoneSheet(page).locator('[data-role="v3-activity"]')).toBeVisible();
@@ -595,9 +612,10 @@ test.describe("on a phone", () => {
     await expectInReach(page, "the board with long names", KEYS_IN_A_SET);
     await addDetail(page).tap();
     await answer(page, "winner").tap();
-    for (const person of match.people.home) await expectWhole(answer(page, `scorer:${person}`), "who won the point");
+    for (const [index, person] of match.people.home.entries()) await expectWhole(answer(page, `scorer:${person}`).getByText(names.home[index]!, { exact: true }), "who won the point");
     await expectInside("who won the point");
-    await dismissPhoneSheet(page);
+    await phonePad(page).locator('[data-role="phone-follow-up-skip"]').tap();
+    await expect(question(page), "Don't know closes it").toHaveCount(0);
 
     await phoneKey(page, "sanction").tap();
     for (const side of SIDES) await expectWhole(phoneOption(page, side), "whose violation");
