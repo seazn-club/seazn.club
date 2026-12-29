@@ -107,7 +107,7 @@ describe("PhoneViewLink", () => {
     expect([...draw().classes], "the next match's page").toEqual(["phone-ring"]);
   });
 
-  it("the ring is short, turns the icon and moves nothing else, and is off for a reader who asked for less motion", () => {
+  it("the ring lasts 3 seconds, on load and under the pointer, turns the icon and moves nothing else, and is off for a reader who asked for less motion", () => {
     const css = readFileSync(new URL("../../../../../../app/globals.css", import.meta.url), "utf8");
     const frames = /@keyframes phone-ring \{([\s\S]*?)\n\}/.exec(css)![1]!;
     const changed = [...frames.matchAll(/([a-z-]+):\s*([^;]+);/g)].map(([, property, value]) => ({ property, value: value! }));
@@ -116,9 +116,14 @@ describe("PhoneViewLink", () => {
       expect(property).toBe("transform");
       expect(Math.abs(Number(/^rotate\((-?\d+)(?:deg)?\)$/.exec(value)![1]))).toBeLessThanOrEqual(10);
     }
-    const [, seconds, wait] = /\.phone-ring \{\s*animation: phone-ring ([\d.]+)s linear ([\d.]+)s;/.exec(css)!.map(Number);
+    const [, seconds, wait, times] = /\.phone-ring \{\s*animation: phone-ring ([\d.]+)s linear ([\d.]+)s (\d+);/.exec(css)!.map(Number);
     expect(wait).toBe(0.5);
-    expect(seconds! + wait!).toBeLessThan(1.5);
+    expect(seconds! * times!).toBe(3);
+    // Only inside the query: this rule is stronger than the one that stops the ring for a reader who asked for less motion.
+    const hover = /@media \(prefers-reduced-motion: no-preference\) \{\s*:hover > \.phone-ring-on-hover \{\s*animation: phone-ring ([\d.]+)s linear (\d+);/.exec(css)!.map(Number);
+    expect(hover[1]! * hover[2]!).toBe(3);
+    expect(css.match(/\.phone-ring-on-hover/g)).toHaveLength(1);
+    expect(String(propsOf(renderIsland(PhoneViewLink, { place: "pad" }).tree().find((el) => el.type === Smartphone)!).className).split(" ")).toContain("phone-ring-on-hover");
     const calm = [...css.matchAll(/@media \(prefers-reduced-motion: reduce\) \{\s*([^{}]*)\{\s*animation: none;/g)].map(([, names]) => names!.split(",").map((name) => name.trim()));
     expect(calm.filter((names) => names.includes(".phone-ring"))).toHaveLength(1);
   });
