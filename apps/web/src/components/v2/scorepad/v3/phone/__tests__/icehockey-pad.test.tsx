@@ -295,7 +295,8 @@ describe("Add the goal too? beside another device", () => {
     pad.server.theirs("icehockey.clock", { running: false, at: shot.later(3) });
     await pad.tap("data-answer", "player-2");
     await pass(2_000);
-    expect([pad.sheet(), types(pad), said(pad)]).toEqual([OFFER, ["set_piece", "clock"], TOO_EARLY]);
+    // The shot stands, so it is not called lost.
+    expect([pad.sheet(), types(pad), said(pad)]).toEqual([OFFER, ["set_piece", "clock"], `A change to an entry was refused (Penalty shot). ${TOO_EARLY}`]);
     await pad.refresh();
     expect(pad.sheet(), "and the stop arrives").toBe(OFFER);
     await add(pad);

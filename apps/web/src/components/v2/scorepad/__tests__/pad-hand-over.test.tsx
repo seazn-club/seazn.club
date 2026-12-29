@@ -239,6 +239,23 @@ describe("a pad that replaces one still sending", () => {
     expect([pad.shown(), pad.current.lastRejection?.code, d.posts.length]).toEqual([["core.start"], "FIXTURE_PLAYERS_CHANGED", 1]);
   });
 
+  it("and both, when the old pad has two refused before the new one is there", async () => {
+    const d = door(NEW);
+    const answerFirst = hold(d);
+    const old = mount(d, OLD);
+    await settle(20);
+    for (const text of ["a", "b"]) void old.note(text);
+    await settle(40);
+    expect(d.posts.length, "rig: the first is on the wire").toBe(1);
+    old.unmount();
+    answerFirst();
+    await settle();
+    expect([d.posts.length, await queue()], "rig: the old pad sent both, with no pad on the page").toEqual([2, []]);
+    const pad = mount(d, NEW);
+    await settle();
+    expect(pad.current.lastRejection?.lost).toEqual(["a", "b"].map((text) => ({ type: "core.note", payload: { text } })));
+  });
+
   it("shows what the old pad's tap became, in the server's order and under the server's id", async () => {
     const d = door(OLD);
     const { pad, answerFirst } = await remountMidSend(d, OLD);

@@ -114,22 +114,35 @@ export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: 
   const there = m("scorepad.rejection.goalThere");
   if (rejection.code === RECORDED_MEANWHILE) return there;
   const reason = whyRefused(rejection, m, surface, control);
-  const why = rejection.lost === undefined || (rejection.lost.length === 1 && rejection.earlier === undefined) ? reason : withLost(rejection.lost, rejection.earlier, reason, m);
+  const { lost } = rejection;
+  // One entry that was the last thing the scorer did needs no name. A change does: without it the words read as if the entry itself were missing.
+  const plain = lost === undefined || (lost.length === 1 && rejection.earlier === undefined && lost[0]!.change === undefined);
+  const why = plain ? reason : withLost(lost, rejection.earlier, reason, m);
   return rejection.goalThere === true ? `${why} ${there}` : why;
 }
 
 const NAMED_AT_MOST = 3;
-/** Which entries were lost, then the reason, which does not say "Not recorded" once more. Many are named by the first kinds of them. */
+/** Which entries were lost and which changes to an entry were refused, then the reason, which does not say "Not recorded" once more. The reason is about the
+ *  last of them, so its kind stands next to it. A scorer who is told that a recorded goal was not recorded enters it again, and it stands twice. */
 function withLost(lost: readonly LostEntry[], earlier: true | undefined, reason: string, m: MsgFn): string {
   const lead = m("scorepad.rejection.lead");
   const rest = reason.startsWith(lead) ? reason.slice(lead.length).trimStart() : reason;
   const why = rest.charAt(0).toUpperCase() + rest.slice(1);
-  if (lost.length === 1) return m("scorepad.rejection.earlier", { entry: entryName(lost[0]!, m), why });
+  const changes = lost.filter((entry) => entry.change);
+  const entries = lost.filter((entry) => !entry.change);
+  const ofChanges = (then: string) => named(changes, "scorepad.rejection.change", "scorepad.rejection.changeMany", then, m);
+  if (lost.at(-1)!.change) return named(entries, "scorepad.rejection.earlier", "scorepad.rejection.earlierMany", ofChanges(why), m);
+  return ofChanges(named(entries, earlier ? "scorepad.rejection.earlier" : "scorepad.rejection.one", earlier ? "scorepad.rejection.earlierMany" : "scorepad.rejection.many", why, m));
+}
+/** One sentence about these, and what comes after it. Many are named by the first kinds of them. */
+function named(lost: readonly LostEntry[], one: MessageKey, many: MessageKey, why: string, m: MsgFn): string {
+  if (lost.length === 0) return why;
+  if (lost.length === 1) return m(one, { entry: entryName(lost[0]!, m), why });
   const times = new Map<string, number>();
   for (const name of lost.map((entry) => entryName(entry, m))) times.set(name, (times.get(name) ?? 0) + 1);
   const names = [...times].map(([name, n]) => (n === 1 ? name : `${name} ×${n}`));
   const entries = [...names.slice(0, NAMED_AT_MOST), ...(names.length > NAMED_AT_MOST ? ["…"] : [])].join(", ");
-  return m(earlier ? "scorepad.rejection.earlierMany" : "scorepad.rejection.many", { count: lost.length, entries, why });
+  return m(many, { count: lost.length, entries, why });
 }
 
 /** The entries that the pad calls otherwise than the match's list does, by their type and by what was picked for them. */

@@ -650,6 +650,17 @@ export function allAbout(all: readonly PendingEvent[], id: string): string[] {
   return [...about];
 }
 
+/** Whether the scorer has taken this queued entry back: itself, or what he changed it to (`replaces`). Taking back what only follows it is not that. */
+export function takenBack(all: readonly PendingEvent[], id: string): boolean {
+  const versions = new Set([id]);
+  for (const e of all) {
+    if (e.replaces !== undefined && versions.has(e.replaces)) versions.add(e.idempotencyKey);
+    const target = e.type === "core.void" && !isCorrectsVoid(e) ? (e.payload as { event_id?: string } | null)?.event_id : undefined;
+    if (target !== undefined && versions.has(target)) return true;
+  }
+  return false;
+}
+
 export function dropHeld(store: QueueStore, id: string): Promise<boolean> {
   return exclusive(store, () => dropHeldNow(store, id));
 }

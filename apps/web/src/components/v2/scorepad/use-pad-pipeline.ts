@@ -348,6 +348,7 @@ import {
   stillHeld,
   takeBackHeld,
   takeOverQueue,
+  takenBack,
 } from "./queue";
 import { queueShareOf, successorOf } from "./hand-over";
 import type { QueueStore } from "./queue-store";
@@ -355,7 +356,7 @@ import { hasTime } from "./v3/clock";
 import { OUTRUN_RETRY_BASE_MS, RECORDED_MEANWHILE, deepEqual, nextOfflineRetryMs, nextOutrunRetryMs, nextServerRetryMs, outrunDelayMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
 import { recordedSince, type AddsTo, type OfferedAfter } from "./offered";
-import { ACCESS_ENDED_CODES, isRefusedRead, rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
+import { ACCESS_ENDED_CODES, isRefusedRead, rulesVersionOf, terminalRefusalOf, type PadAuthMode, type PadTransport } from "./transport";
 import type { NextMatchRef } from "@/lib/next-match-started";
 import type { SetScoreRule } from "@/lib/set-score-refusal";
 import type { ShownSides } from "@/lib/players-changed";
@@ -508,7 +509,8 @@ export interface RulesChangedInfo {
   rulesVersion: number;
 }
 
-export type LostEntry = Pick<PendingEvent, "type" | "payload">;
+/** `change`: the server has the entry, and refused only a change to it (its scorer, its time). */
+export type LostEntry = Pick<PendingEvent, "type" | "payload"> & { change?: true };
 
 export interface RejectionInfo {
   code: string;
@@ -524,7 +526,8 @@ export interface RejectionInfo {
   setRule?: SetScoreRule;
   /** An added goal was not sent either, because it was there already (`RECORDED_MEANWHILE`). Said after this one. */
   goalThere?: true;
-  /** The entries the server refused since the scorer last closed the notice, in the order they were made. The rest of this is about the last. */
+  /** The entries the server refused since the scorer last closed the notice, in the order they were made, but none that he had taken back himself. The
+   *  rest of this is about the last. */
   lost?: readonly LostEntry[];
   /** The scorer had already made another entry when the last was refused: without a name for it, the words read as if they were about that one. */
   earlier?: true;
@@ -2542,7 +2545,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // An answer to it can still be being written, and would stay on the screen until its own hold ends.
           await Promise.all(enqueuesInFlight.current.values());
           const queuedAfter = await store.list();
-          const followers = (meanwhile ? allAbout : boundTo)(queuedAfter, next.idempotencyKey);
+          // By what was sent: a change whose own entry was refused goes as that entry (`settleCorrectionsOf`). Any other leaves its entry recorded.
+          const change = eventToSend.replaces !== undefined;
+          const undone = !change && takenBack(queuedAfter, next.idempotencyKey);
+          const followers = (meanwhile || undone ? allAbout : boundTo)(queuedAfter, next.idempotencyKey);
+          const changed = !change && queuedAfter.some((entry) => entry.replaces === next.idempotencyKey && !followers.includes(entry.idempotencyKey));
           // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
           // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
           // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
@@ -2556,14 +2563,16 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             continue;
           }
           await dropped;
-          // After its row is gone, so the last word is the server's and not an error of the fold that still held it.
-          sayRefused({
+          // Nothing is lost when the scorer had taken it back. When he had changed it, the change goes in its place, and what comes of that is said. But a
+          // refusal that ends what this pad may do is about more than the entry. Said after its row is gone, so the last word is the server's and not an
+          // error of the fold that still held it.
+          if ((!undone && !changed) || terminalRefusalOf(outcome) !== null) sayRefused({
             code: outcome.code,
             message: outcome.message,
             ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
             ...(outcome.reason ? { reason: outcome.reason } : {}),
             ...(outcome.setRule ? { setRule: outcome.setRule } : {}),
-            lost: [{ type: next.type, payload: next.payload }],
+            lost: [{ type: next.type, payload: next.payload, ...(change ? { change: true as const } : {}) }],
             ...(queuedAfter.some((entry) => entry.idempotencyKey !== next.idempotencyKey && !followers.includes(entry.idempotencyKey)) ? { earlier: true as const } : {}),
           });
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never

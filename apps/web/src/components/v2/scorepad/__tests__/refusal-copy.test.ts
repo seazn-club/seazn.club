@@ -468,6 +468,48 @@ describe("the entries that were lost are named", () => {
     );
   });
 
+  const change = (entry: { type: string; payload: object }) => ({ ...entry, change: true as const });
+
+  it.each(LOCALES)("%s: a change that is refused is called a change, alone too, and nothing says that the entry is missing", (_locale, said) => {
+    const m = say(said);
+    const why = said["engineError.NON_MONOTONIC_TIME"]!;
+    const entry = said["event.football.goal"]!;
+    for (const earlier of [undefined, true] as const) {
+      const one = refusalText({ ...TOO_EARLY, lost: [change(GOAL)], ...(earlier && { earlier }) }, m)!;
+      expect(one).toBe(interpolate(said["scorepad.rejection.change"]!, { entry, why }));
+      const two = refusalText({ ...TOO_EARLY, lost: [change(GOAL), change(GOAL), change(GREEN)], ...(earlier && { earlier }) }, m)!;
+      expect(two).toBe(interpolate(said["scorepad.rejection.changeMany"]!, { count: 3, entries: `${entry} ×2, ${said["pad.hockey.class.green"]}`, why }));
+      // No word of the sentences about a lost entry: each of them says "not recorded" in its own way.
+      const lostWords = ["earlier", "earlierMany", "many", "one"].map((key) => said[`scorepad.rejection.${key}`]!.replace("{count} ", "").split(" (")[0]!);
+      for (const text of [one, two]) for (const words of [...lostWords, said["scorepad.rejection.lead"]!]) expect(text).not.toContain(words);
+    }
+    // Whatever the reason. One that begins with "Not recorded" does not say so here either.
+    let checked = 0;
+    for (const code of [...Object.keys(REFUSAL_KEY), ...Object.keys(ENGINE_ERROR_KEY)]) {
+      const text = refusalText({ code, message: "raw", lost: [change(GOAL)] }, m)!;
+      expect(text.startsWith(interpolate(said["scorepad.rejection.change"]!, { entry, why: "" }).trim()), code).toBe(true);
+      expect(text, code).not.toContain(said["scorepad.rejection.lead"]!);
+      // Behind a change, "this entry could not be saved" is the goal.
+      if (code === "QUEUE_STALLED") expect(text).not.toMatch(/this entry|esta entrada|cette (entrée|saisie)|deze invoer/i);
+      checked += 1;
+    }
+    expect(checked).toBeGreaterThan(40);
+  });
+
+  it("a change beside entries that were lost: each is called what it is, and the reason stands behind the last", () => {
+    const m = say(dict);
+    const why = "That time is earlier than the last entry. Check the clock and try again.";
+    const text = (lost: RejectionInfo["lost"], earlier?: true) => refusalText({ ...TOO_EARLY, lost, ...(earlier && { earlier }) }, m);
+    expect(text([change(GOAL), GREEN]), "the lost one is the last thing he did").toBe(`A change to an entry was refused (Goal). An entry was not recorded (Green card). ${why}`);
+    expect(text([change(GOAL), GREEN], true)).toBe(`A change to an entry was refused (Goal). An earlier entry was not recorded (Green card). ${why}`);
+    expect(text([change(GOAL), GREEN, STROKE])).toBe(`A change to an entry was refused (Goal). 2 entries were not recorded (Green card, Penalty stroke). ${why}`);
+    for (const earlier of [undefined, true] as const) {
+      expect(text([GREEN, change(GOAL)], earlier), "it stands before the change").toBe(`An earlier entry was not recorded (Green card). A change to an entry was refused (Goal). ${why}`);
+      expect(text([GREEN, STROKE, change(GOAL), change(GOAL)], earlier)).toBe(`2 earlier entries were not recorded (Green card, Penalty stroke). 2 changes to entries were refused (Goal ×2). ${why}`);
+    }
+    expect(refusalText({ ...TOO_EARLY, lost: [change(GOAL)], goalThere: true }, m)).toBe(`A change to an entry was refused (Goal). ${why} The goal was already recorded.`);
+  });
+
   it.each(LOCALES)("%s: and in its own words", (locale, said) => {
     const texts = [true, undefined].map((earlier) => refusalText({ ...TOO_EARLY, lost: [GOAL, GREEN], ...(earlier && { earlier }) }, say(said))!);
     expect(new Set(texts).size).toBe(2);

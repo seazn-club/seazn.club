@@ -815,6 +815,8 @@ describe("the server refuses the goal while the scorer answers", () => {
     expect(pad.mine()).toEqual([expect.not.objectContaining({ scorer: SCORER })]);
     await pass(HOLD_MS * 4);
     expect([pad.server.posts.length, await pad.queue(), pad.server.standing().map((e) => [e.payload.by, e.payload.scorer])]).toEqual([2, [], [["H", undefined]]]);
+    // Told that the goal was not recorded, he would enter it again.
+    expect(pad.refusal()).toBe("A change to an entry was refused (Goal). That action isn't valid here.");
   });
 
   it("and Undo right after the name: nothing stands, and nothing comes back", async () => {
@@ -1002,7 +1004,7 @@ describe.each([[FOOTBALL, "H1"], [HOCKEY, "P1"]] as const)("another device has w
     await pad.refresh();
     await pass(HOLD_MS * 4);
     expect(goals(pad)).toEqual([{ ...stands, at: TAPPED }]);
-    expect(pad.refusal()).toBe(refused === null ? null : en(refused));
+    expect(pad.refusal(), "the goal stands, so it is not called lost").toBe(refused === null ? null : `A change to an entry was refused (Goal). ${en(refused)}`);
     expect([pad.asks(), await pad.queue()], "nothing is left open").toEqual([null, []]);
   });
 
@@ -1192,7 +1194,7 @@ describe("Undo pressed just as the hold ends", () => {
 });
 
 describe("Undo of a goal that is on its way and is refused", () => {
-  it("takes nothing else, and what is said is about the goal", async () => {
+  it("takes nothing else, and nothing is said: he had taken the goal back himself", async () => {
     const pad = await mount();
     pad.key("goal-away");
     await pass(400);
@@ -1208,7 +1210,7 @@ describe("Undo of a goal that is on its way and is refused", () => {
     await pass(HOLD_MS);
     expect(pad.server.posts.filter((p) => p.type === "football.goal"), "rig: it was sent").toHaveLength(2);
     expect([pad.server.standing().map((e) => e.payload.by), pad.mine().map((p) => p.by), await pad.queue()]).toEqual([["A"], ["A"], []]);
-    expect(pad.refusal()).toBe(en("scorepad.rejection.fallback"));
+    expect(pad.refusal()).toBeNull();
   });
 });
 
@@ -1915,7 +1917,7 @@ describe("a number to step", () => {
       pad.server.refusing = true;
       pad.skip();
       await pass(400);
-      expect([pad.asks(), penalties(pad), pad.refusal()]).toEqual([null, [SENT], expect.any(String)]);
+      expect([pad.asks(), penalties(pad), pad.refusal()]).toEqual([null, [SENT], expect.stringMatching(/^A change to an entry was refused \([^)]+\)\. That action isn't valid here\.$/)]);
       const closed = await five();
       closed.server.refusing = true;
       const line = await closed.back();

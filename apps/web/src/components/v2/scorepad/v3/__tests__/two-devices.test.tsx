@@ -17,6 +17,7 @@ import { deviceLinkTransport, sessionTransport } from "../../transport";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
 import { envelopeOf, ledger } from "../phone/__tests__/_ledger";
 import { PhonePad } from "../phone/phone-pad";
+import { ActivityPanel } from "../activity";
 import { resolvePad } from "../registry";
 import { TileGrid } from "../tile-grid";
 import type { TileSpec } from "../types";
@@ -101,7 +102,15 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
     const host = renderIsland<PadHostV3Props>(PadHostV3, props);
     mounted.push(() => host.unmount());
     const pad = () => propsOf((host.tree().find((e) => e.type === (layout === "wide" ? TileGrid : PhonePad)))!) as unknown as { tiles: readonly TileSpec[]; onAction: (action: TileSpec["action"]) => void };
-    return { net, refused, shown, pad, waiting: async () => (await indexedDbQueueStore(queue).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
+    // The activity list is the pad's own on a phone, and a panel beside the board elsewhere.
+    const list = () => propsOf(host.tree().find((e) => e.type === (layout === "wide" ? ActivityPanel : PhonePad))!) as unknown as { onAmend: (eventId: string) => Promise<string | null> };
+    const amend = (eventId: string) => list().onAmend(eventId);
+    const said = (): string | null => {
+      if (layout === "phone") return (pad() as unknown as { refusal: { text: string } | null }).refusal?.text ?? null;
+      const line = host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-role"] === "v3-rejection");
+      return line === undefined ? null : String((propsOf(line) as { children: unknown }).children);
+    };
+    return { net, refused, shown, pad, amend, said, waiting: async () => (await indexedDbQueueStore(queue).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
   };
   const devices = Array.from({ length: pads }, device);
   /** The score of these entries, by the engine. */
@@ -316,5 +325,38 @@ describe("what the other device recorded is on this pad after a lost race", () =
     for (const { net } of devices) net.asked.length = 0;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(devices.map(({ net }) => net.asked.length)).toEqual(devices.map(() => 4));
+  });
+});
+
+// The scorer of a recorded goal is named, and the server refuses the name, because the other device has written a later time. The goal stands. A scorer who
+// reads that it was "not recorded" enters it again (2026-12-28). Every sport that lets an entry be completed later, on both pads.
+describe("a refused change to a recorded entry is not called a lost entry", () => {
+  /** The entry of `ENTRIES` leaves nothing to add here. A win without how does. */
+  const INCOMPLETE: typeof ENTRIES = { boardgame: { type: "boardgame.result", payload: { winner: "H" } } };
+  const completed = new Set<string>();
+  it.each(CASES)("$sport, $layout, over $door", async ({ sport, layout, door }) => {
+    const { server, waiting, tap, amend, said } = mount(sport, layout, door);
+    await vi.advanceTimersByTimeAsync(0);
+    const { type, payload } = INCOMPLETE[sport] ?? ENTRIES[sport]!;
+    tap([type, payload]);
+    for (let waited = 0; server.posts.length === 0 && waited < 60_000; waited += 100) await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(60_000); // the hold and every question are over
+    const recorded = server.rows.map((row) => [row.id, row.type]);
+    const entry = server.rows.at(-1)!;
+    expect([entry.type, said()], "rig: recorded").toEqual([type, null]);
+    server.refusing = (post) => post.replaces_event_id !== undefined;
+    await amend(entry.id);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const change = server.posts.at(-1)!;
+    if (change.replaces_event_id === undefined) return expect(said(), "nothing to complete").toBeNull();
+    completed.add(`${sport}, ${layout}`);
+    expect(said()).toMatch(/^A change to an entry was refused \([^)]+\)\. That action isn't valid here\.$/);
+    expect([server.rows.map((row) => [row.id, row.type]), await waiting()], "the entry stands, and nothing waits").toEqual([recorded, 0]);
+  });
+
+  it("was asked of every sport but cricket, whose ball is complete when it is recorded", () => {
+    const all = new Set(CASES.filter(({ sport }) => sport !== "cricket").map(({ sport, layout }) => `${sport}, ${layout}`));
+    expect(completed.size).toBeGreaterThan(10);
+    expect([...completed].sort()).toEqual([...all].sort());
   });
 });

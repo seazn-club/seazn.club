@@ -1365,8 +1365,7 @@ describe("usePadPipeline — a queued tap survives a conflict or a refused tap a
       ["generic.score", 0],
       ["generic.score", 0],
     ]);
-    expect(pad.current.lastRejection?.code).toBe("VOID_TARGET_UNKNOWN");
-    expect(pad.current.lastRejection?.lost?.map(({ type }) => type), "the tap; an Undo that had nothing to undo lost nothing").toEqual(["generic.score"]);
+    expect(pad.current.lastRejection, "the scorer had taken that tap back himself: nothing is lost").toBeNull();
     expect(pad.current.queueDepth).toBe(0);
     expect(server.ownKeys()).toEqual([server.bodies[1]!.idempotency_key]);
     expect(running(pad)).toEqual({ home: 0, away: 1 });
@@ -5119,6 +5118,110 @@ describe("R55 — a Correct is ONE request", () => {
     expect(await pad.current.queueStore.list()).toEqual([]);
   });
 
+  // 2026-12-28: the pad said that a recorded goal was "not recorded" when the server had refused its scorer's name. Entered again, it stood twice.
+  describe("what the notice says of an entry and of a change to it", () => {
+    const entry = (payload: object) => ({ type: "generic.score", payload });
+    const TOO_EARLY = { reject: "NON_MONOTONIC_TIME" };
+
+    it("the entry is recorded and its change refused: the change is on the notice, as a change, with a newer entry and beside a lost one", async () => {
+      const server = correctServer();
+      const { pad, amend, holdRunsOut } = await scoredPad(server, "change-refused");
+      server.script.push(TOO_EARLY);
+      await amend();
+      await holdRunsOut();
+      expect([server.ledger(), pad.current.state], "the entry stands").toEqual([[["srv-1", "generic.score", null]], engineState([ORIGINAL])]);
+      expect(pad.current.lastRejection).toEqual({ code: "NON_MONOTONIC_TIME", message: "refused", lost: [{ ...entry(DETAILED), change: true }] });
+      server.script.push(TOO_EARLY);
+      await pad.current.submit("generic.score", { by: "A", points: 1 });
+      expect(pad.current.lastRejection?.lost).toEqual([{ ...entry(DETAILED), change: true }, entry({ by: "A", points: 1 })]);
+      pad.current.dismissRejection();
+      server.script.push("network-error", TOO_EARLY);
+      await amend();
+      await holdRunsOut();
+      await pad.current.submit("generic.score", { by: "A", points: 2 });
+      expect(pad.current.lastRejection).toEqual({ code: "NON_MONOTONIC_TIME", message: "refused", earlier: true, lost: [{ ...entry(DETAILED), change: true }] });
+    });
+
+    /** Both made while there is no network: an entry, and what the scorer does to it. Then the server answers with these. */
+    const waiting = async (dbName: string, then: "a change" | "the answer to its question" | "Undo" | "a change and Undo" | "the answer and Undo", answers: { reject: string }[]) => {
+      const server = correctServer();
+      const pad = mountPipeline(baseParams({ transport: server.transport, queueDbName: dbName }));
+      await vi.advanceTimersByTimeAsync(0);
+      const pause = () => vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+      const last = () => pad.current.events.filter((e) => e.type === "generic.score").at(-1)!.id;
+      const offline = { kind: "network-error", message: "offline" } as const;
+      const online = server.transport.appendEvent;
+      server.transport.appendEvent = async () => offline;
+      await pad.current.submit("generic.score", ORIGINAL);
+      await pause();
+      if (then !== "Undo") {
+        await pad.current.submitCorrection("generic.score", DETAILED, last(), HOLD_MS, () => void pad.current.retryDrain(), { answers: then.startsWith("the answer") });
+        await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+      }
+      if (then.endsWith("Undo")) await pad.current.submit("core.void", { event_id: last() });
+      await pause();
+      server.transport.appendEvent = online;
+      server.script.push(...answers);
+      await pad.current.retryDrain();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await pad.current.queueStore.list(), "nothing is left to send").toEqual([]);
+      expect(pad.current.state, "the pad shows what the server has").toEqual(engineState(server.rows.map((row) => row.payload)));
+      return { server, pad };
+    };
+
+    it("an entry refused while a change to it waits: the change goes as the entry, and the notice is about that", async () => {
+      const recorded = await waiting("change-waits-recorded", "a change", [TOO_EARLY]);
+      expect([recorded.server.rows.map((row) => row.payload), recorded.pad.current.lastRejection], "it is recorded: nothing is lost").toEqual([[DETAILED], null]);
+      const refused = await waiting("change-waits-refused", "a change", [TOO_EARLY, TOO_EARLY]);
+      expect([refused.server.rows, refused.pad.current.lastRejection], "one entry is lost, not two, and it is no change").toEqual([
+        [], { code: "NON_MONOTONIC_TIME", message: "refused", lost: [entry(DETAILED)] },
+      ]);
+    });
+
+    it("an entry refused with the answer to its question: one entry is lost", async () => {
+      const { server, pad } = await waiting("answer-waits", "the answer to its question", [TOO_EARLY]);
+      expect([server.appendCalls.length, pad.current.lastRejection]).toEqual([1, { code: "NON_MONOTONIC_TIME", message: "refused", lost: [entry(ORIGINAL)] }]);
+    });
+
+    it("a change refused while a newer change waits is said: the entry it was made to is recorded", async () => {
+      const server = correctServer();
+      const { pad, amend, holdRunsOut } = await scoredPad(server, "change-changed");
+      server.script.push("network-error", TOO_EARLY);
+      const first = await amend();
+      await vi.advanceTimersByTimeAsync(HOLD_MS + 50);
+      await pad.current.submitCorrection("generic.score", { ...DETAILED, person: "H-p2" }, first!, HOLD_MS, () => void pad.current.retryDrain());
+      await pad.current.retryDrain();
+      expect(pad.current.lastRejection?.lost).toEqual([{ ...entry(DETAILED), change: true }]);
+      await holdRunsOut();
+      expect(await pad.current.queueStore.list()).toEqual([]);
+    });
+
+    it("a change refused while an Undo of it waits: the entry stands, and both are said", async () => {
+      const server = correctServer();
+      const { pad, amend, holdRunsOut } = await scoredPad(server, "change-undone");
+      server.script.push("network-error", "network-error", TOO_EARLY);
+      const changed = await amend();
+      await holdRunsOut();
+      await pad.current.submit("core.void", { event_id: changed });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([server.ledger(), pad.current.state, await pad.current.queueStore.list()]).toEqual([[["srv-1", "generic.score", null]], engineState([ORIGINAL]), []]);
+      expect(pad.current.lastRejection).toEqual({ code: "VOID_TARGET_UNKNOWN", message: "", lost: [{ ...entry(DETAILED), change: true }] });
+    });
+
+    it("a refusal that ends what this pad may do is said, also of an entry that was taken back", async () => {
+      const { pad } = await waiting("undone-terminal", "Undo", [{ reject: "RESULT_CARRIED_FORWARD" }]);
+      expect(pad.current.lastRejection?.code).toBe("RESULT_CARRIED_FORWARD");
+    });
+
+    it.each(["Undo", "a change and Undo", "the answer and Undo"] as const)("an entry that the scorer has taken back while it waited (%s) is not lost: nothing is said, and its Undo is not sent", async (then) => {
+      const { server, pad } = await waiting(`undone-${then}`, then, [TOO_EARLY]);
+      expect([server.appendCalls.length, server.rows, pad.current.lastRejection]).toEqual([1, [], null]);
+      server.script.push(TOO_EARLY);
+      await pad.current.submit("generic.score", ORIGINAL);
+      expect(pad.current.lastRejection?.lost, "the one he made after that is the only one lost").toEqual([entry(ORIGINAL)]);
+    });
+  });
+
   it("a Correct after an UNDO of a later tap lands at the tip the undo left", async () => {
     const server = correctServer();
     const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-after-undo");
@@ -5179,7 +5282,7 @@ describe("R55 — a Correct is ONE request", () => {
     expect(heldId).not.toBeNull();
     expect((await pad.current.queueStore.list()).map((e) => e.type)).toEqual(["generic.score", "generic.score", "core.void"]);
     await pad.current.retryDrain(); // the original's retry: refused
-    expect(pad.current.lastRejection?.code, "premise: the original's refusal is shown").toBe("INVALID_EVENT");
+    expect([server.script.length, pad.current.lastRejection], "refused, and not called lost: the correction goes in its place").toEqual([0, null]);
     await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
     await vi.advanceTimersByTimeAsync(0);
     expect(
@@ -5194,7 +5297,7 @@ describe("R55 — a Correct is ONE request", () => {
     expect(await pad.current.queueStore.list(), "nothing left queued: the void went unsent").toEqual([]);
     expect(pad.current.events.map((e) => [e.id, e.type]), "the pad's ledger is the server's").toEqual([["srv-1", "generic.score"]]);
     expect(pad.current.state).toEqual(engineState([DETAILED]));
-    expect(pad.current.lastRejection?.code, "no second refusal for a void the scorer never asked for").toBe("INVALID_EVENT");
+    expect(pad.current.lastRejection, "nor is a void that the scorer never asked for").toBeNull();
   });
 
   it("a Correct of a queued tap acked WITHOUT a server id still retires it: never both counted", async () => {
@@ -5259,7 +5362,7 @@ describe("R55 — a Correct is ONE request", () => {
     const DB = "r55-m1-probe-a";
     const { pad } = await queuedOriginalCorrected(server, DB);
     await pad.current.retryDrain(); // the original's retry: refused
-    expect(pad.current.lastRejection?.code, "premise: refused").toBe("INVALID_EVENT");
+    expect([server.script.length, pad.current.lastRejection], "premise: refused, and the correction goes in its place").toEqual([0, null]);
     expect(
       (await pad.current.queueStore.list()).map((e) => [e.type, e.replaces ?? null]),
       "settled durably at the refusal: the replacement unlinked, its void gone",
