@@ -583,6 +583,8 @@ export const DeviceLinkBootstrap = z.object({
   cfg: z.unknown(),
   rules_version: z.number().int().min(0),
   engine_epoch_required: z.number().int().min(1),
+  /** The match is in a bracket that needs a winner (`needsAWinner`; a ladder is not one): no level result stands, whatever `cfg` allows. */
+  needs_winner: z.boolean(),
   screen: z.enum(["view_only", "division_not_started", "waiting", "confirm", "pad"]),
   view_only_reason: z.string().nullable(),
   names: z.object({

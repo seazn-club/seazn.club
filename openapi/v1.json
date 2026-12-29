@@ -65797,6 +65797,9 @@
                           "minimum": 1,
                           "maximum": 9007199254740991
                         },
+                        "needs_winner": {
+                          "type": "boolean"
+                        },
                         "screen": {
                           "type": "string",
                           "enum": [
@@ -66177,6 +66180,7 @@
                         "cfg",
                         "rules_version",
                         "engine_epoch_required",
+                        "needs_winner",
                         "screen",
                         "view_only_reason",
                         "names",
@@ -66201,6 +66205,7 @@
                     "cfg": null,
                     "rules_version": 0,
                     "engine_epoch_required": 1,
+                    "needs_winner": true,
                     "screen": "view_only",
                     "view_only_reason": "example",
                     "names": {
