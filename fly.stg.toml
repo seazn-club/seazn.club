@@ -4,8 +4,6 @@ primary_region = "lhr"
 [env]
   OAUTH_BASE_URL   = "https://stg.seaznsports.com"
   NEXT_PUBLIC_BASE_URL = "https://stg.seaznsports.com"
-  # Server logs go to PostHog Logs instead of Sentry Logs (apps/web/src/server/posthog-logs.ts). Staging only for now.
-  POSTHOG_LOGS = "on"
 
 [build]
   [build.args]
