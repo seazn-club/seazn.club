@@ -637,7 +637,7 @@ const numberFieldClass =
  *  (`side`) fills its title's `{side}` with that side's word, through `t` — the pad's `t` says the entrant's name in its
  *  place (side-words.ts, G9 #110), so "Points — {side}" reads "Points — Red Bibs". */
 export function stepTitle(step: GuidedSheetStep, t: TFn): string {
-  if ((step.kind === "choice" || step.kind === "confirm" || step.kind === "numbers") && step.titleText !== undefined) return step.titleText;
+  if ((step.kind === "choice" || step.kind === "confirm" || step.kind === "numbers" || step.kind === "person") && step.titleText !== undefined) return step.titleText;
   const side = "side" in step ? step.side : undefined;
   return side === undefined ? t(step.title) : t(step.title, { side: t(SIDE_WORD_KEY[side]) });
 }
@@ -978,7 +978,7 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
           </button>
         )}
       </div>
-      {(step.kind === "choice" || step.kind === "confirm") && step.context !== undefined && renderContext(step.context(state.answers))}
+      {(step.kind === "choice" || step.kind === "confirm" || step.kind === "person") && step.context !== undefined && renderContext(step.context(state.answers))}
       <div className="px-4 py-3">
         {submitStep() ?? (step.kind === "choice"
           ? renderChoiceRow(step.options, step.hintKey, t, handleAnswer, step.blocked?.(state.answers), step.layout, step.notes?.(state.answers))

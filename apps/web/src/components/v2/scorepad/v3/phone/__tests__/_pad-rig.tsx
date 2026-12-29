@@ -74,9 +74,11 @@ export interface Match {
   reportedSpan?: PadHostV3Props["reportedSpan"];
   /** The kind of stage it is played in. Without one it is no bracket. */
   stageKind?: PadHostV3Props["stageKind"];
+  /** What was answered at Start and no entry holds yet. */
+  picks?: Readonly<Record<string, string>>;
 }
 /** The host over a real match, with the server that folds what it sends. */
-export async function mountHost({ sport = "football", skin, cfg, lineups, names, sideWords = {}, personNames, opened = [["core.start"]], reportedSpan, stageKind = null }: Match) {
+export async function mountHost({ sport = "football", skin, cfg, lineups, names, sideWords = {}, personNames, opened = [["core.start"]], reportedSpan, stageKind = null, picks }: Match) {
   vi.useFakeTimers();
   vi.stubGlobal("window", Object.assign(new EventTarget(), { event: undefined }));
   vi.stubGlobal("document", Object.assign(new EventTarget(), { activeElement: null, visibilityState: "visible", querySelectorAll: () => [] }));
@@ -89,7 +91,7 @@ export async function mountHost({ sport = "football", skin, cfg, lineups, names,
     module: engine, cfg, stageKind, canOrganise: false, entrantNames: names, sideWords, personNames, fixtureId: "fx-1", lineups,
     identity: { recordedBy: null, deviceLinkId: "dl-1" }, transport: deviceLinkTransport("dl_secret", { fetchFn: server.fetchFn }), entitlements: {},
     initialEvents: server.rows.map(envelopeOf), queueDbName: `rig-${++mounts}`, skin, auth: { kind: "device_link", token: "dl_secret" },
-    phone: { open: true, onBack: () => {} }, reportedSpan,
+    phone: { open: true, onBack: () => {}, picks }, reportedSpan,
   };
   let host = renderIsland<PadHostV3Props>(PadHostV3, props);
   undo.push(() => host.unmount());

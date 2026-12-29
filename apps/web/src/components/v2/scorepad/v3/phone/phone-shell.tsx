@@ -21,6 +21,8 @@ export interface PhoneHostProps {
   details?: ReactNode;
   /** The page's own way to take an entry back, above the list of the activity. */
   activityTop?: ReactNode;
+  /** What was answered at Start and no entry holds yet, by context slot: who serves first (`StartWithToss.picks`). A pick made on the pad goes before it. */
+  picks?: Readonly<Record<string, string>>;
 }
 
 export const BACK_KEY = "pad.sheet.back";

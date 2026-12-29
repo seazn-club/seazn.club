@@ -2411,6 +2411,9 @@ export function PadHostV3(props: PadHostV3Props) {
   // a stale value bleeding into this render's own `view`, unless the skin
   // keeps the picks across that change (`contextOverridesDropped`).
   const [contextOverrides, setContextOverrides] = useState<Record<string, string>>({});
+  /** With what was answered at Start before this pad was there. */
+  const startPicks = props.phone?.picks;
+  const contextPicks = useMemo(() => (startPicks === undefined ? contextOverrides : { ...startPicks, ...contextOverrides }), [startPicks, contextOverrides]);
   const [overridesFor, setOverridesFor] = useState<unknown>(pipeline.state);
   if (contextOverridesStale(overridesFor, pipeline.state)) {
     // S2-4 final fix wave I3: the skin may keep the picks across a change that is not a ball (contextOverridesDropped).
@@ -2495,14 +2498,14 @@ export function PadHostV3(props: PadHostV3Props) {
       // G5: pending context-strip picks not yet reflected by the fold — see
       // types.ts's own doc on PadHostView.contextOverrides and this file's
       // contextOverridesStale/render-phase-reset block above.
-      contextOverrides,
+      contextOverrides: contextPicks,
       stageKind: props.stageKind,
       canOrganise: props.canOrganise,
       entrantNames: props.entrantNames,
       // S2-4 (cricket) review I2: see PadHostView.sheetOpen (types.ts).
       sheetOpen: openSheet !== null && openSheet.kind !== "action",
     }),
-    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, props.lineups, props.reportedSpan, pipeline.events, pipeline.foldedEvents, openSheet, contextOverrides, clockAt],
+    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, props.lineups, props.reportedSpan, pipeline.events, pipeline.foldedEvents, openSheet, contextPicks, clockAt],
   );
 
   // `sheets` is resolved BEFORE the tiles so the band filter below can read a

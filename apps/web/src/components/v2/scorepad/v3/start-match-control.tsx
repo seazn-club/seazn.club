@@ -35,6 +35,7 @@ import {
   cricketTossOpen,
   cricketTossWonQuestion,
 } from "./skins/cricket-start-toss";
+import { startAsksServer, startServerPick, startServerQuestion } from "./skins/serve-pick";
 import { startNeedsToss, startTossQuestion, tossEventFor, type TossSide } from "./skins/tennis";
 import type { DockChip, DockSpec } from "./types";
 
@@ -52,7 +53,8 @@ export interface StartWithTossInput {
   /** Quick match: a cricket Start (decision log 2026-11-13) and a carrom Start (whole review m6) ask the toss first, the
    *  toss the remote pad's Toss tile can never offer (it mounts after the Start). Only a quick match's remote pad sets it. */
   quickMatchToss?: boolean;
-  /** Phone mode: a cricket Start asks the toss on any match, because the engine refuses one after the Start. A carrom Start does too. */
+  /** Phone mode: a cricket Start asks the toss on any match, because the engine refuses one after the Start. A carrom Start does too. In
+   *  table tennis and volleyball it asks who serves first: no entry says that before the first point, so it is handed to the pad (`picks`). */
   cricketToss?: boolean;
   /** Set while the page may be behind its own ledger: something was saved, and the read after it was lost. A press then reads the
    *  match again before it decides what to ask, so a toss that is in is not asked for twice. */
@@ -89,14 +91,16 @@ export interface StartWithToss {
   asking: boolean;
   /** True while a press or an answer is being carried out, reads included. A tap does nothing until then. */
   sending: boolean;
-  /** Which toss this Start asks: tennis's one question, cricket's two, carrom's one, or none. */
-  kind: "tennis" | "cricket" | "carrom" | null;
+  /** Which toss this Start asks: tennis's one question, cricket's two, carrom's one, who serves first (`serve`), or none. */
+  kind: "tennis" | "cricket" | "carrom" | "serve" | null;
   /** Cricket's first answer (the entrant who won the toss), null until given: the second question is then on screen. */
   wonBy: string | null;
   /** The Start button's own press. */
   press: () => void;
   choose: (chip: DockChip) => void;
   cancel: () => void;
+  /** For the phone pad (`PhoneHostProps.picks`): what was answered and no entry holds. Undefined until then. */
+  picks?: Readonly<Record<string, string>>;
   /** Start without the toss. `null` where it must be answered, and where none is owed. */
   skip: (() => void) | null;
 }
@@ -107,12 +111,14 @@ function tossKindOf(input: StartWithTossInput): StartWithToss["kind"] {
   const asks = input.quickMatchToss === true || input.cricketToss === true;
   if (input.sportKey === "cricket" && asks && cricketTossOpen(input.state)) return "cricket";
   if (input.sportKey === "carrom" && asks && carromTossOpen(input.state)) return "carrom";
+  if (input.cricketToss === true && startAsksServer(input.sportKey, input.state)) return "serve";
   return null;
 }
 
 export function useStartWithToss(input: StartWithTossInput): StartWithToss {
   const [asking, setAsking] = useState(false);
   const [wonBy, setWonBy] = useState<string | null>(null);
+  const [picks, setPicks] = useState<StartWithToss["picks"]>();
   // Whole review I-1: the kind is FROZEN at the press. The page resyncs `/state` once the toss write lands, before the
   // Start settles, and a kind read off that fold owes no toss any more: the question on screen fell through to tennis's
   // "Who serves first?", a fresh dock whose tap posted a tennis toss to a cricket match. While asking, the question is the
@@ -146,6 +152,7 @@ export function useStartWithToss(input: StartWithTossInput): StartWithToss {
     sending,
     kind,
     wonBy,
+    picks,
     press: () => {
       const { catchUp } = input;
       if (catchUp) {
@@ -172,6 +179,10 @@ export function useStartWithToss(input: StartWithTossInput): StartWithToss {
         setWonBy(String(chip.mutate({}).wonBy));
         return;
       }
+      if (kind === "serve") {
+        setPicks(startServerPick(chip));
+        return once(() => input.onStart(), done);
+      }
       const toss =
         kind === "cricket"
           ? cricketTossEvent(wonBy!, String(chip.mutate({}).elected))
@@ -187,7 +198,7 @@ export function useStartWithToss(input: StartWithTossInput): StartWithToss {
 
 export interface TossQuestion {
   /** Tells one question from the next. */
-  step: "cricket-won" | "cricket-elected" | "carrom" | "tennis";
+  step: "cricket-won" | "cricket-elected" | "carrom" | "serve" | "tennis";
   spec: DockSpec;
   /** Whom the question is about, when an earlier answer named them: the team that won the toss. */
   about: string | null;
@@ -203,6 +214,7 @@ export function tossQuestion(start: Pick<StartWithToss, "kind" | "wonBy">, home:
     return { step: "cricket-elected", spec: cricketTossElectedQuestion(t), about: winner?.name ?? null };
   }
   if (start.kind === "carrom") return { step: "carrom", spec: carromTossQuestion(home, away, t), about: null };
+  if (start.kind === "serve") return { step: "serve", spec: startServerQuestion(home.name, away.name, t), about: null };
   return { step: "tennis", spec: startTossQuestion(home, away, t), about: null };
 }
 
