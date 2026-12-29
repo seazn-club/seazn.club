@@ -2239,6 +2239,10 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   --phone-caution: color-mix(in srgb, var(--sport-caution) 55%, var(--sport-ink));
   --color-violet-50: color-mix(in srgb, var(--sport-led) 3%, var(--phone-raised));
 }
+/* Carrom's board is a red, so what went wrong is paler here. */
+[data-sport-theme="carrom"] .phone-night {
+  --phone-caution: color-mix(in srgb, var(--sport-caution) 55%, var(--sport-ink));
+}
 
 /* One look for every answer on a dark sheet. `.phone-borrowed` holds a part of the desktop pad (its guided sheets, the lineup
    change, the action forms, the context strip, the docks), whose own classes draw it as a card of small pills. Its parts are found
@@ -2263,6 +2267,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   opacity: 1;
 }
 .phone-option small,
+.phone-borrowed button > small,
 .phone-borrowed button[data-blocked] > span:last-child {
   max-width: 50%;
   font: 400 13px/1.2 var(--font-geist-sans);
@@ -2346,6 +2351,18 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 }
 .phone-borrowed [data-role="sheet-options"]:has(> [data-candidate-id], > [data-role="context-chip"]) {
   grid-template-columns: minmax(0, 1fr);
+}
+/* Numbers to choose from: one key each, as large as a thumb. */
+.phone-borrowed [data-role="sheet-keys"] > button {
+  height: 56px;
+  padding: 0;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-height: 600px) {
+  .phone-borrowed [data-role="sheet-keys"] > button {
+    height: 50px;
+  }
 }
 .phone-borrowed [data-candidate-id] {
   display: flex;

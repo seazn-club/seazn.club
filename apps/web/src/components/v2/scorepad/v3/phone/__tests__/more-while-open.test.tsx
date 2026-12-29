@@ -84,9 +84,10 @@ const T20 = cricketModule.configSchema.parse({});
 const TEST_MATCH = cricketModule.configSchema.parse({ inningsPerSide: 2, ballsPerInnings: null });
 const [BADMINTON, TENNIS] = ["badminton", "tennis"].map((sport) => builtinModules.find(({ key }) => key === sport)!) as [(typeof builtinModules)[number], (typeof builtinModules)[number]];
 const CHESS = builtinModules.find(({ key }) => key === "boardgame")!;
+const CARROM = builtinModules.find(({ key }) => key === "carrom")!;
 /** Each match as More opens on it, and what another scorer records then, one entry after the other. `none`: this sport's board has a key for everything,
- *  and nothing is left for More. */
-const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: true }> = {
+ *  and nothing is left for More. `fixed`: the rows are the same ones all through a match, and only which of them take a tap changes. */
+const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: true; fixed?: true }> = {
   cricket: {
     match: { sport: "cricket", skin: resolvePad("cricket", en), cfg: T20, lineups: cricketLineups(), names, opened: [["core.start"], bowled()] },
     theirs: [bowled(), bowled(), bowled(), bowled(), bowled(), bowled("A-10"), ["cricket.innings.close", { reason: "other" }]],
@@ -105,6 +106,11 @@ const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: tr
     match: { sport: "boardgame", skin: resolvePad("boardgame", en), cfg: CHESS.configSchema.parse({}), lineups: defaultLineupPair(CHESS.positions), names },
     theirs: [["boardgame.pairing", { white: "A" }], ["boardgame.pairing", { board: 4 }], ["boardgame.result", { winner: "H" }]],
     none: true,
+  },
+  carrom: {
+    match: { sport: "carrom", skin: resolvePad("carrom", en), cfg: CARROM.configSchema.parse({}), lineups: defaultLineupPair(CARROM.positions), names },
+    theirs: [["carrom.board.summary", { winner: "H", opponentCoinsLeft: 6 }], ["carrom.game.adjust", { entrantId: "A", delta: 2, reason: "due_coins" }], ["carrom.game.adjust", { entrantId: "H", delta: -6, reason: "foul" }]],
+    fixed: true,
   },
   football: {
     match: { sport: "football", skin: resolvePad("football", en), cfg: footballCfg({ sinBinMinutes: 10 }), lineups: numbered(lineupsFor(footballCfg())), names, opened: [["core.start"], ["football.clock", { at: at("H1", 0), running: true }]] },
@@ -126,7 +132,7 @@ describe("another scorer records while More is open", () => {
   it("every sport with a phone board is here", () => expect(Object.keys(MATCHES).sort()).toEqual([...new Set([...PHONE_SPORTS, "icehockey"])].sort()));
 
   it.each(Object.keys(MATCHES))("%s: no row comes, goes, moves or says anything else, whatever he records; the next time it opens it is as the match is", async (sport) => {
-    const { match, theirs, none } = MATCHES[sport]!;
+    const { match, theirs, none, fixed } = MATCHES[sport]!;
     const pad = await mount(match);
     const open = async () => {
       pad.fromHost().onOpenSheet(MORE_SHEET_KEY);
@@ -135,7 +141,7 @@ describe("another scorer records while More is open", () => {
       return drawn(pad.html());
     };
     const first = await open();
-    const { all } = rowsOf(pad.html());
+    const { all, on: atFirst } = rowsOf(pad.html());
     expect(none === true ? all === 0 : all > 3, `${all} rows`).toBe(true);
     for (const [type, payload] of theirs) {
       pad.server.theirs(type, payload as Payload);
@@ -146,6 +152,10 @@ describe("another scorer records while More is open", () => {
     await pad.outside();
     const then = await open();
     if (none === true) return expect(then).toBe(first);
+    if (fixed === true) {
+      expect(then).toBe(first);
+      return expect(rowsOf(pad.html()).on, "rig: what he recorded changes what takes a tap").not.toEqual(atFirst);
+    }
     expect(then, "rig: what he recorded changes the list").not.toBe(first);
     expect(on.length, "and some of the old one are off by then").toBeLessThan(all);
     expect(rowsOf(pad.html()).on, "what still took a tap is there to be tapped now").toEqual(expect.arrayContaining(on));

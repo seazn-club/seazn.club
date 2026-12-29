@@ -25,6 +25,8 @@ export interface PhoneBoardKey {
   lead?: string;
   /** Null: drawn in its place, and off for a moment. A key that is off for good is left out. */
   press: PhonePress | null;
+  /** In More: what a tap on it is for, where its `press` names more than that. As a tile's (`TileSpec.means`). */
+  means?: string;
   /** Tile ids and engine event types this key stands for, so More does not list them again. The tile of a `{ tile }` press need not be named. */
   covers?: readonly string[];
   /** The little card on it. In a column it stands alone, and `label` is not drawn. */
@@ -260,6 +262,29 @@ export interface PhoneKicksBoard {
   taken: number;
 }
 
+/** One side of a board that is won as a whole: its score in a square, and the square is its key. */
+export interface PhoneSquare {
+  side: "home" | "away";
+  name: string;
+  /** Under the name, after a dot: that this side begins. Null: nothing is there, and its line stays, so no key moves when the other side begins. */
+  mark: string | null;
+  score: string;
+  /** Under the score, smaller: what the side has won before. */
+  won: string;
+  /** Null: the score alone, once the match is over. */
+  main: PhoneBoardKey | null;
+}
+
+/** Two squares side by side, home first, under the place the match is at. */
+export interface PhoneSquaresBoard {
+  kind: "squares";
+  /** Where the match is, large. Once it is over: a word over the result, small. `""`: nothing. */
+  title: string;
+  /** Under the title, small: how the match is played. Not drawn once it is over. */
+  line: string;
+  columns: readonly [PhoneSquare, PhoneSquare];
+}
+
 /** A question answered through context slots: the pad opens it by itself (`PhoneBoardSpec.question`), or the scorer does. */
 export interface PhoneQuestion {
   /** A new id is a new question: the picks marked so far are for this one only. */
@@ -325,7 +350,7 @@ export interface PhoneFollowUp {
 export type PhoneAsks = PhoneFollowUp | "nothing" | null;
 
 export interface PhoneBoardSpec {
-  board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard | PhoneKicksBoard;
+  board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard | PhoneKicksBoard | PhoneSquaresBoard;
   rows: readonly PhoneRow[];
   /** Where Undo sits: a key in `rows`, or beside the last-tap line. */
   undo: "key" | "line";

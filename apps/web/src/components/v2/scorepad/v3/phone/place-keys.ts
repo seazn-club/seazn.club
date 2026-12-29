@@ -19,7 +19,11 @@ function opensMore(tile: TileSpec): boolean {
 
 /** Every key of the board that is not a tile: on it, in the bottom row, and in More. */
 export function boardKeys({ board, rows, more = [] }: PhoneBoardSpec): PhoneBoardKey[] {
-  const own = board.kind === "clock" ? board.columns.flatMap(({ main, small }) => [main, ...small]) : board.kind === "kicks" ? [board.taker, ...(board.keys ?? [])] : [];
+  const own =
+    board.kind === "clock" ? board.columns.flatMap(({ main, small }) => [main, ...small])
+    : board.kind === "squares" ? board.columns.map(({ main }) => main)
+    : board.kind === "kicks" ? [board.taker, ...(board.keys ?? [])]
+    : [];
   const bottom = rows.flatMap(({ keys }) => keys.map((key) => ("board" in key ? key.board : null)));
   return [...own, ...bottom, ...more].filter((key) => key !== null);
 }

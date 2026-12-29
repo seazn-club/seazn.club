@@ -84,6 +84,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: SOLO,
     away: SOLO,
     note: "R7/A3 — tapModel T, board/game structure; the last conversion.",
+    phonePad: true,
   },
   {
     key: "cricket",

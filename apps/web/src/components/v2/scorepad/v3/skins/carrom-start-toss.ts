@@ -5,9 +5,9 @@
 // Why at Start: the engine takes `carrom.toss` only before `core.start` (the fold's WRONG_PHASE "toss must precede
 // core.start"), and the remote pad (`device-score-pad.tsx`) mounts the live pad only once the match has started, so the
 // skin's Toss tile (phase "pre") is never on screen there. Without this a quick match's guest could never say who breaks
-// first, and the fold's default (home breaks, "Absent a toss, home breaks first") decided every game one. Asked only on a
-// quick match pad (`useStartWithToss`'s `quickMatchToss`): the console mounts its pad before the Start and keeps the Toss
-// tile, and an organiser's remote pad is unchanged.
+// first, and the fold's default (home breaks, "Absent a toss, home breaks first") decided every game one. Asked on a
+// quick match pad (`useStartWithToss`'s `quickMatchToss`), and on a phone wherever the match is full screen (`cricketToss`).
+// From 768 up the console mounts its pad before the Start and keeps the Toss tile, and an organiser's remote pad is unchanged.
 //
 // One required question, the skin's own Toss sheet's ("Who breaks first?", `pad.carrom.sheet.toss.firstBreak.title`):
 // the two sides, named as typed, each setting the toss's one field (`CarromToss = { firstBreak }`).

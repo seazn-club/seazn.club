@@ -331,17 +331,18 @@ describe("an ordinary cricket link in phone mode (`cricketToss`)", () => {
     expect(page.sent).toEqual(["core.start"]);
   });
 
-  it("a quick match has no skip, in phone mode or not; carrom and badminton take no notice of the flag", () => {
+  it("a quick match has no skip, in phone mode or not; badminton takes no notice of the flag, and carrom has a question of its own (carrom-start-toss.test.ts)", () => {
     for (const cricketToss of [true, undefined]) {
       const quick = link({ quickMatchToss: true, cricketToss });
       quick.start().press();
       expect(quick.start()).toMatchObject({ asking: true, kind: "cricket", skip: null });
     }
-    for (const sportKey of ["carrom", "badminton"]) {
-      const other = link({ sportKey });
-      expect(other.start().skip).toBeNull();
-      other.start().press();
-      expect(other.sent, `${sportKey} starts plainly`).toEqual(["core.start"]);
-    }
+    const badminton = link({ sportKey: "badminton" });
+    expect(badminton.start().skip).toBeNull();
+    badminton.start().press();
+    expect(badminton.sent, "badminton starts plainly").toEqual(["core.start"]);
+    const carrom = link({ sportKey: "carrom" });
+    carrom.start().press();
+    expect(carrom.start()).toMatchObject({ asking: true, kind: "carrom", skip: null });
   });
 });

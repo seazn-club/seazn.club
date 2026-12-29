@@ -20,7 +20,7 @@ export const KEY = "relative flex min-w-0 items-center justify-center text-cente
 export const TAIL = "-mb-0.5 box-content pb-0.5";
 export const faded = (off: boolean) => (off ? "opacity-40" : "");
 /** The coloured edge that tells the two teams apart. */
-const EDGE: Record<PhoneColumn["side"], string> = { home: "border-phone-home", away: "border-phone-away" };
+export const EDGE: Record<PhoneColumn["side"], string> = { home: "border-phone-home", away: "border-phone-away" };
 
 /** Drawn one way and read out another. The parent is `relative`: the hidden words are placed in it. */
 export function Said({ text, says, className }: { text: ReactNode; says: string; className?: string }): ReactNode {

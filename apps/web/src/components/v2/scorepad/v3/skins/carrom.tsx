@@ -74,6 +74,7 @@ import type {
   StripItem,
   TileSpec,
 } from "../types";
+import { carromPhoneAsksNothing, carromPhoneBoard, carromPhoneFollowUp } from "./carrom-phone";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export type Side = "home" | "away";
@@ -123,16 +124,16 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-function asState(state: unknown): CarromStateShape {
+export function asState(state: unknown): CarromStateShape {
   return asRecord(state) as CarromStateShape;
 }
 
 /** The cfg as a record: a non-object degrades to `{}`, which `carromPadRules` reads as the schema's defaults. */
-function asCfg(cfg: unknown): Record<string, unknown> {
+export function asCfg(cfg: unknown): Record<string, unknown> {
   return asRecord(cfg);
 }
 
-function asSummary(summary: unknown): CarromSummaryShape {
+export function asSummary(summary: unknown): CarromSummaryShape {
   return asRecord(summary) as CarromSummaryShape;
 }
 
@@ -158,23 +159,23 @@ export function resolvePhase(view: Pick<PadHostView, "state">): PadPhase {
   return "live";
 }
 
-const SIDE_LABEL: Record<Side, MessageKey> = {
+export const SIDE_LABEL: Record<Side, MessageKey> = {
   home: "scorepad.attribution.home",
   away: "scorepad.attribution.away",
 };
-const SIDES: readonly Side[] = ["home", "away"];
+export const SIDES: readonly Side[] = ["home", "away"];
 
 /** The real entrant id, straight off `state.entrants` (present from carrom's
  *  very first fold). Falls back to the literal side name only for a pad
  *  mounted before any state exists — the server refuses that fixture anyway,
  *  rather than this file fabricating a plausible id. Same posture football's
  *  own `entrantOf` takes. */
-function entrantOf(state: CarromStateShape, side: Side): string {
+export function entrantOf(state: CarromStateShape, side: Side): string {
   const id = state.entrants?.[side];
   return typeof id === "string" && id.length > 0 ? id : side;
 }
 
-function sideOfEntrant(state: CarromStateShape, entrantId: unknown): Side | null {
+export function sideOfEntrant(state: CarromStateShape, entrantId: unknown): Side | null {
   for (const side of SIDES) if (entrantOf(state, side) === entrantId) return side;
   return null;
 }
@@ -196,7 +197,7 @@ function sideOptions(sides: readonly Side[] = SIDES): { id: string; label: Messa
  * decided one). A strict deduction may take a score to zero and no lower (`applyAdjust`: "would take the game score below
  * zero"), so this is the most a side can lose. A pad with no game yet reads 0, which offers no deduction.
  */
-function openScore(state: CarromStateShape, side: Side): number {
+export function openScore(state: CarromStateShape, side: Side): number {
   const games = state.games ?? [];
   const score = games[games.length - 1]?.score?.[side];
   return typeof score === "number" && Number.isFinite(score) && score > 0 ? score : 0;
@@ -207,7 +208,7 @@ function openScore(state: CarromStateShape, side: Side): number {
 // one enum value has one label across every sport and both lanes.
 // ---------------------------------------------------------------------------
 
-function vocabKey(field: string, value: string): MessageKey | null {
+export function vocabKey(field: string, value: string): MessageKey | null {
   for (const map of ENUM_VOCAB[field] ?? []) {
     const key = map[value];
     if (key) return key;
@@ -228,7 +229,7 @@ function vocabText(field: string, value: unknown, t: TFn): string | undefined {
  *  the WHO line below shows THEM, never a bare "Home"/"Away" label, exactly
  *  the boardgame/badminton precedent (a team sport's football/cricket-style
  *  side label would be a name-free scorebug for an individual entrant). */
-function playersOf(view: PadHostView, side: Side) {
+export function playersOf(view: PadHostView, side: Side) {
   return view.squads[side].members
     .filter((member) => member.onField && member.role === "player")
     .slice()
@@ -239,7 +240,7 @@ function playersOf(view: PadHostView, side: Side) {
     });
 }
 
-function nameOf(view: PadHostView, personId: string, t: TFn): string {
+export function nameOf(view: PadHostView, personId: string, t: TFn): string {
   return view.personNames[personId] ?? t("eventCopy.unknownPerson");
 }
 
@@ -324,7 +325,7 @@ export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
  * org is ENTITLED to, while this gate is the ACTIVE band the org is scoring AT right now — an org entitled to band 1 but
  * currently scoring at band 0 must not be shown a Toss/Adjustment tile that would throw on tap.
  */
-function offerable(eventType: string, band: FidelityBand): boolean {
+export function offerable(eventType: string, band: FidelityBand): boolean {
   const declared = carromPadRules.eventBands[eventType];
   return declared === undefined || declared <= band;
 }
@@ -753,5 +754,8 @@ export function carromSkinV3(t: TFn): SkinDefV3<PadHostView> {
     activityDetail: carromDetail,
     // No `context`/`contextSelect`/`swap`/`clock`/`refusedEventTypes` — see
     // this file's header.
+    phoneBoard: carromPhoneBoard,
+    phoneFollowUp: (eventType, view, payload) => carromPhoneFollowUp(eventType, view, payload, t),
+    phoneAsksNothing: carromPhoneAsksNothing,
   };
 }

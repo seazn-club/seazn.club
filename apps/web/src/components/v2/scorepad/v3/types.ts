@@ -817,7 +817,11 @@ export interface SheetChoiceStep {
   when?: StepPredicate;
   hintKey?: string;
   blocked?(answers: Readonly<Record<string, string>>): Blocked;
-  layout?: "rows";
+  /** `"keys"`: short answers, numbers above all, as keys of one size in rows of five. */
+  layout?: "rows" | "keys";
+  /** By option id, with `layout: "rows"`: what the answer comes to, small at the end of its row. Pre-localised, as `context` is, and read at the same
+   *  time. An option without one has its label alone. */
+  notes?(answers: Readonly<Record<string, string>>): Readonly<Record<string, string>>;
   context?(answers: Readonly<Record<string, string>>): readonly SheetContextLine[];
   /** The word on a button that sends the answer. A tap on an option then only marks it, a second tap takes the mark off, and the button sends the
    *  marked option's id, or "" with none marked. Absent: the tap is the answer. */

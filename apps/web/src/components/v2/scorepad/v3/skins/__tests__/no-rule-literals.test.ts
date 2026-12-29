@@ -160,8 +160,9 @@ const DISTINCT_BANNED_NAMES = 31;
  *  2026-12-24), `period-phone.ts` (their board on the phone pad, 2026-12-27), `hockey-phone.ts` (what is field hockey's alone
  *  there, 2026-12-27), `icehockey-phone.ts` (what is ice hockey's, 2026-12-27), `tennis-phone.ts` and `tennis-point-call.ts`
  *  (tennis's, and what the next point can decide, 2026-12-28), `next-point.ts` (the same question for every sport that asks it,
- *  2026-12-29), and `boardgame-phone.ts` (chess's, 2026-12-29). Re-pin when a skin file is added. */
-const PINNED_SKIN_FILES = 31;
+ *  2026-12-29), `boardgame-phone.ts` (chess's, 2026-12-29) and `carrom-phone.ts` (carrom's, 2026-12-29). Re-pin when a skin
+ *  file is added. */
+const PINNED_SKIN_FILES = 32;
 
 const PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

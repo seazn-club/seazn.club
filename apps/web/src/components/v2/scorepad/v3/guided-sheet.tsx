@@ -522,13 +522,15 @@ function renderChoiceRow(
   t: TFn,
   onPick: (id: string) => void,
   blocked?: Blocked,
-  layout?: "rows",
+  layout?: "rows" | "keys",
+  notes: Readonly<Record<string, string>> = {},
 ) {
   const rows = layout === "rows";
+  const keys = layout === "keys";
   return (
     <div className="flex flex-col gap-2">
       {hintKey && <p className="text-sm text-slate-600">{t(hintKey)}</p>}
-      <div data-role={rows ? undefined : "sheet-options"} className={rows ? "flex flex-col gap-2" : "flex flex-wrap gap-2"}>
+      <div data-role={rows ? undefined : keys ? "sheet-keys" : "sheet-options"} className={rows ? "flex flex-col gap-2" : keys ? "grid grid-cols-5 gap-2" : "flex flex-wrap gap-2"}>
         {options.map((opt) => {
           // R2c: same treatment renderCandidateRow gives a blocked person —
           // visible, natively disabled, reason as real text, stable data-*.
@@ -562,6 +564,7 @@ function renderChoiceRow(
               {opt.disc !== undefined && renderDisc(opt.disc)}
               {opt.shape !== undefined && outcome !== null ? <PhoneCard look={outcome} shape={opt.shape} className="size-5" /> : renderToneSwatches(tones)}
               <span className="break-words">{opt.labelText ?? t(opt.label)}</span>
+              {notes[opt.id] !== undefined && <>{" "}<small className="ml-auto">{notes[opt.id]}</small></>}
               {reason !== undefined && (
                 <span className="ml-2 break-words text-xs font-normal text-red-600">{reason}</span>
               )}
@@ -924,7 +927,7 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
       {(step.kind === "choice" || step.kind === "confirm") && step.context !== undefined && renderContext(step.context(state.answers))}
       <div className="px-4 py-3">
         {submitStep() ?? (step.kind === "choice"
-          ? renderChoiceRow(step.options, step.hintKey, t, handleAnswer, step.blocked?.(state.answers), step.layout)
+          ? renderChoiceRow(step.options, step.hintKey, t, handleAnswer, step.blocked?.(state.answers), step.layout, step.notes?.(state.answers))
           : step.kind === "number"
             ? renderNumberStep(step, numberEditValue, t, setNumberEditValue, () => handleAnswer(String(numberEditValue)))
             : step.kind === "numbers"
