@@ -374,14 +374,8 @@ export default async function ScorePadPage({
         }}
         home={home}
         away={away}
-        initialState={{
-          status: state.status,
-          last_seq: state.last_seq,
-          summary: state.summary,
-          state: state.state,
-          outcome: state.outcome,
-          ...("quick_match_finished" in state ? { quick_match_finished: state.quick_match_finished } : {}),
-        }}
+        // Whole, as `/state` answers this same link: a field left out here is missing until the pad's first re-read.
+        initialState={state}
         initialEvents={events.map((e) => ({
           id: e.id,
           seq: e.seq,
