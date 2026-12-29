@@ -526,11 +526,11 @@ interface Props {
   /** W2c Task 19 (S2) - the match rules block's facts (`loadFixtureMatchRules`, minus its function-valued `fields`), decided
    *  by the page: organisers only. Absent => no block. */
   matchRules?: MatchRulesBlockProps;
-  /** Match Day C2: the format this match plays, in the public line's words (`effectiveLine`), for a reader who may not change
+  /** Match Day C2: the format this match plays, in the pad's words (`effectiveLine`), for a reader who may not change
    *  it (a scorer, a viewer, a billing-frozen competition): the same Match format component, read-only. Ignored while
    *  `matchRules` is present (the organiser's block says it). */
   matchFormatLine?: string;
-  /** The format this match plays, in the public line's words, whoever is reading: the phone pad says it before the Start and in its
+  /** The format this match plays, in the pad's words, whoever is reading: the phone pad says it before the Start and in its
    *  match details. Absent, null or "": the server has no words for it, and there is no row. */
   rulesLine?: string | null;
   viewerPlan: ViewerPlan;

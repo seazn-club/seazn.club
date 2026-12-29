@@ -128,7 +128,7 @@ export interface MatchDayFixture {
    *  token, and `live_video` keeps its YouTube shape. False for every match not playing, and for a Seazn session still warming or
    *  already ending. Set on a playing court's match only, like `live_video`. */
   live_seazn: boolean;
-  /** Match Day C2: the format this match plays, in the public line's words (`fixtureFormatLines`, the fixture page's own
+  /** Match Day C2: the format this match plays, in the pad's words (`fixtureFormatLines`, the fixture page's own
    *  `effectiveLine`) — the court's read-only Match format. Set on a playing match only; null for any other, and for a format
    *  the line has no words for. */
   format_line: string | null;

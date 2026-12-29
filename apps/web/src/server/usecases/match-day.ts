@@ -913,7 +913,7 @@ export async function getMatchDay(
   // The preview's video (A4, §6.2): asked for the playing matches whose stream is live — on a court or on none — and only those.
   const playingIds = playingFixtureIds(board);
   const liveIds = playingIds.filter((id) => streams[id] === "live");
-  // The playing matches' formats (C2), in the public line's words: the fixture page's own reader, in the reader's language.
+  // The playing matches' formats (C2), in the pad's words: the fixture page's own reader, in the reader's language.
   // Decorative on a polled read (fix round 1, M5): a line that cannot be read is logged and left out, never a 500 for the board.
   // Which of them are on air to Seazn (Task 17): a Seazn session has no YouTube broadcast, so `videos` never names it; its preview is
   // the organiser's own video route, and the board says only THAT it is on air. Decorative like the format line: a read that cannot be
