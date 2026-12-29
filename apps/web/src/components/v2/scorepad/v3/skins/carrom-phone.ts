@@ -233,11 +233,12 @@ export function carromPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | nu
   const live = phase === "live";
   const breaks = live ? breaksNow(view) : null;
   // A sheet is for one board, or for one decision of the umpire. Its name says which, so it closes when another scorer has recorded that one, and
-  // nothing is in the match twice. What he records of the other kind leaves it open.
+  // nothing is in the match twice. What he records of the other kind leaves it open, but for one: the sheet for points off is also for the score they
+  // come off, for it offers no more than there are.
   const game = state.games.length;
   const boardOf = (side: Side) => `phone-board-${side}:${game}-${openGameOf(state).boards.length}`;
   const decided = live ? standingOf(view).filter(({ type }) => type === ADJUST).length : 0;
-  const changeOf = (change: Change, side: Side) => `phone-${change}-${side}:${game}-${decided}`;
+  const changeOf = (change: Change, side: Side) => `phone-${change}-${side}:${game}-${decided}${CHANGES[change].sign < 0 ? `-${openScore(state, side)}` : ""}`;
 
   const square = (side: Side): PhoneSquare => {
     const [score, games, name] = [openGameOf(state)?.score[side] ?? 0, state.gamesWon[side], teamOf(view, side, t)];
@@ -296,8 +297,9 @@ export function carromPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | nu
 // Add detail
 // ---------------------------------------------------------------------------
 
-/** The side that broke the board just recorded: the match has it in it already. */
-const brokeLast = (view: PadHostView): Side | null => ((view.state as Partial<CarromState>).games ?? []).flatMap(({ boards }) => boards).at(-1)?.breaker ?? null;
+/** The side that broke the board just recorded: the match has it in it already. Null: nobody can say, as in `breaksNow`. */
+const brokeLast = (view: PadHostView): Side | null =>
+  view.reportedSpan !== undefined ? null : ((view.state as Partial<CarromState>).games ?? []).flatMap(({ boards }) => boards).at(-1)?.breaker ?? null;
 
 /** A board with both its players in it, or with nobody to name, goes at once. In singles that is every board of this pad (`onlyPlayer`). */
 export function carromPhoneAsksNothing(eventType: string, view: PadHostView, payload: Record<string, unknown>): boolean {
@@ -337,7 +339,7 @@ export function carromPhoneFollowUp(eventType: string, view: PadHostView, payloa
     return entry.queenBy === undefined && isPair(queen) ? ask("queenBy", "pad.carrom.phone.whoQueen", recorded(queen), [queen]) : null;
   };
   const broke = brokeLast(view);
-  if (payload.breaker === undefined && view.reportedSpan === undefined && isPair(broke)) {
+  if (payload.breaker === undefined && isPair(broke)) {
     return { ...ask("breaker", "pad.carrom.dock.breaker.title", recorded(broke), [broke]), afterSkip: askQueen };
   }
   return askQueen(payload);

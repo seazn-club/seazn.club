@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LineupPair } from "@seazn/engine/core";
 import { carrom } from "@seazn/engine/sports/carrom";
 import enUi from "@/dictionaries/en/ui.json";
+import { finalScoreEvents } from "@/lib/ladder/final-score";
+import type { ReportedMatch } from "@/lib/ladder/reported-score";
 import type { QueueStore } from "../../../queue-store";
 import { resolvePad } from "../../registry";
 import { say } from "../../skins/__tests__/_football-phone";
@@ -60,9 +62,9 @@ const CLUB = carrom.variants["club-29"]!;
 /** A game to 29 in three boards of 14, 14 and 9, all `winner`'s. */
 const game = (winner: "H" | "A"): Spec[] => [board(winner, 9, winner), board(winner, 9, winner), board(winner, 9)];
 
-async function open(opened: readonly Spec[] = [START], { lineups = SINGLES, cfg = {} }: { lineups?: LineupPair; cfg?: Record<string, unknown> } = {}) {
+async function open(opened: readonly Spec[] = [START], { lineups = SINGLES, cfg = {}, reportedSpan }: { lineups?: LineupPair; cfg?: Record<string, unknown>; reportedSpan?: ReportedMatch } = {}) {
   const names = lineups === DOUBLES ? { home: "Arora / Nair", away: "Anand / Walsh" } : { home: "Meena Arora", away: "Ravi Anand" };
-  const pad = await mount({ sport: "carrom", skin: resolvePad("carrom", en)!, cfg: carrom.configSchema.parse({ ...CLUB, ...cfg }), lineups, names, personNames: PEOPLE, opened });
+  const pad = await mount({ sport: "carrom", skin: resolvePad("carrom", en)!, cfg: carrom.configSchema.parse({ ...CLUB, ...cfg }), lineups, names, personNames: PEOPLE, opened, reportedSpan });
   const choose = async (id: string) => {
     await pad.tap("data-choice-option-id", id);
     await pass(400);
@@ -192,6 +194,15 @@ describe("points of the umpire, in More", () => {
     expect(pad.server.standing().at(-1)).toEqual({ type: "carrom.game.adjust", payload: { entrantId: "A", delta: -6, reason: "foul" } });
     expect([pad.squares()[1], pad.line()]).toEqual(["0 (0) Won board", "−6 · Ravi Anand · foul"]);
   });
+
+  it("taken off while another scorer takes back the board they came from: the sheet closes, for they are not there any more", async () => {
+    const pad = await open([START, board("A", 6)]);
+    await pad.more("deduct-away");
+    await pad.choose("5");
+    pad.server.takeBack("srv-2");
+    await pad.refresh();
+    expect([pad.sheet(), pad.squares()[1], pad.server.posts]).toEqual([null, "0 (0) Won board", []]);
+  });
 });
 
 describe("doubles", () => {
@@ -276,6 +287,56 @@ describe("a game and the match", () => {
     await pad.choose("nobody");
     expect([pad.result(), pad.line()]).toEqual(["Match drawn 1–1", "Board · Ravi Anand · 5 coins · 5 points · match over"]);
   });
+});
+
+it.each([
+  ["singles", SINGLES, false],
+  ["doubles", DOUBLES, true],
+])("a match a player reported, open again, in %s: its boards were made up, so nobody is asked who broke", async (_, lineups, asksQueen) => {
+  const report = finalScoreEvents("carrom", carrom.configSchema.parse(CLUB), { kind: "sets", sets: [{ home: 29, away: 12 }, { home: 30, away: 8 }] }, { home: "H", away: "A" });
+  if (!report.ok) throw new Error(report.reason);
+  const opened = report.events.map(({ type, payload }): Spec => [type, payload]);
+  const pad = await open(opened, { lineups, reportedSpan: { from: 1, to: opened.length, stands: true } });
+  expect(pad.title(), "premise: the report ended it").toBe("Final");
+  pad.server.takeBack(`srv-${opened.length}`);
+  await pad.refresh();
+  expect([pad.title(), pad.breaks()]).toEqual(["Game 2", ["", ""]]);
+
+  await pad.press("board-away");
+  await pad.choose("1");
+  await pad.choose("nobody");
+  expect(pad.server.standing().at(-1), "it goes at once").toEqual({ type: "carrom.board.summary", payload: { winner: "A", opponentCoinsLeft: 1 } });
+  expect(pad.has("data-role", "phone-add-detail"), "nothing to add").toBe(false);
+
+  await pad.press("board-away");
+  await pad.choose("1");
+  await pad.choose("away");
+  expect(pad.has("data-role", "phone-add-detail"), "a pair, and one of them covered the queen").toBe(asksQueen);
+  if (!asksQueen) return;
+  await pad.tap("data-role", "phone-add-detail");
+  await pass(400);
+  expect(pad.sheet()).toBe("Who covered the queen?");
+  await pad.answer("A2");
+  await pass(400);
+  expect([pad.sheet(), pad.server.standing().at(-1)!.payload]).toEqual([null, { winner: "A", opponentCoinsLeft: 1, queenTo: "A", queenBy: "A2" }]);
+});
+
+it("another scorer ends the match while a sheet is open: it closes and sends nothing", async () => {
+  const pad = await open([START, board("H", 5)]);
+  await pad.press("board-away");
+  await pad.choose("4");
+  const { id } = pad.server.theirs("core.forfeit", { by: "H", reason: "retired" });
+  await pad.refresh();
+  expect([pad.sheet(), pad.has("data-key", "board-away")]).toEqual([null, false]);
+
+  pad.server.takeBack(id);
+  await pad.refresh();
+  await pass(400);
+  await pad.more("add-away");
+  await pad.choose("2");
+  pad.server.theirs("core.forfeit", { by: "H", reason: "retired" });
+  await pad.refresh();
+  expect([pad.sheet(), pad.has("data-key", "more"), pad.server.posts]).toEqual([null, false, []]);
 });
 
 it("another scorer's board closes the sheet for the same one, or it would be recorded twice", async () => {
