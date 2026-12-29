@@ -198,6 +198,9 @@ test("R7 pad: Take back twice in a row — the second one used to throw", async 
   const liveRows = activity(page)
     .locator('[data-role="v3-activity-row"]')
     .filter({ hasNot: page.locator("s, del, [data-voided]") });
+  // The page reads its list again after the pad's undo. Until it has, the goal that was taken back is the first row with a Void, and the refresh takes its
+  // Confirm away, rightly.
+  await expect(activity(page).locator('[data-role="v3-activity-row"][data-voided="true"]'), "the list has heard of the undo").toHaveCount(1, { timeout: 20_000 });
   const rowVoid = activity(page).locator('[data-role="v3-activity-void"]');
   await expect(rowVoid.first(), "the ledger still offers Void on a live row").toBeVisible();
   await rowVoid.first().click();
