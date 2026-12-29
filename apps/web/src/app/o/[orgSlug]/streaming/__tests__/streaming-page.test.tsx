@@ -111,6 +111,7 @@ describe("Streaming page — offered exactly when the fixture panel offers Go li
     const html = await render();
     expect(html, "the /o layout owns the nav; the page renders none (a second, cookie-led one showed another org)").not.toContain('data-testid="nav"');
     expect(html, "the page's own title").toContain("<h1");
+    expect(html, "the title carries the Beta tag").toMatch(/<\/h1><span data-testid="streaming-beta"[^>]*>Beta<\/span>/);
     expect(html).toContain(PANEL);
     expect(m.hasFeature.mock.calls.map((c) => [c[0], c[1], c[2]]), "the panel's two keys, org-wide (no competition)").toEqual([
       [ORG, "streaming.overlay", undefined], [ORG, "streaming.relay", undefined],
