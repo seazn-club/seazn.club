@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { depth } from "./queue";
 import { indexedDbQueueStore, padQueueName } from "./queue-store";
 
-/** The pad that has just left may still be taking a refused entry out, and another tab may send what waits. */
+/** Not at once: the pad that has just left may still be taking a refused entry out, which is not saved. And again: another tab may send what waits. */
 const READ_EVERY_MS = 1_000;
 
 export interface EntriesStillHereProps {
@@ -20,9 +20,7 @@ export function EntriesStillHere({ fixtureId, one, other }: EntriesStillHereProp
   useEffect(() => {
     const store = indexedDbQueueStore(padQueueName(fixtureId));
     let shown = true;
-    const read = () => void depth(store).then((count) => shown && setWaiting(count), () => undefined);
-    read();
-    const timer = setInterval(read, READ_EVERY_MS);
+    const timer = setInterval(() => void depth(store).then((count) => shown && setWaiting(count), () => undefined), READ_EVERY_MS);
     return () => ((shown = false), clearInterval(timer));
   }, [fixtureId]);
   if (waiting === 0) return null;

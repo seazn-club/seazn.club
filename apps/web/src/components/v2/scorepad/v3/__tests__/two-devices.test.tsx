@@ -12,8 +12,8 @@ import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import { resolveModuleClient } from "../../module-client";
 import { EntriesStillHere } from "../../entries-still-here";
-import { indexedDbQueueStore, padQueueName, type QueueStore } from "../../queue-store";
-import { lineupPairFrom, personNamesFrom } from "../../registry";
+import { indexedDbQueueStore, type QueueStore } from "../../queue-store";
+import { lineupPairFrom, ScorePad } from "../../registry";
 import { deviceLinkTransport, sessionTransport } from "../../transport";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
 import { envelopeOf, ledger } from "../phone/__tests__/_ledger";
@@ -85,7 +85,7 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
     // `ended`: the link, or the scorer's session.
     const net = { offline: false, ended: false, asked: [] as string[] };
     const refused: string[] = [];
-    // Its queue is the one every pad of this match has in this browser. Two devices do not share one, so here each has a match id of its own.
+    // A match has one queue in a browser. Two devices do not share it, so here each has a match id of its own.
     const fixtureId = `fx-${++n}`;
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
       if (net.offline) throw new TypeError("offline");
@@ -95,12 +95,14 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
     }) as typeof fetch;
     // What the pad tells the page around it is what it shows: its list of entries, and the score of its board.
     const shown = { events: server.rows.map(envelopeOf) as readonly EventEnvelope[], state: null as unknown, reports: 0 };
-    const props: PadHostV3Props = {
-      module: engine, cfg, stageKind: null, canOrganise: door === "a session", entrantNames: { home: "Riverside", away: "Summit" }, sideWords: {}, fixtureId, lineups,
-      identity, transport: over(fetchFn), entitlements: {}, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[],
-      skin: resolvePad(sport, en), auth, personNames: personNamesFrom(...SIDES), phone: { open: true, onBack: () => {} },
+    // The scoring page's own pad (`ScorePad`), and in it the host with what it is given there, the queue's name too. Only the way to the server is this file's.
+    const [home, away] = SIDES;
+    const given = renderIsland(ScorePad, {
+      sportKey: sport, moduleVersion: found.version, resolvedConfig: cfg, stageKind: null, rulesVersion: undefined, canOrganise: door === "a session", fixtureId, home, away,
+      identity, auth, entitlements: {}, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[], phone: { open: true, onBack: () => {} },
       onEvents: (events) => ((shown.events = events), (shown.reports += 1)), onStateChange: (state) => (shown.state = state),
-    };
+    }).tree().find((e) => e.type === PadHostV3)!;
+    const props: PadHostV3Props = { ...(given.props as PadHostV3Props), transport: over(fetchFn) };
     const host = renderIsland<PadHostV3Props>(PadHostV3, props);
     mounted.push(() => host.unmount());
     const pad = () => propsOf((host.tree().find((e) => e.type === (layout === "wide" ? TileGrid : PhonePad)))!) as unknown as { tiles: readonly TileSpec[]; onAction: (action: TileSpec["action"]) => void };
@@ -114,7 +116,7 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
       const line = host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-role"] === "v3-rejection");
       return line === undefined ? null : String((propsOf(line) as { children: unknown }).children);
     };
-    return { fixtureId, net, refused, shown, pad, amend, undo, said, waiting: async () => (await indexedDbQueueStore(padQueueName(fixtureId)).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
+    return { fixtureId, net, refused, shown, pad, amend, undo, said, waiting: async () => (await indexedDbQueueStore(props.queueDbName!).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
   };
   const devices = Array.from({ length: pads }, device);
   /** The score of these entries, by the engine. */
@@ -194,6 +196,18 @@ describe("an entry outrun twice in one pass goes by itself", () => {
     expect([server.posts.length, await waiting()]).toEqual([3, 0]);
   });
 
+  /** What the screen of the ended link says of this match's entries, ten times a second for five seconds from the moment it is there. */
+  const endedScreen = async (fixtureId: string) => {
+    const line = renderIsland(EntriesStillHere, { fixtureId, one: "one waits", other: "{count} wait" });
+    mounted.push(() => line.unmount());
+    const said: string[] = [];
+    for (let i = 0; i <= 50; i++) {
+      said.push(textOf(line.tree()[0]) ?? "");
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    return said;
+  };
+
   it.each(CASES)("$sport, $layout, over $door: not with a link or a session that has ended, and it is kept", async ({ sport, layout, door }) => {
     const { server, net, refused, leave, waiting } = await waits(sport, layout, door);
     net.ended = true;
@@ -215,11 +229,24 @@ describe("an entry outrun twice in one pass goes by itself", () => {
     leave();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect([posts(), server.posts.length, await waiting()], "and never again by itself").toEqual([1, 2, 1]);
-    const line = renderIsland(EntriesStillHere, { fixtureId, one: "one waits", other: "{count} wait" });
-    mounted.push(() => line.unmount());
-    await vi.advanceTimersByTimeAsync(0);
-    expect(textOf(line.tree()[0]), "and the screen that takes the pad's place says so").toBe("one waits");
+    expect((await endedScreen(fixtureId)).at(-1), "and the screen that takes the pad's place says so").toBe("one waits");
   });
+
+  // Tapped before the page knew, and the page takes the pad away: the pad sends it as it leaves, the server refuses it, and it is taken out. It is not saved,
+  // so it must be entered again.
+  const LATE: string[] = [];
+  it.each(CASES)("$sport, $layout, over $door: an entry made after the end is never called saved", async ({ sport, layout, door }) => {
+    const { fixtureId, net, refused, tap, leave, waiting } = mount(sport, layout, door);
+    await vi.advanceTimersByTimeAsync(0);
+    net.ended = true;
+    tap([ENTRIES[sport]!.type, ENTRIES[sport]!.payload]);
+    await vi.advanceTimersByTimeAsync(0);
+    if ((await waiting()) === 1) LATE.push(sport);
+    leave();
+    expect(new Set(await endedScreen(fixtureId))).toEqual(new Set([""]));
+    expect([refused.filter((method) => method === "POST").length, await waiting()], "sent once, refused, and not on the device").toEqual([1, 0]);
+  });
+  it("premise: in most of them it was still there when the pad left", () => expect(LATE.length, LATE.join()).toBeGreaterThan(CASES.length / 2));
 });
 
 describe("what the other device recorded is on this pad after a lost race", () => {

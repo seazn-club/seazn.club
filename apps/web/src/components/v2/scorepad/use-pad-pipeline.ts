@@ -610,7 +610,7 @@ export interface UsePadPipelineResult {
    *  `runDrain`/`submitHeld`/`dropHeldSubmission` all read and write, not a
    *  second, independently-opened handle a caller would otherwise have to
    *  reconstruct by re-deriving this hook's own `dbName` default
-   *  (`scorepad-queue-\${fixtureId}\`, or `queueDbName` when a caller passes
+   *  (`padQueueName`, or `queueDbName` when a caller passes
    *  one) — exactly the "second data path" this wave's own brief forbids.
    *  Stable across renders (the same `useMemo` `runDrain`/`submit` already
    *  key off). */

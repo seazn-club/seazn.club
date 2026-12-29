@@ -3839,10 +3839,10 @@ describe("usePadPipeline — R1 chassis soft-commit: runDrain defers a still-hel
     await vi.advanceTimersByTimeAsync(0); // let the mount-time resume/drain effect settle first
 
     // Same instance the hook itself uses — use-pad-pipeline.ts:738's default
-    // dbName is `scorepad-queue-${fixtureId}`, and baseParams()'s fixtureId
+    // dbName is `scorepad-${fixtureId}`, and baseParams()'s fixtureId
     // is "fx-1" (module header's queueStoreRegistry mock hands back the
     // SAME memoryQueueStore() for a repeated dbName).
-    const store = indexedDbQueueStore("scorepad-queue-fx-1");
+    const store = indexedDbQueueStore("scorepad-fx-1");
     await enqueueHeld(
       store,
       {
@@ -3911,7 +3911,7 @@ describe("usePadPipeline — task 4 fix round 1 (controller review findings 1 & 
     // block above and the pass-J backward-compat test: proves retryDrain
     // itself does the draining, not some side effect of how the event
     // arrived in the store.
-    const store = indexedDbQueueStore("scorepad-queue-fx-1");
+    const store = indexedDbQueueStore("scorepad-fx-1");
     await enqueue(store, {
       localId: "direct-1",
       idempotencyKey: "direct-1",
@@ -4113,7 +4113,7 @@ describe("usePadPipeline — R2 soft-commit entry point (submitHeld / dropHeldSu
     // Seeded directly against the exposed store, bypassing submit()/
     // submitHeld() entirely — proves `queueStore` is genuinely the hook's
     // own live store (same pattern the R1 fix-round-1 tests above use via
-    // `indexedDbQueueStore("scorepad-queue-fx-1")`), not a disconnected copy.
+    // `indexedDbQueueStore("scorepad-fx-1")`), not a disconnected copy.
     await enqueue(pad.current.queueStore, {
       localId: "direct-2",
       idempotencyKey: "direct-2",

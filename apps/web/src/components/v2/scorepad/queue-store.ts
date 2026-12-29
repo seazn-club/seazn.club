@@ -135,8 +135,9 @@ function stripSeqNo(record: StoredRecord): PendingEvent {
   return event;
 }
 
-/** The queue of a match in this browser, whichever link or session scores it: one that has ended leaves what waits to the next. */
-export const padQueueName = (fixtureId: string): string => `scorepad-queue-${fixtureId}`;
+/** The queue of a match in this browser, whichever link or session scores it: one that has ended leaves what waits to the next. The name must stay:
+ *  entries wait under it on scorers' devices, and a new one would leave them there. */
+export const padQueueName = (fixtureId: string): string => `scorepad-${fixtureId}`;
 
 /**
  * Real IndexedDB-backed QueueStore — survives tab death/reload, which is the

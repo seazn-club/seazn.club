@@ -37,14 +37,17 @@ afterEach(() => {
 const ONE = "1 entry is still saved on this device. It will be sent when you open this match here again to score it, so nobody should enter it again.";
 const TWO = "2 entries are still saved on this device. They will be sent when you open this match here again to score it, so nobody should enter them again.";
 let n = 0;
-/** The queue of a match, by the name it has in a scorer's browser. */
-const queueOf = (fixtureId: string) => indexedDbQueueStore(`scorepad-queue-${fixtureId}`);
+/** The queue of a match, by the name it has in a scorer's browser. Typed, not read from the code: entries wait under it on real devices. */
+const queueOf = (fixtureId: string) => indexedDbQueueStore(`scorepad-${fixtureId}`);
 const entry = (key: string, over: Partial<PendingEvent> = {}): PendingEvent => ({ idempotencyKey: key, expectedSeq: 2, type: "generic.score", payload: { by: "H", points: 1 }, attempts: 1, createdAt: 0, ...over }) as PendingEvent;
 const line = async (props: EntriesStillHereProps) => {
   const island = renderIsland(EntriesStillHere, props);
   undo.push(() => island.unmount());
-  await vi.advanceTimersByTimeAsync(0);
-  return () => textOf(island.tree()[0]) ?? "";
+  const said = () => textOf(island.tree()[0]) ?? "";
+  await vi.advanceTimersByTimeAsync(900);
+  expect(said(), "it does not speak before the pad that left is done").toBe("");
+  await vi.advanceTimersByTimeAsync(100);
+  return said;
 };
 const inWords = (d: typeof en) => ({ one: d["device.dead.waiting.one"], other: d["device.dead.waiting.other"] });
 
