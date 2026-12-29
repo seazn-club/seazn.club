@@ -356,6 +356,9 @@ export const TERMINAL_CONFLICT_CODES: ReadonlySet<string> = new Set([
  */
 export const CHROME_TERMINAL_CODES: ReadonlySet<string> = new Set(["RESULT_CARRIED_FORWARD"]);
 
+/** The 401s of a link or a session that has ended: about whoever asks, not about the entry. */
+export const ACCESS_ENDED_CODES: ReadonlySet<string> = new Set(["LINK_EXPIRED", "LINK_REVOKED", "LINK_INVALID", "UNAUTHENTICATED"]);
+
 export function terminalRefusalOf(
   rejection: { code: string; message: string } | null,
 ): { code: string; message: string } | null {

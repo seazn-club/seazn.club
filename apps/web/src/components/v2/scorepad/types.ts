@@ -61,7 +61,9 @@ export interface PendingEvent {
   /**
    * W1 (2026-09-21) — how many drain passes this event has spent LOSING A SEQ
    * RACE: incremented only where a renegotiated resend conflicted again
-   * (pipeline.ts's `sendOne` tail), never anywhere else.
+   * (pipeline.ts's `sendOne` tail), never anywhere else. Since 2026-12-28 not
+   * when the ledger had gone on in between: that race was lost to an entry
+   * that is there, and says nothing against this one.
    *
    * Deliberately NOT `attempts`. That counter is a pre-send marker written on
    * every physical send of every outcome kind, so an event that merely sat on
@@ -335,8 +337,12 @@ export type SendOutcome =
       /** W1 (2026-09-21) — `throttled` is SEPARATE from `network` on purpose:
        *  `use-pad-pipeline` raises the offline chip on `network` alone, and a
        *  429 is not a connectivity failure. `server` (G4) is the same kind of
-       *  separate: a 5xx or a write that timed out raises `slow`, not `offline`. */
-      reason: "network" | "server" | "indeterminate" | "conflict-again" | "throttled";
+       *  separate: a 5xx or a write that timed out raises `slow`, not `offline`.
+       *
+       *  `outrun` and `conflict-again` are both a second 409 in one pass. `outrun`: the ledger had gone on since the first, so another
+       *  device wrote in between; the entry is sound, and is sent again by itself. `conflict-again`: refused at the very number the
+       *  server had named, or without one; that spends a pass (`conflictPasses`), and the next is the scorer's. */
+      reason: "network" | "server" | "indeterminate" | "outrun" | "conflict-again" | "throttled";
     };
 
 /** `reconcile()`'s verdict (pipeline.ts). Generic over the module's own

@@ -261,6 +261,10 @@ export function takeOverQueue(store: QueueStore, tip: number): Promise<PendingEv
 // Correct is settled DURABLY the moment its original resolves, never only when the Correct itself is sent.
 // ---------------------------------------------------------------------------
 
+/** A void of one of these: a Correct's own, or an Undo. */
+const takesBack = ({ type, payload }: PendingEvent, keys: ReadonlySet<string>): boolean =>
+  type === "core.void" && keys.has(String((payload as { event_id?: unknown } | null)?.event_id));
+
 /** The Corrects queued against any of `originals` (`replaces`), and each one's bound void: a `core.void` whose
  *  `dropWith` names the replacement. Pure, like `boundTo`, so a caller reads both from the snapshot it already holds. */
 export function correctionsOf(
@@ -280,9 +284,9 @@ export function correctionsOf(
 /**
  * Settle every Correct queued against `originals`, durably, once they have resolved:
  *
- * - `landedAt`, a seq: the original landed there. Each bound void records it as `voidTargetSeq`, the durable hint
- *   `resolveVoidTargetId` reads FIRST (S12/#421 pass H), so after a reload the Correct still finds the server's row and
- *   goes out as a Correct of it — retiring it, never landing beside it.
+ * - `landedAt`, a seq: the original landed there. Each void of it, a Correct's or an Undo, records it as `voidTargetSeq`,
+ *   the durable hint `resolveVoidTargetId` reads FIRST (S12/#421 pass H), so after a reload the Correct still finds the
+ *   server's row and goes out as a Correct of it — retiring it, never landing beside it — and the Undo takes it back.
  * - `null`: the original left the queue without landing. Each replacement loses its link — it is the scorer's latest
  *   word on a tap that never happened, recorded as a plain append, as before R55 — and each bound void, which the
  *   server could only refuse, is deleted. The caller takes their rows off the screen and re-aims the entries behind.
@@ -311,9 +315,24 @@ export function settleCorrectionsOf(
       for (const key of boundVoids) await store.delete(key);
       return;
     }
-    for (const key of boundVoids) {
+    for (const { idempotencyKey: key } of await store.list()) {
       const entry = (await store.list()).find((e) => e.idempotencyKey === key);
-      if (entry !== undefined) await store.put({ ...entry, voidTargetSeq: landedAt });
+      if (entry !== undefined && takesBack(entry, originals)) await store.put({ ...entry, voidTargetSeq: landedAt });
+    }
+  });
+}
+
+/**
+ * A refused change of a RECORDED entry leaves that entry (`target`, by the server's id) as it was. So what waits and names the change (`refused`: it, and
+ * what went with it) is about the recorded entry from here on: a later change replaces that one, and an Undo takes that one back. Settled as a Correct of
+ * an entry that never landed, the later change was recorded as a second entry beside it. Written like `settleCorrectionsOf`.
+ */
+export function aimAtRecorded(store: QueueStore, refused: ReadonlySet<string>, target: string): Promise<void> {
+  return exclusive(store, async () => {
+    for (const { idempotencyKey } of await store.list()) {
+      const entry = (await store.list()).find((e) => e.idempotencyKey === idempotencyKey);
+      if (entry?.replaces !== undefined && refused.has(entry.replaces)) await store.put({ ...entry, replaces: target });
+      if (entry !== undefined && takesBack(entry, refused)) await store.put({ ...entry, payload: { event_id: target } });
     }
   });
 }

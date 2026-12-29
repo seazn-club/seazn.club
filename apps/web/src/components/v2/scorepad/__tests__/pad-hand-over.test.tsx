@@ -104,7 +104,7 @@ function door(sides: Sides) {
   const ledger: LedgerRow[] = [{ id: "e-1", seq: 1, type: "core.start", payload: {}, recorded_at: START.recordedAt, recorded_by: null, voids_event_id: null, device_link_id: null }];
   const posts: AppendEventBody[] = [];
   /** `aheadMs`: the server's clock minus this device's, as its rows and its `Date` header say it. Null: neither says anything of it. */
-  const state = { sides, down: false, gates: [] as Promise<void>[], open: 0, most: 0, aheadMs: null as number | null };
+  const state = { sides, down: false, ended: false, gates: [] as Promise<void>[], open: 0, most: 0, aheadMs: null as number | null };
   const serverNow = () => (state.aheadMs === null ? null : new Date(Date.now() + state.aheadMs));
   const byKey = new Map<string, LedgerRow>();
   const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: state.aheadMs === null ? {} : { date: serverNow()!.toUTCString() } });
@@ -122,6 +122,7 @@ function door(sides: Sides) {
     try {
       await (state.gates.shift() ?? turn());
       if (state.down) throw new TypeError("offline");
+      if (state.ended) return refuse(401, "LINK_REVOKED");
       const again = byKey.get(body.idempotency_key);
       const ok = (row: LedgerRow) => answer(201, { ok: true, data: { seq: row.seq, state_summary: null, outcome: null, status: "in_play", event_id: row.id } });
       if (again !== undefined) return ok(again);
@@ -201,6 +202,25 @@ describe("a pad that replaces one still sending", () => {
     expect(d.state.most, "never two on the wire").toBe(1);
     expect([pad.shown(), pad.current.queueDepth, await queue()]).toEqual([["core.start"], 0, []]);
     expect(pad.current.lastRejection?.code).toBe("FIXTURE_PLAYERS_CHANGED");
+  });
+
+  it("a tap kept when the link ended is not recorded for the players that have come since", async () => {
+    const d = door(OLD);
+    d.state.down = true;
+    const first = mount(d, OLD);
+    await settle(20);
+    void first.note("a");
+    await settle(40);
+    first.unmount();
+    Object.assign(d.state, { down: false, ended: true });
+    const kept = mount(d, OLD);
+    await settle();
+    expect([d.posts.length, (await queue()).length, kept.current.lastRejection], "rig: tried again, and kept").toEqual([2, 1, null]);
+    kept.unmount();
+    Object.assign(d.state, { ended: false, sides: NEW });
+    const pad = mount(d, NEW);
+    await settle();
+    expect([d.posts.length, d.notes(), pad.shown(), pad.current.lastRejection?.code, await queue()]).toEqual([3, [], ["core.start"], "FIXTURE_PLAYERS_CHANGED", []]);
   });
 
   it("says a tap refused after the change even when it was the old pad that sent it", async () => {

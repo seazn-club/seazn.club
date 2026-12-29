@@ -13,7 +13,7 @@ import type { CricketBallEv, CricketCfg, CricketState } from "@seazn/engine/spor
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { foldClient, resolveModuleClient } from "../module-client";
 import type { AppendCallResult, AppendEventBody } from "../pipeline";
-import { PAD_FLUSH_CAP_MS } from "../pad-flush";
+import { PAD_FLUSH_CAP_MS, flushMountedPads } from "../pad-flush";
 import { HOLD_MS, enqueue, enqueueHeld, markDropped, releaseHeld, restampBehindDropped } from "../queue";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "../types";
 import type { FixtureStateResult, PadTransport } from "../transport";
@@ -5764,27 +5764,21 @@ describe("W2e T30 — the sanction-and-ending pair over the real pipeline", () =
 // W3 task 1 (device-link scoring gaps, §5) — the pad's own ledger cursor.
 describe("usePadPipeline — a sparse ledger after a 409 renegotiation (W3 task 1)", () => {
   // THE DEFECT: `expectedSeq` read the ARRAY LENGTH as if it were the ledger
-  // tip. That is true only while the ledger is gapless. A 409 renegotiation
-  // makes it sparse: our ack is merged at the SERVER's seq (`runDrain`'s
-  // `confirmedSeq`) while the foreign row that caused the conflict is read
-  // inside `resolveConflict` and never committed. Length 3 over {1,2,4} then
-  // claims `expected_seq` 3 — a slot the server already filled — and earns
-  // another 409, another renegotiation and another gap. It compounds.
+  // tip. That is true only while the ledger is gapless. After a 409
+  // renegotiation it can be sparse for a moment: our ack is merged at the
+  // SERVER's seq (`runDrain`'s `confirmedSeq`) before the rows in front of it are
+  // read. Length 3 over {1,2,4} then claims `expected_seq` 3, a slot the server
+  // already filled, and earns another 409.
   //
-  // FIX ROUND 1 CORRECTION: the POLL cursor is a different question and gets
-  // the opposite answer. `listEvents` is strict (`seq > since_seq`), so a
-  // count cursor asks for a strict SUPERSET of what a tip cursor asks for —
-  // it over-fetches rather than skipping, and that over-fetch recovers any
-  // row the ledger is missing above the count. Round 1 moved all three
-  // cursors onto the tip together and removed that heal; `sinceSeq` is the
-  // count again and the two `expected_seq` sites keep the tip.
+  // The READ cursor is a different question and gets the opposite answer.
+  // `listEvents` is strict (`seq > since_seq`), so it asks from the last row in
+  // front of the first missing one: from the tip nothing missing would come, and
+  // from the count, which it was until 2026-12-28, all but the oldest.
   //
   // Read the fixtures before the assertions. Most cases here SEED a sparse
-  // ledger and pin what the CURSOR does with it; one case
-  // ("a REAL 409 renegotiation produces the sparse ledger") drives the
-  // PRODUCER and pins that a 409 actually strands the foreign row. Those are
-  // two different claims and the suite needs both — a seeded fixture on its
-  // own proves the fixture.
+  // ledger and pin what the CURSOR does with it; the cases of a real 409 drive
+  // the PRODUCER. Those are two different claims and the suite needs both — a
+  // seeded fixture on its own proves the fixture.
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -5840,9 +5834,10 @@ describe("usePadPipeline — a sparse ledger after a 409 renegotiation (W3 task 
    *  crossed the wire too. */
   async function renderPipeline(
     initialEvents: EventEnvelope[],
-    opts: { appendResults?: AppendCallResult[]; serverLedger?: LedgerSlotEvent[] } = {},
+    opts: { appendResults?: AppendCallResult[]; serverLedger?: LedgerSlotEvent[]; over?: (transport: PadTransport) => PadTransport } = {},
   ) {
     const rig = fakeTransport({ appendResults: opts.appendResults ?? [], serverLedger: opts.serverLedger });
+    if (opts.over !== undefined) rig.transport = opts.over(rig.transport);
     const pad = mountPipeline(
       baseParams({
         transport: rig.transport,
@@ -5857,50 +5852,32 @@ describe("usePadPipeline — a sparse ledger after a 409 renegotiation (W3 task 
     return { pad, ...rig };
   }
 
-  it("asks the poll from the COUNT, not the tip — the read cursor under-shoots on purpose", async () => {
-    // CORRECTED in fix round 1. This case originally pinned the poll cursor at
-    // the TIP (5), on the reading that a count "skips" rows. It does the
-    // opposite: `listEvents` is strict (`seq > since_seq`), so the LOWER
-    // cursor asks for a strict superset. The tip was the right answer for the
-    // two `expected_seq` sites and the wrong one here, and pinning 5 froze
-    // that regression as the expected value. The case below that holds a
-    // populated `serverLedger` is what actually witnesses the difference.
+  it("asks for what is missing from the last row in front of it: not from the count, and not from the tip", async () => {
     const rig = await renderPipeline(sparseLedger());
-
-    // Over `{1,2,5}` the three candidates are all different — count 3,
-    // `count + 1` 4, tip 5 — so this number distinguishes them inside the case
-    // under test rather than relying on the gapless control.
-    expect(rig.lastSinceSeq()).toBe(3);
+    // Over `{1,2,5}` the candidates are all different: unbroken to 2, count 3, tip 5.
+    expect(rig.lastSinceSeq()).toBe(2);
   });
 
-  it("RECOVERS a row that sits above the count — the poll under-shoot is a self-heal", async () => {
-    // GAP 5 (fix round 1). Every other sparse case in this describe runs
-    // against an EMPTY `serverLedger`, so they can only witness what the pad
-    // ASKS for — never what it FETCHES. This one holds the rows the pad is
-    // missing, which is the only way the difference is observable.
-    //
-    // The endpoint is STRICT (`seq > since_seq`,
-    // `server/usecases/fixtures.ts` `listEvents`), so a LOWER cursor asks for
-    // a strict SUPERSET. Over `{1,2,5}` the count is 3 and the tip is 5: the
-    // count asks `> 3` and seq 4 comes home, the tip asks `> 5` and seq 4 is
-    // stranded for the rest of the match. Each stranded row is a rally the
-    // pad's fold never applies and nothing on screen says so.
+  it("gets every row that is missing, the oldest one too", async () => {
     const rig = await renderPipeline(sparseLedger(), { serverLedger: [foreignRow(3), foreignRow(4)] });
+    expect(rig.pad.current.events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5]);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(rig.lastSinceSeq(), "and goes on from the tip").toBe(5);
+  });
 
-    // The CONSEQUENCE first — it is the assertion that matters, and reading it
-    // first means a regression reds on the rally that went missing rather than
-    // on a number.
-    expect(
-      rig.pad.current.events.map((e) => e.seq),
-      "seq 4 sits above the count and at-or-below the tip — the under-shoot is what brings it back",
-    ).toEqual([1, 2, 4, 5]);
-    // The read that brought it home is the FIRST one — the stream's catch-up on
-    // subscribe, asked from the mount-time count. Every later read asks from
-    // the count as it stands after seq 4 landed.
-    expect(
-      rig.listEventsSinceCalls[0]?.sinceSeq,
-      "the read cursor under-shoots the tip while the ledger is sparse",
-    ).toBe(3);
+  it("a match that is not on the server from its first row on: asked for in vain, and nothing is made of it", async () => {
+    const reconciled: string[] = [];
+    const rig = await renderPipeline(sparseLedger(), {
+      serverLedger: [foreignRow(4)],
+      over: (base) => ({ ...base, fetchState: async (id) => (reconciled.push(id), base.fetchState(id)) }),
+    });
+    const before = rig.pad.current.events;
+    expect(before.map((e) => e.seq)).toEqual([1, 2, 4, 5]);
+    reconciled.length = 0;
+    const asked = rig.listEventsSinceCalls.length;
+    await vi.advanceTimersByTimeAsync(POLL_MS * 10);
+    expect(rig.listEventsSinceCalls.length - asked, "the ticks go on, and there is no other read").toBe(10);
+    expect([rig.pad.current.events === before, reconciled], "a tick that brings nothing new changes nothing, and asks nothing").toEqual([true, []]);
   });
 
   it("derives the next expectedSeq from the TIP, not the count", async () => {
@@ -5960,50 +5937,113 @@ describe("usePadPipeline — a sparse ledger after a 409 renegotiation (W3 task 
     expect(rig.lastSubmittedExpectedSeq()).toBe(5);
   });
 
-  it("a REAL 409 renegotiation produces the sparse ledger — it is not merely seeded that way", async () => {
-    // GAP 3. Every other case here SEEDS `{1,2,5}` and proves what the cursor
-    // does given a sparse ledger. This one drives the PRODUCER the plan
-    // blames: `sendOne`'s conflict path reads the foreign slot through
-    // `findLedgerSlot` to DECIDE the conflict, and those rows never reach the
-    // hook — so `runDrain` merges our ack at the server's own `confirmedSeq`
-    // and the foreign row is left behind.
+  /** The pad has {1,2}, and the organiser writes while its entry is on the way: `lost[i]` rows in front of the next try. */
+  async function race(lost: readonly number[]) {
     const serverLedger: LedgerSlotEvent[] = [];
+    let tip = 2;
+    const posts: number[] = [];
+    /** What a test does with a request before it is judged, with the answer to it, and with a read before it is answered. */
+    const on = { post: async () => {}, answer: (a: AppendCallResult) => a, read: () => {} };
+    const append: PadTransport["appendEvent"] = async (_id, body) => {
+      for (let i = lost[posts.length] ?? 0; i > 0; i -= 1) serverLedger.push(foreignRow(++tip));
+      posts.push(body.expected_seq);
+      await on.post();
+      const landed = serverLedger.find((row) => row.idempotency_key === body.idempotency_key);
+      if (landed === undefined && body.expected_seq !== tip) return { kind: "conflict", currentSeq: tip, message: "seq conflict" };
+      const row = landed ?? { ...foreignRow(++tip), id: `row-${tip}`, type: body.type, payload: body.payload, recorded_by: ME.recordedBy, idempotency_key: body.idempotency_key };
+      if (landed === undefined) serverLedger.push(row);
+      return on.answer({ kind: "ok", data: { seq: row.seq, state_summary: null, outcome: null, status: "in_play", event_id: row.id } });
+    };
     const rig = await renderPipeline([slotEvent(1), slotEvent(2)], {
-      // 1st append (expected_seq 2): the organiser already took seq 3 -> 409.
-      // 2nd append (renegotiated to expected_seq 3): lands at seq 4.
-      appendResults: [{ kind: "conflict", currentSeq: 3, message: "seq conflict" }, success(4)],
       serverLedger,
+      over: (base) => ({ ...base, appendEvent: append, listEventsSince: async (id, since) => (on.read(), base.listEventsSince(id, since)) }),
     });
-    expect(rig.pad.current.events.map((e) => e.seq)).toEqual([1, 2]);
-    expect(rig.lastSinceSeq()).toBe(2);
+    rig.listEventsSinceCalls.length = 0;
+    return { ...rig, serverLedger, posts, on };
+  }
+  type Raced = Awaited<ReturnType<typeof race>>;
+  const score = ({ pad }: Raced) => (pad.current.state as { running: unknown }).running;
+  const listOf = ({ pad }: Raced) => pad.current.events.map((e) => [e.seq, e.id]);
+  const inLedger = ({ serverLedger }: Raced) => [[1, "e-1"], [2, "e-2"], ...serverLedger.map((r) => [r.seq, r.id])];
+  const reads = (rig: Raced) => rig.listEventsSinceCalls.map((c) => c.sinceSeq);
+  /** A tap that is outrun and goes again after its pause, in less than one tick. */
+  const outrun = async (rig: Raced) => {
+    void rig.pad.current.submit("generic.score", { by: "H", points: 1 });
+    for (let waited = 0; rig.pad.current.queueDepth + Number(waited === 0) > 0 && waited < 900; waited += 20) await vi.advanceTimersByTimeAsync(20);
+    expect(rig.posts, "rig: outrun, and it landed before the next tick").toEqual([2, 3, 5]);
+  };
 
-    // The organiser console commits seq 3, now — AFTER this pad's last poll and
-    // BEFORE its own write lands. That ordering is the race, and seeding the
-    // row up front instead would have let the first poll tick deliver it.
-    serverLedger.push(foreignRow(3));
-
+  it("a REAL 409: what took this entry's number is on the pad with the answer that says so, in front of the entry", async () => {
+    const rig = await race([2]);
     await rig.pad.current.submit("generic.score", { by: "H", points: 1 });
-
-    // The protocol did renegotiate: original expected_seq, then the 409 body's
-    // own current_seq. Same event, one resend.
-    expect(rig.appendCalls.map((c) => c.body.expected_seq)).toEqual([2, 3]);
-
-    // …and THIS is the finding the plan only reasoned about. The ledger is
-    // genuinely sparse — produced, not seeded. Seq 3 was read by
-    // `resolveConflict` and never committed.
-    expect(rig.pad.current.events.map((e) => e.seq)).toEqual([1, 2, 4]);
-
-    // The next poll therefore asks from 3, the count — and seq 3 is lost
-    // anyway, because `> 3` excludes 3 itself. That is the residual: the read
-    // cursor's under-shoot heals every row ABOVE the count, never the oldest
-    // missing one. Only an `initialEvents` re-seed closes that, and the write
-    // cursor's tip is what stops the NEXT gap from opening.
+    expect(rig.posts, "rig: refused once, and sent again at the number named").toEqual([2, 4]);
+    expect(listOf(rig)).toEqual(inLedger(rig));
+    expect(score(rig)).toEqual({ home: 3, away: 18 });
+    expect(reads(rig), "by the one read a refusal has always made").toEqual([2]);
     await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(rig.lastSinceSeq()).toBe(3);
+    expect(rig.lastSinceSeq()).toBe(5);
+  });
+
+  it("it is there already while the entry is on its way again", async () => {
+    const rig = await race([1]);
+    let release!: () => void;
+    const answered = new Promise<void>((resolve) => (release = resolve));
+    rig.on.post = async () => (rig.posts.length === 2 ? answered : undefined);
+    const sending = rig.pad.current.submit("generic.score", { by: "H", points: 1 });
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.pad.current.events.map((e) => e.seq), "seq 3 stays stranded — prevention, not healing").toEqual([
-      1, 2, 4,
-    ]);
+    expect([rig.posts.length, score(rig)]).toEqual([2, { home: 3, away: 9 }]);
+    release();
+    await sending;
+    expect(listOf(rig)).toEqual(inLedger(rig));
+  });
+
+  it("a second lost race: the rows written between its tries come by one read more, once it has landed", async () => {
+    const rig = await race([1, 2]);
+    await outrun(rig);
+    expect(listOf(rig)).toEqual(inLedger(rig));
+    expect(reads(rig)).toEqual([2, 3]);
+  });
+
+  it("that read fails: the next tick asks from the same place, and gets them", async () => {
+    const rig = await race([1, 2]);
+    let n = 0;
+    rig.on.read = () => {
+      if (++n === 2) throw new Error("no connection");
+    };
+    await outrun(rig);
+    expect(rig.pad.current.events.map((e) => e.seq), "rig: a hole").toEqual([1, 2, 3, 6]);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect([listOf(rig), rig.lastSinceSeq()]).toEqual([inLedger(rig), 3]);
+  });
+
+  it("a row this pad holds stays as it is when a read brings it again: its own, under this device's time", async () => {
+    const rig = await race([0, 1]);
+    // Two taps, the second made while the first is on its way: its number is the one behind it, and the read starts in front of that.
+    await Promise.all([rig.pad.current.submit("generic.score", { by: "H", points: 1 }), rig.pad.current.submit("core.note", { text: "mine" })]);
+    expect(rig.posts, "rig: the second lost its number").toEqual([2, 3, 4]);
+    expect(listOf(rig)).toEqual(inLedger(rig));
+    const mine = rig.pad.current.events.at(-1)!;
+    await rig.pad.current.submit("generic.score", { by: "H", points: 2 });
+    rig.serverLedger.push(foreignRow(99));
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect([rig.pad.current.events.find((e) => e.id === mine.id) === mine, mine.recordedAt === rig.serverLedger.find((r) => r.id === mine.id)!.recorded_at]).toEqual([true, false]);
+  });
+
+  it("this pad's own earlier try is the row that took the number: it counts once, on the way and after", async () => {
+    const rig = await race([]);
+    rig.on.answer = () => ((rig.on.answer = (a) => a), { kind: "network-error", message: "the answer was lost" });
+    await rig.pad.current.submit("generic.score", { by: "H", points: 1 });
+    // An old server, which has no memory of a key: the refusal is what tells the pad that its first try landed.
+    const landed = { ...rig.serverLedger[0]! };
+    rig.serverLedger[0] = { ...landed, idempotency_key: undefined };
+    const scores = [score(rig)];
+    rig.on.read = () => ((rig.serverLedger[0] = landed), void Promise.resolve().then(() => scores.push(score(rig))));
+    await rig.pad.current.retryDrain();
+    await vi.advanceTimersByTimeAsync(0);
+    scores.push(score(rig));
+    expect(scores.length, "rig: it was read").toBeGreaterThan(2);
+    expect(scores).toEqual(scores.map(() => ({ home: 3, away: 0 })));
+    expect([rig.serverLedger.length, rig.pad.current.queueDepth, listOf(rig)]).toEqual([1, 0, inLedger(rig)]);
   });
 
   it("the cursor FOLLOWS the ledger — a later poll asks from the NEW tip, not the mount-time one", async () => {
@@ -7237,7 +7277,7 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
     expect((await queueStoreRegistry.get(dbName)!.list()).length, "and the entry is still there for the next mount").toBe(1);
   });
 
-  it("the same leave with nothing held sends nothing, and leaves an offline queue to its own retry", async () => {
+  it("the same leave with nothing held sends what waits for the network, which has come back", async () => {
     const f = fakeTransport({ appendResults: [{ kind: "network-error", message: "down" }, success(1)] });
     const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-offline" }));
     await vi.advanceTimersByTimeAsync(0);
@@ -7245,7 +7285,8 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
     expect(f.appendCalls, "rig: the one attempt").toHaveLength(1);
     pad.unmount();
     await quarter();
-    expect(f.appendCalls, "a queue with nothing held is not touched by the leave").toHaveLength(1);
+    expect(f.appendCalls.map((c) => c.body.idempotency_key), "sent again as the same entry").toEqual([0, 0].map(() => f.appendCalls[0]!.body.idempotency_key));
+    expect(await queueStoreRegistry.get("leave-offline")!.list()).toEqual([]);
   });
 
   it("a pad that replaced it on the page (the gate's remount) takes the queue, as it always has: no early send", async () => {
@@ -7399,7 +7440,9 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
     win.dispatch("pagehide");
     await quarter();
     expect(f.appendCalls, "rig: sent once, answer lost").toHaveLength(1);
+    const store = queueStoreRegistry.get("leave-lost-answer")!;
     pad.unmount();
+    queueStoreRegistry.set("leave-lost-answer", store); // the page lives on, so its queue is the same one
 
     const again = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-lost-answer" }));
     await vi.advanceTimersByTimeAsync(0);
@@ -7542,5 +7585,638 @@ describe("usePadPipeline — the server answers 5xx (G4)", () => {
     expect(f.appendCalls, "rig: the retry found nothing to send").toHaveLength(1);
     expect((await queueStoreRegistry.get(dbName)!.list()).length, "rig: the queue really is empty").toBe(0);
     expect(pad.current.slow, "nothing is queued, so nothing is slow").toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Two devices on one match (2026-12-28). An entry whose number is taken is aimed at the end of the ledger and sent once more. When the other device writes
+// again in that moment it has lost twice in one pass, and nothing sent it again: the pad said "1 waiting" until the scorer's next tap, or a reload, and
+// then the server could refuse it as older than what had come since.
+// The entry does not depend on the sport here; every sport's own pad does it in v3/__tests__/two-devices.test.tsx.
+// ---------------------------------------------------------------------------
+describe("usePadPipeline — an entry that another device outran twice in one pass", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  const ENTRY = { by: "H", points: 1 };
+  const SECOND = 1_000;
+  const MINUTE = 60 * SECOND;
+  let mounts = 0;
+
+  /** A server that takes an entry at its own number only, and writes a key once. `outruns`: before so many of our requests are judged, the other device
+   *  writes an entry. `theirs`: what it writes, and as whom. */
+  function contended(outruns: number, theirs: { payload: unknown; recordedBy: string } = { payload: { by: "A", points: 9 }, recordedBy: "user-2" }) {
+    const rows: (LedgerSlotEvent & { writtenAt: number })[] = [];
+    const write = (payload: unknown, recordedBy: string, key: string) =>
+      void rows.push({ id: `srv-${rows.length + 1}`, seq: rows.length + 1, type: "generic.score", payload, recorded_at: "2026-12-28T10:00:00.000Z", recorded_by: recordedBy, device_link_id: null, voids_event_id: null, idempotency_key: key, writtenAt: Date.now() });
+    const server = {
+      rows,
+      outruns,
+      /** When each request came, whose it was, and what it was told. */
+      posts: [] as { at: number; from: string; told: AppendCallResult["kind"] }[],
+      /** Requests on their way at this moment, and the most there ever were. */
+      open: 0,
+      most: 0,
+      /** There and back: half the way before a request is judged or read, half after. */
+      wayMs: 0,
+      /** What it says to every request, in place of judging it. */
+      says: null as (() => AppendCallResult) | null,
+      /** Reads of the ledger, and whether it gives one. */
+      reads: 0,
+      readable: true,
+      /** The answer to the next read is this much later than its place in the order. */
+      nextReadLate: 0,
+      signal: () => {},
+      /** The other device writes, and the channel says so. */
+      other() {
+        write(theirs.payload, theirs.recordedBy, `theirs-${rows.length + 1}`);
+        server.signal();
+      },
+      ours: () => rows.filter((row) => !row.idempotency_key!.startsWith("theirs")).map((row) => row.payload),
+      transportFor: (from: string): PadTransport => ({
+        async appendEvent(_fixtureId, body) {
+          const post = { at: Date.now(), from, told: "network-error" as AppendCallResult["kind"] };
+          server.posts.push(post);
+          server.most = Math.max(server.most, ++server.open);
+          await half();
+          const answer = judge(body, from);
+          post.told = answer.kind;
+          await half();
+          server.open -= 1;
+          return answer;
+        },
+        async listEventsSince(_fixtureId, sinceSeq) {
+          server.reads += 1;
+          await half();
+          const read = rows.filter((row) => row.seq > sinceSeq);
+          await half();
+          const late = server.nextReadLate;
+          server.nextReadLate = 0;
+          if (late > 0) await new Promise((resolve) => setTimeout(resolve, late));
+          if (!server.readable) throw new Error("no answer");
+          return read;
+        },
+        getLastSeq: async () => rows.length,
+        fetchState: async () => ({ status: "in_play", last_seq: rows.length, state: null, summary: null, outcome: null }),
+      }),
+    };
+    const half = async () => {
+      if (server.wayMs > 0) await new Promise((resolve) => setTimeout(resolve, server.wayMs / 2));
+    };
+    const judge = (body: AppendEventBody, from: string): AppendCallResult => {
+      if (server.says !== null) return server.says();
+      if (server.outruns > 0) {
+        server.outruns -= 1;
+        write(theirs.payload, theirs.recordedBy, `theirs-${rows.length + 1}`);
+      }
+      if (body.expected_seq !== rows.length) return { kind: "conflict", currentSeq: rows.length, message: "seq conflict" };
+      write(body.payload, from, body.idempotency_key);
+      return { kind: "ok", data: { seq: rows.length, state_summary: null, outcome: null, status: "in_play", event_id: `srv-${rows.length}` } };
+    };
+    return server;
+  }
+  const mount = async (server: ReturnType<typeof contended>, { dbName = `outrun-${++mounts}`, as = "user-1", live = true } = {}) => {
+    const streamConnector: RealtimeConnector = live ? { connect: (p) => ((server.signal = () => p.onSignal()), p.onStatus(true), { unsubscribe() {} }) } : neverConfirmConnector();
+    const pad = mountPipeline(baseParams({ transport: server.transportFor(as), identity: { recordedBy: as, deviceLinkId: null }, queueDbName: dbName, streamConnector }));
+    await vi.advanceTimersByTimeAsync(0);
+    return { pad, dbName };
+  };
+  /** One tap, outrun twice, with nobody touching the pad after it. */
+  const outrun = async (server: ReturnType<typeof contended>, live = true) => {
+    const mounted = await mount(server, { live });
+    await mounted.pad.current.submit("generic.score", ENTRY);
+    expect([server.posts.length, mounted.pad.current.queueDepth, server.ours()], "rig: sent, aimed again, and outrun both times").toEqual([2, 1, []]);
+    return mounted;
+  };
+
+  it("goes by itself, soon and once; meanwhile it waits, and nothing is called lost or offline", async () => {
+    const server = contended(2);
+    const { pad } = await outrun(server);
+    expect([pad.current.offline, pad.current.slow, pad.current.throttled, pad.current.lastRejection]).toEqual([false, false, false, null]);
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.ours(), pad.current.queueDepth, pad.current.lastRejection]).toEqual([[ENTRY], 0, null]);
+    expect(server.posts, "one more request: it starts at the number it was told last").toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect([server.posts.length, server.ours()], "and then nothing more is sent").toEqual([3, [ENTRY]]);
+  });
+
+  it("the pause grows up to a limit, is not the same on two phones, and no number of lost races gives the entry up", async () => {
+    const pauses: number[][] = [];
+    for (const chance of [0, 0.5, 0.999]) {
+      vi.spyOn(Math, "random").mockReturnValue(chance);
+      const server = contended(Infinity);
+      const { pad, dbName } = await outrun(server);
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      const passes = server.posts.filter((_post, i) => i % 2 === 0).map((post) => post.at);
+      const waited = passes.slice(1).map((at, i) => at - passes[i]!);
+      expect(waited.length, "often enough to be told a pause").toBeGreaterThan(9);
+      expect(waited[0], "soon").toBeLessThanOrEqual(SECOND / 2);
+      expect(waited.every((ms, i) => i === 0 || ms >= waited[i - 1]!), "never shorter than the one before").toBe(true);
+      expect(waited.at(-1), "it has grown, so that a long race is no storm of requests").toBeGreaterThanOrEqual(4 * waited[0]!);
+      expect(waited.at(-1), "and not past a few seconds: the other device goes quiet without a word").toBeLessThanOrEqual(3 * SECOND);
+      expect([pad.current.queueDepth, pad.current.lastRejection, (await queueStoreRegistry.get(dbName)!.list())[0]?.conflictPasses ?? 0]).toEqual([1, null, 0]);
+      server.outruns = 0;
+      await vi.advanceTimersByTimeAsync(4 * SECOND);
+      expect(server.ours(), "recorded once the other device rests").toEqual([ENTRY]);
+      pauses.push(waited);
+      pad.unmount();
+    }
+    const steps = Math.min(...pauses.map((waited) => waited.length));
+    const equal = Array.from({ length: steps }, (_, i) => new Set(pauses.map((waited) => waited[i])).size).filter((different) => different !== pauses.length);
+    expect([steps > 9, equal], "at every step the three phones waited three different times").toEqual([true, []]);
+  });
+
+  /** Ours has landed behind an entry that this pad has not read, a live channel says nothing of it, and the read for it has failed. */
+  const missing = async (live = true) => {
+    const server = contended(2);
+    const { pad } = await outrun(server, live);
+    server.readable = false;
+    await vi.advanceTimersByTimeAsync(SECOND);
+    const seqs = () => pad.current.events.map((row) => row.seq);
+    expect([server.rows.map((row) => row.seq), seqs()], "rig: one is missing").toEqual([[1, 2, 3], [1, 3]]);
+    server.reads = 0;
+    return { server, pad, seqs };
+  };
+  const RETURNS: Record<string, () => void> = {
+    "the window has the focus again": () => window.dispatchEvent(new Event("focus")),
+    "the tab is shown": () => document.dispatchEvent(new Event("visibilitychange")),
+    "the phone is online again": () => window.dispatchEvent(new Event("online")),
+  };
+
+  /** Four a minute, as a pad without a channel asks. */
+  const POLL_MS = 15 * SECOND;
+  it.each([true, false])("a missing row that could not be read is asked for at the pace of a pad without a channel, and no more once it is there (a channel: %s)", async (live) => {
+    const { server, seqs } = await missing(live);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect([server.reads, seqs()]).toEqual([(10 * MINUTE) / POLL_MS, [1, 3]]);
+    server.readable = true;
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect([server.reads, seqs()]).toEqual([(10 * MINUTE) / POLL_MS + 1, [1, 2, 3]]);
+    for (const comesBack of Object.values(RETURNS)) comesBack();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.reads, "and then nothing is asked, but by the ticks of a pad without a channel").toBe(((live ? 1 : 2) * (10 * MINUTE)) / POLL_MS + 1);
+  });
+
+  it("two holes, the second made while the read for the first is on its way: that read does not know of it, and another one closes it", async () => {
+    const server = contended(2);
+    const { pad } = await outrun(server);
+    const seqs = () => pad.current.events.map((row) => row.seq);
+    server.nextReadLate = 3 * SECOND;
+    server.reads = 0;
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([seqs(), server.reads], "rig: the first hole, and its read on the way").toEqual([[1, 3], 1]);
+    server.outruns = 2;
+    void pad.current.submit("generic.score", { by: "H", points: 2 });
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([seqs(), server.reads], "rig: two holes, and the read that a refusal makes").toEqual([[1, 3, 4, 6], 2]);
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    expect([seqs(), server.reads]).toEqual([[1, 2, 3, 4, 5, 6], 3]);
+    expect((pad.current.state as { running: unknown }).running).toEqual({ home: 3, away: 4 * 9 });
+  });
+
+  it.each(Object.keys(RETURNS))("it is asked for at once when %s, and not twice at a time", async (how) => {
+    const { server, seqs } = await missing();
+    RETURNS[how]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([server.reads, seqs()], "in vain").toEqual([1, [1, 3]]);
+    Object.assign(server, { readable: true, wayMs: 400 });
+    for (const comesBack of Object.values(RETURNS)) comesBack();
+    await vi.advanceTimersByTimeAsync(400);
+    expect([server.reads, seqs()]).toEqual([2, [1, 2, 3]]);
+  });
+
+  it("a tab that is hidden is no reason to ask", async () => {
+    const { server } = await missing();
+    Object.assign(document, { visibilityState: "hidden" });
+    RETURNS["the tab is shown"]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.reads).toBe(0);
+  });
+
+  it("a row that the server does not have either is asked for until it answers, and then no more", async () => {
+    const { server, seqs } = await missing();
+    server.rows.splice(1, 1);
+    server.readable = true;
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect([server.reads, seqs()]).toEqual([1, [1, 3]]);
+    for (const comesBack of Object.values(RETURNS)) comesBack();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.reads).toBe(1);
+  });
+
+  it("a pad that has left asks for nothing", async () => {
+    const { server, pad } = await missing();
+    pad.unmount();
+    for (const comesBack of Object.values(RETURNS)) comesBack();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.reads).toBe(0);
+  });
+
+  // One phone sends two or three entries in a row (a shot, its name, the goal) in the time the other needs for one pass, so losing twice is the normal case.
+  // Both are real pads here. "Soon" matters: the server refuses a time older than the last entry's, so what still waits when the other scorer records the
+  // next thing of the match is lost.
+  it.each([100, 300, 800])("two phones at once, %s ms there and back: all is recorded, and soon after the other one is quiet", async (wayMs) => {
+    let seed = 7;
+    vi.spyOn(Math, "random").mockImplementation(() => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647);
+    const wrong: unknown[] = [];
+    const seen = { runs: 0, outrun: 0 };
+    for (const mine of [1, 3])
+      for (let after = -wayMs; after <= 4 * wayMs; after += wayMs / 10) {
+        const server = contended(0);
+        const [one, two] = [(await mount(server, { as: "user-1" })).pad, (await mount(server, { as: "user-2" })).pad];
+        server.wayMs = wayMs;
+        const tap = (pad: typeof one, by: string, many: number) => {
+          for (let i = 1; i <= many; i++) void pad.current.submit("generic.score", { by, points: i });
+        };
+        const tapped = Date.now() + wayMs;
+        setTimeout(() => tap(one, "H", mine), wayMs + after);
+        setTimeout(() => tap(two, "A", 3), wayMs);
+        await vi.advanceTimersByTimeAsync(MINUTE);
+        const of = (who: string) => server.rows.filter((row) => row.recorded_by === who);
+        const said = [of("user-1"), of("user-2")].map((rows) => rows.map((row) => (row.payload as { points: number }).points));
+        const left = [one, two].map((pad) => [pad.current.queueDepth, pad.current.lastRejection]);
+        // From when both have tapped and the other phone's last entry is in: then nothing stands in the way of these. Three round trips an entry (told its
+        // number is taken, reading by what, sent again), and one pause.
+        const late = Math.max(0, ...of("user-1").map((row) => row.writtenAt)) - Math.max(tapped + after, ...of("user-2").map((row) => row.writtenAt));
+        const right = [[[1, 2, 3].slice(0, mine), [1, 2, 3]], [[0, null], [0, null]]];
+        if (JSON.stringify([said, left]) !== JSON.stringify(right) || late > 3 * mine * wayMs + SECOND) wrong.push([mine, after, said, left, late]);
+        seen.runs += 1;
+        // Outrun: refused twice and then asked again.
+        const told = server.posts.filter((post) => post.from === "user-1").map((post) => post.told);
+        if (told.join().includes("conflict,conflict")) seen.outrun += 1;
+        one.unmount();
+        two.unmount();
+        await vi.advanceTimersByTimeAsync(4 * SECOND);
+      }
+    expect(wrong.map((run) => JSON.stringify(run))).toEqual([]);
+    expect([seen.runs, seen.outrun > 0], "rig: every moment was tried, and in some of them the entry was outrun").toEqual([102, true]);
+  });
+
+  it.each([
+    ["an entry of another device arrives", (server: ReturnType<typeof contended>) => server.other()],
+    ["the page gets the focus", () => void window.dispatchEvent(new Event("focus"))],
+    ["the tab shows again", () => void document.dispatchEvent(new Event("visibilitychange"))],
+  ])("it does not wait for the pause when %s", async (_what, happens) => {
+    const server = contended(16); // eight passes: the pause is as long as it gets
+    const { pad } = await outrun(server);
+    while (server.posts.length < 16) await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.posts.length, pad.current.queueDepth], "rig: in the middle of a long pause").toEqual([16, 1]);
+    happens(server);
+    // Without a timer, however short: a tab in the background has them held back, for up to a minute.
+    for (let i = 0; i < 500; i++) await Promise.resolve();
+    expect([server.ours(), pad.current.queueDepth]).toEqual([[ENTRY], 0]);
+  });
+
+  // The channel tells of every entry the other device writes, and such an entry is what outruns ours: each try is followed at once by an arrival.
+  it("entries of another device that arrive without end do not make it a storm: a quarter of a second between two tries, and no longer than that", async () => {
+    const server = contended(Infinity);
+    const { pad } = await outrun(server);
+    server.wayMs = 20;
+    const writes = setInterval(() => server.other(), 50);
+    const from = server.posts.length;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const asked = server.posts.slice(from).map((post) => post.at);
+    const tries = asked.filter((at, i) => i === 0 || at - asked[i - 1]! > 100);
+    const waited = tries.slice(1).map((at, i) => at - tries[i]!);
+    expect(waited.length, "rig: tried all the time").toBeGreaterThan(100);
+    // A try is a request and its answer, a read and the second request: 60 ms here, and up to 50 more until something arrives.
+    expect([Math.min(...waited) >= 250, Math.max(...waited) <= 400], JSON.stringify([Math.min(...waited), Math.max(...waited)])).toEqual([true, true]);
+    clearInterval(writes);
+    server.outruns = 0;
+    await vi.advanceTimersByTimeAsync(4 * SECOND);
+    expect([server.ours(), pad.current.queueDepth, server.most]).toEqual([[ENTRY], 0, 1]);
+  });
+
+  it("an entry that arrives directly after a try has it tried again a quarter of a second after that one, however long the pause has become", async () => {
+    const server = contended(16);
+    const { pad } = await outrun(server);
+    while (server.posts.length < 16) await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(50);
+    server.other();
+    await vi.advanceTimersByTimeAsync(100);
+    server.other(); // the second one puts nothing off
+    expect([server.posts.length, server.ours()], "not at once").toEqual([16, []]);
+    await vi.advanceTimersByTimeAsync(110);
+    expect([server.ours(), pad.current.queueDepth]).toEqual([[ENTRY], 0]);
+  });
+
+  it("never two requests at once, whoever asks for them, and each entry is recorded once and in its order", async () => {
+    const server = contended(2);
+    const { pad } = await outrun(server);
+    server.wayMs = 300;
+    while (server.open === 0) await vi.advanceTimersByTimeAsync(10);
+    const next = { by: "H", points: 2 };
+    void pad.current.submit("generic.score", next);
+    void pad.current.retryDrain();
+    server.other();
+    for (const [target, type] of [[window, "focus"], [window, "online"], [document, "visibilitychange"]] as const) target.dispatchEvent(new Event(type));
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([server.most, server.ours(), pad.current.queueDepth]).toEqual([1, [ENTRY, next], 0]);
+  });
+
+  it("the server's refusal ends it, and is said", async () => {
+    const server = contended(2);
+    const { pad } = await outrun(server);
+    server.says = () => ({ kind: "rejected", code: "NON_MONOTONIC_TIME", message: "raw" });
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([pad.current.lastRejection?.code, pad.current.queueDepth, server.posts.length]).toEqual(["NON_MONOTONIC_TIME", 0, 3]);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.posts, "nothing is sent again").toHaveLength(3);
+  });
+
+  it("after an outage it is sent again as soon as after none", async () => {
+    const server = contended(2);
+    const { pad } = await mount(server);
+    server.says = () => ({ kind: "network-error", message: "offline" });
+    await pad.current.submit("generic.score", ENTRY);
+    await vi.advanceTimersByTimeAsync(4 * MINUTE); // its own retry is a minute apart by now
+    server.says = null;
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(10);
+    expect([server.outruns, server.ours()], "rig: back, and outrun twice").toEqual([0, []]);
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.ours(), pad.current.queueDepth]).toEqual([[ENTRY], 0]);
+  });
+
+  it("and the retry of the outage is given up for that one: the entry has one timer, as after no outage", async () => {
+    const timers = async (outage: boolean) => {
+      const server = contended(Infinity);
+      const { pad } = await mount(server);
+      const before = vi.getTimerCount();
+      if (outage) server.says = () => ({ kind: "network-error", message: "offline" });
+      await pad.current.submit("generic.score", ENTRY);
+      if (outage) {
+        await vi.advanceTimersByTimeAsync(4 * MINUTE);
+        server.says = null;
+        window.dispatchEvent(new Event("online"));
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(server.posts.slice(-2).map((post) => post.told), "rig: outrun twice").toEqual(["conflict", "conflict"]);
+      const waiting = vi.getTimerCount() - before;
+      pad.unmount();
+      await vi.advanceTimersByTimeAsync(4 * SECOND);
+      return waiting;
+    };
+    expect([await timers(false), await timers(true)]).toEqual([1, 1]);
+  });
+
+  // What the ceiling protects stays as it was: such an entry is the scorer's, and is not given up with nobody at the pad.
+  it("an entry the server will not have at the number it named is left to the scorer, also after a lost race", async () => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    server.says = () => ({ kind: "conflict", currentSeq: server.rows.length, message: "seq conflict" });
+    const spent = async () => (await queueStoreRegistry.get(dbName)!.list())[0]?.conflictPasses;
+    server.other(); // something to aim at again
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.posts.length, await spent()], "rig: refused at the end of the ledger").toEqual([4, 1]);
+    for (let i = 0; i < 5; i++) {
+      server.other();
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    }
+    expect([server.posts.length, await spent(), pad.current.lastRejection]).toEqual([4, 1, null]);
+    server.says = null;
+    await pad.current.retryDrain();
+    expect(server.ours()).toEqual([ENTRY]);
+  });
+
+  it("also when it was the scorer who had it tried directly after the lost race: what arrives then starts no try of its own", async () => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    server.says = () => ({ kind: "conflict", currentSeq: server.rows.length, message: "seq conflict" });
+    server.other(); // something to aim at again
+    await pad.current.retryDrain();
+    const spent = async () => (await queueStoreRegistry.get(dbName)!.list())[0]?.conflictPasses;
+    expect([server.posts.length, await spent()], "rig: refused at the end of the ledger, and no time has passed").toEqual([4, 1]);
+    server.other();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect([server.posts.length, await spent(), pad.current.lastRejection]).toEqual([4, 1, null]);
+  });
+
+  it("a pad that has left the page soon sends nothing more, and the next one does", async () => {
+    const server = contended(Infinity);
+    const { pad, dbName } = await outrun(server);
+    pad.unmount();
+    await vi.advanceTimersByTimeAsync(4 * SECOND); // a pad that leaves tries for a few seconds more (pad-flush.ts)
+    const sent = server.posts.length;
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect([server.posts.length, server.ours()]).toEqual([sent, []]);
+    server.outruns = 0;
+    await mount(server, { dbName });
+    expect(server.ours()).toEqual([ENTRY]);
+  });
+
+  // The scorer goes on to another page of the app: nothing is on hold, and the entry is on its way, or waits for its next try.
+  it.each([100, 300, 800])("the scorer leaves at any moment after the tap, %s ms there and back: every entry goes out, once and in order", async (wayMs) => {
+    const next = { by: "H", points: 2 };
+    const wrong: unknown[] = [];
+    const seen = { runs: 0, waiting: 0 };
+    for (const entries of [[ENTRY], [ENTRY, next]])
+      for (let after = 0; after <= 3 * wayMs + 400; after += wayMs / 5) {
+        const server = contended(2);
+        const { pad, dbName } = await mount(server);
+        server.wayMs = wayMs;
+        for (const entry of entries) void pad.current.submit("generic.score", entry);
+        await vi.advanceTimersByTimeAsync(after);
+        const left = (await queueStoreRegistry.get(dbName)!.list()).length;
+        pad.unmount();
+        await vi.advanceTimersByTimeAsync(10 * SECOND);
+        const end = [server.ours(), (await queueStoreRegistry.get(dbName)!.list()).length, server.most];
+        if (JSON.stringify(end) !== JSON.stringify([entries, 0, 1])) wrong.push([entries.length, after, end]);
+        seen.runs += 1;
+        if (left > 0) seen.waiting += 1;
+      }
+    expect(wrong.map((run) => JSON.stringify(run))).toEqual([]);
+    expect(seen.waiting, `rig: of ${seen.runs}, those left with something unsent`).toBeGreaterThan(seen.runs / 2);
+  });
+
+  /** To another page of the app, where the queue is still this page's (`unmount` alone is the page itself going). */
+  const leaveFor = (pad: Awaited<ReturnType<typeof outrun>>["pad"], dbName: string) => {
+    const store = queueStoreRegistry.get(dbName)!;
+    pad.unmount();
+    queueStoreRegistry.set(dbName, store);
+  };
+
+  it("the scorer comes back while it is still being sent: the pad that is there now sends it, at its own pace, and never two at once", async () => {
+    let returns = 0;
+    for (let away = 0; away <= 3_000; away += 250) {
+      const server = contended(Infinity);
+      const { pad, dbName } = await outrun(server);
+      server.wayMs = 40;
+      leaveFor(pad, dbName);
+      await vi.advanceTimersByTimeAsync(away);
+      const { pad: back } = await mount(server, { dbName });
+      await vi.advanceTimersByTimeAsync(500);
+      const from = server.posts.length;
+      await vi.advanceTimersByTimeAsync(20 * SECOND);
+      // Pauses of 1 and then 2 seconds and more. The pad that has left would try every tenth of a second.
+      expect(server.posts.length - from, `${away} ms away`).toBeLessThanOrEqual(2 * 14);
+      server.outruns = 0;
+      await vi.advanceTimersByTimeAsync(4 * SECOND);
+      expect([server.ours(), back.current.queueDepth, server.most]).toEqual([[ENTRY], 0, 1]);
+      back.unmount();
+      await vi.advanceTimersByTimeAsync(4 * SECOND);
+      returns += 1;
+    }
+    expect(returns).toBe(13);
+  });
+
+  it("and what the scorer holds by then stays on hold", async () => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    server.wayMs = 300;
+    leaveFor(pad, dbName);
+    await vi.advanceTimersByTimeAsync(100);
+    const { pad: back } = await mount(server, { dbName });
+    await back.current.submitHeld("generic.score", { by: "H", points: 2 }, HOLD_MS, () => void back.current.retryDrain());
+    const held = async () => (await queueStoreRegistry.get(dbName)!.list()).map((entry) => entry.heldUntil !== undefined);
+    expect(await held(), "rig: the pad that left still waits for its answer").toEqual([false, true]);
+    await vi.advanceTimersByTimeAsync(HOLD_MS - 500);
+    expect([await held(), server.ours()]).toEqual([[true], [ENTRY]]);
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    expect([await held(), server.ours()]).toEqual([[], [ENTRY, { by: "H", points: 2 }]]);
+  });
+
+  // The pad also goes from the page because its link has ended. A request with that link is a refusal, and a refused entry is not kept.
+  it.each([
+    ["its link has ended", { kind: "rejected", code: "LINK_REVOKED", message: "raw" }],
+    ["there is no network", { kind: "network-error", message: "offline" }],
+  ] as [string, AppendCallResult][])("%s when the pad leaves: nothing is sent, and the entry is there for the next pad", async (_what, says) => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    server.says = () => says;
+    server.readable = false;
+    const before = [server.posts.length, server.reads];
+    pad.unmount();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect([server.posts.length, server.reads], "asked once whether it still answers").toEqual([before[0], before[1]! + 1]);
+    expect((await queueStoreRegistry.get(dbName)!.list()).map((entry) => entry.payload)).toEqual([ENTRY]);
+    server.says = null;
+    server.readable = true;
+    await mount(server, { dbName });
+    expect(server.ours()).toEqual([ENTRY]);
+  });
+
+  // The 401s that `resolveDeviceLinkToken` (server/usecases/device-links.ts) and a session that is over give.
+  const ENDS = ["LINK_REVOKED", "LINK_EXPIRED", "LINK_INVALID", "UNAUTHENTICATED"].map((code): AppendCallResult => ({ kind: "rejected", code, message: "raw" }));
+  const queuedIn = async (dbName: string) => (await queueStoreRegistry.get(dbName)!.list()).map((entry) => entry.payload);
+  /** What the scorer taps after ENTRY. */
+  const NEXT = { by: "H", points: 2 };
+  /** An entry waits, and the link or the session ends. */
+  const ended = async (says: AppendCallResult, waits: "after a lost race" | "since the network was gone") => {
+    const server = contended(waits === "after a lost race" ? 2 : 0);
+    if (waits !== "after a lost race") server.says = () => ({ kind: "network-error", message: "offline" });
+    const { pad, dbName } = await mount(server);
+    await pad.current.submit("generic.score", ENTRY);
+    expect([server.posts.length, await queuedIn(dbName)], "rig: it waits").toEqual([waits === "after a lost race" ? 2 : 1, [ENTRY]]);
+    server.says = () => says;
+    return { server, pad, dbName, posts: server.posts.length };
+  };
+
+  it.each(ENDS.flatMap((says) => (["after a lost race", "since the network was gone"] as const).map((waits) => ({ code: (says as { code: string }).code, says, waits }))))(
+    "$code to the pad's own try of an entry that waits $waits: it is kept, not tried again, and goes with the next pad that may",
+    async ({ says, waits }) => {
+      const { server, pad, dbName, posts } = await ended(says, waits);
+      const shown = pad.current.events;
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      for (const comesBack of Object.values(RETURNS)) comesBack();
+      server.other();
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      expect([server.posts.length - posts, await queuedIn(dbName)], "tried once").toEqual([1, [ENTRY]]);
+      expect([pad.current.queueDepth, pad.current.offline, pad.current.slow, pad.current.lastRejection], "it waits: neither offline nor refused").toEqual([1, false, false, null]);
+      expect(pad.current.events, "the page around the pad is told").not.toBe(shown);
+      leaveFor(pad, dbName);
+      await vi.advanceTimersByTimeAsync(10 * SECOND);
+      server.says = null;
+      await mount(server, { dbName });
+      expect([server.ours(), await queuedIn(dbName)]).toEqual([[ENTRY], []]);
+    },
+  );
+
+  it("any other refusal of the pad's own try ends the entry, and is said", async () => {
+    const { pad, dbName } = await ended({ kind: "rejected", code: "FORBIDDEN", message: "raw" }, "after a lost race");
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([await queuedIn(dbName), pad.current.lastRejection?.code]).toEqual([[], "FORBIDDEN"]);
+  });
+
+  // The scorer's own tap is told that the link has ended, and what waits in front of it goes with it.
+  it.each([0, 100, 350, 450, 3_000])("a tap %s ms after it ended, also while the pad's own try is on its way: refused and said, and nothing waits unseen", async (after) => {
+    const { server, pad, dbName } = await ended(ENDS[0]!, "after a lost race");
+    server.wayMs = 200;
+    await vi.advanceTimersByTimeAsync(after);
+    await Promise.all([pad.current.submit("generic.score", NEXT), vi.advanceTimersByTimeAsync(MINUTE)]);
+    expect([await queuedIn(dbName), pad.current.lastRejection?.code, pad.current.queueDepth, server.most]).toEqual([[], "LINK_REVOKED", 0, 1]);
+  });
+
+  it.each([
+    ["the page closes", () => void window.dispatchEvent(new Event("pagehide"))],
+    ["a way back asks the pad to send what waits", () => void flushMountedPads()],
+  ])("it ended, and %s before the pad has tried: asked once, and kept", async (_way, leaves) => {
+    const { server, dbName, posts } = await ended(ENDS[0]!, "after a lost race");
+    leaves();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([server.posts.length - posts, await queuedIn(dbName)]).toEqual([1, [ENTRY]]);
+  });
+
+  it("a tap on hold when the pad goes does not take the waiting entry with it", async () => {
+    const { server, pad, dbName, posts } = await ended(ENDS[0]!, "after a lost race");
+    await pad.current.submitHeld("generic.score", NEXT, HOLD_MS, () => void pad.current.retryDrain());
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.posts.length - posts, (await queuedIn(dbName)).length], "rig: one try, and both wait").toEqual([1, 2]);
+    leaveFor(pad, dbName);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(await queuedIn(dbName)).toEqual([ENTRY, NEXT]);
+  });
+
+  it("a tap that was never sent is the scorer's own, also when his leaving sends it: refused, and said by the next pad", async () => {
+    const server = contended(0);
+    server.says = () => ENDS[0]!;
+    const { pad, dbName } = await mount(server);
+    await pad.current.submitHeld("generic.score", NEXT, HOLD_MS, () => void pad.current.retryDrain());
+    leaveFor(pad, dbName);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const next = await mount(server, { dbName });
+    expect([server.posts.length, await queuedIn(dbName), next.pad.current.lastRejection?.code]).toEqual([1, [], "LINK_REVOKED"]);
+  });
+
+  it("leaving spends no try of an entry the server will not have, which is the scorer's", async () => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    server.says = () => ({ kind: "conflict", currentSeq: server.rows.length, message: "seq conflict" });
+    server.other(); // something to aim at again
+    await vi.advanceTimersByTimeAsync(SECOND);
+    const spent = async () => (await queueStoreRegistry.get(dbName)!.list())[0]?.conflictPasses;
+    const sent = server.posts.length;
+    expect(await spent(), "rig: one is spent").toBe(1);
+    pad.unmount();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([server.posts.length, await spent()]).toEqual([sent, 1]);
+  });
+
+  it("with nothing waiting, leaving asks the server for nothing", async () => {
+    const server = contended(0);
+    const { pad } = await mount(server);
+    await pad.current.submit("generic.score", ENTRY);
+    const before = [server.posts.length, server.reads];
+    expect([server.ours(), pad.current.queueDepth], "rig: recorded").toEqual([[ENTRY], 0]);
+    pad.unmount();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([server.posts.length, server.reads]).toEqual(before);
+  });
+
+  it("two phones on one link recorded the same: both entries stand", async () => {
+    const server = contended(3, { payload: ENTRY, recordedBy: "user-1" }); // the third is in the very place the entry is aimed at when it is sent again
+    await outrun(server);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([server.rows.length, server.ours()]).toEqual([4, [ENTRY]]);
   });
 });

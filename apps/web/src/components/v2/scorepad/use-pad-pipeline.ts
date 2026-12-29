@@ -293,9 +293,9 @@
 //
 // SCOPE BOUNDARY, device-void-mine UPDATE (owner-reported, 2026-09-23). R5's
 // id heal above only works when the TARGET row is re-delivered, and on the
-// poll path it never is: the read cursor is the COUNT and `listEvents` is
-// strict, so once this pad has acked its own event, `seq > count` never asks
-// for that seq again. The device chrome's "Void my last entry"
+// poll path it never is: the read cursor is past every row this pad holds and
+// `listEvents` is strict, so once this pad has acked its own event, no read
+// asks for that seq again. The device chrome's "Void my last entry"
 // (`device-score-pad.tsx`) names the server's row id — the only id it has —
 // so only the void arrived, naming an id this ledger did not hold, and the
 // pad froze on the undone score while the chrome's header was right. R5's own
@@ -327,6 +327,7 @@ import type { AnySportModule } from "@seazn/engine/sport";
 import { foldClient, foldClientFacts } from "./module-client";
 import { indexedDbQueueStore } from "./queue-store";
 import {
+  aimAtRecorded,
   boundTo,
   isCorrectsVoid,
   correctionsOf,
@@ -350,13 +351,13 @@ import {
 import { queueShareOf, successorOf } from "./hand-over";
 import type { QueueStore } from "./queue-store";
 import { hasTime } from "./v3/clock";
-import { deepEqual, nextOfflineRetryMs, nextServerRetryMs, reconcile, sendOne } from "./pipeline";
+import { OUTRUN_RETRY_BASE_MS, deepEqual, nextOfflineRetryMs, nextOutrunRetryMs, nextServerRetryMs, outrunDelayMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
-import { rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
+import { ACCESS_ENDED_CODES, rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
 import type { NextMatchRef } from "@/lib/next-match-started";
 import type { SetScoreRule } from "@/lib/set-score-refusal";
 import type { ShownSides } from "@/lib/players-changed";
-import { useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
+import { POLL_MS, useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
 import { PAD_FLUSH_CAP_MS, drainForNavigation, registerPadFlush } from "./pad-flush";
 import { createLeaveSends } from "./leave-send";
 import { anotherBetween, createPressClock, pressesApart, type Press } from "./press-clock";
@@ -946,24 +947,15 @@ function afterCountedPress(prev: RejectionInfo | null): RejectionInfo | null {
 
 /**
  * The ledger's highest known seq — NOT `events.length`. This is the WRITE
- * cursor: both `expected_seq` sites below take it, and the poll's READ cursor
- * deliberately does not (see `useFixtureStream`'s `sinceSeq` below, which
- * explains why the two want opposite errors).
+ * cursor: both `expected_seq` sites below take it. What a READ starts from is
+ * `unbrokenTo`, below: the two want opposite errors.
  *
  * `mergeEnvelopesIntoLedger` above keys by seq into a Map and returns the
- * values sorted ascending, so the ledger is legitimately SPARSE after a 409
- * renegotiation: our ack is merged at the server's own seq (`runDrain`'s
- * `confirmedSeq`) while the foreign row that caused the conflict was only
- * read inside `resolveConflict` and never committed. `{1,2,4}` then has
- * length 3 — and a write that claims `expected_seq` 3 is claiming a slot the
- * server already filled. It earns a 409 it did not need, renegotiates into
- * another gap, and the next write repeats it from a count that is now one
- * further behind. It compounds, and that compounding is the whole reason this
- * helper exists.
- *
- * On the READ side that same under-count is not a skip but an OVER-fetch, and
- * a useful one, so the poll keeps it. Fix round 1 had moved all three cursors
- * onto the tip together; the read cursor is corrected back at its call site.
+ * values sorted ascending, so the ledger can be SPARSE for a moment: our ack is
+ * merged at the server's own seq (`runDrain`'s `confirmedSeq`) before the rows
+ * another device wrote in front of it are read. `{1,2,4}` then has length 3 —
+ * and a write that claims `expected_seq` 3 is claiming a slot the server
+ * already filled. It earns a 409 it did not need.
  *
  * Reads the LAST element rather than scanning for a max: the sort order is
  * that function's contract, and duplicating a max() here would let the two
@@ -978,6 +970,24 @@ function afterCountedPress(prev: RejectionInfo | null): RejectionInfo | null {
  */
 function ledgerTipSeq(events: readonly EventEnvelope[]): number {
   return events.length === 0 ? 0 : (events[events.length - 1]?.seq ?? 0);
+}
+
+/**
+ * The last seq in front of the first one this ledger lacks, and its tip when it
+ * lacks none: where every read of "what came after" starts. The server gives
+ * out the seqs 1, 2, 3, … of a match without a gap, and `listEvents` is strict
+ * (`seq > since_seq`), so a read from here brings every missing row, the oldest
+ * one too. From the tip it would bring none of them, and from the COUNT (which
+ * it was until 2026-12) all but the oldest: after one lost race the other
+ * scorer's entry stayed off the pad until a reload.
+ */
+function unbrokenTo(events: readonly EventEnvelope[]): number {
+  let seq = 0;
+  for (const event of events) {
+    if (event.seq !== seq + 1) break;
+    seq = event.seq;
+  }
+  return seq;
 }
 
 /**
@@ -1008,10 +1018,10 @@ function mergeLedgerEvents(
  *
  * Two ways one arises, and the stream can heal neither by itself: this pad
  * holds the target under an id the server never assigned (an ack with no
- * `event_id`, see the file header), or it never held the target row at all
- * (the oldest row of a gap, which `> count` never asks for). The poll will
- * not help, because the cursor is past the target by construction; the fix is
- * one whole-ledger read. From 0, not from the target's seq: the only thing a
+ * `event_id`, see the file header), or it does not hold the target row yet (a
+ * hole that is still being read). The poll will not help with the first,
+ * because the cursor is past the target by construction; the fix is one
+ * whole-ledger read. From 0, not from the target's seq: the only thing a
  * dangling void says about its target is an id this ledger does not hold, so
  * its position is exactly what is unknown.
  *
@@ -1510,8 +1520,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // cleared when a drain finds the queue empty or the pad unmounts. It only ever calls `runDrain`, which is single-
   // flight, so a retry that fires mid-send waits for it instead of sending twice.
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** The delay last armed; `null` once an entry has gone through, so the next stall starts from the base again. */
-  const retryDelayRef = useRef<number | null>(null);
+  /** The delay last armed, and whether it was for an entry that another device outran: those keep a pace of their own, which does not go on from the
+   *  other's. `null` once an entry has gone through, so the next stall starts from the base again. `since`: when the try before it ended. */
+  const retryDelayRef = useRef<{ ms: number; outrun: boolean; since: number } | null>(null);
   /** Bumped when the pad unmounts or moves to another queue/fixture. A drain remembers the epoch it began in, and arms or
    *  fires a retry only while it is still current — so a drain still in flight at that moment cannot start a timer after. */
   const retryEpochRef = useRef(0);
@@ -1519,7 +1530,17 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
    *  this stops one that begins AFTER it - the unmount's own release-and-send runs a microtask later, reads the already-bumped epoch as
    *  current, and would arm a retry for a pad that is not on the page. */
   const mountedRef = useRef(true);
-  const runDrainRef = useRef<() => Promise<void>>(async () => {});
+  const runDrainRef = useRef<(by?: "pad") => Promise<void>>(async () => {});
+  /** The link or the session had ended when the pad last tried a waiting entry by itself: it stays queued, and the next try is the scorer's or the next pad's. */
+  const endedRef = useRef(false);
+  /** The one retry there is, in place of any other. */
+  const armRetry = useCallback((ms: number) => {
+    if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = setTimeout(() => {
+      retryTimerRef.current = null;
+      void runDrainRef.current("pad"); // a cleared timer cannot fire, so no epoch check is owed here: the unmount clears it
+    }, ms);
+  }, []);
 
   // Review I-1 — every seq an ack (or an already-applied verdict) has
   // confirmed for one of THIS mount's own queued events. `sendOne` hands it to
@@ -1774,7 +1795,6 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // Another device's entry ends the hold of an entry with a time, which goes at once: their next one may carry a later
   // time than ours, and the server refuses a time that goes back. An answer being written is waited for, and goes too.
   // An entry without a time has nothing to lose, and is held as long as ever.
-  // It drains only when something was on hold: a pass at every row would spend the tries of an entry that keeps losing its place.
   /** `arrived`: the new rows. `waiting`: this pad's own entries when they came, any of which may be among them. */
   const endHoldsFor = useCallback(
     async (arrived: readonly EventEnvelope[], waiting: readonly EventEnvelope[]) => {
@@ -1793,16 +1813,31 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     },
     [store],
   );
-  /** Take new rows into the ledger with `commit`, and end a hold when one of them is not this pad's own. `merged`: the ledger with them in it. */
+  /** A drain that the scorer did not ask for: another device's entry came, or the page is looked at again. Never when the server will not have an entry
+   *  at the number it named (`conflictPasses`): each such pass spends one of CONFLICT_PASS_CEILING, and the one past it gives the score up. */
+  const drainUnasked = useCallback(async () => {
+    const queued = await peekInOrder(store).catch(() => null); // a queue that cannot be read has nothing a drain could send either
+    if (queued === null || queued.some((entry) => (entry.conflictPasses ?? 0) > 0)) return;
+    await runDrainRef.current("pad");
+  }, [store]);
+  /** Take new rows into the ledger with `commit`, and end a hold when one of them is not this pad's own. `merged`: the ledger with them in it.
+   *  An entry that was outrun does not wait for its own pause then: the one it lost to is here. Only never directly after a try, because the other
+   *  device's next entry comes as soon as that: each would be a try of its own, and refused. */
   const takeIn = useCallback(
     (merged: readonly EventEnvelope[], commit: () => void) => {
       const known = new Set(ledgerEventsRef.current.map((row) => row.seq));
       const arrived = merged.filter((row) => !known.has(row.seq));
       const waiting = [...pendingEnvelopesRef.current.values()]; // before `commit`, which retires those that have come home
       commit();
-      if (arrived.length > 0) void endHoldsFor(arrived, waiting);
+      if (arrived.length === 0) return;
+      void endHoldsFor(arrived, waiting);
+      const pause = retryDelayRef.current;
+      if (pause?.outrun !== true) return;
+      const early = pause.since + OUTRUN_RETRY_BASE_MS - performance.now();
+      if (early <= 0) void drainUnasked(); // no timer of 0 ms: a tab in the background has its timers held back
+      else if (retryTimerRef.current !== null) armRetry(early);
     },
-    [endHoldsFor],
+    [endHoldsFor, drainUnasked, armRetry],
   );
   const onStreamEvents = useCallback(
     (events: LedgerSlotEvent[]) => {
@@ -1815,8 +1850,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         const merged = batch.length === 0 ? ledgerEventsRef.current : mergeLedgerEvents(fixtureId, ledgerEventsRef.current, batch);
         const dangling = danglingVoidTargets(merged).filter((id) => !healAttemptedRef.current.has(id));
         if (dangling.length === 0) {
-          // An empty tick with nothing to heal is still a no-op.
-          if (batch.length === 0) return;
+          // An empty tick with nothing to heal is still a no-op, and so is a read of rows that are all here: told of as a change, it would have
+          // the page around the pad read the whole ledger again.
+          if (merged.every((row, i) => row === ledgerEventsRef.current[i])) return retireLanded(batch);
           takeIn(merged, () => {
             commitLedgerEvents(merged);
             retireLanded(batch);
@@ -1857,35 +1893,14 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     },
     [fixtureId, transport, commitLedgerEvents, retireLanded, reconcileAfterAck, clearHealedRefusal, takeIn],
   );
+  const unbroken = unbrokenTo(ledgerEvents);
+  const holed = unbroken < ledgerTipSeq(ledgerEvents);
   const drainNow = useCallback(() => share.running, [share]);
-  useFixtureStream({
+  const { mode: streamMode } = useFixtureStream({
     fixtureId,
     auth: params.auth ?? SESSION_AUTH,
-    // W3 task 1, fix round 1 — the COUNT here, on purpose, where both
-    // `expected_seq` sites below take the TIP. A read cursor and a write
-    // cursor want OPPOSITE errors, and reading this line as an oversight is
-    // how round 1 got it wrong.
-    //
-    // `listEvents` is strict — `seq > since_seq`
-    // (`server/usecases/fixtures.ts`) — and over a ledger of distinct
-    // ascending positive seqs `tip >= length` ALWAYS, with equality only while
-    // it is gapless from 1. So a count cursor asks for a strict SUPERSET of
-    // what a tip cursor asks for: it under-shoots by exactly the width of the
-    // gaps, re-requests the window `(length, tip]` on every tick, and any row
-    // this pad is missing inside that window comes home. Over `{1,2,5}` it
-    // asks `> 3` and recovers the organiser's seq 4. A tip cursor asks `> 5`
-    // and strands seq 4 for the rest of the match — a rally the pad's fold
-    // never applies, with nothing on screen to say so.
-    //
-    // What the under-shoot costs: while the ledger is sparse, every tick
-    // re-fetches that window and runs one `reconcileAfterAck` round trip.
-    // Bounded by the gap's own width, and it stops the moment the gap closes.
-    //
-    // What it does NOT do: heal the OLDEST missing row. `> length` still
-    // excludes seq `length` itself, so a hole's first row needs an
-    // `initialEvents` re-seed. Polling from `firstMissingSeq - 1` would close
-    // that too; that is a separate design and deliberately not taken here.
-    sinceSeq: ledgerEvents.length,
+    // Where both `expected_seq` sites below take the tip: see `unbrokenTo`.
+    sinceSeq: unbroken,
     listEventsSince: transport.listEventsSince,
     onEvents: onStreamEvents,
     writeInFlight: drainNow,
@@ -1894,6 +1909,48 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     connector: params.streamConnector,
     pollMs: params.streamPollMs,
   });
+  const streamModeRef = useRef(streamMode);
+  useEffect(() => {
+    streamModeRef.current = streamMode;
+  }, [streamMode]);
+
+  // A hole is closed as soon as it is there: an ack landed past rows this pad has not read (written between its two tries, or in a retry's pause). One
+  // read for each, and no more once the server has answered, whatever it has. One that failed is made again when the scorer or the network comes back,
+  // and at the pace of a pad that polls: that one's own ticks ask from the same place, but with a channel there are none (2026-12-28).
+  const holePollMs = params.streamPollMs ?? POLL_MS;
+  useEffect(() => {
+    if (!holed) return;
+    let failed = false;
+    const read = (): void => {
+      failed = false;
+      void transport
+        .listEventsSince(fixtureId, unbroken)
+        .then(onStreamEvents, () => {
+          failed = true;
+        })
+        .catch(() => undefined);
+    };
+    read();
+    if (typeof window === "undefined") return;
+    const again = (): void => {
+      if (failed) read();
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") again();
+    };
+    const tick = setInterval(() => {
+      if (streamModeRef.current !== "polling") again();
+    }, holePollMs);
+    window.addEventListener("focus", again);
+    window.addEventListener("online", again);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(tick);
+      window.removeEventListener("focus", again);
+      window.removeEventListener("online", again);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [holed, unbroken, transport, fixtureId, onStreamEvents, holePollMs]);
 
   // S12/#421 pass E — adopt a CHANGED `initialEvents` prop after mount (file
   // header, PASS E UPDATE, has the full trace: the FOURTH defect). The
@@ -2009,20 +2066,26 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // every Correct queued against any of them, settled durably (`settleCorrectionsOf`: its link removed, its bound void
   // deleted). All of their rows leave in the synchronous step that reads `snapshot`, and everything behind any of them
   // is re-aimed in ONE pass, so a tap behind an unsent void lands at the slot the void would have taken.
+  // `recorded`: the refused entry was a change of a recorded one, which stands. What names the change is about that one now: in the queue
+  // (`aimAtRecorded`), on the screen, and in the map that a change written too late for either is read by.
   const dropUnlanded = useCallback(
-    async (snapshot: readonly PendingEvent[], left: readonly string[], followers: readonly string[]): Promise<void> => {
+    async (snapshot: readonly PendingEvent[], left: readonly string[], followers: readonly string[], recorded?: string): Promise<void> => {
       const unlanded = new Set([...left, ...followers]);
-      const { boundVoids } = correctionsOf(snapshot, unlanded);
+      const { boundVoids } = recorded === undefined ? correctionsOf(snapshot, unlanded) : { boundVoids: [] };
+      if (recorded !== undefined) {
+        for (const key of unlanded) voidTargetServerIdRef.current.set(key, recorded);
+        commitPendingEnvelopes(new Map([...pendingEnvelopesRef.current].map(([key, row]) => [key, unlanded.has(row.voids ?? "") ? { ...row, voids: recorded } : row])));
+      }
       const gone = new Set([...unlanded, ...boundVoids]);
       const order = releaseRows(snapshot, gone);
       // Through the queue's own write (review rr5), so it waits its turn: a re-aim already reading a follower (it sits
       // behind a taken-back tap) would otherwise write it back after this delete, and it would drain alone after all.
       for (const followerId of followers) await dropFollower(store, followerId);
-      await settleCorrectionsOf(store, unlanded, null);
+      await (recorded === undefined ? settleCorrectionsOf(store, unlanded, null) : aimAtRecorded(store, unlanded, recorded));
       if (followers.length > 0 || boundVoids.length > 0) await refreshDepth();
       await reaimBehind(order, gone);
     },
-    [store, releaseRows, reaimBehind, refreshDepth],
+    [store, releaseRows, reaimBehind, refreshDepth, commitPendingEnvelopes],
   );
 
   const onRefusedRef = useRef(params.onRefused);
@@ -2038,7 +2101,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [share, pad],
   );
 
-  const runDrain = useCallback(async () => {
+  // `by` the pad: a try that nobody asked for (the retry, a return to the page, the leave), and not a tap's.
+  const runDrain = useCallback(async (by?: "pad") => {
     // Wait out an already-running drain — never two loops on the store at
     // once — and, if it stopped on an EMPTY read, make a pass of our own.
     // Waiting alone was not enough there: an entry queued while that last read
@@ -2056,17 +2120,28 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       else if (share.running === null) break;
       else if (!(await share.running)) return;
     }
+    const own = by === "pad" || !mountedRef.current; // a hold that ends after the pad has gone has nobody to be told either
+    if (own && endedRef.current) return;
+    endedRef.current = false;
     const run = (async (): Promise<boolean> => {
       // True when this pass stopped on an entry that did not go FOR A REASON A RETRY CAN CURE (the network, a
-      // throttle, an indeterminate 409, an unreadable void target), as opposed to one held for its release tick or
-      // one that lost a seq race again. A `conflict-again` stall is deliberately NOT retried on a clock: every such
-      // pass spends one of the entry's CONFLICT_PASS_CEILING, so a timer would dead-letter a score with nobody
-      // touching the pad. That pass is still the scorer's to spend (a tap, a reconnect, a reload).
+      // throttle, an indeterminate 409, an unreadable void target, another device's entry in its place), as opposed to
+      // one held for its release tick or one refused at the very number the server had named. That `conflict-again`
+      // stall is deliberately NOT retried on a clock: every such pass spends one of the entry's CONFLICT_PASS_CEILING,
+      // so a timer would dead-letter a score with nobody touching the pad. That pass is still the scorer's to spend (a
+      // tap, a reconnect, a reload). The clock can spend one at most, because it stops there.
       let stalled = false;
       let throttledStall = false;
       // G4: the stall was the server's (5xx, or no answer in time), so it retries on a server's pace, not a dead network's.
       let serverStall = false;
+      let outrunStall = false;
       const epoch = retryEpochRef.current;
+      // Whoever began this pass, it is the retry that an entry another device outran was waiting for. Left to fire, that one would run after a pass
+      // that ended in a `conflict-again`, and spend another.
+      if (retryDelayRef.current?.outrun === true && retryTimerRef.current !== null) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
       for (;;) {
         if (successorOf(share, pad) !== null) return false; // the pad in this one's place drains the rest (`takeOver`)
         const queued = await peekToSend(store);
@@ -2213,8 +2288,23 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           }
         }
 
+        const wire = leaveSends.through(transport);
         const outcome = await sendOne(
-          leaveSends.through(transport),
+          {
+            ...wire,
+            // Sent again by the pad itself, to be told that the link or the session has ended: not an answer about the entry, which is kept as without one.
+            appendEvent: async (id, body) => {
+              const answer = await wire.appendEvent(id, body);
+              endedRef.current = own && next.attempts > 0 && answer.kind === "rejected" && ACCESS_ENDED_CODES.has(answer.code);
+              return endedRef.current ? { kind: "network-error", message: "access ended" } : answer;
+            },
+            // What took this entry's number is on the pad from here on, and not only a reason to send it again.
+            listEventsSince: async (id, since) => {
+              const rows = await wire.listEventsSince(id, since);
+              onStreamEvents(rows);
+              return rows;
+            },
+          },
           store,
           fixtureId,
           eventToSend,
@@ -2247,7 +2337,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // void written elsewhere (the device chrome's "Void my last entry",
           // the console) names the server's id and nothing else, and this
           // pad's stream never re-reads a row it already holds (its cursor is
-          // the COUNT, and `listEvents` is strict), so the ack is the one
+          // past it, and `listEvents` is strict), so the ack is the one
           // moment this pad can learn it. See `pendingToEnvelope`.
           const confirmedId = outcome.kind === "acked" ? outcome.result.event_id : undefined;
           // S12/#421 pass I — `next` itself still never reassigned (pass G's
@@ -2407,7 +2497,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
           // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
           // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
-          await dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers);
+          // A refused Correct of a recorded entry takes nothing off it: a newer one waiting is a Correct of that entry.
+          await dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers, eventToSend.replaces);
           // After its row is gone, so the last word is the server's and not an error of the fold that still held it.
           sayRefused({
             code: outcome.code,
@@ -2423,12 +2514,17 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         } else {
           // stayed-queued: network failure, throttling, or an indeterminate
           // 409 — stop here, in order: nothing behind it may jump ahead.
-          setOffline(outcome.reason === "network");
+          setOffline(outcome.reason === "network" && !endedRef.current);
           setThrottled(outcome.reason === "throttled");
           setSlow(outcome.reason === "server");
+          if (endedRef.current) {
+            commitPendingEnvelopes(new Map(pendingEnvelopesRef.current)); // told to the page around the pad, which reads, and says that it has ended
+            return true; // a tap that waited for this pass has one of its own
+          }
           stalled = outcome.reason !== "conflict-again";
           throttledStall = outcome.reason === "throttled";
           serverStall = outcome.reason === "server";
+          outrunStall = outcome.reason === "outrun";
           break;
         }
       }
@@ -2437,14 +2533,13 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // shorter backoff would be spent on a refusal that costs nothing and double for it. Wait for the later of the two.
         // This read is the only await between the loop and the guards below, so the guards see the pad as it is NOW.
         const headNotBefore = throttledStall ? (await peekInOrder(store))[0]?.retryNotBefore : undefined;
-        if (mountedRef.current && retryEpochRef.current === epoch && retryTimerRef.current === null) {
-          const backoff = serverStall ? nextServerRetryMs(retryDelayRef.current) : nextOfflineRetryMs(retryDelayRef.current);
-          retryDelayRef.current = backoff;
-          const delay = headNotBefore === undefined ? backoff : Math.max(backoff, headNotBefore - Date.now());
-          retryTimerRef.current = setTimeout(() => {
-            retryTimerRef.current = null;
-            void runDrainRef.current(); // a cleared timer cannot fire, so no epoch check is owed here: the unmount clears it
-          }, delay);
+        if (mountedRef.current && retryEpochRef.current === epoch && (outrunStall || retryTimerRef.current === null)) {
+          // An entry that was outrun does not wait for a retry armed while the network was gone, up to a minute from now: `armRetry` ends that one.
+          const last = retryDelayRef.current?.outrun === outrunStall ? retryDelayRef.current.ms : null;
+          const backoff = outrunStall ? nextOutrunRetryMs(last) : serverStall ? nextServerRetryMs(last) : nextOfflineRetryMs(last);
+          retryDelayRef.current = { ms: backoff, outrun: outrunStall, since: performance.now() };
+          const delay = outrunStall ? outrunDelayMs(backoff) : headNotBefore === undefined ? backoff : Math.max(backoff, headNotBefore - Date.now());
+          armRetry(delay);
         }
       }
       return false;
@@ -2453,7 +2548,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     });
     share.running = run;
     await run;
-  }, [store, share, pad, sayRefused, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, rekey, reloadRules, releaseRows, reaimBehind, dropUnlanded, leaveSends]);
+  }, [store, share, pad, sayRefused, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, rekey, reloadRules, releaseRows, reaimBehind, dropUnlanded, onStreamEvents, leaveSends, armRetry]);
 
   // The timer above calls the CURRENT `runDrain`, and stops with the pad. Kept out of the mount effect below on purpose:
   // that one returns before its cleanup in a window-less environment, and this one has no such exit.
@@ -2467,7 +2562,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   }, [share, pad]);
 
   /** What the pads before this one sent and the server took, into the ledger - the page may have been rendered before it. Only in an unbroken run from
-   *  the tip: a row past a gap would put the gap's first row out of the stream's reach (`sinceSeq` above), so then the ledger is read instead. */
+   *  the tip: a row past a gap would be shown without those in front of it, so then the ledger is read instead. */
   const adoptLanded = useCallback(async () => {
     const take = () => {
       const tip = ledgerTipSeq(ledgerEventsRef.current);
@@ -2487,7 +2582,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     };
     if (!take()) return;
     try {
-      const rows = await transport.listEventsSince(fixtureId, ledgerEventsRef.current.length);
+      const rows = await transport.listEventsSince(fixtureId, unbrokenTo(ledgerEventsRef.current));
       commitLedgerEvents(mergeLedgerEvents(fixtureId, ledgerEventsRef.current, rows));
     } catch {
       // Best-effort, like every read here: the server's own state still corrects the board.
@@ -2626,23 +2721,17 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           takingOver.current = null;
         });
     }
-    void seeded.then(() => (cancelled ? undefined : runDrain()));
+    void seeded.then(() => (cancelled ? undefined : runDrain("pad")));
     if (typeof window === "undefined") return;
-    const onOnline = () => void runDrain();
+    const onOnline = () => void runDrain("pad");
     window.addEventListener("online", onOnline);
     // G4 #269: coming back to the page - the window focused again, or the tab turning visible - is a DRAIN trigger like `online`: a queue
     // left stalled while the scorer was elsewhere goes out at once, not when its retry timer next fires. Only a drain: it is not a leave
     // (`visibilitychange` is deliberately not one, see `leave` below), so a hold is never closed by it - `runDrain` stops at a held entry.
-    // G4 final review I1: and never a seq-race pass. A window `focus` fires on every alt-tab and every closed native dialog, none of them an
-    // intent to score, while each drain of an entry that already lost its race again (`conflictPasses` > 0, the durable count) spends one
-    // of CONFLICT_PASS_CEILING and the one past it dead-letters the score. That pass stays the scorer's (a tap, a reconnect, a reload),
-    // exactly as the retry timer's rule says. A queue stalled on anything else (a dead network, a slow server) is drained as ever.
-    const onReturn = () =>
-      void (async () => {
-        const queued = await peekInOrder(store).catch(() => null); // a queue that cannot be read has nothing a drain could send either
-        if (queued === null || queued.some((e) => (e.conflictPasses ?? 0) > 0)) return;
-        await runDrain();
-      })();
+    // G4 final review I1: and never one of an entry's counted passes (`drainUnasked`). A window `focus` fires on every alt-tab and every closed
+    // native dialog, none of them an intent to score. That pass stays the scorer's (a tap, a reconnect, a reload), exactly as the retry timer's
+    // rule says. A queue stalled on anything else (a dead network, a slow server, another device's entry in its place) is drained as ever.
+    const onReturn = () => void drainUnasked();
     const onVisible = () => {
       if (document.visibilityState === "visible") onReturn();
     };
@@ -2664,12 +2753,12 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // Quick match C12 (plan 1 Task 9 fix round 1): a control that LEAVES this pad (the quick match's back link) asks it
   // first to release what it holds and drain, through this hook's own store and `runDrain` (pad-flush.ts). Registered
   // for the life of the mount; nothing calls it unless such a control is on the page, so every other pad is unchanged.
-  useEffect(() => registerPadFlush((deadline) => drainForNavigation(store, runDrain, deadline)), [store, runDrain]);
+  useEffect(() => registerPadFlush((deadline) => drainForNavigation(store, () => runDrain("pad"), deadline)), [store, runDrain]);
 
   // P0 (2026-12): a score "looked lost" when the scorer left the match page inside the soft-commit hold. A held tap is durable
   // (IndexedDB) but its release tick is a timer in this page's memory, so a leave left it unsent until the pad was opened again. Leaving
   // the page now commits what is held, by whichever road the scorer left:
-  //   - in-app navigation unmounts the pad, and nothing else says so: release what is held and drain at once (below);
+  //   - in-app navigation unmounts the pad, and nothing else says so: release what is held, and drain that and all that waits (below);
   //   - closing the tab or reloading fires `pagehide` (and a tab the browser freezes fires `freeze`, whose timers then never run). A
   //     document being torn down never hears from IndexedDB again, so the drain sends nothing from it: what is held is asked for first,
   //     inside the event, as a `keepalive` request (leave-send.ts, transport.ts), and only then released and drained as above (`leave`),
@@ -2679,8 +2768,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // window to pick a name or take the tap back, and a notification glance must not close it. If the page is later frozen or killed, `freeze`
   // / `pagehide` commit it, and failing that the next mount re-arms the remaining window (the mount effect above).
   const leave = useCallback((): void => {
-    void drainForNavigation(store, () => runDrainRef.current(), Date.now() + PAD_FLUSH_CAP_MS).catch(() => undefined);
-  }, [store]);
+    void drainForNavigation(store, () => runDrainRef.current("pad"), Date.now() + PAD_FLUSH_CAP_MS, () => successorOf(share, pad) !== null).catch(() => undefined);
+  }, [store, share, pad]);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const pageGoing = (): void => {
@@ -2697,7 +2786,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // The pad has gone from the page. Judged a microtask later - after the commit's whole effect pass, not a timer, which an unmount leaves
   // none of - so a pad that replaced it in the same commit (a remount, the players-changed gate's key: `hand-over.ts`) is found on the
   // page and takes the queue as it always has. With none there, anything still held is released and sent now rather than at the end of a
-  // hold nobody can act on; a queue with nothing held is left to the drain already on it.
+  // hold nobody can act on.
+  // What waits without a hold (its number was taken, or the network was gone) has no timer any more either, and goes now too (2026-12-28). But the pad
+  // also leaves when its link has ended, and an entry sent with that is refused and gone: so the server is asked first whether it still answers this pad.
+  // And not an entry that it refuses at its own number: each try counts against that one, and they are the scorer's (`drainUnasked`).
   useEffect(() => {
     // Like the mount effect above: a browser concern. Without a window (the server render, the node-only unit suites that model a RELOAD
     // by tearing the pad down) there is no page to leave, and a torn-down pad's held tap stays for the next mount to re-arm.
@@ -2706,12 +2798,16 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       queueMicrotask(() => {
         if (share.pads.size > 0) return;
         void (async () => {
-          if (!(await store.list()).some((entry) => stillHeld(entry, Date.now()))) return;
-          leave();
+          const queued = await store.list();
+          if (!queued.some((entry) => stillHeld(entry, Date.now()))) {
+            if (queued.length === 0 || queued.some((entry) => (entry.conflictPasses ?? 0) > 0)) return;
+            await transport.listEventsSince(fixtureId, ledgerTipSeq(ledgerEventsRef.current));
+          }
+          if (share.pads.size === 0) leave(); // the scorer can be back by now
         })().catch(() => undefined);
       });
     };
-  }, [store, share, leave]);
+  }, [store, share, leave, transport, fixtureId]);
   // Unsent taps (queued, held, or on the wire without an answer) are the one thing the browser's leave prompt is for. Listening only
   // while there are some keeps the page out of the prompt, and out of the way of the back/forward cache, when there are none.
   const unsent = pendingEnvelopes.size > 0;

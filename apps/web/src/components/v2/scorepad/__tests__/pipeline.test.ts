@@ -104,6 +104,15 @@ describe("resolveConflict — pure 409 ledger-slot decision", () => {
     expect(resolveConflict(event("a", { attempts: 1 }), ours, ME, 41)).toEqual({ kind: "already-applied" });
   });
 
+  // Two phones on one scoring link are one device to the server, and two goals of a match without a clock say the same. What tells them apart is the key
+  // the row was written under.
+  it("a row that says the same under ANOTHER key is another entry, retry or not; under this entry's own key, or with none, it is ours", () => {
+    const retry = event("a", { attempts: 1 });
+    expect(resolveConflict(retry, { ...ours, idempotency_key: "b" }, ME, 41)).toEqual({ kind: "renegotiate", expectedSeq: 41 });
+    expect(resolveConflict(retry, { ...ours, idempotency_key: "a" }, ME, 41)).toEqual({ kind: "already-applied" });
+    expect(resolveConflict(retry, { ...ours, idempotency_key: null }, ME, 41)).toEqual({ kind: "already-applied" });
+  });
+
   it("Task 10 fix round 3 (R65/R67, F2 mechanism) — slot content-matches but this is the event's FIRST attempt (attempts === 0) → renegotiates, NEVER already-applied", () => {
     // The exact shape that dropped a legitimate second point live: a fresh
     // event (never sent before) 409s against a ledger slot that happens to be
@@ -469,7 +478,7 @@ describe("sendOne — the mutation-checked replay contract", () => {
     expect((await peekInOrder(store))[0]?.expectedSeq).toBe(10);
   });
 
-  it("a second conflict on the renegotiated resend stops after exactly two calls, keeping the renegotiated seq persisted", async () => {
+  it("a second conflict on the renegotiated resend stops after exactly two calls, keeping the number it was told last", async () => {
     const store = memoryQueueStore();
     const pending = event("a", { expectedSeq: 10 });
     await store.put(pending);
@@ -487,10 +496,10 @@ describe("sendOne — the mutation-checked replay contract", () => {
 
     const outcome = await sendOne(transport, store, "fx-1", pending, ME);
 
-    expect(outcome).toEqual({ kind: "stayed-queued", localId: "local-a", idempotencyKey: "a", reason: "conflict-again" });
+    expect(outcome).toEqual({ kind: "stayed-queued", localId: "local-a", idempotencyKey: "a", reason: "outrun" }); // 15, then 22: another device wrote in between
     expect(calls).toHaveLength(2); // resent exactly once, not looped again within this call
     const remaining = await peekInOrder(store);
-    expect(remaining[0]?.expectedSeq).toBe(15); // the FIRST renegotiation is durably kept
+    expect(remaining[0]?.expectedSeq).toBe(22); // durably kept, and the LAST number named: the next pass needs no refusal to learn it
   });
 
   it("422 is surfaced (full detail in the outcome) AND removed so it does not spin forever", async () => {
@@ -1220,6 +1229,56 @@ describe("conflict ceiling", () => {
 
     expect(outcome).toMatchObject({ kind: "stayed-queued", reason: "conflict-again" });
     expect(await peekInOrder(store)).toHaveLength(1); // still queued, by design
+  });
+
+  // What the ceiling is for is an entry the server will not have at the very number it named. One that finds the ledger further on has lost to
+  // another device's entry, and is as good as it was: it counts nothing, and no number of lost races gives it up.
+  it("an entry that lost its place because the ledger went on is neither counted nor given up, however often that happens", async () => {
+    const verdicts: unknown[] = [];
+    for (const spent of [undefined, 0, 1, 2, 5]) {
+      const store = memoryQueueStore();
+      const pending = event("o1", { expectedSeq: 5, attempts: 40, conflictPasses: spent });
+      await store.put(pending);
+      const { transport, calls } = conflictTwiceOn("o1", { kind: "conflict", currentSeq: 100, message: "stale again" });
+
+      const outcome = await sendOne(transport, store, "fx-1", pending, ME);
+
+      const [left] = await peekInOrder(store);
+      verdicts.push([outcome.kind === "stayed-queued" && outcome.reason, left?.conflictPasses, calls.length]);
+    }
+    expect(verdicts).toEqual([undefined, 0, 1, 2, 5].map((spent) => ["outrun", spent, 2]));
+  });
+
+  // On a slow network the other device writes again while this one reads why it was refused, and what it reads holds that entry too.
+  it("the resend is aimed at the end of the ledger as it was READ, not at the older one the refusal named", async () => {
+    const aims: unknown[] = [];
+    for (const [named, read] of [[6, 8], [8, 6], [6, 6], [null, 8]] as const) {
+      const store = memoryQueueStore();
+      const pending = event("o3", { expectedSeq: 5 });
+      await store.put(pending);
+      const { transport, calls } = fakeTransport({
+        appendScript: { o3: [{ kind: "conflict", currentSeq: named, message: "stale" }, { kind: "ok", data: { seq: 99, state_summary: null, outcome: null, status: "in_play", event_id: "srv" } }] },
+        slotsBySinceSeq: { 5: Array.from({ length: read - 5 }, (_, i) => ({ seq: 6 + i, type: "core.note", payload: { text: "theirs" }, recorded_by: "user-2", device_link_id: null })) },
+        lastSeq: 7,
+      });
+      const { kind } = await sendOne(transport, store, "fx-1", pending, ME);
+      aims.push([kind, ...calls.map((call) => call.body.expected_seq)]);
+    }
+    expect(aims).toEqual([["acked", 5, 8], ["acked", 5, 8], ["acked", 5, 6], ["acked", 5, 8]]);
+  });
+
+  it.each([
+    ["at the number it had just named", 99],
+    ["at a number below it", 98],
+    ["without a number", null],
+  ])("a second refusal %s is no lost race: it counts, as ever", async (_what, currentSeq) => {
+    const store = memoryQueueStore();
+    const pending = event("o2", { expectedSeq: 5 });
+    await store.put(pending);
+    const { transport } = conflictTwiceOn("o2", { kind: "conflict", currentSeq, message: "stale again" });
+
+    expect(await sendOne(transport, store, "fx-1", pending, ME)).toMatchObject({ kind: "stayed-queued", reason: "conflict-again" });
+    expect((await peekInOrder(store))[0]?.conflictPasses).toBe(1);
   });
 
   // THE load-bearing negative, in both places a network failure can land. An
