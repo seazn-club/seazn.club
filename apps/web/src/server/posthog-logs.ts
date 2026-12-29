@@ -61,7 +61,7 @@ export function posthogLogStream(): { write(line: string): void } | null {
   return {
     write(line: string) {
       try {
-        const { level, time, msg, pid: _pid, ...attributes } = stripDbEcho(scrubScoreTokens(JSON.parse(line)));
+        const { level, time, msg, ...attributes } = stripDbEcho(scrubScoreTokens(JSON.parse(line)));
         const [severityNumber, severityText] = SEVERITY[level as number] ?? SEVERITY[30]!;
         logger.emit({ timestamp: time, severityNumber, severityText, body: msg ?? "", attributes });
       } catch {
