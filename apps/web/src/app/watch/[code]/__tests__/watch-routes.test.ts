@@ -105,8 +105,8 @@ describe.skipIf(!HAS_DB)("the doors of a watch link", () => {
       const [state, video] = [await ask(qm.watchCode), await askVideo(qm.watchCode, m1)];
       const body = ((await state.clone().json()) as { data: WatchedStream }).data;
       expect(isWatchedStream(body), "the shape the page checks").toBe(true);
-      expect(Object.keys(body).sort()).toEqual(["earlier", "match", "step"]);
-      if (body.match) expect(Object.keys(body.match).sort()).toEqual(["away", "fixtureId", "home"]);
+      expect(Object.keys(body).sort()).toEqual(["earlier", "match", "replays", "step"]);
+      for (const shown of [...(body.match ? [body.match] : []), ...body.replays]) expect(Object.keys(shown).sort()).toEqual(["away", "fixtureId", "home"]);
       PublicFixtureVideo.parse(((await video.clone().json()) as { data: unknown }).data);
       answers.push([body.step, body, `${await wireOf(state)}\n${await wireOf(video)}`]);
     };

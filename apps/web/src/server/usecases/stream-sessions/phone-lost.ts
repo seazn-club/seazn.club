@@ -25,6 +25,7 @@ import { log } from "@/server/logger";
 import { type Row, toSession, readRow, storedPhaseOf } from "./session-row";
 import type { SessionDeps } from "./deps";
 import { apply } from "./apply";
+import { expiryLimitsOf } from "./trial";
 import { claimIngestPoll, reportIngestReadFailure } from "./ingest-poll";
 
 /** The facts ask 10, W19 and m-5 judge, in ONE statement (one snapshot). The session's phone is its `pairing_id`
@@ -68,7 +69,7 @@ export async function lastConnectedSampleAt(exec: Tx | typeof sql, sessionId: st
 /** Which phone-lost end, if any, a session owes now. `fresh` = this tick's fresh read (undefined: W19 cannot judge).
  *  - C-1 (controller ruling): a session with no phone (`has_phone` false) is judged by none of the rules below.
  *  - m-5 (controller ruling): a PASSTHROUGH session live with no first ingest recorded is judged by the warming rule —
- *    expire warming_timeout at warming_at + WARMING_TIMEOUT_MINUTES (`warmingTimedOut`, evaluate's own clock). Composed
+ *    expire warming_timeout at warming_at + the organisation's warming limit (`warmingTimedOut`, evaluate's own clock). Composed
  *    is excluded by name: a composed session never records first ingest (only the passthrough poll writes it), so the
  *    rule would end every composed broadcast at its warming deadline — and the domain refuses that cell anyway.
  *  - ask 10 (§6.8.3) and W19 (§6.8.5): the domain's own predicates, with the tunable timings (§6.15).
@@ -81,7 +82,7 @@ export async function lastConnectedSampleAt(exec: Tx | typeof sql, sessionId: st
 function phoneLostEnd(s: Session, f: PhoneFacts, fresh: IngestState | undefined, now: Date, camera: CameraFacts | null = null): { command: Command; rule: "m-5" | "ask-10" | "w19" | "w19-composed" | "never-live-composed" } | null {
   if (isTerminal(s.state)) return null;
   if (!f.has_phone) return null;   // C-1: no phone, no phone rules — the session keeps today's expiry and runner ends
-  if (s.mode === "passthrough" && s.state === "live" && f.first_ingest_at === null && warmingTimedOut(s, now)) {
+  if (s.mode === "passthrough" && s.state === "live" && f.first_ingest_at === null && warmingTimedOut(s, now, expiryLimitsOf(s.orgId))) {
     return { command: { type: "expire", expiry: { kind: "warming_timeout" } }, rule: "m-5" };
   }
   const silentFloor = tunable("PHONE_SILENT_FLOOR_SECONDS", PHONE_SILENT_FLOOR_SECONDS);

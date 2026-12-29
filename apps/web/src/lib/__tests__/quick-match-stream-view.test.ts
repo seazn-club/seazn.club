@@ -22,7 +22,7 @@ const stream = (over: Partial<GuestStream> = {}): GuestStream => ({
   active: null,
   phone: { standing: "none", model: null, battery: null },
   videoFixtureId: null,
-  replayComingFixtureId: null,
+  replays: [], replayComingFixtureId: null,
   ...over,
 });
 const on = (fixtureId: string, state: StreamSessionState = "live", endsAt: string | null = ENDS): GuestStream["active"] => ({
@@ -113,11 +113,12 @@ describe("the card folded away", () => {
   };
   const nothing = foldMark(stream());
 
-  it("only the offer, a replay and the used card fold; set-up, a stream and the wait for its replay never do (counted)", () => {
-    const rows: Record<StreamCardStep, boolean> = { idle: true, replay: true, used: true, setup: false, ready: false, live: false, preparing: false, hidden: false };
+  it("the offer, the wait for a replay, a replay and the used card fold; set-up and a stream never do (counted)", () => {
+    const rows: Record<StreamCardStep, boolean> = { idle: true, replay: true, used: true, setup: false, ready: false, live: false, preparing: true, hidden: false };
     for (const [step, want] of Object.entries(rows) as [StreamCardStep, boolean][]) {
       expect(streamCardFolds(step), step).toBe(want);
-      expect(streamCardFolded(step, stream(), nothing), `${step}, folded before`).toBe(want);
+      const now = step === "preparing" ? stream({ left: 2, replayComingFixtureId: M1 }) : stream();
+      expect(streamCardFolded(step, now, foldMark(now)), `${step}, folded before`).toBe(want);
       expect(streamCardFolded(step, stream(), null), `${step}, never folded`).toBe(false);
     }
     expect(Object.keys(rows)).toHaveLength(8);
@@ -140,11 +141,31 @@ describe("the card folded away", () => {
     expect(rows).toHaveLength(9);
   });
 
-  it("a stream, the wait for its replay and the set-up are open whatever was folded", () => {
+  it("a stream and the set-up are open whatever was folded", () => {
     const kept = foldMark(stream({ left: 2, videoFixtureId: M1 }));
     expect(folded(kept, { left: 2, active: on(M1), videoFixtureId: M1 })).toBe(false);
-    expect(folded(kept, { left: 2, videoFixtureId: M1, replayComingFixtureId: M2 })).toBe(false);
     expect(folded(kept, { left: 2, videoFixtureId: M1 }, true)).toBe(false);
+  });
+});
+
+describe("the wait for a replay, folded away", () => {
+  const folded = (kept: string, over: Partial<GuestStream>) => {
+    const now = stream(over);
+    return streamCardFolded(streamCardView({ stream: now, upNext: M2, setupOpen: false }).step, now, kept);
+  };
+
+  it("stays folded from the Stop until the replay is there, and the replay opens it", () => {
+    const stopping: Partial<GuestStream> = { left: 2, active: on(M1, "ending") };
+    const kept = foldMark(stream(stopping));
+    expect(folded(kept, stopping), "being stopped").toBe(true);
+    expect(folded(kept, { left: 2, replayComingFixtureId: M1 }), "stopped").toBe(true);
+    expect(folded(kept, { left: 2, videoFixtureId: M1 }), "the replay").toBe(false);
+    expect(folded(kept, { left: 1, replayComingFixtureId: M2 }), "the next stream's wait").toBe(false);
+  });
+
+  it("is open for who folded only what was there before the stream", () => {
+    expect(folded(foldMark(stream()), { left: 2, replayComingFixtureId: M1 }), "the offer").toBe(false);
+    expect(folded(foldMark(stream({ left: 2, videoFixtureId: M1 })), { left: 1, videoFixtureId: M1, replayComingFixtureId: M2 }), "an older replay").toBe(false);
   });
 });
 

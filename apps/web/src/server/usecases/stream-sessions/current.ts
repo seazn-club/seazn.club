@@ -8,7 +8,6 @@ import {
   PHONE_LOST_LIVE_MINUTES,
   PHONE_SILENT_FLOOR_SECONDS,
   RECONNECT_QUIET_SECONDS,
-  WARMING_TIMEOUT_MINUTES,
   tunable,
 } from "@/server/relay/config";
 import { lostCountdown } from "@/server/relay/domain/phone-lost";
@@ -21,6 +20,7 @@ import { fixtureContext } from "./lookups";
 import { outputSinceExpr } from "./ingest-poll";
 import { phoneFactsOf, ask10PhoneOf } from "./phone-lost";
 import { tickSession } from "./tick";
+import { expiryLimitsOf } from "./trial";
 import { youtubeStatusOf } from "./youtube-status";
 
 // ---------------------------------------------------------------------------
@@ -93,7 +93,7 @@ export async function currentSession(auth: AuthCtx, fixtureId: string, deps: Ses
     camera: camera && { startedAt: d(row.started_at), liveOnceAt: camera.live_once_at, reconnectingSince: camera.reconnecting_since, waitedOnly: camera.waited_only, logBeganAt: camera.log_began_at, chargeStands },
   }, deps.now(), {
     silentFloorSeconds: tunable("PHONE_SILENT_FLOOR_SECONDS", PHONE_SILENT_FLOOR_SECONDS),
-    lostMinutes: tunable("PHONE_LOST_LIVE_MINUTES", PHONE_LOST_LIVE_MINUTES), warmingMinutes: WARMING_TIMEOUT_MINUTES,
+    lostMinutes: tunable("PHONE_LOST_LIVE_MINUTES", PHONE_LOST_LIVE_MINUTES), warmingMinutes: expiryLimitsOf(row.org_id).warmingTimeoutMinutes,
     quietSeconds: RECONNECT_QUIET_SECONDS,
   });
   let countdown = facts?.has_phone ? countdownOf(false) : null;

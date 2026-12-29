@@ -34,13 +34,14 @@ import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/co
 import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { QUICK_MATCH_STREAM_MAX } from "@/lib/quick-match-constants";
 import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedHere, streamDoors } from "@/lib/quick-match-stream-client";
-import { UNANSWERED_START_MS, WATCH_POLL_MS, foldMark, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
+import { UNANSWERED_START_MS, WATCH_POLL_MS, foldMark, replayChoices, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import { STREAM_POLL_MS } from "@/lib/stream-pair";
 import { whenQuiet } from "@/lib/when-quiet";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 import { FOCUS, GHOST } from "./ghost-button";
 import { quickMatchHeroButton } from "./score-form";
+import { replayPicker } from "./replay-picker";
 import { streamFrame } from "./stream-frame";
 import { streamPlayer, useReplayWait } from "./stream-player";
 import { QuickMatchStreamShare } from "./stream-share";
@@ -65,7 +66,7 @@ export interface QuickMatchStreamCardProps {
   initial: GuestStream;
   /** The match the page offers to score, or null. */
   upNext: string | null;
-  /** The words for the matches the card may name: the one up next, the one on air, the one with the video, the one whose replay is coming. */
+  /** The words for the matches the card may name. */
   matches: Readonly<Record<string, StreamMatchWords>>;
   /** How long one stream may last, in the viewer's words ("1 hour"). */
   duration: string;
@@ -130,12 +131,18 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   const [foldHere, setFoldHere] = useState<{ mark: string | null } | null>(null);
   const folded = streamCardFolded(step, stream, foldHere === null ? foldBefore : foldHere.mark);
 
+  /** The match whose replay this person chose, and the match the card was about then. It holds for as long as the card is about that one,
+   *  so also when the replay on its way arrives. A new stream or a close ends it: the newest plays again. */
+  const [picked, setPicked] = useState<{ id: string; about: string | null } | null>(null);
+
   const root = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const question = useRef<HTMLHeadingElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLButtonElement>(null);
   const folding = useRef(false);
+  /** This person closed the card here: when it opens again by itself, the focus its row held goes on to the card. */
+  const closedHere = useRef(false);
   const ownTap = useRef(false);
   /** What is being sent right now: `busy`, for a second tap that comes before the page is drawn again. */
   const sending = useRef({ start: false, stop: false });
@@ -154,6 +161,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
       reads.current.shown = mine;
       reads.current.stream = next.active ?? reads.current.stream;
       dispatch({ type: "read", stream: next, askedAt });
+      if (next.active !== null) setPicked(null);
       if (move) setFirst(streamCardView({ stream: next, upNext: null, setupOpen: false }).first);
     }
     return next;
@@ -213,7 +221,9 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     // Folded away again by itself, the card has no heading: its row takes the focus.
     const to = asking ? question.current : (title.current ?? row.current);
     const at = document.activeElement;
-    const move = control && to !== null && (at === null || at === document.body || root.current?.contains(at) === true);
+    const mayMove = control || closedHere.current;
+    if (title.current !== null) closedHere.current = false;
+    const move = mayMove && to !== null && (at === null || at === document.body || root.current?.contains(at) === true);
     setToSay(move ? null : focusOn);
     // Their own tap brings the new step into view; a step that came by itself does not scroll the page.
     if (move) to.focus({ preventScroll: !own });
@@ -317,12 +327,17 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   const fold = (away: boolean) => {
     const mark = away ? foldMark(stream) : null;
     folding.current = true;
+    closedHere.current = away;
+    if (away) setPicked(null);
     setFoldHere({ mark });
     keepFold(quickMatchId, mark);
   };
 
   // ── what it says ──
-  const about = view.fixtureId === null ? undefined : matches[view.fixtureId];
+  const choices = replayChoices(step, view.fixtureId, stream.replays);
+  const shownId = picked !== null && picked.about === view.fixtureId && choices.includes(picked.id) ? picked.id : view.fixtureId;
+  const other = shownId !== view.fixtureId;
+  const about = shownId === null ? undefined : matches[shownId];
   const onAir = active !== null && active.endsAt !== null;
   const playing = (step === "live" && onAir) || step === "preparing" || step === "replay" || (step === "used" && view.fixtureId !== null);
   const refusal = notice !== null && notice.step === step ? notice.refusal : step === "ready" && unanswered?.over ? "generic" : null;
@@ -347,7 +362,7 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
         </h2>
         {aside === null ? null : <p className="text-[13px] font-medium text-[color:var(--mk-lime)]">{aside}</p>}
       </div>
-      {/* In the title's line, never over the video and its own buttons. The margins centre its 44px on that line without making it taller;
+      {/* In the title's line, above the video and never over it. The margins centre its 44px on that line without making it taller;
           `relative` keeps all of it above the text that starts under it. */}
       {streamCardFolds(step) ? (
         <button
@@ -399,15 +414,15 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     : null;
 
   // Plain functions, not components, as home.tsx's parts are: the card's own tree holds what it draws.
-  // `aside` is what a step that folds says at the right of its title, for the row.
-  const steps: Record<Exclude<StreamCardStep, "hidden">, () => { title: string; aside?: string | null; picture: ReactNode; body: ReactNode }> = {
+  // `heading` is drawn above the picture. `aside` is what a step that folds says at the right of its title, for the row.
+  const steps: Record<Exclude<StreamCardStep, "hidden">, () => { title: string; aside?: string | null; heading: ReactNode; picture: ReactNode; body: ReactNode }> = {
     idle: () => ({
       title: msg("quickMatch.stream.idle.title"),
       aside: left,
+      heading: heading(msg("quickMatch.stream.idle.title"), left),
       picture: streamFrame(about, msg("quickMatch.stream.preview.title"), msg("quickMatch.stream.preview.body")),
       body: (
         <>
-          {heading(msg("quickMatch.stream.idle.title"), left)}
           {body(msg("quickMatch.stream.idle.body", { duration }))}
           {openButton}
         </>
@@ -415,10 +430,10 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     }),
     setup: () => ({
       title: msg("quickMatch.stream.setup.title"),
+      heading: heading(msg("quickMatch.stream.setup.title"), stepOf(1)),
       picture: streamFrame(about, msg("quickMatch.stream.setup.waiting"), msg("quickMatch.stream.setup.waitingHint")),
       body: (
         <>
-          {heading(msg("quickMatch.stream.setup.title"), stepOf(1))}
           <div className="mt-3 grid min-w-0 gap-x-5 gap-y-3 @md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] @md:items-center">
             <div className="mx-auto w-full max-w-[24rem] rounded-xl bg-white p-3">
               {shownCode?.loaded ? (
@@ -470,11 +485,11 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     }),
     ready: () => ({
       title: readyTitle,
+      heading: heading(readyTitle, stepOf(2)),
       picture: streamFrame(about, msg("quickMatch.stream.ready.phone"),
         phone.model === null ? null : phone.battery === null ? phone.model : msg("quickMatch.stream.ready.battery", { model: phone.model, battery: phone.battery })),
       body: (
         <>
-          {heading(readyTitle, stepOf(2))}
           {body(msgPlural("quickMatch.stream.uses", QUICK_MATCH_STREAM_MAX, { n: 1, duration }))}
           <button type="button" data-testid="qm-stream-go" aria-disabled={busy.start || undefined} onClick={() => void goLive()} className={`${quickMatchHeroButton("lime")} mt-3`}>
             {msg("quickMatch.stream.goLive")}
@@ -489,10 +504,10 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
       const now = msg(onAir ? "quickMatch.stream.live.title" : ENDING.has(active?.state ?? "") ? "quickMatch.stream.live.stopping" : "quickMatch.stream.live.starting");
       return {
         title: now,
+        heading: heading(now, left),
         picture: streamFrame(about, videoLabels.startingLive),
         body: (
           <>
-            {heading(now, left)}
             {/* The match above may have moved on to the next one: say whose this is. */}
             {about !== undefined && view.fixtureId !== upNext ? body(about.sides) : null}
             {asking ? (
@@ -525,10 +540,11 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     },
     preparing: () => ({
       title: msg("quickMatch.stream.preparing.title"),
+      aside: replayAside,
+      heading: heading(msg("quickMatch.stream.preparing.title"), replayAside),
       picture: null,
       body: (
         <>
-          {heading(msg("quickMatch.stream.preparing.title"), replayAside)}
           {body(msg(stream.videoFixtureId === view.fixtureId ? "quickMatch.stream.preparing.again" : "quickMatch.stream.preparing.body"))}
           {shareVideo}
           {openButton}
@@ -538,10 +554,10 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     replay: () => ({
       title: replayTitle,
       aside: replayAside,
+      heading: heading(replayTitle, replayAside),
       picture: null,
       body: (
         <>
-          {heading(replayTitle, replayAside)}
           {body(msg("quickMatch.stream.replay.kept"))}
           {shareVideo}
           {quietReport}
@@ -560,13 +576,13 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
           </Link>
         </>
       );
-      if (view.fixtureId === null) return { title: usedTitle, picture: null, body: <>{heading(usedTitle, null)}<div data-testid="qm-stream-used">{over}</div></> };
+      if (view.fixtureId === null) return { title: usedTitle, heading: heading(usedTitle, null), picture: null, body: <div data-testid="qm-stream-used">{over}</div> };
       return {
         title: replayTitle,
+        heading: heading(replayTitle, null),
         picture: null,
         body: (
           <>
-            {heading(replayTitle, null)}
             {body(msg("quickMatch.stream.replay.kept"))}
             {shareVideo}
             {quietReport}
@@ -579,14 +595,22 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
       };
     },
   };
-  const drawn = steps[step]();
-  const player = playing && view.fixtureId !== null
-    ? streamPlayer({ fixtureId: view.fixtureId, endpoint: base, labels: videoLabels, live: step === "live", waitUntil })
+  // Another match's replay, chosen while one is on its way, is a replay like any.
+  const drawn = steps[other && step === "preparing" ? "replay" : step]();
+  const player = playing && shownId !== null
+    ? streamPlayer({ fixtureId: shownId, endpoint: base, labels: videoLabels, live: step === "live", waitUntil: other ? null : waitUntil })
     : null;
   const part = (
     <>
+      {/* First, so the X is the card's own top right corner, where the folded row has its arrow, and never on the video. The X hangs 11px below its line:
+          less room than that under it, and the picture takes the taps on its last pixels. */}
+      <div className="min-w-0 px-1.5 pb-3 pt-1.5">{drawn.heading}</div>
+      {replayPicker({
+        choices: choices.map((id) => ({ fixtureId: id, label: matches[id]?.label ?? msg("quickMatch.stream.replay.untitled") })),
+        shown: shownId, label: msg("quickMatch.stream.replay.untitled"), onPick: (id) => setPicked({ id, about: view.fixtureId }), className: "px-1.5 pb-3 pt-0.5",
+      })}
       {player ?? drawn.picture}
-      <div className={`min-w-0 px-1.5 ${playing || drawn.picture !== null ? "pt-3" : "pt-1.5"}`}>
+      <div className={`min-w-0 px-1.5 ${playing || drawn.picture !== null ? "pt-2" : ""}`}>
         {drawn.body}
         {alertText === null ? null : (
           <p role="alert" data-testid="qm-stream-alert" className="mt-3 rounded-xl border border-[rgb(239_68_68/0.55)] bg-[rgb(239_68_68/0.14)] px-3 py-2.5 text-sm leading-snug text-cream [overflow-wrap:anywhere]">

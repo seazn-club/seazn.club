@@ -98,7 +98,7 @@ describe.skipIf(!HAS_DB)("the page a watch link opens", () => {
 
     let checked = 0;
     for (const [step, { html, island, sent }] of seen) {
-      expect(island!.initial, step).toEqual({ step, match: step === "waiting" ? null : { fixtureId: m1, ...names }, earlier: false });
+      expect(island!.initial, step).toEqual({ step, match: step === "waiting" ? null : { fixtureId: m1, ...names }, earlier: false, replays: step === "replay" ? [{ fixtureId: m1, ...names }] : [] });
       expect(Object.keys(island!).sort()).toEqual(["base", "initial", "reportHref", "videoLabels"]);
       expect(island!.base).toBe(`/watch/${qm.watchCode}/stream`);
       expect(island!.reportHref).toBe(`mailto:${siteSupportEmail()}?subject=${encodeURIComponent(`Video report: ${siteOrigin()}/watch/${qm.watchCode}`)}`);
@@ -159,7 +159,7 @@ describe.skipIf(!HAS_DB)("the page a watch link opens", () => {
     const { qm } = await makeQuickMatchWithToken();
     vi.spyOn(watching, "storedWatchedStream").mockRejectedValue(new Error("db"));
     const { html, island } = await open(qm.watchCode);
-    expect(island!.initial).toEqual({ step: "waiting", match: null, earlier: false });
+    expect(island!.initial).toEqual({ step: "waiting", match: null, earlier: false, replays: [] });
     expect(words(html)).toContain("The stream has not started yet");
   });
 

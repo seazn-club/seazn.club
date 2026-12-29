@@ -29,8 +29,8 @@ const SEC = 1000;
 const MIN = 60 * SEC;
 const M1 = { fixtureId: "00000000-0000-4000-8000-000000000001", home: "Ravi", away: "Bartholomew-Featherstonehaugh" };
 const M2 = { fixtureId: "00000000-0000-4000-8000-000000000002", home: "Mia", away: "Noor" };
-const WAITING: WatchedStream = { step: "waiting", match: null, earlier: false };
-const at = (step: WatchedStream["step"], match: WatchedStream["match"] = M1, earlier = false): WatchedStream => ({ step, match, earlier });
+const WAITING: WatchedStream = { step: "waiting", match: null, earlier: false, replays: [] };
+const at = (step: WatchedStream["step"], match: WatchedStream["match"] = M1, earlier = false): WatchedStream => ({ step, match, earlier, replays: [] });
 
 type Refusal = { status: number; code?: string; headers?: Record<string, string>; html?: boolean };
 let server: WatchedStream | Refusal | "offline";
@@ -71,6 +71,41 @@ const show = (on: boolean) => {
   page.hidden = !on;
   page.dispatchEvent(new Event("visibilitychange"));
 };
+
+describe("replays of several matches", () => {
+  it("a button for each, the newest first and playing; the same two sides are told apart by a number; a tap plays that one", async () => {
+    const again = { ...M1, fixtureId: "00000000-0000-4000-8000-00000000000a" };
+    const v = open({ ...at("replay", again), replays: [again, M1] });
+    const names = `Ravi v ${M1.away}`;
+    const pills = () => [...html(v).matchAll(/aria-pressed="(true|false)"[^>]*>([^<]+)</g)].map((m) => [m[2], m[1]]);
+    expect(pills()).toEqual([[`${names} (2)`, "true"], [`${names} (1)`, "false"]]);
+    const older = v.tree().find((el) => (el.props as Record<string, unknown>)["aria-pressed"] === false)!;
+    (older.props as { onClick: () => void }).onClick();
+    await pass(0);
+    expect(pills()).toEqual([[`${names} (2)`, "false"], [`${names} (1)`, "true"]]);
+    expect(player.props.at(-1)).toMatchObject({ fixtureId: M1.fixtureId });
+    v.unmount();
+  });
+
+  it("a chosen replay holds until the next stream, and then the newest one plays", async () => {
+    const other = { ...M1, fixtureId: "00000000-0000-4000-8000-00000000000a" };
+    const over = { ...at("replay", other), replays: [other, M1] };
+    const v = open(over);
+    const older = v.tree().find((el) => (el.props as Record<string, unknown>)["aria-pressed"] === false)!;
+    (older.props as { onClick: () => void }).onClick();
+    await pass(0);
+    html(v);
+    expect(player.props.at(-1), "PREMISE: the older one plays").toMatchObject({ fixtureId: M1.fixtureId });
+    server = { ...at("live", other), replays: [other, M1] };
+    await pass(16_000);
+    server = over;
+    await pass(16_000);
+    expect(html(v)).toContain('data-step="replay"');
+    html(v);
+    expect(player.props.at(-1)).toMatchObject({ fixtureId: other.fixtureId });
+    v.unmount();
+  });
+});
 
 describe("each thing the link can show, in words a friend understands", () => {
   const ROWS: [WatchedStream, words: string[], heading: string, plays: boolean][] = [

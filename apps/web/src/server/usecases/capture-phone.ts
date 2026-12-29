@@ -36,7 +36,7 @@ import { phoneOverlayKeyFor, type PhoneKeyScope } from "@/server/overlay/phone-o
 import {
   CAPTURE_PLAYBACK_TOKEN_TTL_SECONDS, DEAD_PHONE_TAKEOVER_SECONDS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OWN_ENDING_DRAIN_SECONDS,
   OWN_ENDING_RETRY_AFTER_MAX_SECONDS, PHONE_BEAT_RETENTION_HOURS, POLL_FAR_SECONDS, QR_PREFERRED_DEFAULT, SRT_LATENCY_MS,
-  WARMING_TIMEOUT_MINUTES, relayDriverMode, srtEnabled, tunable,
+  relayDriverMode, srtEnabled, tunable,
 } from "@/server/relay/config";
 import { beatAnswer, wireBeatAnswer, type BeatAnswerCommon } from "@/server/relay/domain/beat-answer";
 import { deliveryOf } from "@/server/relay/domain/delivery";
@@ -60,7 +60,7 @@ import { provideDeviceLinkForPhone, type HolderVerifiedCode, type PhoneScoringLi
 import { fixtureStreamTarget, isCourtStreamed, lockFixtureCode, resolveAnyStreamCode, startModeFor, type ResolvedCode } from "./stream-codes";
 import { maybeAutoStart } from "./stream-auto";
 import { apply, fireNudge, lastConnectedSampleAt, nudgePairings, reconcileSession, startBroadcast, tickSession, type SessionDeps } from "./stream-sessions";
-import { TRIAL_BUSY, TRIAL_USED } from "./stream-sessions/trial";
+import { TRIAL_BUSY, TRIAL_USED, expiryLimitsOf } from "./stream-sessions/trial";
 import { captureRealtimeFor, realtimePairingOf } from "./capture-realtime";
 
 export type Descriptor = z.infer<typeof CaptureDescriptor>;
@@ -302,7 +302,7 @@ export async function sessionDescriptor(
     holdWindowSeconds: holdWindowFor(deps.drivers.ingest.capabilities.holdWindowSeconds),
     maxDurationMinutes: s.max_duration_minutes,
     // A8: the SAME anchor as the warming timeout — warming_at, or created_at for a session opened before V430.
-    warmingDeadline: Math.floor((new Date(s.warming_at ?? s.created_at).getTime() + WARMING_TIMEOUT_MINUTES * 60_000) / 1000),
+    warmingDeadline: Math.floor((new Date(s.warming_at ?? s.created_at).getTime() + expiryLimitsOf(resolved.orgId).warmingTimeoutMinutes * 60_000) / 1000),
     scoreUpdates: common.scoreUpdates,
     ...waitingFieldsOf(common, stage, court),
   };

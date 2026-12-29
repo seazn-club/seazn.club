@@ -41,6 +41,7 @@ const isTextOrNull = (v: unknown): boolean => v === null || typeof v === "string
 function isGuestStream(v: unknown): v is GuestStream {
   if (!isObject(v) || typeof v.available !== "boolean" || typeof v.left !== "number") return false;
   if (!isTextOrNull(v.videoFixtureId) || !isTextOrNull(v.replayComingFixtureId)) return false;
+  if (!Array.isArray(v.replays) || !v.replays.every((x) => typeof x === "string")) return false;
   if (!isObject(v.phone) || typeof v.phone.standing !== "string") return false;
   const { active } = v;
   return active === null || (isObject(active) && [active.fixtureId, active.sessionId, active.state].every((x) => typeof x === "string") && isTextOrNull(active.endsAt));

@@ -59,7 +59,7 @@ bounds our cost, not S5.
    - A line under them: "Anyone with this quick match link or the video link can watch. Make sure the people you film are happy with that."
 3. The phone pairs. The card shows "Phone ready" and a **Go live** button.
 4. While live, the quick match page shows the player at the top, for everyone with the link. The card offers **Stop**.
-5. The stream ends on Stop, at 1 hour, or by the existing rule after the result. The replay then plays on the same page.
+5. The stream ends on Stop, at 1 hour, or 1 minute after the result. The replay then plays on the same page.
 6. After the third stream the button is replaced by **"Create your club: free Seazn credits every month"**, linking to `/start`.
    The number shown is read from the Community plan, never typed.
 
@@ -84,6 +84,8 @@ only an iPhone cannot film. Watching works on any phone. The card says this befo
 |---|---|---|
 | Length of one stream | 60 min | Owner (S4) |
 | Streams per quick match | 3 | Owner (S5) |
+| Stop after the match's result | 1 min (a club's: 15) | Owner, 2026-12-28 |
+| Given up when no picture arrives | 5 min (a club's: 10) | Owner, 2026-12-28 |
 | Live at once in one quick match | 1 | My call |
 | Guest streams live at once, whole site | 3 | My call: bounds cost |
 | Storage kept free for clubs | a guest start is refused if it would leave under 300 recording minutes | My call: clubs come first |
@@ -99,8 +101,8 @@ only an iPhone cannot film. Watching works on any phone. The card says this befo
 
 ## 7. How it fits the system
 
-**Reused unchanged:** stream codes, phone pairing, the phone app's routes, session states, the Seazn player, the replay move,
-and the stop after the result.
+**Reused unchanged:** stream codes, phone pairing, the phone app's routes, session states, the Seazn player, and the replay
+move. The stop after the result is the same rule with a shorter time (1 minute).
 
 **Changed or new**
 
@@ -182,8 +184,8 @@ the home token or the id. The link dies with the quick match: at its expiry, on 
 
 **The wall between the two links.** Each door looks in its own column for its own shape, so `/q/` doors refuse the watch code and `/watch/` doors
 refuse the home token. There are two doors under `/watch/`, both GET: the state and the video. Neither they nor the page carry the home token,
-the quick match's id, its name or its creator; the id of the match on show is in the answer, because the player's address is made of it, and it
-opens nothing by itself. A code never made, one that is no code and one that has died get the same page and the same 404.
+the quick match's id, its name or its creator; the ids of the match on show and of those with a
+replay to choose (§13) are in the answer with their two names, because the player's address is made of the id, and it opens nothing by itself. A code never made, one that is no code and one that has died get the same page and the same 404.
 
 **How often an open page asks.** Every 15 seconds while something is on or on its way, as the card's viewers do. With nothing on, every 15 seconds
 for ten minutes, every 30 up to an hour, then once a minute; a change, or coming back to the tab, starts that again. A hidden tab asks nothing,
@@ -194,3 +196,12 @@ or paste it into `/admin/quick-matches`, which finds the quick match by the link
 
 **Outside.** Never indexed, not in the sitemap, `private, no-store`, `Referrer-Policy: strict-origin`, and the code is scrubbed from our
 telemetry like the home token. A chat app's preview is the same for every link: a title and the site's own picture, no names.
+
+## 13. Replays of several matches (owner, 2026-12-28)
+
+One quick match can have up to three streams, on different matches. The card and the video link show one button per match that has a
+replay, above the video, the newest first and playing. No buttons when there is only one such match, nor while a stream is on air or
+being set up. While a new replay is on its way, the earlier ones can be played. A choice
+lasts until the next stream, or until the card is closed; then the newest plays. The parts of one match's replay stay the player's own
+"Part 1 / Part 2". On the card a button says the match's label; on the video link it says the two names, with a number where two
+matches have the same sides.

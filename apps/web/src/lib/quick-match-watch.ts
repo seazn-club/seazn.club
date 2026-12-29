@@ -40,6 +40,8 @@ export interface WatchedStream {
   match: WatchedMatch | null;
   /** Preparing, with the replay of an earlier stream of the same match to play meanwhile. */
   earlier: boolean;
+  /** Every match with a replay to watch, newest first. */
+  replays: WatchedMatch[];
 }
 
 /** The step, and the match it is about. */
@@ -59,9 +61,10 @@ const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v 
 /** The answer's shape, checked before the page draws from it. */
 export function isWatchedStream(v: unknown): v is WatchedStream {
   if (!isObject(v) || !STEPS.has(v.step) || typeof v.earlier !== "boolean") return false;
-  const { match } = v;
-  return match === null || (isObject(match) && typeof match.fixtureId === "string" && isTextOrNull(match.home) && isTextOrNull(match.away));
+  return (v.match === null || isWatchedMatch(v.match)) && Array.isArray(v.replays) && v.replays.every(isWatchedMatch);
 }
+const isWatchedMatch = (m: unknown): m is WatchedMatch =>
+  isObject(m) && typeof m.fixtureId === "string" && isTextOrNull(m.home) && isTextOrNull(m.away);
 
 /** The machine code of the one answer for a link that opens nothing. Without it a 404 is some other server's word (a release going out). */
 export const WATCH_GONE = "not_available";

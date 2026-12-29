@@ -33,7 +33,7 @@ Press **Share video** on the card and send the link to anyone who wants to watch
 People with this link can only watch. They see the video and the two names, and nothing on their page scores the match or stops the stream.
 
 - **Send it early if you like.** Before you go live the page reads **The stream has not started yet**. It turns into the live video by itself, then into the replay.
-- **One link is enough.** It stays the same for all the streams of the quick match, and shows the one that is live, or the latest replay.
+- **One link is enough.** It stays the same for all the streams of the quick match, and shows the one that is live, or the latest replay. With replays of more than one match, buttons above the video choose between them.
 
 The quick match's own link, from **Copy link**, does more: people with it can watch, but also score, and start or stop the stream. Keep that one for the people you play with.
 
@@ -43,7 +43,7 @@ If something is wrong with a video, **Report this video** under it writes to Sea
 
 ## Stop, and the replay
 
-Press **Stop stream** and confirm. A stream also stops by itself 15 minutes after the match's result, or after 1 hour, whichever comes first. The replay appears in the same place on both pages when it is ready.
+Press **Stop stream** and confirm. A stream also stops by itself 1 minute after the match's result, or after 1 hour, whichever comes first. If no picture arrives within 5 minutes, the stream is cancelled. The replay appears in the same place on both pages when it is ready. If you streamed more than one match, press a match's button above the video to watch its replay.
 
 The replay is kept for as long as the quick match is. A quick match nobody saves is deleted 7 days after it was last scored or streamed, and its page says when. Both its links stop working then, and the replay goes with them: the video link reads **This video is not available**. Someone already watching may be able to finish. Save the quick match to an account to keep both.
 
@@ -57,4 +57,4 @@ The replay is kept for as long as the quick match is. A quick match nobody saves
 When you have used your free streams, the page offers **Create your club**. A club on the free Community plan gets {{plan:streaming.credits.monthly:community}} [Seazn credits](/help/billing/match-credits) every month, and one credit streams one match, up to {{stream:length}}.
 
 > **Example**
-> Ravi and Tom make a quick match for their badminton evening. Tom scans the code with his Android phone and stands it by the net post. Ravi presses **Share video** and sends the link to two friends at home. They open it early and read that the stream has not started yet. Ravi presses **Go live**, then scores from his own phone, and the video starts on the friends' page by itself, with the score on the picture. After the match Ravi presses **Stop stream**, and the replay plays on the same page.
+> Ravi and Tom make a quick match for their badminton evening. Tom scans the code with his Android phone and stands it by the net post. Ravi presses **Share video** and sends the link to two friends at home. They open it early and read that the stream has not started yet. Ravi presses **Go live**, then scores from his own phone, and the video starts on the friends' page by itself, with the score on the picture. A minute after the last point the stream stops by itself, and the replay plays on the same page.

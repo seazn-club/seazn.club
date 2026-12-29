@@ -48,7 +48,7 @@ const DESKTOP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537
 const SEC = 1000;
 
 const stream = (over: Partial<GuestStream> = {}): GuestStream => ({
-  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null,
+  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null, replays: [],
   replayComingFixtureId: null, ...over,
 });
 const READY: GuestStream["phone"] = { standing: "ready", model: "Pixel 8", battery: 84 };
@@ -264,7 +264,7 @@ describe("setting up", () => {
     await pass(5 * SEC);
     expect(step(c)).toBe("ready");
     const words = said(c);
-    for (const line of ["Phone ready", "Pixel 8, battery 84%", "Go live when you are ready", "Step 2 of 2", "Uses 1 of your 3 free streams. Stops after 1 hour.", "Go live"]) {
+    for (const line of ["Phone ready", "Pixel 8, battery 84%", "Go live when you are ready", "Step 2 of 2", "Uses 1 of your 3 free streams. Stops a minute after the result, or after 1 hour.", "Go live"]) {
       expect(words, line).toContain(line);
     }
     expect(words).toContain("Anyone with this quick match link or the video link can watch.");
@@ -1441,7 +1441,7 @@ describe("folding the card away", () => {
     expect(FOLDABLE).toHaveLength(5);
   });
 
-  it("set-up, a stream and the wait for its replay have no close button, and are open whatever was folded (counted)", async () => {
+  it("set-up and a stream have no close button, and are open whatever was folded (counted)", async () => {
     const fold = mount();
     await tap(fold, "qm-stream-collapse");
     fold.unmount();
@@ -1449,7 +1449,6 @@ describe("folding the card away", () => {
     const never: [string, Card][] = [
       ["starting", mount({ initial: stream({ left: 2, active: onAir(M1, "warming") }) })],
       ["live", mount({ initial: stream({ left: 2, active: onAir(), videoFixtureId: M1 }) })],
-      ["preparing", mount({ initial: stream({ left: 2, replayComingFixtureId: M1 }) })],
     ];
     const setup = mount();
     await tap(setup, "qm-stream-expand");
@@ -1459,8 +1458,69 @@ describe("folding the card away", () => {
     server.state = stream({ phone: READY });
     await pass(5 * SEC);
     expect([step(setup), has(setup, "qm-stream-collapse"), row(setup)]).toEqual(["ready", false, null]);
-    expect(never).toHaveLength(4);
+    expect(never).toHaveLength(3);
     for (const [, c] of never) c.unmount();
+  });
+
+  it("the wait for a replay: open after an earlier fold, closed by its own X, and opened again by the replay", async () => {
+    const offer = mount();
+    await tap(offer, "qm-stream-collapse");
+    offer.unmount();
+    server.state = stream({ left: 2, replayComingFixtureId: M1 });
+    const c = mount({ initial: server.state });
+    expect([step(c), row(c), has(c, "the-player")]).toEqual(["preparing", null, true]);
+    await tap(c, "qm-stream-collapse");
+    expect([row(c) !== null, has(c, "the-player")], "closed").toEqual([true, false]);
+    server.state = stream({ left: 2, videoFixtureId: M1 });
+    await pass(60 * SEC);
+    expect([step(c), row(c), has(c, "the-player")], "the replay is there").toEqual(["replay", null, true]);
+    c.unmount();
+  });
+
+  it("replays of two matches: the newest plays, and a button plays the other", async () => {
+    const c = mount({ initial: stream({ left: 1, videoFixtureId: M2, replays: [M2, M1] }) });
+    const pills = () => [...html(c).matchAll(/aria-pressed="(true|false)"[^>]*>([^<]+)</g)].map((m) => [m[2], m[1]]);
+    expect(pills()).toEqual([["Match 3", "true"], ["Match 2", "false"]]);
+    expect(said(c)).toContain("Match 3 replay");
+    const older = c.tree().find((el) => propsOf(el)["aria-pressed"] === false)!;
+    (propsOf(older).onClick as () => void)();
+    await settle();
+    expect(pills()).toEqual([["Match 3", "false"], ["Match 2", "true"]]);
+    expect(said(c)).toContain("Match 2 replay");
+    expect(player.props.at(-1)).toMatchObject({ fixtureId: M1 });
+    c.unmount();
+    const one = mount({ initial: stream({ left: 2, videoFixtureId: M1, replays: [M1] }) });
+    expect(has(one, "qm-stream-replays"), "one match: no buttons").toBe(false);
+    one.unmount();
+  });
+
+  it("a chosen replay holds until the next stream, and then the newest one plays", async () => {
+    const c = mount({ initial: stream({ left: 1, videoFixtureId: M2, replays: [M2, M1] }) });
+    const choose = async () => {
+      (propsOf(c.tree().filter((el) => propsOf(el)["aria-pressed"] !== undefined).at(-1)!).onClick as () => void)();
+      await settle();
+    };
+    await choose();
+    html(c);
+    expect(player.props.at(-1), "PREMISE: the older one plays").toMatchObject({ fixtureId: M1 });
+    server.state = stream({ left: 1, active: onAir(M2), phone: READY, videoFixtureId: M2, replays: [M2, M1] });
+    await tap(c, "qm-stream-open");
+    expect(step(c)).toBe("live");
+    server.state = stream({ left: 0, videoFixtureId: M2, replays: [M2, M1] });
+    await pass(20 * SEC);
+    expect(step(c)).toBe("used");
+    html(c);
+    expect(player.props.at(-1), "the same match again: still the newest").toMatchObject({ fixtureId: M2 });
+    c.unmount();
+  });
+
+  it("the title and the close button stand above the video", () => {
+    const c = mount({ initial: stream({ left: 2, videoFixtureId: M1 }) });
+    const page = html(c);
+    const [close, player] = [page.indexOf('data-testid="qm-stream-collapse"'), page.indexOf("the-player")];
+    expect(close).toBeGreaterThan(-1);
+    expect(player).toBeGreaterThan(close);
+    c.unmount();
   });
 
   it("is remembered on this device, for this quick match, and forgotten when the card is opened again; the token is not kept", async () => {

@@ -760,7 +760,7 @@ describe("quick match guest copy: the camera card (quick match streaming, Task 3
     const ui = DICTS.en.ui;
     const vars = { n: 1, duration: "1 hour" };
     expect(plural(ui, "quickMatch.stream.left", 3, "en")).toBe("3 free streams left");
-    expect(plural(ui, "quickMatch.stream.uses", 3, "en", vars)).toBe("Uses 1 of your 3 free streams. Stops after 1 hour.");
+    expect(plural(ui, "quickMatch.stream.uses", 3, "en", vars)).toBe("Uses 1 of your 3 free streams. Stops a minute after the result, or after 1 hour.");
     expect(plural(ui, "quickMatch.stream.used.title", 3, "en")).toBe("You have used your 3 free streams");
     expect(plural(ui, "quickMatch.stream.used.body", 5, "en")).toBe(
       "Create your club to keep streaming. Community is free and includes 5 Seazn credits every month.",

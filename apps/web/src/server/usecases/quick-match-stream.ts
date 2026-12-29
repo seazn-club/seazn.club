@@ -55,6 +55,8 @@ export interface GuestStream {
   phone: { standing: "none" | "ready" | "silent"; model: string | null; battery: number | null };
   /** The streamed match with something to play, newest first. */
   videoFixtureId: string | null;
+  /** Every match with a replay to play, newest first. */
+  replays: string[];
   /** The match whose replay is on its way: its stream was the last one live, it is over, and nothing of that match plays yet. Null once it
    *  plays, and once no recording can come any more. */
   replayComingFixtureId: string | null;
@@ -195,7 +197,7 @@ async function phoneOf(fixtureId: string | null, now: Date): Promise<GuestStream
  *  is live, or a recording of it is ready. A replay is COMING for the newest stream that went live, once it is over (stopped or failed: both
  *  may have a recording), until its own recording plays or none can come any more (`SEAZN_RECORDING_SHOWN_BY_MS` after its end, as the
  *  match page has it). It may be the match that plays: a match streamed twice has a replay from before. */
-async function videosOf(qm: QuickMatchRef, now: Date): Promise<Pick<GuestStream, "videoFixtureId" | "replayComingFixtureId">> {
+async function videosOf(qm: QuickMatchRef, now: Date): Promise<Pick<GuestStream, "videoFixtureId" | "replays" | "replayComingFixtureId">> {
   const streamed = await sql<{ id: string; fixture_id: string; state: StreamSessionState; ended_at: Date | null }[]>`
     select id, fixture_id, state, ended_at from (
       select distinct on (fixture_id) id, fixture_id, state, ended_at, started_at
@@ -205,19 +207,17 @@ async function videosOf(qm: QuickMatchRef, now: Date): Promise<Pick<GuestStream,
        order by fixture_id, started_at desc) newest
      order by started_at desc`;
   const [last] = streamed;
-  let videoFixtureId: string | null = null;
+  const replays: string[] = [];
   let lastPlays = false;
   for (const f of streamed) {
     const recorded = f.state === "live" ? [] : await seaznReplaySessionIdsForOrg(QUICK_MATCH_SYSTEM_ORG_ID, f.fixture_id, now);
     if (f === last) lastPlays = recorded.includes(f.id);
-    if (f.state === "live" || recorded.length > 0) {
-      videoFixtureId = f.fixture_id;
-      break;
-    }
+    if (recorded.length > 0) replays.push(f.fixture_id);
   }
   const coming = last !== undefined && !lastPlays && last.ended_at !== null
     && now.getTime() < new Date(last.ended_at).getTime() + SEAZN_RECORDING_SHOWN_BY_MS;
-  return { videoFixtureId, replayComingFixtureId: coming ? last.fixture_id : null };
+  const videoFixtureId = streamed.find((f) => f.state === "live" || replays.includes(f.fixture_id))?.fixture_id ?? null;
+  return { videoFixtureId, replays, replayComingFixtureId: coming ? last.fixture_id : null };
 }
 
 /** How long a delete waits for the streams to be stopped: the provider's own calls have no limit. */

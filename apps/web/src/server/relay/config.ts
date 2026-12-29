@@ -486,8 +486,8 @@ export const SEAZN_LIVE_DELAY_SECONDS = 25;
 
 // ---- Seazn-hosted replays (Phase 2, Task 24): moving a recording to the replay host ---------------------------------
 /** Owner ruling 2026-11-21 (G-A): a decided fixture's recordings are moved this long after its result (`fixtures.finished_at`).
- *  Recommendation 2026-11-21 (G-E): the same constant is when a Seazn session still live after the result is stopped, in every
- *  mode, so the move always starts. Not tunable: the walkthroughs seed `finished_at` instead. */
+ *  Recommendation 2026-11-21 (G-E): the same constant is when a club's Seazn session still live after the result is stopped, in
+ *  every mode, so the move always starts; a quick match's stops sooner (`seaznStopDelayOf`). Not tunable: the walkthroughs seed `finished_at` instead. */
 export const SEAZN_REPLAY_DELAY_MINUTES = 15;
 /** Recommendation 2026-11-21 (G-D; the owner's ruling is "1–2 h after the swap"): the Cloudflare copy is deleted no sooner than
  *  this long after the replay host's copy passed the check (`verified_at`), so open players on the interim recording finish. */

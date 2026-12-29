@@ -43,7 +43,7 @@ vi.mock("next/dynamic", () => ({ default: () => () => <div data-testid="the-play
 const HAS_DB = !!process.env.DATABASE_URL;
 const EMAIL = "creator@seazn.example";
 const stream = (over: Partial<GuestStream> = {}): GuestStream => ({
-  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null, replayComingFixtureId: null, ...over,
+  available: true, left: 3, active: null, phone: { standing: "none", model: null, battery: null }, videoFixtureId: null, replays: [], replayComingFixtureId: null, ...over,
 });
 
 let variant: string;
@@ -109,7 +109,8 @@ describe.skipIf(!HAS_DB)("the camera card on the quick match page", () => {
       credits: 5,
     });
     const [a, b] = [home.next!.home!.name, home.next!.away!.name];
-    expect(card!.matches).toEqual({ [home.next!.id]: { label: "Match 1", home: a, away: b, sides: `${a} v ${b}` } });
+    expect(card!.matches[home.next!.id]).toEqual({ label: "Match 1", home: a, away: b, sides: `${a} v ${b}` });
+    expect(Object.keys(card!.matches).sort(), "every match, for a page left open").toEqual(home.fixtures.map((f) => f.id).sort());
     expect(at.credits.mock.calls).toEqual([[["community"]]]);
     const start = new URL(card!.createHref, "https://seazn.example");
     expect([start.pathname, start.searchParams.get("sport"), start.searchParams.get("utm_medium")]).toEqual(["/en/start", "badminton", "home-stream"]);
@@ -171,7 +172,7 @@ describe.skipIf(!HAS_DB)("the camera card on the quick match page", () => {
     const { card, html } = await open(token);
     expect(at.read.mock.calls.map(([, fixture]) => fixture)).toEqual([null]);
     expect(card!.upNext).toBeNull();
-    expect(Object.fromEntries(Object.entries(card!.matches).map(([id, w]) => [id, w.label]))).toEqual({ [last.id]: "Match 3" });
+    expect(card!.matches[last.id]!.label).toBe("Match 3");
     expect(html).toContain("Match 3 replay");
     expect(html).not.toContain("qm-stream-open");
   });
@@ -200,10 +201,11 @@ describe.skipIf(!HAS_DB)("the camera card on the quick match page", () => {
   });
 
   it("a match the page no longer has is left unnamed, never guessed", async () => {
-    const { token, home } = await make();
-    at.read.mockResolvedValue(stream({ left: 2, videoFixtureId: randomUUID() }));
+    const { token } = await make();
+    const gone = randomUUID();
+    at.read.mockResolvedValue(stream({ left: 2, videoFixtureId: gone }));
     const { card, html } = await open(token);
-    expect(Object.keys(card!.matches)).toEqual([home.next!.id]);
+    expect(card!.matches[gone]).toBeUndefined();
     expect(html).toMatch(/data-testid="qm-stream-title"[^>]*>Replay</);
   });
 

@@ -9,6 +9,7 @@ import type { StorageUsage } from "@/server/relay/ports";
 import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
 import { type Row, cols, d, toSession } from "./session-row";
+import { expiryLimitsOf } from "./trial";
 
 // ---------------------------------------------------------------------------
 // Admission (C3 + B: reservations exclude sessions the policy already expires)
@@ -70,7 +71,7 @@ export async function storageReservations(exec: Tx | typeof sql, now: Date): Pro
   const rows = await exec<Row[]>`select ${cols()} from fixture_stream_sessions where state in ${sql([...ACTIVE_STATES])}`;
   const running = rows
     .map(toSession)
-    .filter((s) => { const x = evaluate(s, now).kind; return x === "none" || x === "stale_beat" || x === "grace_expired"; })   // a Machine being replaced or flushed still records
+    .filter((s) => { const x = evaluate(s, now, expiryLimitsOf(s.orgId)).kind; return x === "none" || x === "stale_beat" || x === "grace_expired"; })   // a Machine being replaced or flushed still records
     .map((s) => ({ sessionId: s.id, minutes: reservationMinutes(s.mode, s.maxDurationMinutes, elapsedMinutesSince(s.warmingAt, now)) }));
   const horizon = new Date(now.getTime() - RECORDING_RETENTION_DAYS * 86_400_000);
   // An ENDED session is read when its recordings are still finalising (any mode: `ended_at` newer than the grace) or when it is
