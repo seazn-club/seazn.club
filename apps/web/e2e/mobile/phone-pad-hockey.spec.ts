@@ -493,7 +493,7 @@ test.describe("on a phone", () => {
       await openPhoneMore(page);
       await row(page, "shot-home").tap();
       await phoneOption(page, "missed").tap();
-      if ((await asked(page).count()) > 0) await skip(page);
+      await skip(page);
     });
     await back("a substitution", "core.lineup.substitution", async () => {
       await openPhoneMore(page);
