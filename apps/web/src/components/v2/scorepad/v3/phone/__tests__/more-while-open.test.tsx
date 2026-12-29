@@ -82,7 +82,7 @@ const [HOCKEY, ICE] = [hockey, icehockey].map((module) => shootoutCfgOf(module a
 const cricketModule = builtinModules.find(({ key }) => key === "cricket")!;
 const T20 = cricketModule.configSchema.parse({});
 const TEST_MATCH = cricketModule.configSchema.parse({ inningsPerSide: 2, ballsPerInnings: null });
-const BADMINTON = builtinModules.find(({ key }) => key === "badminton")!;
+const [BADMINTON, TENNIS] = ["badminton", "tennis"].map((sport) => builtinModules.find(({ key }) => key === sport)!) as [(typeof builtinModules)[number], (typeof builtinModules)[number]];
 /** Each match as More opens on it, and what another scorer records then, one entry after the other. `none`: this sport's board has a key for everything,
  *  and nothing is left for More. */
 const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: true }> = {
@@ -93,6 +93,11 @@ const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: tr
   badminton: {
     match: { sport: "badminton", skin: resolvePad("badminton", en), cfg: BADMINTON.configSchema.parse({}), lineups: defaultLineupPair(BADMINTON.positions), names },
     theirs: [["badminton.rally", { wonBy: "H" }]],
+    none: true,
+  },
+  tennis: {
+    match: { sport: "tennis", skin: resolvePad("tennis", en), cfg: TENNIS.configSchema.parse({}), lineups: defaultLineupPair(TENNIS.positions), names },
+    theirs: [["tennis.point", { by: "H" }]],
     none: true,
   },
   football: {

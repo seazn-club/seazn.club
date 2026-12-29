@@ -26,7 +26,7 @@ import { ACTIVITY_KEY, BACK_KEY, DETAILS_KEY, PhoneShell } from "./phone-shell";
 import { boardKeys, coveredBy, placeKeys, type PlacedKey } from "./place-keys";
 import { PlayersSheet } from "./players-sheet";
 import { QuestionSheet } from "./question-sheet";
-import { TapGuard, useFreshGuard } from "./tap-guard";
+import { FreshPanel, TapGuard, useFreshGuard } from "./tap-guard";
 import type { PhoneAnswer, PhoneBoardKey, PhoneBoardSpec, PhoneClockControls, PhoneFollowUp, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
 
 /** A sheet the host has already built, with the name it is announced by. */
@@ -550,8 +550,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return null;
   })();
   const covered = sheet !== null;
-  /** The big keys of a shoot-out take each other's place, and after the end Back takes Add detail's. */
-  const inPlace = `${spec?.board.kind === "kicks" ? (spec.board.keys ?? []).map(({ id }) => id).join(" ") : ""} ${!covered && hasResult && !canAddDetail}`;
+  /** The big keys of a shoot-out take each other's place. */
+  const inPlace = spec?.board.kind === "kicks" ? (spec.board.keys ?? []).map(({ id }) => id).join(" ") : "";
   /** What is over the keys, for the guards: a new value is a new screen under the thumb. */
   const shown = `${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""} ${sheet?.asks ?? ""} ${inPlace}`;
   /** The keys are new under the thumb too, once a sheet has closed over them. */
@@ -698,12 +698,15 @@ export function PhonePad(props: PhonePadProps): ReactNode {
               )}
             </>
           )}
-          {/* The match is over: the way out is said in words too, where the scorer's thumb already is. Not beside Add detail, which leaves the words
-              no room on a small phone; the bar's arrow is there. */}
-          {hasResult && (lineRefusal || !canAddDetail) && (
-            <button type="button" data-role="phone-result-back" onClick={props.onBack} className={`${KEY_CLASS} ${LOOK_CLASS.control} h-11 shrink-0 px-3`}>
-              {t(BACK_KEY)}
-            </button>
+          {/* The match is over: the way out is said in words too, where the scorer's thumb already is. Not in the seconds the last tap can take its
+              detail, which leaves the words no room on a small phone; the bar's arrow is there. Then it comes where Add detail was, under a glass of
+              its own: Undo beside it has not moved. */}
+          {hasResult && (lineRefusal || !heldTakesDetail) && (
+            <FreshPanel shown="back">
+              <button type="button" data-role="phone-result-back" onClick={props.onBack} className={`${KEY_CLASS} ${LOOK_CLASS.control} h-11 shrink-0 px-3`}>
+                {t(BACK_KEY)}
+              </button>
+            </FreshPanel>
           )}
           {undoOnLine && undoKey(halves ? "h-12 w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : framed ? "h-12 w-21 shrink-0 [@media(max-width:359px)]:w-19" : "h-11 shrink-0 px-3")}
           {halves && overBoard && boardNotice}

@@ -275,7 +275,7 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     expect(mountHost().html()).not.toContain("phone-result-back");
   });
 
-  it("over, with the last tap still held: Add detail in Back's place, and the glass is up when Back comes where it was", async () => {
+  it("over, with the last tap still held: Add detail in Back's place; when Back comes where it was a glass is over it, and not over Undo", async () => {
     const { pad } = mountHost({ skin: fakeSkin({ dock: () => ({ title: "Who scored?", chips: [CHIP] }), phoneBoard: () => ({ ...BOARD, rows: [], result: "Riverside won" }) }) });
     await settle();
     pad().onAction(PLUS_ONE.action);
@@ -290,7 +290,11 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     const before = glass();
     own.island.rerender({ ...pad(), held: null, detail: null });
     expect(buttons()).toEqual(["phone-result-back", "undo"]);
-    expect(glass()).not.toBe(before);
+    expect(glass(), "Undo is where it was, so it takes a tap at once").toBe(before);
+    expect(section(own.html(), "phone-last")).toMatch(/data-role="phone-result-back"[^>]*>Back<\/button><div[^>]*data-role="phone-tap-guard"/);
+    // One that was sent at once keeps Add detail for as long as it is the last, so Back does not wait for that to go.
+    own.island.rerender({ ...pad(), held: null, detail: null, onAsk: () => {} });
+    expect(buttons()).toEqual(["phone-add-detail", "phone-result-back", "undo"]);
   });
 });
 
