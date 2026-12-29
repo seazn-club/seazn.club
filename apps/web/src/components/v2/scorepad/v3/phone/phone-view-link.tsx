@@ -43,7 +43,7 @@ export function PhoneViewLink({ place, onDark = false }: PhoneViewLinkProps): Re
       className={`btn min-h-9 px-3 py-1.5 ${onDark ? "border border-slate-500 bg-slate-900 text-slate-100 hover:border-slate-300" : "btn-ghost"} max-md:hidden pointer-coarse:hidden`}
     >
       {/* The class goes when it is done: an icon that is hidden and shown again, on a page made narrow and wide, would ring once more. */}
-      <Smartphone ref={ringOnce} onAnimationEnd={({ currentTarget }) => currentTarget.classList.remove("phone-ring")} aria-hidden className="h-4 w-4" />
+      <Smartphone ref={ringOnce} onAnimationEnd={({ currentTarget }) => currentTarget.classList.remove("phone-ring")} aria-hidden className="phone-ring-on-hover h-4 w-4" />
       {msg("console.phone.openView")}
       <ArrowUpRight aria-hidden className="h-3.5 w-3.5" />
     </a>

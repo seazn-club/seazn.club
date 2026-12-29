@@ -192,7 +192,8 @@ body {
   animation: news-digit-settle 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* The phone in the "Phone View" button (phone-view-link.tsx) rings when the page has loaded: two short bursts, then still. */
+/* The phone in the "Phone View" button (phone-view-link.tsx) rings for 3 seconds when the page has loaded, and again when the pointer
+   comes over the button: two short bursts a second, then still. */
 @keyframes phone-ring {
   0%,
   34%,
@@ -218,7 +219,12 @@ body {
   }
 }
 .phone-ring {
-  animation: phone-ring 0.9s linear 0.5s;
+  animation: phone-ring 1s linear 0.5s 3;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :hover > .phone-ring-on-hover {
+    animation: phone-ring 1s linear 3;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
