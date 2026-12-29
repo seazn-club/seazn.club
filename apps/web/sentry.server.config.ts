@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { scrubScoreTokens, scrubSentryEvent } from "@/lib/scrub-score-url";
 import { sentryBeforeSendTransaction } from "@/lib/sentry-transactions";
 import { stripDbEcho } from "@/lib/strip-db-echo";
+import { posthogLogsConfig } from "@/server/posthog-logs";
 
 Sentry.init({
   dsn: process.env.SENTRY_DSN ?? process.env.NEXT_PUBLIC_SENTRY_DSN,
@@ -12,8 +13,9 @@ Sentry.init({
   enableLogs: true,
 
   // Repo already uses pino server-side — forward its logs to Sentry
-  // instead of duplicating call sites with Sentry.logger.*
-  integrations: [Sentry.pinoIntegration()],
+  // instead of duplicating call sites with Sentry.logger.*. Not when the same
+  // lines go to PostHog Logs (server/posthog-logs.ts).
+  integrations: posthogLogsConfig() ? [] : [Sentry.pinoIntegration()],
 
   // A device link's token is a live scoring credential. It arrives in the
   // request path (/score/<token>) and as `Authorization: Bearer dl_…` on every

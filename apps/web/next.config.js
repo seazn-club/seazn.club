@@ -115,7 +115,7 @@ const nextConfig = {
   // fly logs show level:50 pino JSON for "billing: subscription stamped
   // with unknown group" while the same window has zero rows in Sentry's
   // logs dataset for the project.
-  serverExternalPackages: ["pdfkit", "exceljs", "pino"],
+  serverExternalPackages: ["pdfkit", "exceljs", "pino", "@opentelemetry/exporter-logs-otlp-http"],
   outputFileTracingIncludes: {
     "/*": ["src/lib/email-templates/html/**/*", "content/help/**/*", "content/blog/**/*"],
   },
