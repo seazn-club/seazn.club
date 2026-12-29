@@ -201,15 +201,16 @@ describe("the halves board", () => {
   });
 });
 
-/** `BOARD` as it was drawn when a half had only its names, its server, its points, the finished games and a card. */
+/** `BOARD` as it was drawn when a half had only its names, its server, its points, the finished games and a card. The names have room for the tail of a "g"
+ *  since. */
 const BEFORE = [
   '<div class="flex min-w-0 flex-1 flex-col gap-2 px-3 [@media(max-height:600px)]:gap-1.5">',
   '<p class="flex min-w-0 shrink-0 justify-between gap-3 text-[13.5px] leading-[18px] text-phone-ink-2"><span class="shrink-0">Game 2 of 3</span>',
   '<span class="min-w-0 truncate">Interval at 11</span></p>',
   '<button type="button" data-half="home" class="relative isolate flex min-w-0 flex-1 basis-0 flex-col rounded-xl border-l-[6px] bg-phone-surface px-3.5 py-3 text-left font-phone transition-colors active:enabled:bg-phone-raised [@media(max-height:600px)]:px-3 [@media(max-height:600px)]:py-2 [@media(max-height:500px)]:py-1 border-phone-led">',
   '<span class="flex min-h-6 w-full min-w-0 shrink-0 items-start justify-between gap-2">',
-  '<span data-role="phone-half-names" class="flex max-h-[42px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px]">',
-  '<span class="line-clamp-2 min-w-0 break-words">Asha Sharma</span></span>',
+  '<span data-role="phone-half-names" class="flex max-h-[45px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px] -mb-[3px] pb-[3px]">',
+  '<span class="line-clamp-2 min-w-0 break-words -mb-[3px] pb-[3px]">Asha Sharma</span></span>',
   '<span data-role="phone-serving" class="shrink-0 bg-phone-led px-2 py-[3px] text-[15px] font-bold leading-[17px] text-phone-ground">Serving, left</span></span>',
   '<span class="flex min-h-8 w-full flex-1 items-center justify-center [container-type:size] [@media(max-height:500px)]:min-h-6">',
   '<span data-role="phone-points" class="text-[length:min(180px,90cqh)] font-bold leading-none text-phone-led" style="font-variant-numeric:tabular-nums">19</span></span>',
@@ -219,9 +220,9 @@ const BEFORE = [
   '</button>',
   '<button type="button" data-half="away" class="relative isolate flex min-w-0 flex-1 basis-0 flex-col rounded-xl border-l-[6px] bg-phone-surface px-3.5 py-3 text-left font-phone transition-colors active:enabled:bg-phone-raised [@media(max-height:600px)]:px-3 [@media(max-height:600px)]:py-2 [@media(max-height:500px)]:py-1 border-phone-line">',
   '<span class="flex min-h-6 w-full min-w-0 shrink-0 items-start justify-between gap-2">',
-  '<span data-role="phone-half-names" class="flex max-h-[42px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px]">',
-  '<span class="flex min-w-0 max-w-full"><span class="min-w-0 truncate">Venkataraghavan Subramaniam Ramakrishnan</span><span class="shrink-0 whitespace-pre"> / </span>',
-  '</span><span class="flex min-w-0 max-w-full"><span class="min-w-0 truncate">Mei Wong</span></span></span>',
+  '<span data-role="phone-half-names" class="flex max-h-[45px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px] -mb-[3px] pb-[3px]">',
+  '<span class="flex min-w-0 max-w-full"><span class="min-w-0 truncate -mb-[3px] pb-[3px]">Venkataraghavan Subramaniam Ramakrishnan</span><span class="shrink-0 whitespace-pre"> / </span>',
+  '</span><span class="flex min-w-0 max-w-full"><span class="min-w-0 truncate -mb-[3px] pb-[3px]">Mei Wong</span></span></span>',
   '<span data-role="phone-card" class="pad-tone-caution mt-[3px] h-[17px] w-3 shrink-0 rounded-sm border border-phone-line bg-[var(--pad-tone)]">',
   '<span class="sr-only">Warning</span></span></span>',
   '<span class="flex min-h-8 w-full flex-1 items-center justify-center [container-type:size] [@media(max-height:500px)]:min-h-6">',
