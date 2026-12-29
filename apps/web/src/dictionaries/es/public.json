@@ -128,6 +128,8 @@
   "timeline.carrom.board.summary": "Tablero para {side} — quedan {coins} fichas",
   "timeline.carrom.game.adjust": "Ajuste del árbitro — {side} {delta}",
   "timeline.boardgame.pairing": "Tablero {board} — {side} lleva blancas",
+  "timeline.boardgame.pairing.board": "Tablero {board}",
+  "timeline.boardgame.pairing.white": "{side} lleva blancas",
   "timeline.boardgame.result": "Resultado ({method}) — {side}",
   "timeline.generic.score": "+{points} — {side} {detail}",
   "timeline.generic.result": "Resultado — {side}",

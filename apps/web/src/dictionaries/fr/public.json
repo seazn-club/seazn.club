@@ -128,6 +128,8 @@
   "timeline.carrom.board.summary": "Plateau pour {side} — {coins} pions restants",
   "timeline.carrom.game.adjust": "Ajustement de l'arbitre — {side} {delta}",
   "timeline.boardgame.pairing": "Échiquier {board} — {side} a les blancs",
+  "timeline.boardgame.pairing.board": "Échiquier {board}",
+  "timeline.boardgame.pairing.white": "{side} a les blancs",
   "timeline.boardgame.result": "Résultat ({method}) — {side}",
   "timeline.generic.score": "+{points} — {side} {detail}",
   "timeline.generic.result": "Résultat — {side}",

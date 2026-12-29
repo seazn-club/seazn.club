@@ -128,6 +128,8 @@
   "timeline.carrom.board.summary": "Bord voor {side} — nog {coins} schijven",
   "timeline.carrom.game.adjust": "Correctie scheidsrechter — {side} {delta}",
   "timeline.boardgame.pairing": "Bord {board} — {side} speelt wit",
+  "timeline.boardgame.pairing.board": "Bord {board}",
+  "timeline.boardgame.pairing.white": "{side} speelt wit",
   "timeline.boardgame.result": "Resultaat ({method}) — {side}",
   "timeline.generic.score": "+{points} — {side} {detail}",
   "timeline.generic.result": "Resultaat — {side}",

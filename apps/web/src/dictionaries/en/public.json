@@ -128,6 +128,8 @@
   "timeline.carrom.board.summary": "Board to {side} — {coins} coins left",
   "timeline.carrom.game.adjust": "Umpire adjustment — {side} {delta}",
   "timeline.boardgame.pairing": "Board {board} — {side} has white",
+  "timeline.boardgame.pairing.board": "Board {board}",
+  "timeline.boardgame.pairing.white": "{side} has white",
   "timeline.boardgame.result": "Result ({method}) — {side}",
   "timeline.generic.score": "+{points} — {side} {detail}",
   "timeline.generic.result": "Result — {side}",

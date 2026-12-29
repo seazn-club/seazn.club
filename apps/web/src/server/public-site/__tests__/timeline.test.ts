@@ -1067,6 +1067,12 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
         if (TIMELINE_OVERRIDE_KEYS.includes(line.text.key)) overridden++;
       }
     }
+    // Chess's pairing card: both facts, who has White, the board number.
+    const pairings = [{ white: "A", board: 3 }, { white: "A" }, { board: 3 }].map((payload, seq) => env(seq, "boardgame.pairing", payload));
+    for (const line of linesOf(args({ sportKey: "boardgame", events: pairings }))) {
+      emitted.add(line.text.key);
+      if (TIMELINE_OVERRIDE_KEYS.includes(line.text.key)) overridden++;
+    }
     // Football's goal: open play, a penalty, an own goal.
     const goals = [
       env(0, "core.start", {}),
@@ -1124,9 +1130,9 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
       emitted.add(line.text.key);
       if (TIMELINE_OVERRIDE_KEYS.includes(line.text.key)) overridden++;
     }
-    // The gate says what it saw: both no-side branches, both goal flags, every
+    // The gate says what it saw: both no-side branches, both halves of a pairing card, both goal flags, every
     // settle method, every forfeit kind, both plain (disqualified) lines and the two of an online knockout fired — each override key exactly once.
-    expect(overridden).toBe(4 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 2);
+    expect(overridden).toBe(6 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 2);
     expect(overridden).toBe(TIMELINE_OVERRIDE_KEYS.length);
     const overrides = [...emitted].filter((k) => !Object.values(TIMELINE_KEY_FOR).includes(k));
     expect(overrides.sort()).toEqual([...TIMELINE_OVERRIDE_KEYS].sort());

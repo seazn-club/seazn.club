@@ -397,7 +397,11 @@ const PARAMS_FOR: Record<string, (ctx: ParamCtx) => Params> = {
   }),
   "carrom.game.adjust": (c) => ({ side: sideNameOf(c), delta: N(c.payload.delta) }),
 
-  "boardgame.pairing": (c) => ({ side: sideNameOf(c), board: N(c.payload.board) }),
+  // The phone pad sends one fact at a time (KEY_OVERRIDE picks the sentence); a param with nothing in it is left out.
+  "boardgame.pairing": (c) => ({
+    ...(c.sideIndex === null ? {} : { side: sideNameOf(c) }),
+    ...(typeof c.payload.board === "number" ? { board: c.payload.board } : {}),
+  }),
   // A DRAW carries no winner, and the `timeline.boardgame.draw` template
   // KEY_OVERRIDE swaps in names no `{side}` — so `side` is omitted rather than
   // supplied empty. An unused empty param is harmless today and is exactly the
@@ -522,6 +526,12 @@ const KEY_OVERRIDE: Readonly<
   // name a winner" and "there is no winner" take the same, safe branch.
   "boardgame.result": (_payload, sideIndex) =>
     sideIndex === null ? "timeline.boardgame.draw" : null,
+  // A pairing card says who has White, the board number, or both. The phone pad's Swap colours and More send one each.
+  "boardgame.pairing": (payload, sideIndex) => {
+    const board = typeof payload.board === "number";
+    if (sideIndex !== null) return board ? null : "timeline.boardgame.pairing.white";
+    return board ? "timeline.boardgame.pairing.board" : TIMELINE_NEUTRAL_KEY;
+  },
   // Task 16: the goal's own flags choose its sentence. An own goal wins over a
   // penalty if a ledger ever carries both — the scorer did not score for his
   // side, whatever the kick was.

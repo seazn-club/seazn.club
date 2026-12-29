@@ -2,7 +2,13 @@
 // ../../phone/__tests__/chess-pad.test.tsx.
 import { describe, expect, it } from "vitest";
 import { ARMAGEDDON_RESULTS, boardgame, DECISIVE_METHODS, DRAWN_METHODS } from "@seazn/engine/sports/boardgame";
+import enPublic from "@/dictionaries/en/public.json";
 import enUi from "@/dictionaries/en/ui.json";
+import esPublic from "@/dictionaries/es/public.json";
+import frPublic from "@/dictionaries/fr/public.json";
+import nlPublic from "@/dictionaries/nl/public.json";
+import { t as sayPublic } from "@/lib/i18n-runtime";
+import { buildTimeline, type TimelineArgs } from "@/server/public-site/timeline";
 import { liveView, type LiveViewOpts } from "../../__tests__/_views";
 import { phoneStartPlates } from "../../registry";
 import type { GuidedSheetSpec } from "../../types";
@@ -111,6 +117,27 @@ it("the board number says who sits there once, so the player figures count one g
   const first = save([]);
   expect(first).toEqual({ board: 7, homePerson: expect.any(String), awayPerson: expect.any(String) });
   expect(save([{ type: "boardgame.pairing", payload: first }])).toEqual({ board: 7 });
+});
+
+it("the public match page has a whole sentence for what Swap and More record, and for the wide pad's card with both", () => {
+  const seat = (entrantId: string) => ({ entrantId, slots: [] });
+  const side = (entrantId: string, name: string): TimelineArgs["sides"][0] => ({ entrantId, name, shortName: null, code: null, colour: null, crestUrl: null }) as unknown as TimelineArgs["sides"][0];
+  const sentences = (payload: unknown) => {
+    const { lines } = buildTimeline({
+      sportKey: "boardgame", module: boardgame as unknown as TimelineArgs["module"], cfg: boardgame.configSchema.parse({}), lineups: { home: seat("H"), away: seat("A") },
+      sides: [side("H", "Anna Kovacs"), side("A", "Hugo Laurent")], personOf: () => { throw new Error("no player is named"); },
+      events: [{ id: "e1", fixtureId: "fx", seq: 1, type: "boardgame.pairing", payload, recordedAt: "2026-12-29T10:00:00.000Z", recordedBy: null }],
+    });
+    expect(lines).toHaveLength(1);
+    return [enPublic, esPublic, frPublic, nlPublic].map((dict) => sayPublic(dict, lines[0]!.text.key, lines[0]!.text.params));
+  };
+  const { keys, sheets } = board();
+  const { press } = keys.find(({ id }) => id === "swap")!;
+  const swapped = press !== null && "event" in press ? press.event.payload : null;
+  const numbered = sheets.board!.buildPayload({ board: "3" });
+  expect(sentences(swapped)).toEqual(["Hugo Laurent has white", "Hugo Laurent lleva blancas", "Hugo Laurent a les blancs", "Hugo Laurent speelt wit"]);
+  expect(sentences(numbered)).toEqual(["Board 3", "Tablero 3", "Échiquier 3", "Bord 3"]);
+  expect(sentences({ ...numbered, white: "A" })[0]).toBe("Board 3 — Hugo Laurent has white");
 });
 
 it("the start screen has White opposite whoever has it: as dealt, as the pairing card says, and not without colours", () => {

@@ -74,6 +74,9 @@ const PERIODSPORT = "timeline.periodsport.";
  */
 export const TIMELINE_OVERRIDE_KEYS: readonly string[] = [
   "timeline.boardgame.draw",
+  // A pairing card with one of its two facts, as the phone pad records them.
+  "timeline.boardgame.pairing.board",
+  "timeline.boardgame.pairing.white",
   "timeline.core.lineup.unknownSide",
   // Task 16: a football goal's penalty / own-goal flag picks the sentence. It
   // used to be an English "(pen)" / "(og)" glued onto `detail`, which no

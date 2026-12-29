@@ -15837,6 +15837,8 @@ export type DictionaryKey =
   | "time.yourLocal"
   | "timeline.boardgame.draw"
   | "timeline.boardgame.pairing"
+  | "timeline.boardgame.pairing.board"
+  | "timeline.boardgame.pairing.white"
   | "timeline.boardgame.result"
   | "timeline.carrom.board.summary"
   | "timeline.carrom.game.adjust"
