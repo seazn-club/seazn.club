@@ -385,6 +385,19 @@ function backwardJumps(order: FocusStep[], rowTolerance = 8): number {
 // scrollWidth/clientWidth comparison can never fail under globals.css's
 // `overflow-x: clip`).
 
+/** The controls as a finger finds them. The floor is a finger's, and a wide page has a control for a mouse only ("Phone View"), which it hides by
+ *  itself when the pointer is a finger. So nothing is excused here by name: a control that stays on the page is measured like the rest. */
+async function measureForAFinger(page: Page, scope: Locator): Promise<HitTarget[]> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  try {
+    return await measureHitTargets(scope);
+  } finally {
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await cdp.detach();
+  }
+}
+
 /** Measures everything, writes the PNG + JSON record, THEN asserts —
  *  entirely with `expect.soft` (plus a try/catch around the one throwing
  *  helper) so a failing check never stops the rest of this combination from
@@ -408,7 +421,7 @@ async function recordEvidence(page: Page, comboName: string, scopeSelector: stri
   // control wider than the binding 92.11x44 but shorter than 44px has a
   // LARGER area, so it was never the "smallest" and was never checked. See
   // `hitTargetFloorReport` (the kit) for the full reasoning.
-  const hitTargets: HitTarget[] = await measureHitTargets(scope);
+  const hitTargets = await measureForAFinger(page, scope);
   const floor = hitTargetFloorReport(hitTargets);
   const { operable, smallest } = floor;
   expect.soft(smallest, "no operable hit target found inside the pad to measure").not.toBeNull();
