@@ -17,6 +17,8 @@
 //   server/overlay/gallery-snapshots.ts   the staff gallery's scripted-state rig (G7): folds its own sample ledger, which has
 //                                no stage rule and so no award to offer
 //   lib/ladder/final-score.ts    does not: it folds the events a typed final score is made of, never a forfeit (W7b PR 2)
+//   components/v2/scorepad/v3/skins/tennis-phone.ts   the tennis phone pad's look back at which set each violation came in: tennis
+//                                only, which is offered no award by construction either - pinned below, not assumed
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -24,6 +26,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { boardgame } from "@seazn/engine/sports/boardgame";
+import { football } from "@seazn/engine/sports/football";
+import { tennis } from "@seazn/engine/sports/tennis";
 import { forfeitAwardOffer, pointsRuleAwardReachesTable } from "@seazn/engine/competition";
 import { sql } from "@/lib/db";
 import { rebuildState } from "../rebuild";
@@ -110,9 +114,15 @@ const LEDGER: Record<string, { folds: number; offering: number; why: string }> =
     offering: 0,
     why: "W7b PR 2: checks a typed final score by folding only the events made from it, which never hold a forfeit; the append that records them offers",
   },
+  "components/v2/scorepad/v3/skins/tennis-phone.ts": {
+    folds: 1,
+    offering: 0,
+    why: "the tennis phone pad folds tennis only, to find the set each violation came in, and the one offer gives tennis no award (pinned below)",
+  },
 };
 const ROOM_SNAPSHOT = "components/public-site/match-room/room-snapshot.ts";
 const OVERLAY_RECENT = "server/overlay/recent.ts";
+const TENNIS_PHONE = "components/v2/scorepad/v3/skins/tennis-phone.ts";
 
 describe("every production fold of a fixture's ledger is on the ledger, and the ones that must offer the award do", () => {
   it("the source scan: exactly the ledger's files fold, with the ledger's counts", () => {
@@ -173,6 +183,27 @@ describe("every production fold of a fixture's ledger is on the ledger, and the 
       offered++;
     }
     expect(offered, "anti-vacuity: awards offered to cricket").toBe(AWARDS.length);
+  });
+
+  it("the tennis phone pad offers nothing because there is nothing to offer: it folds tennis alone, and the offer is undefined for it", () => {
+    // The state keeps a violation without its set, so the pad folds the ledger again and notes the set as each one comes in. Not
+    // offering is right only while BOTH hold - the fold is of the tennis module and nothing else, and the engine's offer never
+    // awards tennis a score. Football is the witness that these awards are ones the offer does hand to a sport that takes them.
+    const text = readFileSync(join(SRC, TENNIS_PHONE), "utf8");
+    const calls = foldCalls(text);
+    expect(calls.length, "the tennis phone pad folds once").toBe(1);
+    expect(calls[0], "it folds tennis, and only it").toMatch(/^foldMatch\(\s*tennisModule,/);
+    expect(text, "tennisModule is the engine's tennis").toContain('import { tennis as tennisModule } from "@seazn/engine/sports/tennis";');
+    expect(pointsRuleAwardReachesTable(tennis), "premise: an award never reaches a tennis table").toBe(false);
+    const AWARDS: [number, number][] = [[1, 0], [0, 0], [7, 1]];
+    let offered = 0;
+    for (const awardScore of AWARDS) {
+      const rule = { forfeit: { winnerPoints: 1, loserPoints: 0, awardScore } };
+      expect(forfeitAwardOffer(rule, football), `the witness: ${JSON.stringify(awardScore)}`).toEqual(awardScore);
+      expect(forfeitAwardOffer(rule, tennis), JSON.stringify(awardScore)).toBeUndefined();
+      offered++;
+    }
+    expect(offered, "anti-vacuity: awards offered to tennis").toBe(AWARDS.length);
   });
 });
 
