@@ -15,6 +15,7 @@ import { isMainModule } from "./lib/main-module.ts";
 const BLOG_PATHS: readonly RegExp[] = [
   /^apps\/web\/content\/blog\//,
   /^apps\/web\/public\/help\/blog\//,
+  /^apps\/web\/public\/blog-art\//,
   /^apps\/web\/src\/blog\//,
   /^apps\/web\/src\/(?:.+\/)?__tests__\/blog[^/]*$/,
 ];
@@ -41,7 +42,8 @@ export function parseShas(input: string): string[] {
 }
 
 const git = (dir: string, ...args: string[]): string =>
-  execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  // A list of main's commits outgrows Node's 1 MiB default.
+  execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26 }).trim();
 
 const succeeds = (dir: string, ...args: string[]): boolean => {
   try {
@@ -52,15 +54,18 @@ const succeeds = (dir: string, ...args: string[]): boolean => {
   }
 };
 
-/** Why `sha` may not be published onto `base`, or null. */
+const parents = (repo: string, sha: string): number => git(repo, "rev-list", "--parents", "-n", "1", sha).split(" ").length - 1;
+
+/** What changed between two commits. --no-renames: a move shows as a delete and an add, so both ends are checked. */
+const changed = (repo: string, from: string, to: string): string[] =>
+  git(repo, "diff", "--name-only", "--no-renames", from, to).split("\n").filter(Boolean);
+
+/** Why `sha` may not be published onto `base`, or null. A merge commit stands for its whole pull request. */
 function refusal(repo: string, sha: string, base: string, mainRef: string): string | null {
   if (!succeeds(repo, "merge-base", "--is-ancestor", sha, mainRef)) return `${sha} is not on main`;
-  if (git(repo, "rev-list", "--parents", "-n", "1", sha).split(" ").length > 2) return `${sha} is a merge commit`;
   const picked = git(repo, "log", base, "--fixed-strings", `--grep=(cherry picked from commit ${sha})`, "--format=%H");
   if (picked !== "" || succeeds(repo, "merge-base", "--is-ancestor", sha, base)) return `${sha} is already live`;
-  // --no-renames: a move shows as a delete and an add, so both ends are checked.
-  const paths = git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", sha).split("\n").filter(Boolean);
-  const bad = refusedPaths(paths);
+  const bad = refusedPaths(changed(repo, `${sha}^1`, sha));
   return bad.length === 0 ? null : `${sha} touches files a blog publish may not ship: ${bad.join(", ")}`;
 }
 
@@ -114,14 +119,19 @@ export function assemble({ repo, tree, base, shas, mainRef, published = [] }: As
     const why = published.includes(sha) ? `${sha} is already live` : refusal(repo, sha, base, mainRef);
     if (why !== null) throw new Error(why);
   }
-  const added = git(repo, "rev-list", "--topo-order", "--reverse", mainRef).split("\n").filter((s) => full.has(s));
+  const added = git(repo, "rev-list", "--topo-order", "--reverse", `${base}..${mainRef}`).split("\n").filter((s) => full.has(s));
   const picked = [...published, ...added];
   git(repo, "worktree", "add", "--quiet", "--detach", resolve(tree), base);
   for (const sha of picked) {
-    if (!succeeds(tree, "cherry-pick", "-x", sha)) {
+    const mainline = parents(tree, sha) > 1 ? ["-m", "1"] : [];
+    // Rename detection off: it would carry an edit of a moved file back onto the old, app path.
+    if (!succeeds(tree, "-c", "merge.renames=false", "cherry-pick", "-x", ...mainline, sha)) {
       throw new Error(`conflict applying ${sha}: it builds on a change production does not have`);
     }
   }
+  // The promise itself, checked on the result: per-commit checks cannot see what a pick lands on.
+  const stray = refusedPaths(changed(tree, base, "HEAD"));
+  if (stray.length > 0) throw new Error(`the assembled tree changes files a blog publish may not ship: ${stray.join(", ")}`);
   return { head: git(tree, "rev-parse", "HEAD"), picked };
 }
 

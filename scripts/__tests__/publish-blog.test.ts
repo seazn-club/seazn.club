@@ -42,6 +42,7 @@ describe("refusedPaths", () => {
     const ok = [
       BLOG,
       "apps/web/public/help/blog/b-1.webp",
+      "apps/web/public/blog-art/b.svg",
       "apps/web/src/blog/art.ts",
       "apps/web/src/server/__tests__/blog-tree.test.ts",
     ];
@@ -120,14 +121,43 @@ describe("assemble", GIT, () => {
     expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [sha] })).toThrow("is not on main");
   });
 
-  it("refuses a merge commit", () => {
+  // main takes pull requests as merge commits, so that SHA is the one an owner has to hand.
+  it("takes a pull request's merge commit as the whole pull request", () => {
     const { dir, base, tree } = repo();
     git(dir, "checkout", "-qb", "side");
     commit(dir, { [BLOG]: "x\n" });
+    commit(dir, { "apps/web/content/blog/c.md": "c\n" });
+    git(dir, "checkout", "-q", "main");
+    commit(dir, { "apps/web/src/app.ts": "unreleased\n" });
+    git(dir, "merge", "-q", "--no-ff", "-m", "merge", "side");
+    const sha = git(dir, "rev-parse", "HEAD");
+    const out = assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [sha] });
+    expect(out.picked).toEqual([sha]);
+    expect(readFileSync(join(tree, BLOG), "utf8")).toBe("x\n");
+    expect(existsSync(join(tree, "apps/web/content/blog/c.md"))).toBe(true);
+    expect(existsSync(join(tree, "apps/web/src/app.ts"))).toBe(false);
+  });
+
+  it("refuses a merge commit that brings app code", () => {
+    const { dir, base, tree } = repo();
+    git(dir, "checkout", "-qb", "side");
+    commit(dir, { [BLOG]: "x\n", "apps/web/src/app.ts": "y\n" });
     git(dir, "checkout", "-q", "main");
     git(dir, "merge", "-q", "--no-ff", "-m", "merge", "side");
     const sha = git(dir, "rev-parse", "HEAD");
-    expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [sha] })).toThrow("is a merge commit");
+    expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [sha] })).toThrow("apps/web/src/app.ts");
+  });
+
+  // cherry-pick follows renames: an edit to a file that main moved INTO a blog folder would land on its old, app path.
+  it("never changes an app file through an unreleased rename into a blog folder", () => {
+    const { dir, tree } = repo();
+    const base = commit(dir, { "apps/web/src/components/card.tsx": "one\ntwo\nthree\nfour\nfive\n" });
+    mkdirSync(join(dir, "apps/web/src/blog"), { recursive: true });
+    git(dir, "mv", "apps/web/src/components/card.tsx", "apps/web/src/blog/card.tsx");
+    git(dir, "commit", "-qm", "unreleased move");
+    const sha = commit(dir, { "apps/web/src/blog/card.tsx": "one\ntwo\nthree\nfour\nfive\nsix\n" });
+    expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [sha] })).toThrow("conflict applying");
+    expect(readFileSync(join(tree, "apps/web/src/components/card.tsx"), "utf8")).not.toContain("six");
   });
 
   it("refuses a commit already live, by ancestry and by an earlier pick", () => {

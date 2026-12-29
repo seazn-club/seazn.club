@@ -2,7 +2,7 @@ name: Publish blog
 
 # Puts blog posts on production without a release: the commit production runs now, plus the commits you name.
 #   1. Merge the post in its own pull request (blog files only).
-#   2. Copy the squash commit's SHA from main.
+#   2. Copy that pull request's merge commit SHA from main (a squash commit's works too).
 #   3. Run this with `dry_run` ticked if unsure: it assembles, tests and builds, and changes nothing.
 #   4. Run it for real.
 # No database migration, catalog sync or Stripe sync happens here; prod.yml still owns releases.
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       shas:
-        description: "Merged blog commit SHAs on main (space or comma separated)"
+        description: "Blog PR merge commit SHAs on main (space or comma separated)"
         required: true
         type: string
       dry_run:
@@ -32,7 +32,8 @@ jobs:
       contents: write
       packages: read
     concurrency:
-      group: deploy-prod
+      # A dry run has its own group: GitHub keeps one pending run per group, and a new one cancels a waiting release.
+      group: ${{ inputs.dry_run && 'publish-blog-dry-run' || 'deploy-prod' }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5

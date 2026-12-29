@@ -56,8 +56,8 @@ describe("publish-blog.yml", () => {
     expect(mine.join("\n")).not.toMatch(/flyway|sync:sports|stripe:sync|replay-join|DATABASE_URL/);
   });
 
-  it("shares prod's deploy lock, runs from main only, and targets the production app", () => {
-    expect(publish).toMatch(/concurrency:\n\s+group: deploy-prod\n\s+cancel-in-progress: false\n/);
+  it("shares prod's deploy lock when real, runs from main only, and targets the production app", () => {
+    expect(publish).toContain("cancel-in-progress: false\n");
     expect(publish).toContain("if: github.ref == 'refs/heads/main'");
     const app = /^app\s*=\s*"([^"]+)"/m.exec(read("fly.toml"))![1]!;
     expect(one(mine, /flyctl image show/)).toContain(`--app ${app} --json`);
@@ -97,5 +97,25 @@ describe("publish-blog.yml", () => {
     const ping = one(mine, /indexnow-submit/);
     expect(ping).toContain("continue-on-error: true");
     expect(ping).toContain("timeout-minutes: 2");
+  });
+
+  // The main promise: what is built and deployed is the assembled tree, never the checkout of main.
+  it("tests, builds and deploys the assembled tree and nothing else", () => {
+    const site = "${{ runner.temp }}/site";
+    const image = "registry.fly.io/${{ steps.flycfg.outputs.app }}:${{ steps.assemble.outputs.head }}";
+    expect(one(mine, /scripts\/publish-blog\.ts/)).toContain('--tree "$RUNNER_TEMP/site"');
+    for (const re of [/pnpm install/, /Read app name and build args/, /flyctl deploy/]) {
+      expect(one(mine, re), String(re)).toContain(`working-directory: ${site}`);
+    }
+    expect(one(mine, /vitest run blog/)).toContain(`working-directory: ${site}/apps/web`);
+    const build = one(mine, /build-push-action/);
+    expect(build).toContain(`context: ${site}\n`);
+    expect(build).toContain(`tags: ${image}`);
+    expect(one(mine, /flyctl deploy/)).toContain(`--image ${image}`);
+    expect(PUBLISH).not.toContain("github.sha");
+  });
+
+  it("keeps a dry run out of the queue a release waits in", () => {
+    expect(publish).toContain("group: ${{ inputs.dry_run && 'publish-blog-dry-run' || 'deploy-prod' }}");
   });
 });

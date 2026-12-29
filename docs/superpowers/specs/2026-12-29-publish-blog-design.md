@@ -22,19 +22,20 @@ A finished post must reach production without waiting for, or forcing, a full re
 - C. CMS: B plus a new service and rewritten checks.
 
 ## Design
-1. Input: commit SHAs on main (one squash-merged blog PR each).
+1. Input: commit SHAs on main, one per blog PR: its merge commit (checked against the first parent) or a squash commit.
 2. Base: read from the image live on Fly (`seazn-club-prod`): its publish record, or the release commit itself. If neither, stop.
 3. Path allow-list, checked for every commit; any other file refuses the whole run:
-   `apps/web/content/blog/**`, `apps/web/public/help/blog/**`, `apps/web/src/blog/**`,
+   `apps/web/content/blog/**`, `apps/web/public/help/blog/**`, `apps/web/public/blog-art/**`, `apps/web/src/blog/**`,
    `apps/web/src/**/__tests__/blog*`.
-4. Cherry-pick onto base, oldest first. A conflict stops the run.
+4. Cherry-pick onto base, oldest first, rename detection off. A conflict stops the run. The allow-list is checked
+   again on the finished tree against base.
 5. Run the blog tests on the result, then build and deploy with the same build args as `prod.yml`.
 6. Record the publish as annotated tag `blog/<built sha>` on a commit of **main**, its message naming the release
    commit and every published SHA. The image is tagged with the built sha, so the next publish finds the record,
    replays it and adds the new commits. No old history is ever pushed (GitHub may refuse the workflow token a ref
    whose workflow files differ from main's). The tag does not match `v*.*.*`, so `prod.yml` stays quiet.
 7. After deploy: purge Cloudflare, submit to IndexNow.
-8. Shares the `deploy-prod` concurrency group with `prod.yml`.
+8. A real run shares the `deploy-prod` concurrency group with `prod.yml`; a dry run does not.
 
 ## Why commits and not "all blog files from main"
 Feature PRs edit blog text in the same PR. On 2026-12-29, main differs from v1.0.30-beta in
