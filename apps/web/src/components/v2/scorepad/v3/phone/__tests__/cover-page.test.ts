@@ -102,6 +102,14 @@ describe("sheetTabTarget", () => {
     expect(sheetTabTarget([], [], null, false)).toBeNull();
   });
 
+  // An armed row's keys have the focus as a group, which is not a stop: the next Tab is Cancel, and not the top of the sheet.
+  it("from something in the sheet that is not a stop the browser goes on, in both directions; from the sheet itself Tab goes to its first", () => {
+    for (const over of [[], ["dismiss"]]) for (const back of [false, true]) {
+      expect(sheetTabTarget(over, sheet, "a group", back, true)).toBeNull();
+      expect(sheetTabTarget(over, sheet, "the sheet", back, false)).toBe(back ? "three" : (over[0] ?? "one"));
+    }
+  });
+
   it("a notice over the pad is one more stop on the way round, in both directions", () => {
     expect(sheetTabTarget(["dismiss"], sheet, null, false)).toBe("dismiss");
     expect(sheetTabTarget(["dismiss"], sheet, "dismiss", false)).toBe("one");

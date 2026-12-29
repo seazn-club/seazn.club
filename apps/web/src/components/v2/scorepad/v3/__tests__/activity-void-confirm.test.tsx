@@ -25,7 +25,10 @@ const ball = (id: string, seq: number, extra = {}): ActivityEvent => ({ id, seq,
 const WICKET = [ball("a", 1, { wicket: { kind: "bowled", out: "h1", bowlerCredited: true } }), ball("b", 2)];
 
 beforeEach(() => void vi.useFakeTimers());
-afterEach(() => void vi.useRealTimers());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("ActivityPanel two-step void", () => {
   it("rests unarmed: each row offers Void and none offers Confirm", () => {
@@ -45,31 +48,43 @@ describe("ActivityPanel two-step void", () => {
     expect(html).not.toContain('data-role="v3-activity-void-cancel"');
   });
 
-  // The key comes up on a line of its own, below the row: at the lower edge of a phone's sheet that is behind Close. In a browser: the Activity test
-  // of e2e/mobile/phone-pad-icehockey.spec.ts.
-  it.each([
-    ["Void", events, "v3-activity-void", "v3-activity-void-confirm"],
-    ["Void back to here", WICKET, "v3-activity-void-back", "v3-activity-void-back-confirm"],
-  ] as const)("%s: its confirm key is brought into view, and the second half of a double tap does not press it", (_name, ledger, opens, confirms) => {
+  // Below 768px the keys come up on a line of their own under the row: at the lower edge of a phone's sheet that is behind Close. From 768px they come up
+  // where Void was, and what moves there moves from under the pointer. In a browser: e2e/scorepad-v3-void-confirm.spec.ts, and the Activity test of
+  // e2e/mobile/phone-pad-icehockey.spec.ts.
+  it.each(
+    ([
+      { name: "Void", ledger: events, opens: "v3-activity-void", confirms: "v3-activity-void-confirm" },
+      { name: "Void back to here", ledger: WICKET, opens: "v3-activity-void-back", confirms: "v3-activity-void-back-confirm" },
+    ]).flatMap((row) => [{ ...row, width: 767, moves: true }, { ...row, width: 768, moves: false }]),
+  )("$name at $width px: the second half of a double tap does not press its confirm key, and its keys are brought into view: $moves", ({ ledger, opens, confirms, width, moves }) => {
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: query === "not all and (min-width: 48rem)" && width < 768 }) });
     const island = renderIsland(ActivityPanel, {
       events: ledger, ownEventIds: new Set<string>(), deviceLinkId: null, personNames: {}, t, authority: true, onVoid: () => {}, onVoidBack: () => {},
     } as unknown as ActivityPanelProps);
     const role = (tree: ReactElement[], name: string) => tree.filter((e) => propsOf(e)["data-role"] === name);
     (propsOf(role(island.tree(), opens).at(-1)!).onClick as () => void)();
     const armed = island.tree();
-    const [confirm, ...others] = role(armed, confirms);
-    expect(others).toEqual([]);
-
-    const scrollIntoView = vi.fn();
-    (propsOf(confirm!).ref as (key: unknown) => void)({ scrollIntoView });
-    // "nearest" moves nothing that is in view already.
-    expect(scrollIntoView.mock.calls).toEqual([[{ block: "nearest" }]]);
-    (propsOf(confirm!).ref as (key: unknown) => void)(null); // React says so when the key goes
+    expect(role(armed, confirms)).toHaveLength(1);
 
     const drawn = armed.flatMap((e) => (typeof e.type === "function" && role(walk(e), confirms).length > 0 ? walk((e.type as (props: unknown) => ReactElement)(e.props)) : []));
     const fresh = drawn.filter((e) => e.type === FreshPanel);
     expect(fresh.map((e) => propsOf(e).shown), "a panel that is new for this row").toEqual(["a"]);
     expect(role(walk(propsOf(fresh[0]!).children as ReactElement), confirms)).toHaveLength(1);
+
+    // Void goes, and the focus it had goes to the line of the two keys: the next Tab is Cancel and the one after it Confirm. It moves nothing by itself.
+    const reached = [...armed, ...drawn].flatMap((e) => {
+      const { ref } = propsOf(e) as { ref?: unknown };
+      if (typeof ref !== "function") return [];
+      const [scrollIntoView, focus] = [vi.fn(), vi.fn()];
+      ref({ scrollIntoView, focus });
+      ref(null); // React says so when the keys go
+      const keys = walk(e).filter((key) => key.type === "button").map((key) => propsOf(key)["data-role"]);
+      return [{ scrolled: scrollIntoView.mock.calls, focused: focus.mock.calls, takesFocus: propsOf(e).tabIndex, keys }];
+    });
+    // "nearest" moves nothing that is in view already.
+    expect(reached).toEqual([
+      { scrolled: moves ? [[{ block: "nearest" }]] : [], focused: [[{ preventScroll: true }]], takesFocus: -1, keys: ["v3-activity-void-cancel", confirms] },
+    ]);
   });
 
   it("has both new strings in every locale", () => {

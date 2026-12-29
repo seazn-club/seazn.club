@@ -23,7 +23,7 @@ const voids = async (request: APIRequestContext, id: string) =>
 
 for (const width of [320, 768, 1280]) {
   test(`void needs a confirming tap @${width}`, async ({ page }) => {
-    test.setTimeout(150_000);
+    test.setTimeout(210_000);
     await page.setViewportSize({ width, height: width === 1280 ? 900 : 800 });
     const fx = await seedRosteredFixture(page.request, {
       label: `V3 VoidConfirm ${width} ${TAG}`,
@@ -110,5 +110,27 @@ for (const width of [320, 768, 1280]) {
     await voidBtn.click();
     await confirm.click();
     await expect.poll(async () => (await voids(page.request, fx.fixtureId)).length, { timeout: 30_000 }).toBe(1);
+
+    // The other ball, with the keyboard alone: Void, Tab to Cancel, Tab to Confirm, and it is that entry that goes. The keys take no press while a second
+    // tap could still be the first one's, and on a busy machine all of it can outlast the 4s: then it is done afresh.
+    const other = (await ledger(page.request, fx.fixtureId)).find((e) => e.type === "cricket.ball" && e.id !== eventId)!.id;
+    const otherRow = panel.locator(`[data-role="v3-activity-row"][data-event-id="${other}"]`);
+    const otherVoid = otherRow.locator('[data-role="v3-activity-void"]');
+    await expect(otherVoid).toBeEnabled({ timeout: 30_000 });
+    await expect(async () => {
+      if (await otherVoid.isVisible()) {
+        await otherVoid.focus({ timeout: 2_000 });
+        await page.keyboard.press("Enter");
+      }
+      await expect(otherRow.locator('[data-role="phone-tap-guard"]')).toHaveCount(0, { timeout: 2_000 });
+      await page.keyboard.press("Tab");
+      await expect(otherRow.locator('[data-role="v3-activity-void-cancel"]')).toBeFocused({ timeout: 1_000 });
+      await page.keyboard.press("Tab");
+      await expect(otherRow.locator('[data-role="v3-activity-void-confirm"]')).toBeFocused({ timeout: 1_000 });
+      await page.keyboard.press("Enter");
+    }).toPass({ timeout: 60_000 });
+    await expect
+      .poll(async () => (await voids(page.request, fx.fixtureId)).map((e) => e.payload.event_id), { timeout: 30_000 })
+      .toEqual([eventId, other]);
   });
 }

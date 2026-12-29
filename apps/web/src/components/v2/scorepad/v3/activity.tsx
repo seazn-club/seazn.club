@@ -50,6 +50,7 @@ import { isWicketBehindLaterBall, voidBackIds } from "@/lib/cricket-wicket-void"
 import { describeEvent, type EventDescription } from "@/lib/event-copy";
 import { FreshPanel } from "./phone/tap-guard";
 import { buildRibbon, type MsgFn } from "./ribbon";
+import { PHONE_QUERY } from "./scorebug";
 import type { ActivityHistory, EntryWords } from "./types";
 
 /** The subset of the pipeline's event envelope this panel reads. Deliberately
@@ -625,15 +626,19 @@ export function latestRowDetail(
 /** How long an armed Void waits for its confirming tap before lapsing. */
 const VOID_ARM_MS = 4000;
 
-/** On a phone the confirm key opens on a line of its own under the row, and for a row at the lower edge that is behind the sheet's Close. */
-function bringIntoView(key: HTMLElement | null): void {
-  key?.scrollIntoView({ block: "nearest" });
+/** An armed row's keys have come up in the place of Void, and the focus that Void had goes to their line: the next Tab is Cancel, and then Confirm. Left to the
+ *  browser it is lost, and a phone's sheet starts again at its top. On a phone they are a line of their own under the row, which for a row at the lower edge
+ *  is behind the sheet's Close. On a wider page they are where Void was, and there nothing may move from under the pointer. */
+function keysAreUp(keys: HTMLElement | null): void {
+  if (keys === null) return;
+  keys.focus({ preventScroll: true });
+  if (window.matchMedia(PHONE_QUERY).matches) keys.scrollIntoView({ block: "nearest" });
 }
 
 /** An armed row's keys. The confirm key can come up right where Void was, so the second half of a double tap does not press it. */
 function ArmedKeys({ children, eventId, className }: { children: ReactNode; eventId: string; className: string }): ReactNode {
   return (
-    <div className="shrink-0 max-md:w-full">
+    <div ref={keysAreUp} tabIndex={-1} className="shrink-0 outline-none max-md:w-full max-md:scroll-mb-8">
       <FreshPanel shown={eventId}>
         <div className={`flex gap-2 ${className}`}>{children}</div>
       </FreshPanel>
@@ -904,9 +909,8 @@ export function ActivityPanel({
                             onVoidBack(voidBackIds(event, events));
                           }}
                           disabled={voidDisabled}
-                          ref={bringIntoView}
                           data-role="v3-activity-void-back-confirm"
-                          className="scroll-mb-8 min-h-11 min-w-11 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
+                          className="min-h-11 min-w-11 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
                         >
                           {t("pad.activity.voidConfirm")}
                         </button>
@@ -941,9 +945,8 @@ export function ActivityPanel({
                           onVoid?.(event.id);
                         }}
                         disabled={voidDisabled}
-                        ref={bringIntoView}
                         data-role="v3-activity-void-confirm"
-                        className="scroll-mb-8 min-h-11 min-w-11 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
+                        className="min-h-11 min-w-11 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
                       >
                         {t("pad.activity.voidConfirm")}
                       </button>
