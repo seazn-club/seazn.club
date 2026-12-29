@@ -744,7 +744,7 @@ describe("a whole match", () => {
     await endOf(pad, "End P2", "The intermission comes next.", ["20:00", "Intermission"]);
     await startOf(pad, "Start 3rd period", "3rd period");
     await endOf(pad, "Full time", "The score is level, 2–2. Overtime comes next.", ["5:00", "Overtime"]);
-    await startOf(pad, "Start overtime", "Overtime");
+    await startOf(pad, "Start overtime", "Next goal wins");
     await step(
       pad,
       "a penalty in overtime",

@@ -1,10 +1,10 @@
 // What the phone pad says about the next point: the side of the court it is served from, and what it can decide. The side of the court is the one
 // rule of tennis written here, since the engine keeps no court. What a point decides is the engine's answer: it is played one more, and looked at.
-import type { EventEnvelope } from "@seazn/engine/core";
 import { tennisPadRules } from "@seazn/engine/pad";
 import type { NestedState } from "@seazn/engine/sports/nested";
 import { tennis as tennisModule } from "@seazn/engine/sports/tennis";
 import type { PadHostView } from "../types";
+import { playNext } from "./next-point";
 import { asState, entrantOf, POINT_TYPE, resolvePhase, servingInfo, SIDES, type Side } from "./tennis";
 
 export type PointCall = "match" | "set" | "break";
@@ -32,24 +32,11 @@ export function pointCalls(view: PadHostView): Record<Side, PointCall | null> {
   if (resolvePhase(view) !== "live") return calls;
   const before = view.state as NestedState;
   const server = servingInfo(view)?.side;
-  const last = view.events.at(-1);
   for (const side of SIDES) {
-    const point: EventEnvelope = {
-      id: "next-point",
-      fixtureId: last?.fixtureId ?? "",
-      seq: (last?.seq ?? 0) + 1,
-      type: POINT_TYPE,
-      payload: { by: entrantOf(asState(before), side) },
-      recordedAt: last?.recordedAt ?? "",
-      recordedBy: null,
-    };
-    let after: NestedState;
-    try {
-      after = tennisModule.apply(before, point as Parameters<typeof tennisModule.apply>[1], { strict: false, squads: view.squads });
-    } catch {
-      continue; // The engine takes no point here, so there is nothing to call.
-    }
-    if (tennisModule.outcome(after)?.kind === "win") calls[side] = "match";
+    const next = playNext<NestedState>(tennisModule, view, POINT_TYPE, { by: entrantOf(asState(before), side) });
+    if (next === null) continue; // The engine takes no point here, so there is nothing to call.
+    const { after, wins } = next;
+    if (wins) calls[side] = "match";
     else if (after.sets.length > before.sets.length) calls[side] = "set";
     else if (server !== undefined && server !== side && after.games[side] > before.games[side]) calls[side] = "break";
   }

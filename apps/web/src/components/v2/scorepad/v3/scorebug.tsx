@@ -154,7 +154,10 @@ export function whoNames(who: readonly WhoLine[]): string {
     .join("; ");
 }
 
-function HalfContent({ half, hintText }: { half: ScorebugHalf; hintText: string }) {
+/** The line under the points. The hint and the call are as high as each other (11px at the inherited 1.5), so the points stay where they are. */
+const LAST_LINE = "max-md:block max-md:max-w-full max-md:truncate";
+
+function HalfContent({ half, hintText, call }: { half: ScorebugHalf; hintText: string; call: string | undefined }) {
   return (
     <>
       {/* R3/F (F3): `min-w-0` + `break-words` on BOTH boxes, and on the half
@@ -263,8 +266,13 @@ function HalfContent({ half, hintText }: { half: ScorebugHalf; hintText: string 
           {half.sub}
         </div>
       )}
-      {half.tappable && hintText && (
-        <span className={`text-[11px] font-medium ${NIGHT_TILE_CLASSES.creamTextMuted} max-md:block max-md:max-w-full max-md:truncate`}>{hintText}</span>
+      {/* The accent colour stays with the serve and the points (R5-3), so the call is only bold. */}
+      {call !== undefined ? (
+        <span data-role="v3-scorebug-call" className={`text-[13px] font-bold leading-[16.5px] ${NIGHT_TILE_CLASSES.creamText} ${LAST_LINE}`}>{call}</span>
+      ) : (
+        half.tappable && hintText && (
+          <span className={`text-[11px] font-medium ${NIGHT_TILE_CLASSES.creamTextMuted} ${LAST_LINE}`}>{hintText}</span>
+        )
       )}
     </>
   );
@@ -332,7 +340,9 @@ export function Scorebug({ spec, t, onTap, onOpenSheet, inert = false }: Scorebu
         {spec.halves.map((half, i) => {
           // An inert scorebug (see `ScorebugProps.inert`) says nothing about tapping: the hint is the invitation.
           const hintText = !inert && half.hintKey ? padLabel(half.hintKey, t, half.hintKey) : "";
-          const content = <HalfContent half={half} hintText={hintText} />;
+          // Nor what a point would decide: it takes none.
+          const call = inert ? undefined : half.call;
+          const content = <HalfContent half={half} hintText={hintText} call={call} />;
           if (half.tappable) {
             return (
               <button
@@ -366,7 +376,7 @@ export function Scorebug({ spec, t, onTap, onOpenSheet, inert = false }: Scorebu
                   }
                   if (half.tapEvent) onTap?.(half.tapEvent);
                 }}
-                aria-label={[whoNames(half.who), hintText].filter(Boolean).join(" ")}
+                aria-label={[call === undefined ? whoNames(half.who) : `${whoNames(half.who)}, ${call}`, hintText].filter(Boolean).join(" ")}
                 {...(inert ? { "aria-disabled": true, "data-scorebug-inert": "true" } : {})}
                 style={{ minHeight: 44 }}
                 // `pad-half` is the hover wash + the sport's focus ring; an inert half carries neither, and its cursor says so.

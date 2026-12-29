@@ -238,6 +238,7 @@ import {
 } from "../types";
 import type { SportTone } from "../sport-theme";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
+import { rallyCall } from "./next-point";
 import { SANCTION_LEVEL_STEP_ID, SANCTION_PROMPT_STEP_ID, sideNameOf } from "./sanction-ending";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
@@ -627,6 +628,7 @@ function buildHalf(
   // Band 3 gate: `volleyball.rally` IS a band-3 event, so below it a
   // tappable half would be a dead-end tap.
   const tappable = resolvePhase(view) === "live" && withinBand(RALLY_TYPE, view.band);
+  const call = rallyCall(volleyballModule, view, RALLY_TYPE, entrantOf(state, side), "set");
   // The SERVER, as a PERSON, for the `serves` playerStats metric
   // (setbased/volleyball.ts declares one). Side-INDEPENDENT: it names who
   // served the rally that is ABOUT TO BE recorded, which is the same fact
@@ -638,6 +640,7 @@ function buildHalf(
     who,
     side,
     big: String(pointsOf(state, side)),
+    ...(call === null ? {} : { call: t(`pad.call.${call}`) }),
     tappable,
     ...(tappable
       ? {

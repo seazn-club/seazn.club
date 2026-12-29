@@ -350,7 +350,7 @@ export function tennisPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | nu
       server: person === null ? null : t("pad.tennis.phone.serves", { person: view.personNames[person] ?? t("eventCopy.unknownPerson") }),
       periodsWord: setWord,
       ...(state.points?.kind === "matchTiebreak" ? {} : { count: { label: t("pad.tennis.scorebug.strip.games"), value: String(state.games?.[side] ?? 0) } }),
-      call: call === null ? null : t(`pad.tennis.phone.call.${call}`),
+      call: call === null ? null : t(`pad.call.${call}`),
     };
   };
 

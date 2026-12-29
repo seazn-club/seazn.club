@@ -675,7 +675,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     <PhoneShell
       onBack={props.onBack}
       status={<SyncState {...props.sync} />}
-      {...(spec?.board.kind === "halves" ? { tally: { label: spec.board.periodsLabel, value: spec.board.tally } } : {})}
+      {...(spec?.board.kind === "halves" ? { tally: { label: spec.board.periodsLabel, value: spec.board.tally, named: spec.board.tallyNamed === true } } : {})}
       onDetails={() => tapBar("details")}
       onActivity={() => tapBar("activity")}
     >

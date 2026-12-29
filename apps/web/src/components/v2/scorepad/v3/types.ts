@@ -182,6 +182,8 @@ export interface ScorebugHalf {
    * somewhere else on the page.
    */
   sub?: string;
+  /** What this side's next point would decide: "Match point". Already localised. It stands where the hint does, so nothing moves when it comes. */
+  call?: string;
   /** i18n KEY, resolved by the chassis (scorebug.tsx, via padLabel()) —
    *  REQUIRED iff tappable. Renamed from `hint` (R2b-cricket-over
    *  follow-up, hint-field naming pass, 2026-08-17): shared a bare name
