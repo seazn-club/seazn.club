@@ -777,22 +777,22 @@ test.describe("on a phone", () => {
     await expect.poll(() => saved(page), { timeout: LANDS_MS }).toEqual({ tick: 1, dot: 0, words: "All saved" });
   });
 
-  test("beside another scorer: a goal that lost its place in the ledger twice goes out by itself, and once", async ({ browser, request }) => {
+  test("beside another scorer: a goal that lost its place in the ledger twice goes out by itself, once, and the other's goal stays on this phone", async ({ browser, request }) => {
     only(COMMONEST);
-    test.setTimeout(budget(4) + LANDS);
+    test.setTimeout(budget(6) + 2 * LANDS);
     const match = await seedMatch(request, `Phone race ${TAG}-${projectTag()}`);
     await post(request, match.fixtureId, "core.start", {});
     await clockTo(request, match, "H1", 5 * 60);
     const page = await openPad(browser, request, match);
-    // An entry of the other scorer gets in before each of this phone's first two tries, as it does on a slow network. The refusals are the server's own.
-    let ahead = 2;
+    // An entry of the other scorer gets in before each of this phone's first two tries, as it does on a slow network: a goal, then the clock.
+    // The refusals are the server's own.
+    const at = { period: "H1", elapsed: 5 * 60 };
+    const ahead: [string, object][] = [["football.goal", { by: match.entrant.away, at }], ["football.clock", { at, running: false }]];
     const tries: number[] = [];
     await page.route(/\/events$/, async (route) => {
       if (route.request().method() !== "POST") return route.continue();
-      if (ahead > 0) {
-        ahead--;
-        await clockTo(request, match, "H1", 5 * 60);
-      }
+      const other = ahead.shift();
+      if (other !== undefined) await post(request, match.fixtureId, ...other);
       const answer = await route.fetch();
       tries.push(answer.status());
       await route.fulfill({ response: answer });
@@ -803,10 +803,27 @@ test.describe("on a phone", () => {
     await expect.poll(() => tries, { message: "refused twice, then in the ledger", timeout: LANDS }).toEqual([409, 409, 201]);
     await expect.poll(() => saved(page)).toEqual({ tick: 1, dot: 0, words: "All saved" });
     await expect(phonePad(page).locator('[data-role="v3-rejection"]')).toHaveCount(0);
-    await expect(score(page, "home")).toHaveText("1");
     const entries = await ledger(request, match.fixtureId);
-    expect(types(entries)).toEqual(["core.start", "clock", "clock", "clock", "goal"]);
-    expect(ofType(entries, "football.goal").map(withoutTime)).toEqual([{ by: match.entrant.home }]);
+    expect(types(entries)).toEqual(["core.start", "clock", "goal", "clock", "goal"]);
+    expect(ofType(entries, "football.goal").map(withoutTime)).toEqual([{ by: match.entrant.away }, { by: match.entrant.home }]);
+
+    // The list has both of the other scorer's entries, and nothing was loaded again for it.
+    await openPhoneActivity(page);
+    const listed = phoneSheet(page).locator('[data-role="v3-activity-row"]');
+    await expect.poll(() => listed.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-event-id"))), { timeout: LANDS_MS }).toEqual(entries.map(({ id }) => id).reverse());
+    await dismissPhoneSheet(page);
+    // With an entry of its own waiting the phone works the score out by itself, and the other's goal counts then too.
+    await expect(score(page, "home")).toHaveText("1");
+    await expect(score(page, "away")).toHaveText("1");
+    await page.unrouteAll(); // the route above sends for the page, and has a signal of its own
+    await page.context().setOffline(true);
+    await key(page, "clock").tap();
+    await expect.poll(() => saved(page), { timeout: LANDS_MS }).toEqual({ tick: 0, dot: 1, words: "Offline, 1 waiting" });
+    await expect(score(page, "home")).toHaveText("1");
+    await expect(score(page, "away")).toHaveText("1");
+    await page.context().setOffline(false);
+    await expect.poll(() => saved(page), { timeout: LANDS }).toEqual({ tick: 1, dot: 0, words: "All saved" });
+    expect(types(await ledger(request, match.fixtureId))).toEqual(["core.start", "clock", "goal", "clock", "goal", "clock"]);
   });
 
   test(`names of 43 characters at ${named(NARROW)}: read in full where one is picked, and nothing runs off the screen anywhere`, async ({ browser, request }) => {
