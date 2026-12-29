@@ -75,9 +75,13 @@ export function foldMark({ videoFixtureId, left, replayComingFixtureId, active }
   return videoFixtureId === null ? "nothing" : `${videoFixtureId}/${left}`;
 }
 
-/** Is the card one row? `kept`: the mark of this person's fold, or null when they have not folded it, or have opened it since. */
+/** What is kept once this person has opened the card. */
+export const CARD_OPENED = "opened";
+
+/** Is the card one row? `kept`: the mark of this person's fold, `CARD_OPENED` once they have opened it since, or null when they have done
+ *  neither. A card with nothing to play starts closed (the owner's ask of 2026-12-29): the page is there to score a match. */
 export function streamCardFolded(step: StreamCardStep, stream: GuestStream, kept: string | null): boolean {
-  if (kept === null || !streamCardFolds(step)) return false;
+  if (kept === CARD_OPENED || !streamCardFolds(step)) return false;
   // A wait stays folded only for who folded that wait: an offer closed before the stream does not hide that its replay is coming.
   return kept === foldMark(stream) || (step !== "preparing" && stream.videoFixtureId === null);
 }

@@ -205,3 +205,9 @@ being set up. While a new replay is on its way, the earlier ones can be played. 
 lasts until the next stream, or until the card is closed; then the newest plays. The parts of one match's replay stay the player's own
 "Part 1 / Part 2". On the card a button says the match's label; on the video link it says the two names, with a number where two
 matches have the same sides.
+
+## 14. The card starts closed (owner, 2026-12-29)
+
+A card with nothing to play (the offer, and every free stream used with no replay) starts as one row: "Stream it live", the Beta tag and
+the streams left. Set-up, a stream, the wait for a replay and a replay are open as before. This device keeps both choices for the quick
+match: a card somebody closed stays closed, and one they opened stays open.

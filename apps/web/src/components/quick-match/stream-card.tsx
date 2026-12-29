@@ -17,8 +17,8 @@
 //   - THE FOCUS goes to the step's heading on a step change, for the person in control and only from inside the card or from nowhere: it is
 //     never taken from the Score button. Wherever it stays, the status line says the new step instead.
 //   - FOLDED AWAY, the card is one row and nothing else: no player runs, nothing is asked for it. The choice is this device's, for this quick
-//     match. It is read after the first paint, which is the server's, so a folded card is drawn open for a moment. Only what is under it
-//     moves then: on a phone the match and Score are above the card in every step that folds, on a computer they are beside it.
+//     match. A card with nothing to play starts folded; one with a replay starts open. The choice is read after the first paint, which is the
+//     server's, so a card whose choice is the other one changes a moment later. Only what is under it moves then: on a phone the match and Score are above the card in every step that folds, on a computer they are beside it.
 //
 // Two credentials pass through and neither is painted: `base` holds the home token (the quick match's scoring credential, O3) and goes to
 // `fetch` and the player only; the QR's text is a live camera credential, on screen as the code itself and in the app link, both
@@ -34,7 +34,7 @@ import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/co
 import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { QUICK_MATCH_STREAM_MAX } from "@/lib/quick-match-constants";
 import { StreamDoorError, keepFold, keepStartedStream, keptFold, startStreamPoll, startedHere, streamDoors } from "@/lib/quick-match-stream-client";
-import { UNANSWERED_START_MS, WATCH_POLL_MS, foldMark, replayChoices, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
+import { CARD_OPENED, UNANSWERED_START_MS, WATCH_POLL_MS, foldMark, replayChoices, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal, type StreamCardStep, type StreamRefusal } from "@/lib/quick-match-stream-view";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import { STREAM_POLL_MS } from "@/lib/stream-pair";
 import { whenQuiet } from "@/lib/when-quiet";
@@ -127,9 +127,9 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   // Read once: a fold made in another tab does not close the replay somebody is watching in this one.
   const [readFold] = useState(() => once(() => keptFold(quickMatchId)));
   const foldBefore = useSyncExternalStore(noSubscribe, readFold, () => null);
-  /** What this person did on this page: the mark of a fold, or null once they opened the card. */
-  const [foldHere, setFoldHere] = useState<{ mark: string | null } | null>(null);
-  const folded = streamCardFolded(step, stream, foldHere === null ? foldBefore : foldHere.mark);
+  /** What this person did on this page: the mark of a fold, or that they opened the card. Null before either. */
+  const [foldHere, setFoldHere] = useState<string | null>(null);
+  const folded = streamCardFolded(step, stream, foldHere ?? foldBefore);
 
   /** The match whose replay this person chose, and the match the card was about then. It holds for as long as the card is about that one,
    *  so also when the replay on its way arrives. A new stream or a close ends it: the newest plays again. */
@@ -325,11 +325,11 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
   };
 
   const fold = (away: boolean) => {
-    const mark = away ? foldMark(stream) : null;
+    const mark = away ? foldMark(stream) : CARD_OPENED;
     folding.current = true;
     closedHere.current = away;
     if (away) setPicked(null);
-    setFoldHere({ mark });
+    setFoldHere(mark);
     keepFold(quickMatchId, mark);
   };
 
@@ -381,12 +381,15 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
     </div>
   );
   const body = (text: string) => <p className="mt-1 text-[13px] leading-relaxed text-[#b7aede] [overflow-wrap:anywhere]">{text}</p>;
+  const beta = (place: string) => (
+    <span className={`${place} rounded-full bg-[color:var(--mk-lime)] px-2 py-1 font-sans text-xs font-bold normal-case leading-none tracking-normal text-night`}>
+      {msg("quickMatch.stream.beta")}
+    </span>
+  );
   const openButton = view.next === null ? null : (
     <button type="button" data-testid="qm-stream-open" onClick={() => void openSetup()} className={`${GHOST} relative mt-5 w-full`}>
       {msg("quickMatch.stream.button")}
-      <span className="absolute -top-2.5 right-2.5 rounded-full bg-[color:var(--mk-lime)] px-2 py-1 font-sans text-xs font-bold normal-case leading-none tracking-normal text-night">
-        {msg("quickMatch.stream.beta")}
-      </span>
+      {beta("absolute -top-2.5 right-2.5")}
     </button>
   );
   const report = (className: string) => (
@@ -642,7 +645,10 @@ export function QuickMatchStreamCard({ base, quickMatchId, initial, upNext, matc
             onClick={() => fold(false)}
             className={`flex min-h-12 w-full min-w-0 items-center gap-x-2 rounded-2xl px-3.5 py-2 text-left leading-snug @xs:gap-x-3 @xs:px-4 ${FOCUS}`}
           >
-            <span id={titleId} className="min-w-0 flex-1 text-[15px] font-semibold text-cream [overflow-wrap:anywhere] @xs:text-base">{drawn.title}</span>
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+              <span id={titleId} className="min-w-0 text-[15px] font-semibold text-cream [overflow-wrap:anywhere] @xs:text-base">{drawn.title}</span>
+              {step === "idle" && view.next !== null ? beta("") : null}
+            </span>
             {drawn.aside ? <span className="max-w-[44%] flex-none text-right text-xs font-medium text-[color:var(--mk-lime)] @xs:text-[13px]">{drawn.aside}</span> : null}
             <ChevronDown aria-hidden="true" className="h-5 w-5 flex-none text-[#b7aede]" strokeWidth={2} />
           </button>

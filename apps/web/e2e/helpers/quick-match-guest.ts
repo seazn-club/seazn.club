@@ -84,6 +84,15 @@ export async function sharedVideo(page: Page): Promise<string> {
   return link.pathname;
 }
 
+/** Open the camera card, which starts closed while there is nothing to play. Tapped until it opens: the row is on the page before it works. */
+export async function openStreamCard(page: Page): Promise<void> {
+  await expect(async () => {
+    const row = page.getByTestId("qm-stream-expand");
+    if (await row.isVisible()) await row.click({ timeout: 2_000 });
+    await expect(page.getByTestId("qm-stream-collapse")).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: NAV_MS });
+}
+
 /** Tap Live Stream, and return what the QR code on screen says: the text a phone would read off it. */
 export async function askForCode(page: Page): Promise<string> {
   const answered = page.waitForResponse((r) => r.request().method() === "POST" && /^\/q\/[^/]+\/stream\/[^/]+\/code$/.test(new URL(r.url()).pathname));
