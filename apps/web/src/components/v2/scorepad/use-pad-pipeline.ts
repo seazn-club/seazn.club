@@ -1557,6 +1557,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   const runDrainRef = useRef<(by?: "pad") => Promise<void>>(async () => {});
   /** The link or the session had ended when the pad last tried a waiting entry by itself: it stays queued, and the next try is the scorer's or the next pad's. */
   const endedRef = useRef(false);
+  /** The refusal of an entry whose change, on hold under this key, is to go in its place. Not said, unless the scorer drops that change. */
+  const unsaidRef = useRef(new Map<string, RejectionInfo>());
   /** The one retry there is, in place of any other. */
   const armRetry = useCallback((ms: number) => {
     if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
@@ -2550,7 +2552,19 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           const undone = takenBack(queuedAfter, next.idempotencyKey);
           // The Undo of a refused change takes its entry back, so it is still sent.
           const followers = (meanwhile || (undone && !change) ? allAbout : boundTo)(queuedAfter, next.idempotencyKey);
-          const changed = queuedAfter.some((entry) => entry.replaces === next.idempotencyKey && !followers.includes(entry.idempotencyKey));
+          const inItsPlace = queuedAfter.find((entry) => entry.replaces === next.idempotencyKey && !followers.includes(entry.idempotencyKey));
+          const refusal: RejectionInfo = {
+            code: outcome.code,
+            message: outcome.message,
+            ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
+            ...(outcome.reason ? { reason: outcome.reason } : {}),
+            ...(outcome.setRule ? { setRule: outcome.setRule } : {}),
+            lost: [{ type: next.type, payload: next.payload, ...(change ? { change: true as const } : {}) }],
+            ...(queuedAfter.some((entry) => entry.idempotencyKey !== next.idempotencyKey && !followers.includes(entry.idempotencyKey)) ? { earlier: true as const } : {}),
+          };
+          const endsThePad = terminalRefusalOf(outcome) !== null;
+          // Kept before anything is waited for: the scorer can drop the change at any moment from here on.
+          if (inItsPlace !== undefined && !endsThePad) unsaidRef.current.set(inItsPlace.idempotencyKey, refusal);
           // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
           // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
           // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
@@ -2567,15 +2581,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // Nothing is lost when the scorer had taken it back. When he had changed it, the change goes in its place, and what comes of that is said. But a
           // refusal that ends what this pad may do is about more than the entry. Said after its row is gone, so the last word is the server's and not an
           // error of the fold that still held it.
-          if ((!undone && !changed) || terminalRefusalOf(outcome) !== null) sayRefused({
-            code: outcome.code,
-            message: outcome.message,
-            ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
-            ...(outcome.reason ? { reason: outcome.reason } : {}),
-            ...(outcome.setRule ? { setRule: outcome.setRule } : {}),
-            lost: [{ type: next.type, payload: next.payload, ...(change ? { change: true as const } : {}) }],
-            ...(queuedAfter.some((entry) => entry.idempotencyKey !== next.idempotencyKey && !followers.includes(entry.idempotencyKey)) ? { earlier: true as const } : {}),
-          });
+          if ((!undone && inItsPlace === undefined) || endsThePad) sayRefused(refusal);
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never
           // resent; said out loud (`lastRejection`); and the pad moves to the corrected rules so the scorer retakes it
           // under them.
@@ -3235,6 +3241,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         for (const [key, row] of now) if (!rows.has(key)) rows.set(key, row); // tapped since, in tap order
         commitPendingEnvelopes(rows);
       }
+      const unsaid = unsaidRef.current.get(id);
+      if (dropped && unsaid !== undefined) sayRefused(unsaid);
       await refreshDepth();
       // The take-back cancelled the held tap's own release tick, the one thing
       // that drains behind it: without this the taps behind it wait for the
@@ -3242,7 +3250,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       void runDrain();
       return dropped;
     },
-    [store, refreshDepth, releaseRows, reaimBehind, runDrain, commitPendingEnvelopes],
+    [store, refreshDepth, releaseRows, reaimBehind, runDrain, commitPendingEnvelopes, sayRefused],
   );
 
   // S12/#421 — every known entry, exposed for a persistent activity feed: the

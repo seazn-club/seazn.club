@@ -5212,6 +5212,88 @@ describe("R55 — a Correct is ONE request", () => {
       expect(pad.current.lastRejection).toBeNull();
     });
 
+    /** An entry that waits, or one that is recorded and whose change waits, and a change to that on hold. */
+    const underHold = async (dbName: string, first: "the entry" | "a change to it") => {
+      const server = correctServer();
+      let pad: ReturnType<typeof mountPipeline>;
+      let about: string | null;
+      if (first === "the entry") {
+        server.script.push("network-error");
+        pad = mountPipeline(baseParams({ transport: server.transport, queueDbName: dbName }));
+        await vi.advanceTimersByTimeAsync(0);
+        await pad.current.submit("generic.score", ORIGINAL);
+        await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+        about = pad.current.events.at(-1)!.id;
+      } else {
+        const scored = await scoredPad(server, dbName);
+        pad = scored.pad;
+        server.script.push("network-error");
+        about = await scored.amend();
+        await vi.advanceTimersByTimeAsync(HOLD_MS + 50);
+      }
+      const onHold = await pad.current.submitCorrection("generic.score", { ...DETAILED, person: "H-p2" }, about!, HOLD_MS, () => void pad.current.retryDrain());
+      return { server, pad, onHold: onHold!.heldId };
+    };
+    /** And the server refuses what went before. */
+    const refusedUnderHold = async (dbName: string, first: "the entry" | "a change to it", reject = "NON_MONOTONIC_TIME") => {
+      const rig = await underHold(dbName, first);
+      rig.server.script.push({ reject });
+      await rig.pad.current.retryDrain();
+      expect([rig.server.script.length, (await rig.pad.current.queueStore.list()).length > 0], "rig: refused, and the change is on hold").toEqual([0, true]);
+      return rig;
+    };
+
+    it.each([
+      { first: "the entry", stands: [], lost: entry(ORIGINAL) },
+      { first: "a change to it", stands: [ORIGINAL], lost: { ...entry(DETAILED), change: true } },
+    ] as const)("$first is refused while a change on hold is to go in its place, and the scorer drops that one: the refusal is said, once", async ({ first, stands, lost }) => {
+      const { server, pad, onHold } = await refusedUnderHold(`hold-dropped-${first}`, first);
+      expect(pad.current.lastRejection, "nothing is lost yet").toBeNull();
+      expect(await Promise.all([pad.current.dropHeldSubmission(onHold), pad.current.dropHeldSubmission(onHold)]), "a double press").toEqual([true, false]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([server.rows.map((row) => row.payload), pad.current.state, await pad.current.queueStore.list()]).toEqual([stands, engineState([...stands]), []]);
+      expect(pad.current.lastRejection).toMatchObject({ code: "NON_MONOTONIC_TIME", lost: [lost] });
+    });
+
+    it("dropped at any moment of the refusal: it is said, once", async () => {
+      const seen = { "the refusal came first": 0, "the drop came first": 0 };
+      for (let step = 0; step < 60; step += 1) {
+        const { server, pad, onHold } = await underHold(`hold-dropped-at-${step}`, "the entry");
+        server.script.push(TOO_EARLY);
+        const refused = pad.current.retryDrain();
+        for (let tick = 0; tick < step; tick += 1) await Promise.resolve();
+        expect(await pad.current.dropHeldSubmission(onHold), `after ${step} ticks`).toBe(true);
+        await refused;
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect([server.rows, await pad.current.queueStore.list()], `after ${step} ticks`).toEqual([[], []]);
+        expect(pad.current.lastRejection, `after ${step} ticks`).toMatchObject({ code: "NON_MONOTONIC_TIME", lost: [entry(ORIGINAL)] });
+        seen[pad.current.lastRejection!.earlier ? "the refusal came first" : "the drop came first"] += 1;
+        pad.unmount();
+      }
+      expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThan(5);
+    });
+
+    it("dropped when its own hold is over it is on its way: it is recorded, and nothing is said", async () => {
+      const { server, pad, onHold } = await refusedUnderHold("hold-over", "the entry");
+      await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+      expect(await pad.current.dropHeldSubmission(onHold)).toBe(false);
+      expect([server.rows.length, pad.current.lastRejection]).toEqual([1, null]);
+    });
+
+    it("a change on hold dropped with nothing refused before it: nothing is said", async () => {
+      const server = correctServer();
+      const { pad, amend } = await scoredPad(server, "hold-dropped-plain");
+      expect(await pad.current.dropHeldSubmission((await amend())!)).toBe(true);
+      expect([pad.current.state, pad.current.lastRejection]).toEqual([engineState([ORIGINAL]), null]);
+    });
+
+    it("a refusal that was said at once is not said again when the change is dropped", async () => {
+      const { pad, onHold } = await refusedUnderHold("hold-dropped-terminal", "the entry", "RESULT_CARRIED_FORWARD");
+      expect(pad.current.lastRejection?.lost).toEqual([entry(ORIGINAL)]);
+      expect(await pad.current.dropHeldSubmission(onHold)).toBe(true);
+      expect(pad.current.lastRejection?.lost).toEqual([entry(ORIGINAL)]);
+    });
+
     it("a refusal that ends what this pad may do is said, also of an entry that was taken back", async () => {
       const { pad } = await waiting("undone-terminal", "Undo", [{ reject: "RESULT_CARRIED_FORWARD" }]);
       expect(pad.current.lastRejection?.code).toBe("RESULT_CARRIED_FORWARD");
@@ -5576,6 +5658,20 @@ describe("R55 — a Correct is ONE request", () => {
     expect(await store.list()).toEqual([]);
     expect(pad.current.events.map((e) => [e.id, e.type])).toEqual([["srv-1", "generic.score"]]);
     expect(pad.current.state).toEqual(engineState([DETAILED]));
+  });
+
+  it("the backstop, and that correction is refused as well: it went as the entry, so one entry is lost, and it is no change", async () => {
+    const server = correctServer();
+    server.script.push("network-error", { reject: "INVALID_EVENT" });
+    const { pad, originalKey } = await queuedOriginalCorrected(server, "r55-m1-backstop-refused");
+    const store = pad.current.queueStore;
+    const order = (await store.list()).map((e) => e.idempotencyKey);
+    await markDropped(store, originalKey);
+    await restampBehindDropped(store, order, new Set([originalKey]));
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wire(server).at(-1)).toEqual(["generic.score", DETAILED, null, 0]);
+    expect([server.ledger(), await store.list(), pad.current.lastRejection?.lost]).toEqual([[], [], [{ type: "generic.score", payload: DETAILED }]]);
   });
 
   it("the backstop, for an ANSWER to a question about the original: it goes nowhere", async () => {

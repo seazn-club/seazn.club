@@ -419,9 +419,9 @@ export function terminalRefusalOf(
  * What makes that trade honest is the copy, which is load-bearing and must
  * stay so: `refusal-copy.ts` maps UNAUTHENTICATED to
  * `scorepad.refusal.signedOut` — "Not recorded — your session has ended. Sign
- * in again, then retake it." It states the write did NOT happen, why, and the
+ * in, then try again." It states the write did NOT happen, why, and the
  * two things to do about it. If that key is ever softened into something that
- * does not say "not recorded" and does not say "retake it", this
+ * does not say "not recorded" and does not say "try again", this
  * classification stops being defensible and 401 should move to
  * RETRYABLE_CLIENT_STATUS instead.
  *

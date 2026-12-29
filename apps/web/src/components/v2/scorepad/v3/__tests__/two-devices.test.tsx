@@ -103,14 +103,16 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
     mounted.push(() => host.unmount());
     const pad = () => propsOf((host.tree().find((e) => e.type === (layout === "wide" ? TileGrid : PhonePad)))!) as unknown as { tiles: readonly TileSpec[]; onAction: (action: TileSpec["action"]) => void };
     // The activity list is the pad's own on a phone, and a panel beside the board elsewhere.
-    const list = () => propsOf(host.tree().find((e) => e.type === (layout === "wide" ? ActivityPanel : PhonePad))!) as unknown as { onAmend: (eventId: string) => Promise<string | null> };
+    const list = () => propsOf(host.tree().find((e) => e.type === (layout === "wide" ? ActivityPanel : PhonePad))!) as unknown as { onAmend: (eventId: string) => Promise<string | null>; onUndo: (() => void) | null; onVoid: (eventId: string) => void };
     const amend = (eventId: string) => list().onAmend(eventId);
+    /** *Undo*: the phone's button takes the last entry, the list beside the board the row that is pressed. */
+    const undo = (row: string) => (layout === "phone" ? list().onUndo!() : list().onVoid(row));
     const said = (): string | null => {
       if (layout === "phone") return (pad() as unknown as { refusal: { text: string } | null }).refusal?.text ?? null;
       const line = host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-role"] === "v3-rejection");
       return line === undefined ? null : String((propsOf(line) as { children: unknown }).children);
     };
-    return { net, refused, shown, pad, amend, said, waiting: async () => (await indexedDbQueueStore(queue).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
+    return { net, refused, shown, pad, amend, undo, said, waiting: async () => (await indexedDbQueueStore(queue).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
   };
   const devices = Array.from({ length: pads }, device);
   /** The score of these entries, by the engine. */
@@ -354,9 +356,34 @@ describe("a refused change to a recorded entry is not called a lost entry", () =
     expect([server.rows.map((row) => [row.id, row.type]), await waiting()], "the entry stands, and nothing waits").toEqual([recorded, 0]);
   });
 
-  it("was asked of every sport but cricket, whose ball is complete when it is recorded", () => {
-    const all = new Set(CASES.filter(({ sport }) => sport !== "cricket").map(({ sport, layout }) => `${sport}, ${layout}`));
-    expect(completed.size).toBeGreaterThan(10);
-    expect([...completed].sort()).toEqual([...all].sort());
+  const takenBack = new Set<string>();
+  it.each(CASES)("$sport, $layout, over $door: the entry itself is refused with a change to it on hold, and the scorer takes the change back: now it is said that the entry is lost", async ({ sport, layout, door }) => {
+    const { server, net, shown, waiting, tap, amend, undo, said } = mount(sport, layout, door);
+    await vi.advanceTimersByTimeAsync(0);
+    const before = server.rows.length;
+    net.offline = true;
+    const { type, payload } = INCOMPLETE[sport] ?? ENTRIES[sport]!;
+    tap([type, payload]);
+    await vi.advanceTimersByTimeAsync(60_000); // the hold and every question are over
+    expect([await waiting(), server.posts.length], "rig: it waits").toEqual([1, 0]);
+    await amend(shown.events.at(-1)!.id);
+    await vi.advanceTimersByTimeAsync(0);
+    if ((await waiting()) === 1) return; // nothing to complete
+    takenBack.add(`${sport}, ${layout}`);
+    net.offline = false;
+    server.refusing = () => true;
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(100);
+    expect([server.posts.length, await waiting(), said()], "the entry is refused, and its change is to go in its place").toEqual([1, 1, null]);
+    undo(shown.events.at(-1)!.id);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(said()).toMatch(/^An earlier entry was not recorded \([^)]+\)\. That action isn't valid here\.$/);
+    expect([server.posts.length, server.rows.length, await waiting()]).toEqual([1, before, 0]);
+  });
+
+  it("were asked of every sport but cricket, whose ball is complete when it is recorded", () => {
+    const all = [...new Set(CASES.filter(({ sport }) => sport !== "cricket").map(({ sport, layout }) => `${sport}, ${layout}`))].sort();
+    expect(all.length).toBeGreaterThan(10);
+    expect([[...completed].sort(), [...takenBack].sort()]).toEqual([all, all]);
   });
 });

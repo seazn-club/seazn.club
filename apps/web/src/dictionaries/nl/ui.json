@@ -9912,7 +9912,7 @@
   "settings.credits.stream.kind.other": "Andere wijziging",
   "rules.err.fixtureRulesChanged": "Het wedstrijdformat is gecorrigeerd: {format}. Deze invoer is niet vastgelegd — controleer de stand en leg hem opnieuw vast.",
   "rules.err.fixtureRulesChangedNoLine": "Het wedstrijdformat is gecorrigeerd. Deze invoer is niet vastgelegd — controleer de stand en leg hem opnieuw vast.",
-  "scorepad.refusal.rulesChanged": "Niet vastgelegd — het wedstrijdformat is gecorrigeerd. Controleer het format en de stand en leg het opnieuw vast.",
+  "scorepad.refusal.rulesChanged": "Niet vastgelegd — het wedstrijdformat is gecorrigeerd. Controleer het format en het wedstrijdverslag en probeer het opnieuw.",
   "pad.rulesChanged": "De organisator heeft het format van deze wedstrijd gecorrigeerd. De score volgt dat format vanaf nu.",
   "pad.rulesChangedDismiss": "Begrepen",
   "scorepad.refusal.playersChanged": "Niet vastgelegd — de spelers in deze wedstrijd zijn gewijzigd. Controleer de namen voordat je verdergaat.",
