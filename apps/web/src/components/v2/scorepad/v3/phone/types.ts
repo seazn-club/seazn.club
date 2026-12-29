@@ -321,7 +321,7 @@ export interface PhoneFollowUp {
 }
 
 /** The first question about an entry. Null: none, and *Add detail* opens the wide pad's panel. `"nothing"`: not that panel either
- *  (`SkinDefV3.phoneAsksNothing`). */
+ *  (`SkinDefV3.phoneAsksNothing`, `phoneAskedBefore`). */
 export type PhoneAsks = PhoneFollowUp | "nothing" | null;
 
 export interface PhoneBoardSpec {

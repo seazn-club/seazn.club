@@ -887,7 +887,7 @@ export function boardgameSkinV3(t: TFn): SkinDefV3<PadHostView> {
     activityDetail: boardgameDetail,
     phoneBoard: boardgamePhoneBoard,
     // The phone asks how a game ended before it records it, so the entry does not wait.
-    phoneAsksNothing: (eventType) => eventType === RESULT_TYPE,
+    phoneAskedBefore: (eventType) => eventType === RESULT_TYPE,
     phoneStartPlates: (match) => boardgameStartPlates(match, t),
     // No swap()/context()/contextSelect()/refusedEventTypes() — see this
     // file's header.

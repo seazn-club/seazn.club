@@ -2744,7 +2744,9 @@ export function PadHostV3(props: PadHostV3Props) {
   /** The first question about a tap is asked before the pipeline has it, and yet about the match with it in. */
   const asksFirst = useCallback(
     (eventType: string, payload: Record<string, unknown>): PhoneAsks => {
-      if (!phoneAsks || props.skin.phoneFollowUp === undefined) return null;
+      if (!phoneAsks) return null;
+      if (props.skin.phoneAskedBefore?.(eventType) === true) return "nothing";
+      if (props.skin.phoneFollowUp === undefined) return null;
       const entry: EventEnvelope = {
         id: "tapped",
         fixtureId: props.fixtureId,

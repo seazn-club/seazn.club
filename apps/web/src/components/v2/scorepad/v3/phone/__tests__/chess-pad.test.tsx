@@ -13,7 +13,7 @@ import { say } from "../../skins/__tests__/_football-phone";
 import { HalvesBoard } from "../halves-board";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
 import type { Spec } from "./_ledger";
-import { keyIn, mount, one, pass, takeDown } from "./_pad-rig";
+import { all, keyIn, mount, one, pass, takeDown } from "./_pad-rig";
 
 vi.mock("../use-phone-pad", () => ({ usePhonePad: () => "phone" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
@@ -120,6 +120,23 @@ describe("a win", () => {
     await pass(400);
     expect(pad.server.standing()).toEqual([{ type: "boardgame.result", payload: { winner: "A" } }]);
     expect([pad.tally(), pad.line()]).toEqual(["0–1", "Hugo Laurent won"]);
+  });
+
+  it("a win recorded without its reason says so in Activity, and its mark there opens the reasons", async () => {
+    const pad = await open();
+    await pad.half("away");
+    await pad.confirm();
+    await pass(400);
+    expect(pad.server.standing()).toEqual([{ type: "boardgame.result", payload: { winner: "A" } }]);
+    await pad.bar("onActivity");
+    expect(one(pad.html(), "data-role", "v3-activity-partial").tag).toContain('data-amendable="true"');
+    await pad.amend(pad.server.rows.at(-1)!.id);
+    expect(pad.sheet()).toBe(enUi["pad.dock.title"]);
+    await pad.tap("data-testid", "pad-dock-chip-method:time");
+    await pass(12_000);
+    expect(pad.server.standing()).toEqual([{ type: "boardgame.result", payload: { winner: "A", method: "time" } }]);
+    await pad.bar("onActivity");
+    expect(all(pad.html(), "data-role", "v3-activity-partial")).toEqual([]);
   });
 
   it("Cancel records nothing, and Undo takes a recorded win back", async () => {

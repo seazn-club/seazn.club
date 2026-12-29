@@ -1668,6 +1668,11 @@ export interface SkinDefV3<View = unknown> {
    */
   phoneAsksNothing?(eventType: string, view: View, payload: Record<string, unknown>): boolean;
   /**
+   * Whether the phone pad asks about this entry before it records it. Then nothing opens after it, and the entry goes at once. Unlike `phoneAsksNothing`,
+   * what was left out can still be added: the list of entries says that it is missing, and opens the dock for it. Absent, or false: as `phoneFollowUp` says.
+   */
+  phoneAskedBefore?(eventType: string): boolean;
+  /**
    * What this entry adds to: for a goal, the team it counts for (`sides`: the ids of the two). Null: nothing of the kind. A question that offers to record
    * an entry (`PhoneFollowUp.adds`) goes by it: another one that adds to the same can be this one, recorded by somebody else (`../offered.ts`). Absent: the
    * offer stands whatever is recorded.

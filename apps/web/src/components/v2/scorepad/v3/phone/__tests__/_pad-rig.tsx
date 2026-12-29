@@ -9,6 +9,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { resolveModuleClient } from "../../../module-client";
 import { deviceLinkTransport } from "../../../transport";
+import { ActivityPanel } from "../../activity";
 import { DetailDock } from "../../detail-dock";
 import { GuidedSheet } from "../../guided-sheet";
 import { PadHostV3, type PadHostV3Props } from "../../pad-host";
@@ -210,6 +211,11 @@ export async function mount(match: Match) {
     /** A tap on one of the two buttons of the bar. */
     async bar(name: "onDetails" | "onActivity") {
       (propsOf(elements().find((e) => propsOf(e)[name] !== undefined)!)[name] as () => void)();
+      await pass(400);
+    },
+    /** A tap on the mark of an entry that lacks something, in the open Activity. */
+    async amend(id: string) {
+      (propsOf(elements().find((e) => e.type === ActivityPanel)!).onAmend as (id: string) => void)(id);
       await pass(400);
     },
     /** Who the open sheet offers, from the top. */
