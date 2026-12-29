@@ -128,14 +128,19 @@ describe("a reload shows the match that was in the frame, where it was", () => {
 
     const again = openTab(LINK);
     const src = propsOf(again.frame()!).src;
+    // The address a frame starts from is read by its page: a new one would load it again.
+    const drawnAgain = () => {
+      again.island.rerender(TITLE);
+      expect(propsOf(again.frame()!).src, again.renamed.at(-1)).toBe(src);
+    };
     const inside = load(again.frame()!, "/score/dl_next");
-    inside.step("?pad=start");
-    inside.step("?pad=open");
+    drawnAgain();
+    for (const step of ["?pad=start", "?pad=open"]) {
+      inside.step(step);
+      drawnAgain();
+    }
     expect(again.renamed).toEqual(["/score/dl_next?view=phone", "/score/dl_next?pad=start&view=phone", "/score/dl_next?pad=open&view=phone"]);
     expect(went, "no page is loaded for it").toEqual([]);
-    // The address a frame starts from is read by its page: a new one would load it again.
-    again.island.rerender(TITLE);
-    expect(propsOf(again.frame()!).src).toBe(src);
     expect(reload(again.renamed.at(-1)!)).toBe("/score/dl_next open");
   });
 
