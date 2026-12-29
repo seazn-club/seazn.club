@@ -8,6 +8,7 @@
 import { playingSquad } from "@seazn/engine/core";
 import { padEnumValues } from "@seazn/engine/pad";
 import type { AnySportModule } from "@seazn/engine/sport";
+import { knownEvents } from "@/lib/ladder/reported-score";
 import { enumLabel } from "@/lib/scoring-vocab";
 import { formatClock, type GameTimeStamp } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
@@ -543,6 +544,19 @@ function takerKey(pad: Pad, slot: ContextSlot, team: string): PhoneBoardKey {
   return { id: "taker", label: name, ...(lead === undefined ? {} : { lead }), note, says: `${title} ${numberedName(name, person, shirtNumbersOf(view.squads))}. ${note}`, press };
 }
 
+/** A shoot-out that a player reported, or some of it: only the attempts that somebody really entered, by team. Its others were made up to carry the
+ *  score, so neither they nor how many there were is drawn. Null: every attempt is known. Football has the same (`kicksKnown`), without a retake. */
+function attemptsKnown({ spec, view }: Pad): ((side: Side) => PhoneKickMark[]) | null {
+  if (view.reportedSpan === undefined) return null;
+  const entered = standingOf(view).filter(({ type }) => type === eventTypesOf(spec).attempt);
+  const known = knownEvents(spec.key, view.reportedSpan, entered);
+  if (known.length === entered.length) return null;
+  return (side) => known
+    .map(({ payload }) => payload as { by?: string; scored?: boolean; void?: boolean })
+    .filter((attempt) => attempt.by === entrantOf(asState(view.state), side) && attempt.void !== true)
+    .map(({ scored }) => (scored === true ? "scored" : "missed"));
+}
+
 /** The attempts of the first series, and after them a line with the last two rounds, the same two in both rows. `rounds`: how many were begun. */
 function kickMarks(taken: readonly { scored: boolean }[], next: boolean, extra: boolean, series: number, rounds: number): PhoneKickMark[] {
   const drawn = (some: readonly { scored: boolean }[]) => some.map(({ scored }): PhoneKickMark => (scored ? "scored" : "missed"));
@@ -562,14 +576,15 @@ function kicksSpec(pad: Pad): PeriodKicksSpec {
   const next = over ? null : (SIDES.find((side) => side === detail?.shootoutNext) ?? SIDES.find((side) => side === view.contextOverrides[FIRST_TO_GO]) ?? null);
   const counts = { home: attemptsOf(view, "home").length, away: attemptsOf(view, "away").length };
   const extra = next === null ? Math.max(counts.home, counts.away) > series : counts[next] >= series;
+  const known = attemptsKnown(pad);
   const row = (side: Side): PhoneKickRow => {
     const score = detail?.shootout?.[side] ?? 0;
     return {
       side,
       name: teamOf(pad, side),
-      marks: kickMarks(attemptsOf(view, side), side === next, extra, series, Math.max(counts.home, counts.away)),
+      marks: known === null ? kickMarks(attemptsOf(view, side), side === next, extra, series, Math.max(counts.home, counts.away)) : [...known(side), ...(side === next ? (["next"] as const) : [])],
       score: String(score),
-      says: t("pad.phone.shootout.scoredOf", { scored: score, taken: counts[side] }),
+      says: known === null ? t("pad.phone.shootout.scoredOf", { scored: score, taken: counts[side] }) : String(score),
     };
   };
   const last = lastAttempt(pad);
@@ -582,7 +597,7 @@ function kicksSpec(pad: Pad): PeriodKicksSpec {
     rows: [row("home"), row("away")],
     taken: taken.length,
   } as const;
-  const count = extra ? facts.words.extraAttempts(t) : t("pad.phone.shootout.attemptOf", { n: (next === null ? 0 : counts[next]) + 1, total: series });
+  const count = known !== null ? null : extra ? facts.words.extraAttempts(t) : t("pad.phone.shootout.attemptOf", { n: (next === null ? 0 : counts[next]) + 1, total: series });
   const board: PeriodKicksSpec["board"] = over
     ? { ...shared, count: null, ask: "", taker: null, keys: null, rest: false }
     : next === null

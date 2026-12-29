@@ -513,6 +513,13 @@ describe("Open phone view, on a wide page", () => {
     expect(checked).toBe(2);
   });
 
+  it.each([["field hockey", HOCKEY], ["ice hockey", ICE_HOCKEY]])("%s has it as well, before the start and after", (_name, sport) => {
+    view.mode = "wide";
+    expect(link(open({ sport }))).toMatchObject({ fixtureId: "f1", place: "start" });
+    accept("core.start");
+    expect(link(open({ sport }))).toMatchObject({ fixtureId: "f1", place: "pad" });
+  });
+
   it("is only there where a phone would get the pad", () => {
     view.mode = "wide";
     accept("core.start");
