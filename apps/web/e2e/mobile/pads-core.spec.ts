@@ -2,6 +2,7 @@
 // Runs ONLY in the seven width projects (mobile-320/360/se/14/430, tablet-768/834 — MOBILE_SPECS in playwright.config.ts).
 
 import { test, expect, type APIRequestContext, type Page, type Locator } from "@playwright/test";
+import { carromPadRules } from "@seazn/engine/pad";
 import {
   TAG,
   apiJson,
@@ -16,7 +17,7 @@ import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { V3_SKIN_CASES, type V3SkinRosterSlot } from "../v3-skin-catalog";
 import { WIDTH_MATRIX_CLOCK_SPORTS } from "../v3-width-matrix-coverage";
 import { consolePanel, openConsolePanel } from "../helpers/console-panels";
-import { answerBowler, answerOpeners, closePhonePad, dismissPhoneSheet, isPhoneWidth, onPhonePad, openPhoneMore, openPhonePad, phoneBoardKey, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phonePad, phoneSheet, phoneStart, startWithToss } from "../helpers/phone-pad";
+import { answerBowler, answerOpeners, closePhonePad, dismissPhoneSheet, isPhoneWidth, onPhonePad, openPhoneMore, openPhonePad, phoneBoardKey, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phoneOption, phonePad, phoneSheet, phoneStart, startWithToss } from "../helpers/phone-pad";
 import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, dlDict, v3Sheet } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
@@ -1203,7 +1204,7 @@ for (const [sportKey, short] of WIDTH_MATRIX_CLOCK_SPORTS) {
   });
 }
 
-test("carrom v3 pad: the two board tiles and the board sheet's winner/coins steps hold the 44px floor, no horizontal scroll", async ({
+test("carrom v3 pad: the board's keys and each step of its sheet hold the 44px floor, no horizontal scroll; on a phone the third tap records the board", async ({
   page,
   request,
 }) => {
@@ -1215,6 +1216,10 @@ test("carrom v3 pad: the two board tiles and the board sheet's winner/coins step
 
   await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
   await dismissCookieBanner(page);
+  if (onPhonePad(page, "carrom")) {
+    await carromOnThePhone(page, fx);
+    return;
+  }
   await assertV3PadHoldsAtThisWidth(page, "carrom pad at rest", 4);
 
   // Carrom's tap model is T: the halves are NOT buttons (unlike the R5 racquet
@@ -1244,6 +1249,39 @@ test("carrom v3 pad: the two board tiles and the board sheet's winner/coins step
   ).toHaveCount(0, { timeout: 20_000 });
   await assertV3PadHoldsAtThisWidth(page, "carrom board sheet, coins number step", 4);
 });
+
+/** Below `md` carrom has the phone pad: a square for each side, which is its key, and two questions about the board. */
+async function carromOnThePhone(page: Page, fx: { fixtureId: string; homeEntrantId: string; awayEntrantId: string }): Promise<void> {
+  await openPhonePad(page);
+  for (const side of ["home", "away"] as const) await assertTapFloor(phoneBoardKey(page, `board-${side}`), `carrom: ${side} square on the phone`);
+  // The six: the three of the bar, the two squares and More. Undo has nothing to take back yet.
+  await assertV3PadHoldsAtThisWidth(page, "carrom phone pad, live", 6, phonePad(page));
+
+  const sheetHolds = async (step: string, options: number) => {
+    await expect(phoneSheet(page).locator("[data-choice-option-id]"), `${step}: its answers`).toHaveCount(options, { timeout: 20_000 });
+    await phoneGuardGone(page);
+    await assertV3PadHoldsAtThisWidth(page, `carrom phone pad, ${step}`, options, phoneSheet(page));
+    const { clipped } = await overflowingIn(page, '[data-role="phone-sheet"]', "*", `the sheet of ${step} is not there`);
+    expect(clipped, `${step}: nothing in the sheet is clipped`).toEqual([]);
+  };
+  // The umpire's points, looked at and left alone: neither side has a point to lose yet.
+  await openPhoneMore(page);
+  await expect(phoneSheet(page).locator('[data-more="deduct-home"]')).toBeDisabled();
+  await assertTapFloor(phoneSheet(page).locator('[data-more="add-away"]'), "carrom: Add points on the phone");
+  await dismissPhoneSheet(page);
+  await expect(phoneSheet(page)).toHaveCount(0);
+
+  await phoneBoardKey(page, "board-away").click();
+  await sheetHolds("the coins", carromPadRules.opponentCoinsMax + 1);
+  await phoneOption(page, "4").click();
+  await sheetHolds("the queen", 3);
+  await phoneOption(page, "home").click();
+  await expect
+    .poll(async () => (await apiJson<{ type: string; payload: Record<string, unknown> }[]>(page.request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`)).data!.at(-1), { timeout: 20_000 })
+    .toMatchObject({ type: "carrom.board.summary", payload: { winner: fx.awayEntrantId, opponentCoinsLeft: 4, queenTo: fx.homeEntrantId } });
+  await expect(phonePad(page).locator('[data-role="phone-column"][data-side="away"] [data-role="phone-square-face"]'), "four coins, and no points for a queen the loser covered").toContainText("4");
+  await expectNoHorizontalScroll(page);
+}
 
 test("boardgame v3 pad: before the start (the pairing card; on a phone the start screen) and live (the halves, Draw) hold the 44px floor, no horizontal scroll", async ({
   page,

@@ -567,6 +567,7 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
 // Whole review m6 (controller PO rec 2026-11-14): a quick match carrom Start asks "Who breaks first?" (the skin's own Toss
 // question), the toss the remote pad's Toss tile can never offer (it mounts after the Start); before, the home side broke
 // first in every game one. The answer is read back from the record: the toss naming the side picked, then the Start.
+// Below `md` this is the phone pad: the same Start and question over the whole screen, held to the same bar.
 test("quick match (carrom): Start asks who breaks first, names both sides, and the answer is the toss on the record; all hold at this width", async ({
   browser,
 }) => {
@@ -583,22 +584,26 @@ test("quick match (carrom): Start asks who breaks first, names both sides, and t
     const sideAway = (await page.getByTestId("qm-hero-away").textContent())!.trim();
     await hero.getByTestId("qm-score").click();
     await page.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: QM_NAV_MS });
-    await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
-    await page.getByTestId("score-start-match").click();
+    const onPhone = isPhoneWidth(page);
+    if (!onPhone) await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
+    await (onPhone ? phoneStart(page) : page.getByTestId("score-start-match")).click();
 
-    const question = page.getByTestId("score-start-toss");
+    const tossRoot = onPhone ? '[data-role="phone-pad"]' : '[data-testid="score-start-toss"]';
+    const question = page.locator(tossRoot);
+    const chip = (id: "home" | "away") => (onPhone ? phoneStartAnswers(page).nth(id === "home" ? 0 : 1) : question.getByTestId(`pad-dock-chip-${id}`));
     await expect(question).toBeVisible({ timeout: QM_NAV_MS });
     await expect(question).toContainText(qmUi("pad.carrom.sheet.toss.firstBreak.title"));
-    await expect(question.getByTestId("pad-dock-chip-home")).toContainText(sideHome);
-    await expect(question.getByTestId("pad-dock-chip-away")).toContainText(sideAway);
-    await expect(page.locator('[data-role="pad-v3"]'), "no pad until the toss is answered").toHaveCount(0);
-    await qmNotClipped(page, '[data-testid="score-start-toss"]', "the carrom toss question");
+    await expect(chip("home")).toContainText(sideHome);
+    await expect(chip("away")).toContainText(sideAway);
+    await expect(page.locator('[data-role="pad-v3"], [data-role="phone-board"]'), "no pad until the toss is answered").toHaveCount(0);
+    await qmNotClipped(page, tossRoot, "the carrom toss question");
     await expectNoHorizontalScroll(page);
-    for (const id of ["home", "away"]) await hitFloor(question.getByTestId(`pad-dock-chip-${id}`), `toss chip ${id}`, 44);
-    await question.getByTestId("pad-dock-chip-away").click();
-    await expect(page.locator('[data-role="pad-v3"] [data-role="v3-scorebug"]'), "the toss answered, the pad opens").toBeVisible({
+    for (const id of ["home", "away"] as const) await hitFloor(chip(id), `toss chip ${id}`, 44);
+    await chip("away").click();
+    await expect(page.locator(onPhone ? '[data-role="phone-board"]' : '[data-role="pad-v3"] [data-role="v3-scorebug"]'), "the toss answered, the pad opens").toBeVisible({
       timeout: QM_NAV_MS,
     });
+    if (onPhone) await expect(phonePad(page).locator('[data-role="phone-column"][data-side="away"] [data-role="phone-square-mark"]'), "the side picked has the break").toHaveText(qmUi("pad.carrom.phone.break"));
 
     const [fx] = await withDb((sql) => sql<{ away_entrant_id: string }[]>`select away_entrant_id from fixtures where id = ${fixtureId}`);
     await expect
