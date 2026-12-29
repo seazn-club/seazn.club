@@ -29,17 +29,20 @@ function nameSize(names: readonly string[]): CSSProperties {
 /** A side's colour, opposite its name: on the board, and before the match on its start screen. */
 export const PLATE_CLASS = "shrink-0 border-[1.5px] border-phone-line px-2 py-0.5 font-phone text-[15px] font-semibold leading-[17px] text-phone-ink";
 
+/** Room for the tail of a "g", which the end of the line would cut off; the line under it stays where it was. */
+const TAIL_CLASS = "-mb-[3px] pb-[3px]";
+
 /** One name may take the two lines. Of two, each has a line of its own unless both fit on one, so neither pushes the other out. */
 function Names({ names, shrink }: { names: readonly string[]; shrink: boolean }): ReactNode {
   const size = shrink ? nameSize(names) : undefined;
   return (
-    <span data-role="phone-half-names" className={`flex max-h-[42px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px]${shrink ? " [container-type:inline-size]" : ""}`}>
+    <span data-role="phone-half-names" className={`flex max-h-[45px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px] ${TAIL_CLASS}${shrink ? " [container-type:inline-size]" : ""}`}>
       {names.length === 1 ? (
-        <span className="line-clamp-2 min-w-0 break-words" style={size}>{names[0]}</span>
+        <span className={`line-clamp-2 min-w-0 break-words ${TAIL_CLASS}`} style={size}>{names[0]}</span>
       ) : (
         names.map((name, index) => (
           <span key={index} className="flex min-w-0 max-w-full" style={size}>
-            <span className="min-w-0 truncate">{name}</span>
+            <span className={`min-w-0 truncate ${TAIL_CLASS}`}>{name}</span>
             {index < names.length - 1 && <span className="shrink-0 whitespace-pre"> / </span>}
           </span>
         ))

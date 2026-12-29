@@ -142,6 +142,14 @@ describe("the halves board", () => {
     expect(words(draw()).slice(0, 2)).toEqual(["Game 2 of 3", "Interval at 11"]);
   });
 
+  it("whatever cuts a long name off leaves room for the tail of a g, and takes that room back from the line under it", () => {
+    const names = buttons(draw()).flatMap(({ inside }) => [...inside.split('data-role="phone-serving"')[0]!.split('data-role="phone-points"')[0]!.matchAll(/class="([^"]*)"/g)].map((m) => m[1]!.split(" ")));
+    const cut = names.filter((c) => c.some((name) => name === "overflow-hidden" || name === "truncate" || name.startsWith("line-clamp-")));
+    // Each side's box, the one name of the first and the two of the second.
+    expect(cut).toHaveLength(5);
+    for (const c of cut) expect(c).toEqual(expect.arrayContaining(["pb-[3px]", "-mb-[3px]"]));
+  });
+
   it("a tap anywhere on a half is that side's; a covered board and a half with no tap take none", () => {
     const tapped: TapEvent[] = [];
     const tree = renderIsland(HalvesBoard, { board: BOARD, result: null, covered: false, onTap: (tap: TapEvent) => void tapped.push(tap) });
