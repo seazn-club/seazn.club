@@ -22,7 +22,7 @@ In a **Score** match:
 - **End match** shows the score and who wins with it. Press **Confirm** to record the result, or **Cancel** to go on. A match that needs a winner cannot end level, and the key then says so.
 - At **Result only** the board has no points to add, only **Enter final score**.
 
-In a **Win/loss** match, tap the side that won, then **Record**.
+In a **Win/loss** match, tap the side that won, then **Record**. **More** has **Add points**, for when you want the points in the league table too. The side you then record as the winner must have more of them. At **Result only** there is no **More**.
 
 - The line under the squares says what was recorded last.
 - **Undo** takes back your latest entry. Press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone. [Fixing a mistake](/help/scoring/corrections) says what to press then.

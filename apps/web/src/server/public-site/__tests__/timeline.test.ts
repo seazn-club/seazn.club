@@ -1055,6 +1055,8 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
     ];
     const say = (events: EventEnvelope[]) => linesOf(args({ sportKey: "generic", events })).map((l) => t(DICTS.en as Dict, l.text.key, l.text.params).trim());
     expect(say([env(0, "generic.score", { by: "H", points: 3 }), env(1, "generic.score", { by: "H", points: -1 })]).sort()).toEqual(["+3 — Harbour Rovers", "−1 — Harbour Rovers"].sort());
+    const his = say([env(0, "generic.score", { by: "H", points: 3, person: "p1" }), env(1, "generic.score", { by: "H", points: -1, person: "p1" })]);
+    expect(his.sort(), "both name the player").toEqual(["+3 — Harbour Rovers Player p1", "−1 — Harbour Rovers Player p1"].sort());
     for (const [payload, sentence] of results) expect(say([env(0, "generic.result", payload)]), JSON.stringify(payload)).toEqual([sentence]);
   });
 

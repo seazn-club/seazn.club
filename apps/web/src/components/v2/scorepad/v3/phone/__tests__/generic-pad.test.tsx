@@ -245,6 +245,23 @@ describe("a match that counts points", () => {
     expect([pad.typed(), pad.server.posts]).toEqual([["25", "23"], []]);
   });
 
+  it("another scorer ends the match while End match or the typed score is open: it closes and sends nothing", async () => {
+    const pad = await open([START, points("H", 24), points("A", 21)]);
+    await pad.press("end");
+    const { id } = pad.server.theirs("generic.result", { winnerId: "H" });
+    await pad.refresh();
+    expect([pad.sheet(), pad.title(), pad.result()]).toEqual([null, "Final", "Northgate Raiders won 24–21"]);
+
+    pad.server.takeBack(id);
+    await pad.refresh();
+    await pass(400);
+    await pad.more("final");
+    await pad.type("data-score", "away", "22");
+    pad.server.theirs("generic.result", { winnerId: "H" });
+    await pad.refresh();
+    expect([pad.sheet(), pad.title(), pad.server.posts]).toEqual([null, "Final", []]);
+  });
+
   it("result only: no square is a key, and the one key is for the final score", async () => {
     chosen.band = "0";
     const pad = await open();

@@ -136,7 +136,7 @@
   "timeline.generic.result.score": "Result — {home}–{away}",
   "timeline.generic.result.draw": "Result — draw",
   "timeline.generic.result.plain": "Result",
-  "timeline.generic.score.off": "−{points} — {side}",
+  "timeline.generic.score.off": "−{points} — {side} {detail}",
   "matchCentre.innings": "Innings {number}",
   "matchCentre.superOver": "Super over",
   "matchCentre.superOverLine": "Super over: {scores}",
