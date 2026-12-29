@@ -1,0 +1,159 @@
+name: Publish blog
+
+# Puts blog posts on production without a release: the commit production runs now, plus the commits you name.
+#   1. Merge the post in its own pull request (blog files only).
+#   2. Copy the squash commit's SHA from main.
+#   3. Run this with `dry_run` ticked if unsure: it assembles, tests and builds, and changes nothing.
+#   4. Run it for real.
+# No database migration, catalog sync or Stripe sync happens here; prod.yml still owns releases.
+# Design: docs/superpowers/specs/2026-12-29-publish-blog-design.md. Pinned by scripts/__tests__/publish-blog-wiring.test.ts.
+on:
+  workflow_dispatch:
+    inputs:
+      shas:
+        description: "Merged blog commit SHAs on main (space or comma separated)"
+        required: true
+        type: string
+      dry_run:
+        description: "Assemble, test and build only; change nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish blog (production)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # contents: write pushes the publish record; packages: read fetches the engine for the install and the image build.
+    permissions:
+      contents: write
+      packages: read
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # full history: cherry-picks onto the live commit, and the earlier publish records
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          registry-url: https://npm.pkg.github.com
+          scope: '@seazn-club'
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Read what production runs
+        run: flyctl image show --app seazn-club-prod --json > "$RUNNER_TEMP/image.json"
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_TOKEN }}
+
+      - name: Assemble the live code plus the named commits
+        id: assemble
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node --experimental-strip-types scripts/publish-blog.ts --tree "$RUNNER_TEMP/site" --image-json "$RUNNER_TEMP/image.json" --shas "$SHAS"
+        env:
+          SHAS: ${{ inputs.shas }}
+
+      - name: Install the assembled tree
+        working-directory: ${{ runner.temp }}/site
+        run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+
+      - name: Blog tests
+        working-directory: ${{ runner.temp }}/site/apps/web
+        run: npx vitest run blog
+
+      - name: Read app name and build args from fly.toml
+        id: flycfg
+        working-directory: ${{ runner.temp }}/site
+        run: |
+          node -e '
+            const fs = require("fs");
+            const toml = fs.readFileSync("fly.toml", "utf8");
+            const app = toml.match(/^\s*app\s*=\s*"([^"]+)"/m)?.[1];
+            if (!app) { console.error("::error::no app name in fly.toml"); process.exit(1); }
+            const section = toml.split(/^\s*\[build\.args\]\s*$/m)[1] ?? "";
+            const args = [];
+            for (const line of section.split(/\r?\n/)) {
+              if (/^\s*\[/.test(line)) break;
+              const m = line.match(/^\s*([A-Za-z0-9_]+)\s*=\s*"([^"]*)"\s*$/);
+              if (m) args.push(m[1] + "=" + m[2]);
+            }
+            if (!args.length) { console.error("::error::no [build.args] in fly.toml"); process.exit(1); }
+            console.log("app=" + app + ", " + args.length + " build args");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT,
+              "app=" + app + "\nargs<<FLYARGS\n" + args.join("\n") + "\nFLYARGS\n");
+          '
+
+      - name: Authenticate Docker against the fly registry
+        run: flyctl auth docker
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build the image (and push it, unless this is a dry run)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/site
+          push: ${{ !inputs.dry_run }}
+          tags: registry.fly.io/${{ steps.flycfg.outputs.app }}:${{ steps.assemble.outputs.head }}
+          build-args: |
+            ${{ steps.flycfg.outputs.args }}
+            SENTRY_AUTH_TOKEN=${{ secrets.SENTRY_AUTH_TOKEN }}
+          secrets: |
+            npmrc=//npm.pkg.github.com/:_authToken=${{ secrets.GITHUB_TOKEN }}
+
+      # Before the deploy, so the next publish can always tell what is live.
+      - name: Record this publish
+        if: ${{ !inputs.dry_run }}
+        run: git push origin "refs/tags/blog/$HEAD_SHA"
+        env:
+          HEAD_SHA: ${{ steps.assemble.outputs.head }}
+
+      - name: Deploy the pushed image
+        if: ${{ !inputs.dry_run }}
+        working-directory: ${{ runner.temp }}/site
+        run: flyctl deploy -c fly.toml --image registry.fly.io/${{ steps.flycfg.outputs.app }}:${{ steps.assemble.outputs.head }}
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_TOKEN }}
+
+      - name: Purge the Cloudflare cache
+        if: ${{ !inputs.dry_run }}
+        run: |
+          if [ -z "$CF_ZONE_ID" ] || [ -z "$CF_PURGE_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_ZONE_ID and CLOUDFLARE_CACHE_PURGE_TOKEN must both be set. The deploy is live, but the edge keeps serving the old /help and /blog pages until their s-maxage runs out."
+            exit 1
+          fi
+          body=$(printf 'Authorization: Bearer %s\n' "$CF_PURGE_TOKEN" | curl -sS --retry 3 --retry-all-errors --max-time 30 \
+            -X POST -H @- -H "Content-Type: application/json" --data '{"purge_everything":true}' \
+            "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache") || {
+            echo "::error::the Cloudflare purge request did not complete"
+            exit 1
+          }
+          if [ "$(printf '%s' "$body" | jq -r '.success' 2>/dev/null)" != "true" ]; then
+            echo "::error::Cloudflare did not purge the cache: $(printf '%s' "$body" | jq -c '.errors' 2>/dev/null || printf '%s' "$body")"
+            exit 1
+          fi
+          echo "Cloudflare cache purged (purge_everything)"
+        env:
+          CF_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          CF_PURGE_TOKEN: ${{ secrets.CLOUDFLARE_CACHE_PURGE_TOKEN }}
+
+      - name: Submit the sitemap to IndexNow
+        if: ${{ !inputs.dry_run }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: node --experimental-strip-types scripts/indexnow-submit.ts
+        env:
+          INDEXNOW_ORIGIN: https://seaznsports.com

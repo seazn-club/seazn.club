@@ -1,7 +1,7 @@
 // Which workflow jobs check out the FULL history, and why each must.
 //
 // A shallow checkout (the default, depth 1) is the cheaper one, and every job that does not need
-// history should take it. Three jobs in ci.yml set `fetch-depth: 0`, and each was weighed against
+// history should take it. Three jobs in ci.yml (and publish-blog.yml's one) set `fetch-depth: 0`, and each was weighed against
 // a shallower fetch when this was written (owner approval 2026-11-23/24). None can go shallower
 // without changing what it proves, so each is pinned here WITH its reason and the evidence for it:
 //
@@ -58,7 +58,7 @@ const gitleaksStep = (s: Site): string => {
   return next < 0 ? rest : rest.slice(0, next);
 };
 
-/** The three full-history sites and the evidence each one needs history, stated here and checked below. */
+/** The four full-history sites and the evidence each one needs history, stated here and checked below. */
 const FULL_HISTORY: Record<string, { evidence: (s: Site) => string[] }> = {
   "ci.yml gates": {
     evidence: (s) => [
@@ -82,10 +82,13 @@ const FULL_HISTORY: Record<string, { evidence: (s: Site) => string[] }> = {
       /git diff --name-only --no-renames "\$BASE_SHA\.\.\.\$HEAD_SHA"/.test(s.jobText) ? "" : "matrix-rows no longer takes the three-dot diff from the merge base",
     ],
   },
+  "publish-blog.yml publish": {
+    evidence: (s) => [s.jobText.includes("scripts/publish-blog.ts") ? "" : "publish no longer cherry-picks onto the live commit"],
+  },
 };
 
 describe("fetch-depth: 0 in .github/workflows", () => {
-  it("is set by exactly the three jobs that need the whole history, and by no other job", () => {
+  it("is set by exactly the four jobs that need the whole history, and by no other job", () => {
     const all = sites();
     // Anti-vacuity: the scan reached the workflows' checkout steps.
     expect(all.length, "fetch-depth settings found in .github/workflows").toBeGreaterThan(0);

@@ -264,9 +264,9 @@ describe("the workflows", () => {
   /** A workflow's lines with comment lines dropped. */
   const code = (f: string) => readFileSync(join(dir, f), "utf8").split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
 
-  it("only prod.yml runs the script, and nothing else anywhere posts to IndexNow", () => {
+  it("only prod.yml and publish-blog.yml run the script, and nothing else anywhere posts to IndexNow", () => {
     expect(workflows.length, "workflows read").toBeGreaterThan(5);
-    expect(workflows.filter((f) => /indexnow-submit|api\.indexnow\.org|INDEXNOW_ORIGIN/.test(code(f)))).toEqual(["prod.yml"]);
+    expect(workflows.filter((f) => /indexnow-submit|api\.indexnow\.org|INDEXNOW_ORIGIN/.test(code(f)))).toEqual(["prod.yml", "publish-blog.yml"]);
     const manifests = ["package.json", "apps/web/package.json", "apps/cron-worker/package.json"];
     for (const m of manifests) expect(readFileSync(join(REPO, m), "utf8"), m).not.toContain("indexnow");
   });
