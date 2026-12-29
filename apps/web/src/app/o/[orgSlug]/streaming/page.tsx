@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 // page for an org that cannot go live has nothing to show.
 import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
+import { StreamingBeta } from "@/components/streaming-beta";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { StreamClubScore } from "@/components/v2/stream-club-score";
 import { StreamDestinationsPanel } from "@/components/v2/stream-destinations-panel";
@@ -86,7 +87,10 @@ export default async function StreamingPage({
           <BackLink href="/dashboard" label={t(ui, "common.dashboard")} />
           <div className="mb-6">
             <p className="app-eyebrow mb-1">{t(ui, "streaming.eyebrow")}</p>
-            <h1 className="page-title">{t(ui, "streaming.title")}</h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="page-title">{t(ui, "streaming.title")}</h1>
+              <StreamingBeta label={t(ui, "streaming.beta")} className="px-2 py-1 text-xs" />
+            </div>
             <p data-testid="streaming-org" className="mt-1 text-sm font-medium text-slate-700">{org.name}</p>
           </div>
           <YoutubeDisconnectOnlyPanel orgId={auth.orgId} targets={channels} />
@@ -123,7 +127,10 @@ export default async function StreamingPage({
         <BackLink href="/dashboard" label={t(ui, "common.dashboard")} />
         <div className="mb-6">
           <p className="app-eyebrow mb-1">{t(ui, "streaming.eyebrow")}</p>
-          <h1 className="page-title">{t(ui, "streaming.title")}</h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="page-title">{t(ui, "streaming.title")}</h1>
+            <StreamingBeta label={t(ui, "streaming.beta")} className="px-2 py-1 text-xs" />
+          </div>
           <p data-testid="streaming-org" className="mt-1 text-sm font-medium text-slate-700">{org.name}</p>
           <p className="mt-1 max-w-xl text-sm text-slate-500">{t(ui, "streaming.desc")}</p>
         </div>

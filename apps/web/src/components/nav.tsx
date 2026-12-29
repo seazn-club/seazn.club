@@ -1,3 +1,4 @@
+import { StreamingBeta } from "@/components/streaming-beta";
 import Link from "@/components/ui/console-link";
 import { Handshake, LayoutDashboard, Radio, Users } from "lucide-react";
 import { HelpMenu } from "@/components/help-menu";
@@ -272,10 +273,12 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
                   aria-label={t(dict, "nav.streaming")}
                   title={t(dict, "nav.streaming")}
                   data-testid="nav-streaming"
-                  className={navLinkClass}
+                  className={`relative ${navLinkClass}`}
                 >
                   <Radio className="h-4 w-4" strokeWidth={1.75} />
                   <span className={navLabelClass}>{t(dict, "nav.streaming")}</span>
+                  {/* On the corner, out of the row, so it takes no width; only where the word is shown (a phone's icons touch). */}
+                  {ui && <StreamingBeta label={t(ui, "streaming.beta")} className={`${navLabelClass} pointer-events-none absolute -top-1.5 right-0 px-1.5 py-0.5 text-[10px]`} />}
                 </Link>
               )}
               {/* Sponsors (R4, owner ruling 2026-11-01): the top-level hub, a labelled link like its siblings, hidden entirely under

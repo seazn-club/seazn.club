@@ -15207,6 +15207,7 @@ export type DictionaryKey =
   | "streamDest.subline"
   | "streamDest.sublineNoHint"
   | "streamDest.watch"
+  | "streaming.beta"
   | "streaming.club.heading"
   | "streaming.club.preview.sample"
   | "streaming.club.previewAs"
