@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { activeOrg, apiJson, competitionPath, expectNoHorizontalScroll, fixturePath, TAG } from "./helpers";
 import { waitForHydration } from "./directory-kit";
 import { holdRemoteScoringOpen, openConsolePanel } from "./helpers/console-panels";
+import { phoneDoor } from "./helpers/phone-pad";
 import { openCourtOnPhone, openPhoneTab, seedCourtInPlay, seedGenericDivision, seedStreamRig, seedYoutubeDestination } from "./helpers/open-in-app-seeds";
 import { captureQrV2Text, type CaptureQrV2 } from "../src/lib/capture-qr";
 
@@ -149,9 +150,10 @@ test.describe("Android phone", () => {
     const seed = await seedGenericDivision(request, "full");
     await holdRemoteScoringOpen(page);
     await page.goto(await fixturePath(request, seed.fixtureId));
-    const pad = page.locator('[data-testid="score-pad"]');
-    await expect(pad).toBeVisible({ timeout: STEP_MS });
-    await waitForHydration(pad);
+    // On a phone the match page has a button that opens the pad, in the pad's place.
+    const door = phoneDoor(page);
+    await expect(door).toBeVisible({ timeout: STEP_MS });
+    await waitForHydration(door);
     await openConsolePanel(page, "handover");
     const panel = page.locator('[data-role="device-link-panel"]');
     const mint = panel.getByTestId("device-link-mint");
@@ -182,8 +184,8 @@ test.describe("Android phone", () => {
     // Reload: the link is still live but the page no longer holds its secret, so there is nothing to open — no button.
     // Revoke & reissue (offered in this state) mints a new one, and the button follows it.
     await page.reload();
-    await expect(pad).toBeVisible({ timeout: STEP_MS });
-    await waitForHydration(pad);
+    await expect(door).toBeVisible({ timeout: STEP_MS });
+    await waitForHydration(door);
     await openConsolePanel(page, "handover");
     await expect(panel.getByTestId("device-link-reissue")).toBeVisible({ timeout: STEP_MS });
     await expect(panel.getByTestId("open-in-app"), "a live link whose secret is not held: no button").toHaveCount(0);
@@ -211,7 +213,7 @@ test.describe("Android phone", () => {
       // This seed's division is not started, so the account-less pad opens on its not-started screen (the scoring
       // screen itself is open-in-app.spec.ts's real-link walk).
       await expect(page.getByTestId("scan-not-started")).toBeVisible({ timeout: STEP_MS });
-      await expect(pad, "the remote pad, not the signed-in console").toHaveCount(0);
+      await expect(door, "the remote pad, not the signed-in console").toHaveCount(0);
       await page.goBack();
       await expect(page).toHaveURL(console_);
     }

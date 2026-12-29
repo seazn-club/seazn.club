@@ -6,6 +6,7 @@ import { TIME_CALLED_EVENT, TIME_CALLED_NOT_OFFERED } from "../src/lib/time-call
 import { TAG, apiJson, divisionPath, enclosingStageCard, expectNoHorizontalScroll, openStagePanel } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
+import { openPhoneMore, phoneBoardKey, phoneSheet, phoneStart } from "./helpers/phone-pad";
 import { builderAtFormat, say, shot, startedSession } from "./support/w7-americano-kit";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 
@@ -951,7 +952,7 @@ test.describe("W7a-B open pad, players changed", () => {
     const phone = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width: 390, height: 844 } });
     try {
       const p = await phone.newPage();
-      const start = p.getByTestId("score-start-match");
+      const start = phoneStart(p);
       const notice = p.getByTestId("players-changed");
       const pressStart = async () => {
         const answered = p.waitForResponse((r) => r.url().endsWith(`/api/v1/fixtures/${shown.fixture_id}/events`) && r.request().method() === "POST");
@@ -983,16 +984,11 @@ test.describe("W7a-B open pad, players changed", () => {
       await expect(notice, "it stays until it is read, then goes").toHaveCount(0);
 
       expect((await pressStart())[0], "Start again, under the new names").toBe(201);
-      const sheet = p.locator('[data-role="v3-sheet"]');
-      await p.locator('[data-tile-id="scoreEntry"]').click({ timeout: 20_000 });
-      for (const points of [21, 15]) {
-        const field = sheet.getByRole("spinbutton");
-        await expect(async () => {
-          await field.fill(String(points));
-          await expect(field).toHaveValue(String(points), { timeout: 1_000 });
-        }).toPass({ timeout: 20_000 });
-        await sheet.getByRole("button", { name: "Confirm", exact: true }).click();
-      }
+      await expect(phoneBoardKey(p, "add1-home"), "the pad opens by itself").toBeVisible({ timeout: 20_000 });
+      await openPhoneMore(p);
+      await phoneSheet(p).locator('[data-more="final"]').click();
+      for (const [side, points] of [["home", 21], ["away", 15]] as const) await phoneSheet(p).locator(`[data-score="${side}"]`).fill(String(points));
+      await phoneSheet(p).getByTestId("pad-sheet-confirm").click();
       await expect
         .poll(async () => (await apiJson<{ status: string }>(request, `/api/v1/fixtures/${shown.fixture_id}/state`)).data?.status, { timeout: HOLD_MS + 20_000 })
         .toBe("decided");

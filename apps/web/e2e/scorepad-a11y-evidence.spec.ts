@@ -16,6 +16,7 @@ import {
   scanPadContrast,
   type HitTarget,
 } from "./scorepad-a11y-kit";
+import { PHONE_PAD_BELOW, PHONE_PAD_MARKER, PHONE_PAD_SCOPE, openPhonePad, phoneBoardKey, phonePad, phoneStart } from "./helpers/phone-pad";
 
 /*
  * S13/#422 W11 cutover — recorded accessibility evidence for the two REAL v2
@@ -61,6 +62,11 @@ import {
  * chips, the board, the tile row and the recording chip are all on screen
  * together. It is also the denser measurement of the two: the dock adds a
  * countdown and a flush control the old form never had.
+ *
+ * Below 768 `generic` has the full-screen phone pad (2026-12-29), so at 375
+ * and 320 that pad is what is measured, on both surfaces. There the one
+ * interaction is a tap on +1. It is sent at once and opens no dock, so what
+ * is said here about the dock, and the redone Tab walk, is about 1280 only.
  *
  * ONE RACE THIS FILE MUST RESPECT: the dock closes itself after queue.ts's
  * HOLD_MS — 10s shipped, but CI bakes NEXT_PUBLIC_SCOREPAD_HOLD_MS=3000 into
@@ -253,6 +259,18 @@ const TAB_WALK_ATTEMPT_MS = SEND_NOW_CLICK_MS + DOCK_CLOSE_WAIT_MS + 2 * DOCK_OP
  *  (AGENTS.md rule 20). */
 const EVIDENCE_TEST_TIMEOUT_MS = 90_000 + TAB_WALK_ATTEMPTS * TAB_WALK_ATTEMPT_MS;
 
+const isPhone = (width: number): boolean => width < PHONE_PAD_BELOW;
+
+/** From the phone pad's start screen to a board with one point on it. */
+async function startOnThePhone(page: Page): Promise<void> {
+  await phoneStart(page).click();
+  await phoneBoardKey(page, "add1-home").click({ timeout: 20_000 });
+  await expect(
+    phonePad(page).locator('[data-role="phone-column"][data-side="home"] [data-role="phone-square-face"]'),
+    "the point is on the board",
+  ).toContainText("1");
+}
+
 interface FocusStep {
   name: string;
   tag: string;
@@ -372,6 +390,7 @@ function backwardJumps(order: FocusStep[], rowTolerance = 8): number {
  *  helper) so a failing check never stops the rest of this combination from
  *  being recorded. */
 async function recordEvidence(page: Page, comboName: string, scopeSelector: string): Promise<void> {
+  const onPhone = scopeSelector === PHONE_PAD_SCOPE;
   await mkdir(OUT_DIR, { recursive: true });
   const scope = page.locator(scopeSelector);
 
@@ -382,7 +401,7 @@ async function recordEvidence(page: Page, comboName: string, scopeSelector: stri
     expect.soft(false, `expectNoHorizontalScroll: ${err instanceof Error ? err.message : String(err)}`).toBe(true);
   }
 
-  await page.screenshot({ path: join(OUT_DIR, `${comboName}.png`), fullPage: true });
+  await page.screenshot({ path: join(OUT_DIR, `${comboName}.png`), fullPage: !onPhone });
 
   // R8 review, Important 1 — the floor is asserted over EVERY operable target
   // now, not against the min-AREA one. Min-area is not min-dimension: a
@@ -427,7 +446,7 @@ async function recordEvidence(page: Page, comboName: string, scopeSelector: stri
   // exactly the check whose absence let the `main`-scoped version of this very
   // call report zero for a whole session, four real violations sitting one
   // element outside its scope.
-  const scan = await scanPadContrast(page, scopeSelector);
+  const scan = await scanPadContrast(page, scopeSelector, onPhone ? { padMarker: PHONE_PAD_MARKER } : {});
   const axeViolations = scan.violations;
   expect.soft(scan.serious, JSON.stringify(scan.serious, null, 2)).toEqual([]);
 
@@ -474,7 +493,8 @@ async function recordEvidence(page: Page, comboName: string, scopeSelector: stri
   let focus: Awaited<ReturnType<typeof tabThroughPad>> = { order: [], trapped: false, exitedCleanly: false };
   let dockOpenBeforeWalk = false;
   let dockOpenAfterWalk = false;
-  for (let attempt = 1; attempt <= TAB_WALK_ATTEMPTS; attempt++) {
+  if (onPhone) focus = await tabThroughPad(page, scopeSelector);
+  for (let attempt = 1; !onPhone && attempt <= TAB_WALK_ATTEMPTS; attempt++) {
     try {
       await openFreshAmendDock(scope);
     } catch (err) {
@@ -503,7 +523,7 @@ async function recordEvidence(page: Page, comboName: string, scopeSelector: stri
       { dockOpenBeforeWalk, dockOpenAfterWalk },
       `the amend dock must be open for the whole Tab walk, or the order below is not the dock-open state's — ${attempts.length} attempt(s) at HOLD_MS ${HOLD_MS}: ${JSON.stringify(attempts)}; last order: ${JSON.stringify(focus.order)}`,
     )
-    .toEqual({ dockOpenBeforeWalk: true, dockOpenAfterWalk: true });
+    .toEqual({ dockOpenBeforeWalk: !onPhone, dockOpenAfterWalk: !onPhone });
   expect.soft(focus.order.length, "no interactive control in the pad was reachable by Tab").toBeGreaterThan(0);
   expect
     .soft(focus.trapped, `focus got stuck cycling inside the pad without ever leaving it: ${JSON.stringify(focus.order)}`)
@@ -591,6 +611,13 @@ for (const width of WIDTHS) {
       away: [{ fullName: `A11y Console Away ${width} ${TAG}` }],
     });
     await page.setViewportSize({ width, height: HEIGHT[width] });
+    if (isPhone(width)) {
+      await page.goto(await fixturePath(page.request, fx.fixtureId));
+      await openPhonePad(page);
+      await startOnThePhone(page);
+      await recordEvidence(page, `console-${width}`, PHONE_PAD_SCOPE);
+      return;
+    }
     await openLiveConsole(page, fx);
     await openAmendDock(pad(page));
     await recordEvidence(page, `console-${width}`, '[data-testid="score-pad"]');
@@ -629,6 +656,13 @@ for (const width of WIDTHS) {
     });
     try {
       const dpage = await ctx.newPage();
+      if (isPhone(width)) {
+        await dpage.goto(`/score/${minted.data!.secret}`);
+        await startOnThePhone(dpage);
+        await expectNoCookieBanner(dpage, "device-link phone pad");
+        await recordEvidence(dpage, `device-${width}`, PHONE_PAD_SCOPE);
+        return;
+      }
       await openDeviceLink(dpage, minted.data!.secret);
       // device-score-pad.tsx has no `data-testid="score-pad"` wrapper (that
       // testid is fixture-console.tsx's alone — grepped). This surface has

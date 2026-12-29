@@ -114,6 +114,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: SOLO,
     away: SOLO,
     note: "R7/A1 — the catalog's Generic sport; the pad every unmodelled sport gets.",
+    phonePad: true,
   },
   {
     key: "hockey",

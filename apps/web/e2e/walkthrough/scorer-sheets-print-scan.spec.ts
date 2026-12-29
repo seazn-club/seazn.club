@@ -484,11 +484,13 @@ async function captureScreen(
   expected?: readonly unknown[],
   /** Runs after each width is set and before the screen is read: the print pop-up is opened here. */
   beforeRead?: () => Promise<void>,
+  /** The height at 320. Confirm needs a short one: from 440px up a phone draws its own start screen in its place. */
+  narrow = 900,
 ): Promise<string[]> {
   const perWidth: string[][] = [];
   const paths: string[] = [];
   for (const w of WIDTHS) {
-    await page.setViewportSize({ width: w, height: 900 });
+    await page.setViewportSize({ width: w, height: w === 320 ? narrow : 900 });
     await beforeRead?.();
     await expect(root, `${name} ${w}: the screen is up`).toBeVisible();
     await expectNoHorizontalScroll(page);
@@ -629,7 +631,7 @@ test("golden: the day printed from the Schedule page — EVERY QR, decoded from 
     const confirm = phone.getByTestId("scan-confirm");
     await expect(confirm).toBeVisible({ timeout: STEP_MS });
     await expect(confirm).toContainText(LONG_NAME);
-    await captureScreen(phone, confirm, phone.locator("body"), testInfo, "confirm");
+    await captureScreen(phone, confirm, phone.locator("body"), testInfo, "confirm", undefined, undefined, 430);
     await phone.getByTestId("score-start-match").click();
     await expect(phone.locator('[data-role="pad-v3"]'), "Start opens the pad").toBeVisible({ timeout: STEP_MS });
     await enterResultOnPad(phone, 3, 1);

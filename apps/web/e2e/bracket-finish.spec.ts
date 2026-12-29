@@ -10,7 +10,7 @@ import { ARMAGEDDON_RESULTS, TIEBREAK_RUNGS } from "@seazn/engine/sports/boardga
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { openMatchActions } from "./helpers/match-actions";
-import { openPhonePad, phoneDoor, phoneGuardGone, phoneHalf, phoneSheet } from "./helpers/phone-pad";
+import { openPhonePad, phoneBoardKey, phoneDoor, phoneGuardGone, phoneHalf, phonePad, phoneSheet } from "./helpers/phone-pad";
 import { DEFAULT_SETTLED_POLL_MS } from "../src/components/public-site/match-centre/use-live-fixture";
 
 // W2a spec §9 (format-matrix W2a, loop H): a bracket always finishes.
@@ -1076,6 +1076,14 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
     expect(checked).toBe(2);
   });
 
+  /** Below 768 a generic match is on the phone pad. End match is there, off, with the reason under it. */
+  const expectNoLevelFinishOnThePhone = async (page: Page) => {
+    await expect(phoneBoardKey(page, "end"), "a level tally cannot finish a bracket match").toBeDisabled();
+    await expect(phonePad(page).getByText("No draws")).toBeVisible();
+    await expect(phonePad(page).getByText("Level · score the deciding point")).toBeVisible();
+    await expectNoHorizontalScroll(page);
+  };
+
   test("X-DR-1 / GN-KO-1: a generic bracket's pad offers no level finish and says 'No draws'; the same tally in a league does (the positive pair)", async ({ page, request }) => {
     let checked = 0;
     for (const kind of ["knockout", "league"] as const) {
@@ -1090,11 +1098,16 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
       if (kind === "knockout") {
         await expect(tile(page, "settle"), "a level tally cannot finish a bracket match").toHaveCount(0);
         await expect(pad(page).getByText("No draws")).toBeVisible();
-        for (const w of [1280, 768, 320]) {
+        for (const w of [1280, 768]) {
           await page.setViewportSize({ width: w, height: 900 });
           await expectNoHorizontalScroll(page);
           await crop(pad(page), "pad-generic-bracket", w);
         }
+        await page.setViewportSize({ width: 320, height: 900 });
+        await openPhonePad(page);
+        await expectNoLevelFinishOnThePhone(page);
+        await crop(phonePad(page), "pad-generic-bracket", 320);
+        await page.setViewportSize({ width: 1280, height: 900 });
       } else {
         await expect(tile(page, "settle")).toBeVisible();
         await expect(pad(page).getByText("Draws allowed")).toBeVisible();
@@ -1127,6 +1140,7 @@ test.describe("W2a — the pad finishes a bracket (Task 12)", () => {
           await expect(p.getByText("No draws")).toBeVisible();
           for (const w of [1280, 768, 320]) {
             await p.setViewportSize({ width: w, height: 900 });
+            if (w === 320) await expectNoLevelFinishOnThePhone(p);
             await expectNoHorizontalScroll(p);
             await crop(p, "device-pad-generic-bracket", w);
           }

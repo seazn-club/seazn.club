@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { test, expect, devices, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll } from "./helpers";
 import { seedGenericDivision } from "./helpers/open-in-app-seeds";
+import { phoneStart } from "./helpers/phone-pad";
 
 // Open in app (spec 2026-11-25 §5.3): the bare fallback pages under /app, as a built server serves them. Seen only when
 // the Android app did not take the link, and the URL FRAGMENT IS A LIVE CREDENTIAL. No sport reaches these pages, so
@@ -201,8 +202,7 @@ test.describe("Score in browser instead, with a real device link", () => {
     await button.tap();
     await expect(page).toHaveURL(`${baseURL}/score/${secret}`);
     // The remote pad: the account-less screen for this one match. `score-pad` is the signed-in console's alone.
-    await expect(page.getByTestId("scan-headline")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("score-start-match")).toBeVisible();
+    await expect(phoneStart(page)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("scan-dead-link")).toHaveCount(0);
     await expect(page.locator('[data-testid="score-pad"]')).toHaveCount(0);
     await shoot(page, "score-remote-pad-after-tap");

@@ -1283,6 +1283,76 @@ async function carromOnThePhone(page: Page, fx: { fixtureId: string; homeEntrant
   await expectNoHorizontalScroll(page);
 }
 
+test("generic v3 pad: the halves, the final-score tile and its sheet hold the 44px floor, no horizontal scroll; on a phone the points, More and End match do", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const fx = await seedRosteredFixture(request, {
+    ...v3SkinSeed("generic", "GN"),
+    emitCoreStart: true,
+  });
+
+  await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
+  await dismissCookieBanner(page);
+  if (onPhonePad(page, "generic")) {
+    await genericOnThePhone(page, fx);
+    return;
+  }
+  // A half adds a point, and the tile takes a final score. "Settle" comes with the first point.
+  await assertV3PadHoldsAtThisWidth(page, "generic pad at rest", 3);
+  for (const side of ["home", "away"] as const) {
+    await assertTapFloor(page.getByTestId("score-pad").locator(`button[data-role="v3-scorebug-half"][data-side="${side}"]`), `generic: ${side} half`);
+  }
+  await assertTapFloor(padTile(page, "scoreEntry"), "generic: Enter final score tile");
+  await padTile(page, "scoreEntry").click();
+  await expect(v3Sheet(page).getByRole("spinbutton"), "the sheet asks for the first side's points").toBeVisible({ timeout: 20_000 });
+  await assertV3PadHoldsAtThisWidth(page, "generic final score, first side", 3);
+});
+
+/** Below `md` a match of any other game has the phone pad: a square for each side, which adds a point, with the larger steps under it. */
+async function genericOnThePhone(page: Page, fx: { fixtureId: string; awayEntrantId: string }): Promise<void> {
+  await openPhonePad(page);
+  for (const id of ["add1-home", "add1-away", "add2-home", "add5-away"]) await assertTapFloor(phoneBoardKey(page, id), `generic: ${id} on the phone`);
+  // The three of the bar, four for each side, and More. There is nothing to take back yet, and no points to end the match with.
+  await assertV3PadHoldsAtThisWidth(page, "generic phone pad, live", 12, phonePad(page));
+  await expect(phoneBoardKey(page, "end")).toBeDisabled();
+
+  const sheetHolds = async (step: string, controls: number) => {
+    await phoneGuardGone(page);
+    await assertV3PadHoldsAtThisWidth(page, `generic phone pad, ${step}`, controls, phoneSheet(page));
+    const { clipped } = await overflowingIn(page, '[data-role="phone-sheet"]', "*", `the sheet of ${step} is not there`);
+    expect(clipped, `${step}: nothing in the sheet is clipped`).toEqual([]);
+  };
+  const recorded = (what: { type: string; payload?: Record<string, unknown> }) =>
+    expect
+      .poll(async () => (await apiJson<{ type: string; payload: Record<string, unknown> }[]>(page.request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`)).data!.at(-1), { timeout: 20_000 })
+      .toMatchObject(what);
+
+  await phoneBoardKey(page, "add3-away").click();
+  await expect(phonePad(page).locator('[data-role="phone-column"][data-side="away"] [data-role="phone-square-face"]')).toContainText("3");
+  await recorded({ type: "generic.score", payload: { by: fx.awayEntrantId, points: 3 } });
+
+  // Home has no point to lose. The final score is looked at and left alone.
+  await openPhoneMore(page);
+  await expect(phoneSheet(page).locator('[data-more="off-home"]')).toBeDisabled();
+  await sheetHolds("More", 3);
+  await phoneSheet(page).locator('[data-more="final"]').click();
+  await expect(phoneSheet(page).locator("[data-score]"), "a field for each side").toHaveCount(2);
+  await sheetHolds("the final score", 4);
+  await dismissPhoneSheet(page);
+  await expect(phoneSheet(page)).toHaveCount(0);
+
+  await phoneBoardKey(page, "end").click();
+  const confirm = phoneSheet(page).getByTestId("pad-sheet-confirm");
+  await expect(confirm).toBeVisible();
+  await sheetHolds("End match", 2);
+  await confirm.click();
+  await recorded({ type: "generic.result" });
+  await expect(phonePad(page), "the board says who won").toContainText("won 3–0");
+  await expectNoHorizontalScroll(page);
+}
+
 test("boardgame v3 pad: before the start (the pairing card; on a phone the start screen) and live (the halves, Draw) hold the 44px floor, no horizontal scroll", async ({
   page,
   request,
