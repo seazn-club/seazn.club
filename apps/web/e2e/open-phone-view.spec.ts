@@ -27,13 +27,15 @@ async function openPhoneView(wide: Page, fixtureId: string, place: "start" | "op
   const link = wide.getByRole("link", { name: "Phone view (opens in a new tab)", exact: true });
   await expect(link).toBeVisible({ timeout: LOAD_MS });
   const [tab] = await Promise.all([wide.context().waitForEvent("page"), link.click()]);
+  // Null until it has gone somewhere: a new frame has no address yet, or an empty page's.
+  const address = (at: Page | Frame) => (/^https?:/.test(at.url()) ? new URL(at.url()) : null);
   // Compared here and not by `expect`, which would print a scoring link's secret.
-  const same = (at: Page | Frame) => new URL(at.url()).pathname === new URL(wide.url()).pathname;
+  const same = (at: Page | Frame) => address(at)?.pathname === new URL(wide.url()).pathname;
   await expect.poll(() => same(tab), { message: "the same page", timeout: LOAD_MS }).toBe(true);
   const holder = tab.locator("iframe");
   await expect(holder).toHaveCount(1, { timeout: LOAD_MS });
   const phone = (await (await holder.elementHandle())!.contentFrame())!;
-  await expect.poll(() => new URL(phone.url()).searchParams.get("pad"), { timeout: LOAD_MS }).toBe(place);
+  await expect.poll(() => address(phone)?.searchParams.get("pad"), { message: "the frame's page is asked for at its pad", timeout: LOAD_MS }).toBe(place);
   expect(same(phone), "the same page in the frame").toBe(true);
   await expect(phonePad(phone)).toBeVisible({ timeout: LOAD_MS });
 
