@@ -15,6 +15,7 @@
     "scripts/__tests__/ci-content-lane.test.ts",
     "scripts/__tests__/ci-docs-only.test.ts",
     "scripts/__tests__/docs-follow-product-skill.test.ts",
-    "scripts/__tests__/lighthouse-seo-ci-wiring.test.ts"
+    "scripts/__tests__/lighthouse-seo-ci-wiring.test.ts",
+    "scripts/__tests__/publish-blog.test.ts"
   ]
 }

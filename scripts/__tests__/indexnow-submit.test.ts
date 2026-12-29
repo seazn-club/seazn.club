@@ -104,6 +104,20 @@ describe("who may submit: a production deploy and nothing else", () => {
     expect(refusal(PROD_ENV)).toBeNull();
   });
 
+  it("accepts the publish-blog workflow on main, and only that manual run", () => {
+    const blog = {
+      INDEXNOW_ORIGIN: FLY_ORIGIN, GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch",
+      GITHUB_WORKFLOW_REF: "o/r/.github/workflows/publish-blog.yml@refs/heads/main",
+    };
+    expect(refusal(blog)).toBeNull();
+    for (const env of [
+      { ...blog, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/stg.yml@refs/heads/main" },
+      { ...blog, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/publish-blog.yml@refs/heads/feat/x" },
+      { ...blog, GITHUB_ACTIONS: undefined },
+      { ...blog, INDEXNOW_ORIGIN: STG_ORIGIN },
+    ]) expect(refusal(env), JSON.stringify(env)).toEqual(expect.any(String));
+  });
+
   it("the script itself, run outside a production deploy, exits non-zero and sends nothing", () => {
     // The process's fetch is replaced before the script loads, so no run of this test can reach the network.
     const dir = mkdtempSync(join(tmpdir(), "indexnow-"));
@@ -250,9 +264,9 @@ describe("the workflows", () => {
   /** A workflow's lines with comment lines dropped. */
   const code = (f: string) => readFileSync(join(dir, f), "utf8").split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
 
-  it("only prod.yml runs the script, and nothing else anywhere posts to IndexNow", () => {
+  it("only prod.yml and publish-blog.yml run the script, and nothing else anywhere posts to IndexNow", () => {
     expect(workflows.length, "workflows read").toBeGreaterThan(5);
-    expect(workflows.filter((f) => /indexnow-submit|api\.indexnow\.org|INDEXNOW_ORIGIN/.test(code(f)))).toEqual(["prod.yml"]);
+    expect(workflows.filter((f) => /indexnow-submit|api\.indexnow\.org|INDEXNOW_ORIGIN/.test(code(f)))).toEqual(["prod.yml", "publish-blog.yml"]);
     const manifests = ["package.json", "apps/web/package.json", "apps/cron-worker/package.json"];
     for (const m of manifests) expect(readFileSync(join(REPO, m), "utf8"), m).not.toContain("indexnow");
   });

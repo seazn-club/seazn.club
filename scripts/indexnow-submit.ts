@@ -1,6 +1,6 @@
 // Tells IndexNow (indexnow.org: Bing and the engines that share its list) which pages of the production site to fetch
 // again: the help, blog and marketing URLs of https://seaznsports.com/sitemap.xml, posted to the shared endpoint. prod.yml
-// runs it after the deploy, as a step that cannot fail the job:
+// and publish-blog.yml run it after the deploy, as a step that cannot fail the job:
 //
 //     INDEXNOW_ORIGIN=https://seaznsports.com node --experimental-strip-types scripts/indexnow-submit.ts
 //
@@ -23,20 +23,26 @@ const BATCH_SIZE = 10_000;
 /** Each request gives up on its own, well inside the workflow step's timeout. */
 const REQUEST_TIMEOUT_MS = 20_000;
 
+const BLOG_PUBLISH_WORKFLOW = "/.github/workflows/publish-blog.yml@refs/heads/main";
+
 type Env = Readonly<Record<string, string | undefined>>;
 
 /**
  * Why this environment may not submit, or null when it is the production deploy. Two things must hold: the origin the
- * caller names is exactly production's (there is no default), and the process is prod.yml's own trigger, a GitHub Actions
- * push of a release tag. So a laptop, a test or a pull request run cannot submit even with the origin set by hand.
+ * caller names is exactly production's (there is no default), and the process is a production deploy in GitHub Actions:
+ * prod.yml's push of a release tag, or publish-blog.yml run on main. So a laptop, a test or a pull request run cannot
+ * submit even with the origin set by hand.
  */
 export function refusal(env: Env): string | null {
   const origin = env.INDEXNOW_ORIGIN;
   if (origin !== PRODUCTION_ORIGIN) {
     return `INDEXNOW_ORIGIN is ${origin === undefined ? "not set" : `'${origin}'`}, not exactly '${PRODUCTION_ORIGIN}'`;
   }
-  if (env.GITHUB_ACTIONS !== "true" || env.GITHUB_EVENT_NAME !== "push" || !env.GITHUB_REF?.startsWith("refs/tags/v")) {
-    return "this is not the production deploy (a GitHub Actions push of a release tag, refs/tags/v*)";
+  const release = env.GITHUB_EVENT_NAME === "push" && env.GITHUB_REF?.startsWith("refs/tags/v");
+  const blogPublish =
+    env.GITHUB_EVENT_NAME === "workflow_dispatch" && env.GITHUB_WORKFLOW_REF?.endsWith(BLOG_PUBLISH_WORKFLOW);
+  if (env.GITHUB_ACTIONS !== "true" || !(release || blogPublish)) {
+    return "this is not a production deploy (a push of a release tag, refs/tags/v*, or publish-blog.yml run on main)";
   }
   return null;
 }
