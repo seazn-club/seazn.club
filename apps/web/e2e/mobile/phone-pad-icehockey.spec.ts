@@ -520,6 +520,16 @@ test.describe("on a phone", () => {
     await expect(phoneSheet(page).locator("[data-candidate-id]")).toHaveCount(5);
     await expect(phonePerson(page, people.away[5]!)).toHaveCount(0);
     await expect(refused(page)).toHaveCount(0);
+
+    // The wrong name: Undo takes it back, and he can be picked again.
+    await dismissPhoneSheet(page);
+    await sheetGone(page);
+    await undo(page).tap();
+    await expect.poll(async () => (await now()).at(-1)!.type, { timeout: LANDS }).toBe("icehockey.suspension.start");
+    await openPhoneMore(page);
+    await row(page, "injured-away").tap();
+    await expect(phonePerson(page, people.away[5]!)).toBeVisible();
+    await expect(refused(page)).toHaveCount(0);
   });
 
   test("every stage of a match with three penalties on each side: each key in reach, none of them moves, nothing scrolls, and who may not shoot is told", async ({ browser, request }) => {

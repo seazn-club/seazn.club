@@ -144,15 +144,15 @@ export function isVoidableEventType(type: string): boolean {
 }
 
 /**
- * A substitution may be taken back too, but only as the newest entry that stands: with nothing after it, the match folds to what it was
- * before it (`substitution-take-back.test.ts`, every sport that takes one). An older one stays: a later entry may name the player who came
- * on. The other `core.*` types keep the rule above.
+ * A substitution may be taken back too, and an injury with no substitute, but only as the newest entry that stands: with nothing after it, the
+ * match folds to what it was before it (`substitution-take-back.test.ts`, every sport that takes one). An older one stays: a later entry may name
+ * the player who came on. The other `core.*` types keep the rule above.
  *
  * That is the pad. The page of a device link has a button of its own, "Void my last entry" (`device-score-pad.tsx`), and that one offers the
  * link's newest entry whatever it is: also a substitution with another scorer's entries after it. That is wanted (ruled for field hockey's
  * phone pad), not something this rule missed.
  */
-const VOIDABLE_WHEN_NEWEST: ReadonlySet<string> = new Set(["core.lineup.substitution"]);
+const VOIDABLE_WHEN_NEWEST: ReadonlySet<string> = new Set(["core.lineup.substitution", "core.lineup.retirement"]);
 
 /** The type half of the pad's void rule, for one entry of this ledger. */
 export function isVoidableEntry(event: ActivityEvent, all: readonly ActivityEvent[]): boolean {

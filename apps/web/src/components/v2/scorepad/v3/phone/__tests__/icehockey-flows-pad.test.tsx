@@ -122,6 +122,14 @@ it("an injured player goes off, from More, at the time of the first tap", async 
   expect(pad.sheet(), "nobody is asked to come on").toBeNull();
   await pass(HOLD_MS * 3);
   expect(pad.stands()).toEqual([{ type: "core.lineup.retirement", payload: { side: "A", personId: no("away", 3), reason: "injured", at: NOW } }]);
+
+  // The wrong name: Undo, and he is there to be picked again.
+  await pad.settled(pad.key("undo"));
+  await pass(HOLD_MS * 3);
+  expect(pad.stands()).toEqual([]);
+  await pad.settled(pad.key("more"));
+  await pad.settled(pad.tap("data-more", "injured-away"));
+  expect(pad.people()).toEqual([1, 2, 3, 4, 5, 6].map((shirt) => no("away", shirt)));
 });
 
 describe("the end of a match", () => {
