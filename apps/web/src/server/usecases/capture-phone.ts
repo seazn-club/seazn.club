@@ -676,7 +676,10 @@ export async function runBeat(scope: BeatScope, body: Beat, deps: SessionDeps, n
     if (body.claim !== null) await scope.claimLock?.(tx);
     if (body.claim === "new") await scope.claimGuard?.(tx);
     if (body.claim !== null || body.stopped !== null) {
-      await tx`select id from fixture_stream_codes where id = ${scope.codeId} for update`;
+      // NO KEY UPDATE for the reason at the pairing's lock below: a session references its code too. Two claims still wait for each other.
+      // A NEW claim keeps FOR UPDATE: it may take the slot from another phone, so it must wait for a Go live in flight (whose insert
+      // holds the code's key) and then see its session, or that session would stay with the phone it was taken from.
+      await tx`select id from fixture_stream_codes where id = ${scope.codeId} ${body.claim === "new" ? tx`for update` : tx`for no key update`}`;
     }
     const open = await scope.openSession(tx);
     const holder = await holderOf(tx, scope.codeId, open);
@@ -756,8 +759,10 @@ export async function runBeat(scope: BeatScope, body: Beat, deps: SessionDeps, n
       // judge the same silence twice and raise two edges. The pairing is locked here, at the position of the update below, so the
       // lock order is unchanged: code, then pairing, then session. A row that is gone leaves the unlocked read standing (the update
       // below then touches nothing, as it did before).
+      // NO KEY UPDATE, never FOR UPDATE: a Stop holding the session checks its foreign key to this row (FOR KEY SHARE), which FOR
+      // UPDATE refuses, and the two deadlock (staging, 2026-12-29). Two beats still wait for each other.
       const [judged] = await tx<PairingRow[]>`
-        select id, code_id, phone, last_beat_at, answered_poll_seconds from fixture_stream_pairings where id = ${mine.id} for update`;
+        select id, code_id, phone, last_beat_at, answered_poll_seconds from fixture_stream_pairings where id = ${mine.id} for no key update`;
       const prior = judged ?? mine;
       const notResponding = held && isNotResponding({ held, lastBeatAt: new Date(prior.last_beat_at), answeredPoll: prior.answered_poll_seconds }, now);
       // PR-2 T6 (FP16, R-2): `not_ready_since` is the clock of the CURRENT not-ready stretch, on the server's clock. It starts on
