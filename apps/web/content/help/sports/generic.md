@@ -19,7 +19,7 @@ In a **Score** match:
 
 - Tap a side's square to add 1 point. The keys under it add **+2**, **+3** or **+5** in one tap.
 - **More** has **Take a point off** for each side. Each tap takes off 1. It also has **Enter final score**, for a result you only have on paper: type both scores and press **Save result**. That replaces the points counted so far.
-- **End match** shows the score and who wins with it. Press **End match** once more to record the result, or **Cancel** to go on. A match that needs a winner cannot end level, and the key then says so.
+- **End match** shows the score and who wins with it. Press **Confirm** to record the result, or **Cancel** to go on. A match that needs a winner cannot end level, and the key then says so.
 - At **Result only** the board has no points to add, only **Enter final score**.
 
 In a **Win/loss** match, tap the side that won, then **Record**.

@@ -154,7 +154,7 @@ describe("a match that counts points", () => {
     expect([pad.sheet(), pad.asks()]).toEqual(["End match", "End match End the match? 31–27 · Northgate Raiders wins Confirm Cancel"]);
     expect(pad.server.posts, "not before Confirm").toEqual([]);
     await pad.confirm();
-    expect(pad.server.standing()).toEqual([{ type: "generic.result", payload: {} }]);
+    expect(pad.server.standing()).toEqual([{ type: "generic.result", payload: { winnerId: "H" } }]);
     expect([pad.title(), pad.result(), pad.squares(), pad.line()]).toEqual(["Final", "Northgate Raiders won 31–27", ["31", "27"], "Match ended · 31–27"]);
     expect(pad.keys(), "no key but Undo").toEqual(["undo"]);
     await pad.press("undo");
@@ -169,7 +169,24 @@ describe("a match that counts points", () => {
     await level.press("end");
     expect(level.asks()).toBe("End match End the match? 4–4 · Draw Confirm Cancel");
     await level.confirm();
+    expect(level.server.standing()).toEqual([{ type: "generic.result", payload: { isDraw: true } }]);
     expect([level.title(), level.result(), level.line()]).toEqual(["Final", "Draw 4–4", "Match ended · 4–4"]);
+  });
+
+  it.each([
+    ["the side that wins", { opened: [points("H", 5), points("A", 3)], theirs: points("A", 3), said: "5–3 · Northgate Raiders wins", sent: { winnerId: "H" } }],
+    ["a draw", { opened: [points("H", 5), points("A", 5)], theirs: points("A", 1), said: "5–5 · Draw", sent: { isDraw: true } }],
+  ])("another scorer's points land just before Confirm and change the end from %s: the match does not end another way", async (_, { opened, theirs, said, sent }) => {
+    const pad = await open([START, ...opened]);
+    await pad.press("end");
+    expect(pad.asks()).toContain(said);
+    pad.server.theirs(...(theirs as [string, Record<string, unknown>]));
+    await pad.confirm();
+    await pass(HOLD_MS * 2);
+    expect(pad.server.refused.map(({ type, payload }) => ({ type, payload }))).toEqual([{ type: "generic.result", payload: sent }]);
+    expect(pad.server.standing(), "only the points").toEqual([{ type: theirs[0], payload: theirs[1] }]);
+    expect([pad.title(), pad.squares()]).toEqual(["In play", ["5 +1", "6 +1"]]);
+    expect(all(pad.html(), "role", "alert").map(({ text }) => text), "the scorer is told").toEqual(["That entry isn&#x27;t valid for this match. Check the details and try again."]);
   });
 
   it.each([

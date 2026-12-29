@@ -79,7 +79,8 @@ function endSheet(score: string, ends: Side | "draw", view: PadHostView, t: TFn)
       },
     ],
     // No numbers: the engine takes the points that are in the match when this gets there, also one that another scorer has sent a moment before.
-    buildPayload: () => ({}),
+    // It does say how the match ends, so points that change that make the server refuse it: nobody confirmed the other end.
+    buildPayload: () => (ends === "draw" ? { isDraw: true } : { winnerId: entrantOf(asState(view.state), ends) }),
   };
 }
 
