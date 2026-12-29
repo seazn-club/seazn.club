@@ -213,8 +213,8 @@ describe("another scorer records while More is open", () => {
       await pad.outside();
     }
     expect(lists).toHaveLength(theirs.length + 1);
-    // Badminton's list is empty: a match with a list is what this is about.
-    expect(lists.every((rows) => rows.length > 3)).toBe(MATCHES[name]?.none !== true);
+    // Badminton's list is empty: a match with a list is what this is about. The shortest, any other game's, has three rows.
+    expect(lists.every((rows) => rows.length > 2)).toBe(MATCHES[name]?.none !== true);
   });
 
   // The one case where the same words are another tap: the side that bats has changed.
