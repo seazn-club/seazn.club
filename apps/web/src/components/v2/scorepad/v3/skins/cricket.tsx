@@ -1517,7 +1517,7 @@ export function buildTiles(view: PadHostView, t: TFn = (key) => key): TileSpec[]
   // causes apart to avoid showing a stale, possibly-misleading
   // bowler-eligibility message once the real cause is closure).
   const inningsClosed = innings?.closed === true;
-  const closedTile = (spec: TileSpec): TileSpec => (inningsClosed ? { ...spec, disabled: true } : spec);
+  const closedTile = (spec: TileSpec): TileSpec => (inningsIsOpen(state) ? spec : { ...spec, disabled: true });
   // R2b-next (owner-confirmed live blocker, 2026-08-17): the gate above
   // originally applied REGARDLESS of whether another innings was still due
   // — the state this fix now targets. `dueBattingSide` (above) narrows it:
@@ -1529,9 +1529,9 @@ export function buildTiles(view: PadHostView, t: TFn = (key) => key): TileSpec[]
   // `cricket.ball` or `cricket.innings.summary`, cricket.ts:2935-2944/
   // :1401-1413 — no dedicated "start innings" event exists or should be
   // invented, per this fix's own brief). `review`/`inningsClose`/`declare`
-  // stay on the unnarrowed `closedTile`/`inningsClosed` below, unchanged —
-  // none of them make sense against an innings that has not been created
-  // yet (nothing is open to review, close, or declare on).
+  // stay on `closedTile`, off whenever no innings is open: between two, and
+  // before the first ball, which is what creates the first one (nothing is
+  // open to review, close, or declare on, and the engine refuses each).
   const dueSide = dueBattingSide(state, cfg);
   const blockedByClosure = inningsClosed && dueSide === null;
   const dueAwareTile = (spec: TileSpec): TileSpec => (blockedByClosure ? { ...spec, disabled: true } : spec);
@@ -1723,6 +1723,16 @@ export function buildTiles(view: PadHostView, t: TFn = (key) => key): TileSpec[]
   return tiles;
 }
 
+/** Whether an innings is in progress. None is between two innings, nor before the first ball: that is what begins one. */
+function inningsIsOpen(state: CricketStateShape): boolean {
+  const innings = currentInnings(state);
+  return innings !== null && innings.closed !== true;
+}
+
+/** What the engine takes only while an innings is in progress. Four of them have a tile, which is off then (`closedTile`), and More offered the engine's own
+ *  form of each beside it, New ball and Powerplay too: every tap on one was refused. */
+const NEEDS_AN_INNINGS = ["cricket.review", "cricket.retire", "cricket.innings.close", "cricket.innings.declare", "cricket.newball", "cricket.powerplay"] as const;
+
 /**
  * `SkinDefV3.refusedEventTypes` — the More sheet's second exclusion set:
  * "the fold will not accept this at all right now" (types.ts's own doc).
@@ -1757,16 +1767,12 @@ export function buildTiles(view: PadHostView, t: TFn = (key) => key): TileSpec[]
  * gate is added anyway ... it must not silently start passing a live tap
  * through if that cfg exclusivity ever changes").
  */
-/** What the engine takes only while an innings is in progress. Four of them have a tile, which is off between two innings (`closedTile`), and More
- *  offered the engine's own form of each beside it, New ball and Powerplay too: every tap on one was refused. */
-const NEEDS_AN_INNINGS = ["cricket.review", "cricket.retire", "cricket.innings.close", "cricket.innings.declare", "cricket.newball", "cricket.powerplay"] as const;
-
 /** S2-4 Task 8: the mid-over bowler change is refused exactly when it is not open (`bowlerChangeOpen`): one condition,
  *  two readers, so More lists it exactly when the fold would take it. */
 export function refusedEventTypes(view: PadHostView): string[] {
   const state = asState(view.state);
   const changeRefused = bowlerChangeOpen(state, asCfg(view.cfg)) ? [] : [BOWLER_CHANGE];
-  if (state.phase !== "super_over") return currentInnings(state)?.closed === true ? [...NEEDS_AN_INNINGS, ...changeRefused] : changeRefused;
+  if (state.phase !== "super_over") return inningsIsOpen(state) ? changeRefused : [...NEEDS_AN_INNINGS, ...changeRefused];
   // Pad wave P2 (review, trace c): every cricket.* type the fold refuses in a
   // super over, read off the engine (`superOverEventTypes`: its own balls and
   // a player line pass; every other type's handler refuses it on phase). The

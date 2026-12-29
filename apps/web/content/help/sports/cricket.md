@@ -74,7 +74,7 @@ Each innings keeps the level it began with. The pad says so under the chips: "Th
 
 ## More actions
 
-**More** lists **New ball**, **Powerplay**, **Interruption** and **Change bowler**. In a Test match it also lists **Enforce follow-on** and **Draw (time expired)**, and the pad has a **Declare** tile. Between two innings **New ball** and **Powerplay** are not in the list. They come back once the next innings has begun.
+**More** lists **New ball**, **Powerplay**, **Interruption** and **Change bowler**. In a Test match it also lists **Enforce follow-on** and **Draw (time expired)**, and the pad has a **Declare** tile. **New ball** and **Powerplay** are in the list only while an innings is on: not before its first ball, and not between two innings. **Review**, **Retire**, **Close innings** and **Declare** are off then too.
 
 ## Super overs
 

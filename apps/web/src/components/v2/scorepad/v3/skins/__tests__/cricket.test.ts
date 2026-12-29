@@ -4318,39 +4318,53 @@ describe("refusedEventTypes (F2) — every type the fold refuses in a super over
     expect(refusedEventTypes(view({ state: state({ phase: "done" }) }))).toEqual(["cricket.bowler.change"]);
   });
 
-  // The payloads are right in themselves (the same ones go in while an innings is on), so what the engine refuses here it refuses for the innings.
-  it("between two innings refuses what the engine takes only in an innings, and nothing the next innings can start with", () => {
-    const cfg = cricket.configSchema.parse({ inningsPerSide: 2, ballsPerInnings: null });
-    const over = (() => { const ball = ballSeq(); return Array.from({ length: 6 }, () => ball("cricket.ball", { striker: "H-1", nonStriker: "H-2", bowler: "A-11", bat: 1 })); })();
-    const playing: CricketEventSpec[] = [["core.start"], ...over];
-    const between: CricketEventSpec[] = [...playing, ["cricket.innings.close", { reason: "time" }]];
-    const first = ballSeq();
-    const entries: Record<string, unknown> = {
-      "cricket.review": { by: "H", kind: "player", outcome: "upheld" },
-      "cricket.retire": { person: "H-1", reason: "hurt" },
-      "cricket.innings.close": { reason: "time" },
-      "cricket.innings.declare": {},
-      "cricket.newball": {},
-      "cricket.powerplay": { kind: "mandatory", phase: "start" },
-      "cricket.bowler.change": { bowler: "A-10", reason: "incapacitated" },
-      "cricket.interruption": { kind: "rain" },
-      "cricket.innings.summary": { runs: 4, wickets: 0, legalBalls: 6, partial: true },
-      "cricket.ball": first("cricket.ball", { striker: "A-1", nonStriker: "A-2", bowler: "H-11" })[1],
-    };
-    const takes = (ledger: readonly CricketEventSpec[], entry: CricketEventSpec) => {
-      const all = [...ledger, entry];
-      try { foldMatch(cricket, cfg, cricketLineups(), cricketEnvelopes(all), { strictFromSeq: all.length - 1 }); return true; } catch { return false; }
-    };
-    const refused = refusedEventTypes(view({ cfg, state: foldCricket(cfg, between) }));
-    const checked: Record<string, boolean> = {};
-    for (const [type, payload] of Object.entries(entries)) {
-      checked[type] = takes(between, [type, payload]);
-      expect(refused.includes(type), type).toBe(!checked[type]);
-    }
-    expect(refused.every((type) => type in entries), "each type it refuses was tried").toBe(true);
-    expect(Object.keys(checked).filter((type) => checked[type]).sort()).toEqual(["cricket.ball", "cricket.innings.summary", "cricket.interruption"]);
-    for (const type of ["cricket.review", "cricket.retire", "cricket.innings.close", "cricket.innings.declare", "cricket.newball", "cricket.powerplay"]) expect(takes(playing, [type, entries[type]]), `${type} in an innings`).toBe(true);
+  // The payloads are right in themselves (the same ones go in while an innings is on), so what the engine refuses here it refuses for the innings. An innings
+  // begins with its first ball, so none is on after Start either.
+  const RULES: Record<string, unknown> = cricket.variants;
+  it("rig: every rule set of the engine is tried, one of them with two innings a side", () => {
+    expect(Object.keys(RULES).length).toBeGreaterThan(3);
+    expect(Object.values(RULES).filter((rules) => cricket.configSchema.parse(rules).inningsPerSide === 2)).toHaveLength(1);
   });
+  const TILE: Record<string, string> = { "cricket.review": "review", "cricket.retire": "retire", "cricket.innings.close": "inningsClose", "cricket.innings.declare": "declare" };
+  it.each(Object.keys(RULES).flatMap((rules) => (["before the first ball", "between two innings"] as const).map((when) => ({ rules, when }))))(
+    "$rules, $when: More leaves out what the engine takes only in an innings, its tiles are off, and what an innings can start with stays",
+    ({ rules, when }) => {
+      const cfg = cricket.configSchema.parse(RULES[rules]);
+      const people = (bats: "H" | "A") => ({ striker: `${bats}-1`, nonStriker: `${bats}-2`, bowler: `${bats === "H" ? "A" : "H"}-11` });
+      const playing: CricketEventSpec[] = [["core.start"], ballSeq()("cricket.ball", { ...people("H"), bat: 1 })];
+      const none: CricketEventSpec[] = when === "before the first ball" ? [["core.start"]] : [...playing, ["cricket.innings.close", { reason: "time" }]];
+      const next = when === "before the first ball" ? "H" : "A";
+      const entries: Record<string, unknown> = {
+        "cricket.review": { by: "H", kind: "player", outcome: "upheld" },
+        "cricket.retire": { person: "H-1", reason: "hurt" },
+        "cricket.innings.close": { reason: "time" },
+        ...(cfg.inningsPerSide === 2 ? { "cricket.innings.declare": {} } : {}),
+        "cricket.newball": {},
+        "cricket.powerplay": { kind: "mandatory", phase: "start" },
+        "cricket.bowler.change": { bowler: "A-10", reason: "incapacitated" },
+        "cricket.interruption": { kind: "rain" },
+        "cricket.innings.summary": { runs: 4, wickets: 0, legalBalls: 5, partial: true },
+        "cricket.ball": ballSeq()("cricket.ball", people(next))[1],
+      };
+      const takes = (ledger: readonly CricketEventSpec[], entry: CricketEventSpec) => {
+        const all = [...ledger, entry];
+        try { foldMatch(cricket, cfg, cricketLineups(), cricketEnvelopes(all), { strictFromSeq: all.length - 1 }); return true; } catch { return false; }
+      };
+      const v = view({ cfg, state: foldCricket(cfg, none) });
+      const refused = refusedEventTypes(v);
+      const tiles = buildTiles(v);
+      const taken: string[] = [];
+      for (const [type, payload] of Object.entries(entries)) {
+        const isTaken = takes(none, [type, payload]);
+        if (isTaken) taken.push(type);
+        expect(refused.includes(type), type).toBe(!isTaken);
+        if (TILE[type] !== undefined) expect(tiles.find(({ id }) => id === TILE[type])!.disabled === true, `the ${TILE[type]} tile`).toBe(!isTaken);
+      }
+      expect(taken.sort()).toEqual(["cricket.ball", "cricket.innings.summary", "cricket.interruption"]);
+      expect(refused.filter((type) => !(type in entries)), "each type it refuses was tried").toEqual(cfg.inningsPerSide === 2 ? [] : ["cricket.innings.declare"]);
+      for (const type of Object.keys(entries).filter((type) => !taken.includes(type) && type !== "cricket.bowler.change")) expect(takes(playing, [type, entries[type]]), `${type} in an innings`).toBe(true);
+    },
+  );
 
   it("proved against a REAL super-over fold too, not just a hand-built phase flag", () => {
     const { cfg, events } = tieToSuperOver();
