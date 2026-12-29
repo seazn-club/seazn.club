@@ -453,7 +453,7 @@ async function hitTest(control: Locator, label: string) {
  *  text, in DOM order — the membership-and-order diff (AGENTS phone
  *  composition), never box sizes. */
 // A button with a shorter phone label is the same control, so it goes by its full name at every width.
-// "Open phone view" is left out: it is on a wide page only, because what it opens is the phone's own layout.
+// "Phone View" is left out: it is on a wide page only, because what it opens is the phone's own layout.
 const controlSet = (scope: Locator) =>
   scope.evaluate((root) =>
     [root, ...Array.from(root.querySelectorAll("*"))]
