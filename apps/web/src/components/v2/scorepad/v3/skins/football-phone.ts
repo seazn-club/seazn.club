@@ -78,10 +78,10 @@ function breakAfter(entries: readonly Entry[], phase: string): string | null {
   return playedOn ? null : ((entries[whistle]!.payload as { phase?: string }).phase ?? null);
 }
 
-/** Where the clock stood when play ended. Without a time in the last period: where that period began, as the clock over it read all along. */
-function stoppedAt(state: FootballStateShape, periods: readonly string[]): GameTimeStamp {
+/** Where the clock stood when play ended. Without a time in the last period: where that period began, as the clock over it read all along. `timed`: there is one. */
+function stoppedAt(state: FootballStateShape, periods: readonly string[]): { at: GameTimeStamp; timed: boolean } {
   const last = state.periods?.at(-1)?.phase ?? periods[0]!;
-  return state.asOf?.period === last ? state.asOf : { period: last, elapsed: 0 };
+  return state.asOf?.period === last ? { at: state.asOf, timed: true } : { at: { period: last, elapsed: 0 }, timed: false };
 }
 
 function clockFace(view: PadHostView, state: FootballStateShape, entries: readonly Entry[], t: TFn): PhoneClockFace {
@@ -91,7 +91,12 @@ function clockFace(view: PadHostView, state: FootballStateShape, entries: readon
   const atFloor = (elapsed: number) => t("pad.phone.clock.atFloor", { minute: matchMinute({ period: phase, elapsed }, cfg) });
   const period = phaseLabel(phase, view.cfg, t);
   // Over, or in the kicks: nothing is played on the clock.
-  if (!inPlay(phase)) return { face, atFloor, shown: matchClock(stoppedAt(state, clockPeriodsOf(cfg)), cfg), words: period, started: false, button: null };
+  if (!inPlay(phase)) {
+    const { at, timed } = stoppedAt(state, clockPeriodsOf(cfg));
+    // A player's report and no time since: the whistles were made up to carry the score, so there is no time to show.
+    const shown = view.reportedSpan?.stands === true && !timed ? "–" : matchClock(at, cfg);
+    return { face, atFloor, shown, words: period, started: false, button: null };
+  }
 
   const marker = breakAfter(entries, phase);
   const started = marker === null && view.clockAt !== undefined;

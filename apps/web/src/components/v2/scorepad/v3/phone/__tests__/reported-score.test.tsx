@@ -144,3 +144,21 @@ it("cricket: a toss made up to say who batted first is not listed, the innings t
   expect(listed(html)).toEqual(opened.map((_, i) => i + 1).filter((seq) => seq !== toss));
   expect(html).toContain(ONLY_THE_SCORE);
 });
+
+it("football on a phone at full time: a reported match nobody timed reads no time; one the organiser timed reads it", async () => {
+  const digits = (html: string) => all(html, "data-role", "phone-clock-digits").map(({ text }) => text);
+  const pad = await mount(football(THREE_ONE));
+  expect(digits(pad.html())).toEqual(["–"]);
+
+  // The final whistle taken back, a goal ten minutes into the second half, and the whistle again.
+  pad.server.takeBack(`srv-${THREE_ONE.length}`);
+  pad.server.theirs("football.goal", { by: "A", at: { period: "H2", elapsed: 600 } });
+  pad.server.theirs("football.period", THREE_ONE.at(-1)![1]!);
+  await pad.refresh();
+  expect(digits(pad.html())).toEqual(["55:00"]);
+
+  // None of the report's score stands any more: the pad reads as over any match nobody timed, the second half from 45:00.
+  await takeDown();
+  const taken = await mount(football(THREE_ONE, { from: 1, to: THREE_ONE.length, stands: false }));
+  expect(digits(taken.html())).toEqual(["45:00"]);
+});

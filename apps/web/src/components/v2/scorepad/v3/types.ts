@@ -27,7 +27,7 @@
 // the chassis reads from the shape the skin writes.
 import type { EventEnvelope, LineupPair, SquadState } from "@seazn/engine/core";
 import type { FidelityBand } from "@seazn/engine/sport";
-import type { ReportedSpan } from "@/lib/ladder/reported-score";
+import type { ReportedMatch } from "@/lib/ladder/reported-score";
 import type { MessageKey } from "@/lib/messages";
 import type { GameTimeStamp, PadClockSpec } from "./clock";
 import type { TFn } from "./context-strip";
@@ -1686,7 +1686,7 @@ export interface PadHostView {
   readonly foldedEvents?: readonly EventEnvelope[];
   /** The entries a player's report wrote (W7b PR 2). The score they make is known, and what was made up to carry it is not: a skin that draws an
    *  entry by itself leaves those out (`knownEvents`). Absent: a match nobody reported. */
-  readonly reportedSpan?: ReportedSpan;
+  readonly reportedSpan?: ReportedMatch;
   /** The lineups the ledger was folded against: what an engine helper that reads `events` again needs beside them. Absent in a view
    *  built without them, and then a skin leaves out what it would have read. */
   readonly lineups?: LineupPair;
