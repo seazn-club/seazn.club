@@ -1,7 +1,7 @@
 // Two devices score one match, and this one's entry loses its number because the other writes first. The REAL host of every sport in the registry, over
 // the real queue and transport, and a ledger that takes an entry only at its own number and only if the engine does (`_ledger.ts`). Two things are asked:
 // - an entry that loses twice in one pass goes by itself, once, with nobody touching the pad (2026-12-28: it stayed on the phone as "1 waiting" until the
-//   next tap). The pauses, and what ends them, are in use-pad-pipeline.test.tsx;
+//   next tap), and also when the scorer has left the pad. The pauses, and what ends them, are in use-pad-pipeline.test.tsx;
 // - what the other device wrote is on this pad (2026-12-28: it was missing until a reload).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { foldMatch, type EventEnvelope } from "@seazn/engine/core";
@@ -11,7 +11,7 @@ import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import { resolveModuleClient } from "../../module-client";
-import type { QueueStore } from "../../queue-store";
+import { indexedDbQueueStore, type QueueStore } from "../../queue-store";
 import { lineupPairFrom, personNamesFrom } from "../../registry";
 import { deviceLinkTransport, sessionTransport } from "../../transport";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
@@ -80,24 +80,28 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
   const server = ledger(engine, cfg, lineups, [["core.start"], ...opened]);
   const { identity, auth, over } = DOORS[door];
   const device = () => {
-    const net = { offline: false, asked: [] as string[] };
+    // `ended`: the link, or the scorer's session.
+    const net = { offline: false, ended: false, asked: [] as string[] };
+    const refused: string[] = [];
+    const queue = `two-devices-${++n}`;
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
       if (net.offline) throw new TypeError("offline");
       if (init?.method !== "POST") net.asked.push(String(input).split("/").at(-1)!);
+      if (net.ended) return (refused.push(init?.method ?? "GET"), new Response(JSON.stringify({ ok: false, error: { code: door === "a session" ? "UNAUTHENTICATED" : "LINK_REVOKED", message: "raw" } }), { status: 401 }));
       return server.fetchFn(input, init);
     }) as typeof fetch;
     // What the pad tells the page around it is what it shows: its list of entries, and the score of its board.
     const shown = { events: server.rows.map(envelopeOf) as readonly EventEnvelope[], state: null as unknown, reports: 0 };
     const props: PadHostV3Props = {
       module: engine, cfg, stageKind: null, canOrganise: door === "a session", entrantNames: { home: "Riverside", away: "Summit" }, sideWords: {}, fixtureId: "fx-1", lineups,
-      identity, transport: over(fetchFn), entitlements: {}, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[], queueDbName: `two-devices-${++n}`,
+      identity, transport: over(fetchFn), entitlements: {}, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[], queueDbName: queue,
       skin: resolvePad(sport, en), auth, personNames: personNamesFrom(...SIDES), phone: { open: true, onBack: () => {} },
       onEvents: (events) => ((shown.events = events), (shown.reports += 1)), onStateChange: (state) => (shown.state = state),
     };
     const host = renderIsland<PadHostV3Props>(PadHostV3, props);
     mounted.push(() => host.unmount());
     const pad = () => propsOf((host.tree().find((e) => e.type === (layout === "wide" ? TileGrid : PhonePad)))!) as unknown as { tiles: readonly TileSpec[]; onAction: (action: TileSpec["action"]) => void };
-    return { net, shown, pad, tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
+    return { net, refused, shown, pad, waiting: async () => (await indexedDbQueueStore(queue).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
   };
   const devices = Array.from({ length: pads }, device);
   /** The score of these entries, by the engine. */
@@ -155,6 +159,34 @@ describe("an entry outrun twice in one pass goes by itself", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(server.rows.filter((row) => row.type === type).map((row) => row.idempotency_key), "recorded, and once").toEqual([server.posts[0]!.idempotency_key]);
     expect(server.posts.length, "by one request more").toBe(3);
+  });
+
+  /** Sent, outrun twice, and waiting: then the scorer goes to another page of the app, or the page takes the pad away. */
+  const waits = async (sport: string, layout: "wide" | "phone", door: Door) => {
+    const match = mount(sport, layout, door);
+    await vi.advanceTimersByTimeAsync(0);
+    let outrun = 0;
+    match.server.refusing = () => (outrun++ < 2 && match.server.theirs("core.note", { text: "theirs" }), false);
+    match.tap([ENTRIES[sport]!.type, ENTRIES[sport]!.payload]);
+    for (let waited = 0; match.server.posts.length < 2 && waited < 60_000; waited += 50) await vi.advanceTimersByTimeAsync(50);
+    expect([match.server.posts.length, await match.waiting()], "rig: it waits").toEqual([2, 1]);
+    return match;
+  };
+
+  it.each(CASES)("$sport, $layout, over $door: also when the scorer leaves the pad", async ({ sport, layout, door }) => {
+    const { server, leave, waiting } = await waits(sport, layout, door);
+    leave();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(server.rows.filter((row) => row.type === ENTRIES[sport]!.type).map((row) => row.idempotency_key)).toEqual([server.posts[0]!.idempotency_key]);
+    expect([server.posts.length, await waiting()]).toEqual([3, 0]);
+  });
+
+  it.each(CASES)("$sport, $layout, over $door: not with a link or a session that has ended, and it is kept", async ({ sport, layout, door }) => {
+    const { server, net, refused, leave, waiting } = await waits(sport, layout, door);
+    net.ended = true;
+    leave();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect([refused, server.posts.length, await waiting()], "one question to the server").toEqual([["GET"], 2, 1]);
   });
 });
 

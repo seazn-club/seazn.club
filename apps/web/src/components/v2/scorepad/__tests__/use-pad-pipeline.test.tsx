@@ -7277,7 +7277,7 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
     expect((await queueStoreRegistry.get(dbName)!.list()).length, "and the entry is still there for the next mount").toBe(1);
   });
 
-  it("the same leave with nothing held sends nothing, and leaves an offline queue to its own retry", async () => {
+  it("the same leave with nothing held sends what waits for the network, which has come back", async () => {
     const f = fakeTransport({ appendResults: [{ kind: "network-error", message: "down" }, success(1)] });
     const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-offline" }));
     await vi.advanceTimersByTimeAsync(0);
@@ -7285,7 +7285,8 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
     expect(f.appendCalls, "rig: the one attempt").toHaveLength(1);
     pad.unmount();
     await quarter();
-    expect(f.appendCalls, "a queue with nothing held is not touched by the leave").toHaveLength(1);
+    expect(f.appendCalls.map((c) => c.body.idempotency_key), "sent again as the same entry").toEqual([0, 0].map(() => f.appendCalls[0]!.body.idempotency_key));
+    expect(await queueStoreRegistry.get("leave-offline")!.list()).toEqual([]);
   });
 
   it("a pad that replaced it on the page (the gate's remount) takes the queue, as it always has: no early send", async () => {
@@ -7439,7 +7440,9 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
     win.dispatch("pagehide");
     await quarter();
     expect(f.appendCalls, "rig: sent once, answer lost").toHaveLength(1);
+    const store = queueStoreRegistry.get("leave-lost-answer")!;
     pad.unmount();
+    queueStoreRegistry.set("leave-lost-answer", store); // the page lives on, so its queue is the same one
 
     const again = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-lost-answer" }));
     await vi.advanceTimersByTimeAsync(0);
@@ -7626,6 +7629,11 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
       wayMs: 0,
       /** What it says to every request, in place of judging it. */
       says: null as (() => AppendCallResult) | null,
+      /** Reads of the ledger, and whether it gives one. */
+      reads: 0,
+      readable: true,
+      /** The answer to the next read is this much later than its place in the order. */
+      nextReadLate: 0,
       signal: () => {},
       /** The other device writes, and the channel says so. */
       other() {
@@ -7646,9 +7654,14 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
           return answer;
         },
         async listEventsSince(_fixtureId, sinceSeq) {
+          server.reads += 1;
           await half();
           const read = rows.filter((row) => row.seq > sinceSeq);
           await half();
+          const late = server.nextReadLate;
+          server.nextReadLate = 0;
+          if (late > 0) await new Promise((resolve) => setTimeout(resolve, late));
+          if (!server.readable) throw new Error("no answer");
           return read;
         },
         getLastSeq: async () => rows.length,
@@ -7670,15 +7683,15 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     };
     return server;
   }
-  const mount = async (server: ReturnType<typeof contended>, { dbName = `outrun-${++mounts}`, as = "user-1" } = {}) => {
-    const streamConnector: RealtimeConnector = { connect: (p) => ((server.signal = () => p.onSignal()), p.onStatus(true), { unsubscribe() {} }) };
+  const mount = async (server: ReturnType<typeof contended>, { dbName = `outrun-${++mounts}`, as = "user-1", live = true } = {}) => {
+    const streamConnector: RealtimeConnector = live ? { connect: (p) => ((server.signal = () => p.onSignal()), p.onStatus(true), { unsubscribe() {} }) } : neverConfirmConnector();
     const pad = mountPipeline(baseParams({ transport: server.transportFor(as), identity: { recordedBy: as, deviceLinkId: null }, queueDbName: dbName, streamConnector }));
     await vi.advanceTimersByTimeAsync(0);
     return { pad, dbName };
   };
   /** One tap, outrun twice, with nobody touching the pad after it. */
-  const outrun = async (server: ReturnType<typeof contended>) => {
-    const mounted = await mount(server);
+  const outrun = async (server: ReturnType<typeof contended>, live = true) => {
+    const mounted = await mount(server, { live });
     await mounted.pad.current.submit("generic.score", ENTRY);
     expect([server.posts.length, mounted.pad.current.queueDepth, server.ours()], "rig: sent, aimed again, and outrun both times").toEqual([2, 1, []]);
     return mounted;
@@ -7719,6 +7732,92 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     const steps = Math.min(...pauses.map((waited) => waited.length));
     const equal = Array.from({ length: steps }, (_, i) => new Set(pauses.map((waited) => waited[i])).size).filter((different) => different !== pauses.length);
     expect([steps > 9, equal], "at every step the three phones waited three different times").toEqual([true, []]);
+  });
+
+  /** Ours has landed behind an entry that this pad has not read, a live channel says nothing of it, and the read for it has failed. */
+  const missing = async (live = true) => {
+    const server = contended(2);
+    const { pad } = await outrun(server, live);
+    server.readable = false;
+    await vi.advanceTimersByTimeAsync(SECOND);
+    const seqs = () => pad.current.events.map((row) => row.seq);
+    expect([server.rows.map((row) => row.seq), seqs()], "rig: one is missing").toEqual([[1, 2, 3], [1, 3]]);
+    server.reads = 0;
+    return { server, pad, seqs };
+  };
+  const RETURNS: Record<string, () => void> = {
+    "the window has the focus again": () => window.dispatchEvent(new Event("focus")),
+    "the tab is shown": () => document.dispatchEvent(new Event("visibilitychange")),
+    "the phone is online again": () => window.dispatchEvent(new Event("online")),
+  };
+
+  /** Four a minute, as a pad without a channel asks. */
+  const POLL_MS = 15 * SECOND;
+  it.each([true, false])("a missing row that could not be read is asked for at the pace of a pad without a channel, and no more once it is there (a channel: %s)", async (live) => {
+    const { server, seqs } = await missing(live);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect([server.reads, seqs()]).toEqual([(10 * MINUTE) / POLL_MS, [1, 3]]);
+    server.readable = true;
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect([server.reads, seqs()]).toEqual([(10 * MINUTE) / POLL_MS + 1, [1, 2, 3]]);
+    for (const comesBack of Object.values(RETURNS)) comesBack();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.reads, "and then nothing is asked, but by the ticks of a pad without a channel").toBe(((live ? 1 : 2) * (10 * MINUTE)) / POLL_MS + 1);
+  });
+
+  it("two holes, the second made while the read for the first is on its way: that read does not know of it, and another one closes it", async () => {
+    const server = contended(2);
+    const { pad } = await outrun(server);
+    const seqs = () => pad.current.events.map((row) => row.seq);
+    server.nextReadLate = 3 * SECOND;
+    server.reads = 0;
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([seqs(), server.reads], "rig: the first hole, and its read on the way").toEqual([[1, 3], 1]);
+    server.outruns = 2;
+    void pad.current.submit("generic.score", { by: "H", points: 2 });
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([seqs(), server.reads], "rig: two holes, and the read that a refusal makes").toEqual([[1, 3, 4, 6], 2]);
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    expect([seqs(), server.reads]).toEqual([[1, 2, 3, 4, 5, 6], 3]);
+    expect((pad.current.state as { running: unknown }).running).toEqual({ home: 3, away: 4 * 9 });
+  });
+
+  it.each(Object.keys(RETURNS))("it is asked for at once when %s, and not twice at a time", async (how) => {
+    const { server, seqs } = await missing();
+    RETURNS[how]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([server.reads, seqs()], "in vain").toEqual([1, [1, 3]]);
+    Object.assign(server, { readable: true, wayMs: 400 });
+    for (const comesBack of Object.values(RETURNS)) comesBack();
+    await vi.advanceTimersByTimeAsync(400);
+    expect([server.reads, seqs()]).toEqual([2, [1, 2, 3]]);
+  });
+
+  it("a tab that is hidden is no reason to ask", async () => {
+    const { server } = await missing();
+    Object.assign(document, { visibilityState: "hidden" });
+    RETURNS["the tab is shown"]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.reads).toBe(0);
+  });
+
+  it("a row that the server does not have either is asked for until it answers, and then no more", async () => {
+    const { server, seqs } = await missing();
+    server.rows.splice(1, 1);
+    server.readable = true;
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect([server.reads, seqs()]).toEqual([1, [1, 3]]);
+    for (const comesBack of Object.values(RETURNS)) comesBack();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.reads).toBe(1);
+  });
+
+  it("a pad that has left asks for nothing", async () => {
+    const { server, pad } = await missing();
+    pad.unmount();
+    for (const comesBack of Object.values(RETURNS)) comesBack();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.reads).toBe(0);
   });
 
   // One phone sends two or three entries in a row (a shot, its name, the goal) in the time the other needs for one pass, so losing twice is the normal case.
@@ -7772,7 +7871,41 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     await vi.advanceTimersByTimeAsync(SECOND);
     expect([server.posts.length, pad.current.queueDepth], "rig: in the middle of a long pause").toEqual([16, 1]);
     happens(server);
-    await vi.advanceTimersByTimeAsync(10);
+    // Without a timer, however short: a tab in the background has them held back, for up to a minute.
+    for (let i = 0; i < 500; i++) await Promise.resolve();
+    expect([server.ours(), pad.current.queueDepth]).toEqual([[ENTRY], 0]);
+  });
+
+  // The channel tells of every entry the other device writes, and such an entry is what outruns ours: each try is followed at once by an arrival.
+  it("entries of another device that arrive without end do not make it a storm: a quarter of a second between two tries, and no longer than that", async () => {
+    const server = contended(Infinity);
+    const { pad } = await outrun(server);
+    server.wayMs = 20;
+    const writes = setInterval(() => server.other(), 50);
+    const from = server.posts.length;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const asked = server.posts.slice(from).map((post) => post.at);
+    const tries = asked.filter((at, i) => i === 0 || at - asked[i - 1]! > 100);
+    const waited = tries.slice(1).map((at, i) => at - tries[i]!);
+    expect(waited.length, "rig: tried all the time").toBeGreaterThan(100);
+    // A try is a request and its answer, a read and the second request: 60 ms here, and up to 50 more until something arrives.
+    expect([Math.min(...waited) >= 250, Math.max(...waited) <= 400], JSON.stringify([Math.min(...waited), Math.max(...waited)])).toEqual([true, true]);
+    clearInterval(writes);
+    server.outruns = 0;
+    await vi.advanceTimersByTimeAsync(4 * SECOND);
+    expect([server.ours(), pad.current.queueDepth, server.most]).toEqual([[ENTRY], 0, 1]);
+  });
+
+  it("an entry that arrives directly after a try has it tried again a quarter of a second after that one, however long the pause has become", async () => {
+    const server = contended(16);
+    const { pad } = await outrun(server);
+    while (server.posts.length < 16) await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(50);
+    server.other();
+    await vi.advanceTimersByTimeAsync(100);
+    server.other(); // the second one puts nothing off
+    expect([server.posts.length, server.ours()], "not at once").toEqual([16, []]);
+    await vi.advanceTimersByTimeAsync(110);
     expect([server.ours(), pad.current.queueDepth]).toEqual([[ENTRY], 0]);
   });
 
@@ -7814,6 +7947,28 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     expect([server.ours(), pad.current.queueDepth]).toEqual([[ENTRY], 0]);
   });
 
+  it("and the retry of the outage is given up for that one: the entry has one timer, as after no outage", async () => {
+    const timers = async (outage: boolean) => {
+      const server = contended(Infinity);
+      const { pad } = await mount(server);
+      const before = vi.getTimerCount();
+      if (outage) server.says = () => ({ kind: "network-error", message: "offline" });
+      await pad.current.submit("generic.score", ENTRY);
+      if (outage) {
+        await vi.advanceTimersByTimeAsync(4 * MINUTE);
+        server.says = null;
+        window.dispatchEvent(new Event("online"));
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(server.posts.slice(-2).map((post) => post.told), "rig: outrun twice").toEqual(["conflict", "conflict"]);
+      const waiting = vi.getTimerCount() - before;
+      pad.unmount();
+      await vi.advanceTimersByTimeAsync(4 * SECOND);
+      return waiting;
+    };
+    expect([await timers(false), await timers(true)]).toEqual([1, 1]);
+  });
+
   // What the ceiling protects stays as it was: such an entry is the scorer's, and is not given up with nobody at the pad.
   it("an entry the server will not have at the number it named is left to the scorer, also after a lost race", async () => {
     const server = contended(2);
@@ -7834,6 +7989,19 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     expect(server.ours()).toEqual([ENTRY]);
   });
 
+  it("also when it was the scorer who had it tried directly after the lost race: what arrives then starts no try of its own", async () => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    server.says = () => ({ kind: "conflict", currentSeq: server.rows.length, message: "seq conflict" });
+    server.other(); // something to aim at again
+    await pad.current.retryDrain();
+    const spent = async () => (await queueStoreRegistry.get(dbName)!.list())[0]?.conflictPasses;
+    expect([server.posts.length, await spent()], "rig: refused at the end of the ledger, and no time has passed").toEqual([4, 1]);
+    server.other();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect([server.posts.length, await spent(), pad.current.lastRejection]).toEqual([4, 1, null]);
+  });
+
   it("a pad that has left the page soon sends nothing more, and the next one does", async () => {
     const server = contended(Infinity);
     const { pad, dbName } = await outrun(server);
@@ -7845,6 +8013,122 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     server.outruns = 0;
     await mount(server, { dbName });
     expect(server.ours()).toEqual([ENTRY]);
+  });
+
+  // The scorer goes on to another page of the app: nothing is on hold, and the entry is on its way, or waits for its next try.
+  it.each([100, 300, 800])("the scorer leaves at any moment after the tap, %s ms there and back: every entry goes out, once and in order", async (wayMs) => {
+    const next = { by: "H", points: 2 };
+    const wrong: unknown[] = [];
+    const seen = { runs: 0, waiting: 0 };
+    for (const entries of [[ENTRY], [ENTRY, next]])
+      for (let after = 0; after <= 3 * wayMs + 400; after += wayMs / 5) {
+        const server = contended(2);
+        const { pad, dbName } = await mount(server);
+        server.wayMs = wayMs;
+        for (const entry of entries) void pad.current.submit("generic.score", entry);
+        await vi.advanceTimersByTimeAsync(after);
+        const left = (await queueStoreRegistry.get(dbName)!.list()).length;
+        pad.unmount();
+        await vi.advanceTimersByTimeAsync(10 * SECOND);
+        const end = [server.ours(), (await queueStoreRegistry.get(dbName)!.list()).length, server.most];
+        if (JSON.stringify(end) !== JSON.stringify([entries, 0, 1])) wrong.push([entries.length, after, end]);
+        seen.runs += 1;
+        if (left > 0) seen.waiting += 1;
+      }
+    expect(wrong.map((run) => JSON.stringify(run))).toEqual([]);
+    expect(seen.waiting, `rig: of ${seen.runs}, those left with something unsent`).toBeGreaterThan(seen.runs / 2);
+  });
+
+  /** To another page of the app, where the queue is still this page's (`unmount` alone is the page itself going). */
+  const leaveFor = (pad: Awaited<ReturnType<typeof outrun>>["pad"], dbName: string) => {
+    const store = queueStoreRegistry.get(dbName)!;
+    pad.unmount();
+    queueStoreRegistry.set(dbName, store);
+  };
+
+  it("the scorer comes back while it is still being sent: the pad that is there now sends it, at its own pace, and never two at once", async () => {
+    let returns = 0;
+    for (let away = 0; away <= 3_000; away += 250) {
+      const server = contended(Infinity);
+      const { pad, dbName } = await outrun(server);
+      server.wayMs = 40;
+      leaveFor(pad, dbName);
+      await vi.advanceTimersByTimeAsync(away);
+      const { pad: back } = await mount(server, { dbName });
+      await vi.advanceTimersByTimeAsync(500);
+      const from = server.posts.length;
+      await vi.advanceTimersByTimeAsync(20 * SECOND);
+      // Pauses of 1 and then 2 seconds and more. The pad that has left would try every tenth of a second.
+      expect(server.posts.length - from, `${away} ms away`).toBeLessThanOrEqual(2 * 14);
+      server.outruns = 0;
+      await vi.advanceTimersByTimeAsync(4 * SECOND);
+      expect([server.ours(), back.current.queueDepth, server.most]).toEqual([[ENTRY], 0, 1]);
+      back.unmount();
+      await vi.advanceTimersByTimeAsync(4 * SECOND);
+      returns += 1;
+    }
+    expect(returns).toBe(13);
+  });
+
+  it("and what the scorer holds by then stays on hold", async () => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    server.wayMs = 300;
+    leaveFor(pad, dbName);
+    await vi.advanceTimersByTimeAsync(100);
+    const { pad: back } = await mount(server, { dbName });
+    await back.current.submitHeld("generic.score", { by: "H", points: 2 }, HOLD_MS, () => void back.current.retryDrain());
+    const held = async () => (await queueStoreRegistry.get(dbName)!.list()).map((entry) => entry.heldUntil !== undefined);
+    expect(await held(), "rig: the pad that left still waits for its answer").toEqual([false, true]);
+    await vi.advanceTimersByTimeAsync(HOLD_MS - 500);
+    expect([await held(), server.ours()]).toEqual([[true], [ENTRY]]);
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    expect([await held(), server.ours()]).toEqual([[], [ENTRY, { by: "H", points: 2 }]]);
+  });
+
+  // The pad also goes from the page because its link has ended. A request with that link is a refusal, and a refused entry is not kept.
+  it.each([
+    ["its link has ended", { kind: "rejected", code: "LINK_REVOKED", message: "raw" }],
+    ["there is no network", { kind: "network-error", message: "offline" }],
+  ] as [string, AppendCallResult][])("%s when the pad leaves: nothing is sent, and the entry is there for the next pad", async (_what, says) => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    server.says = () => says;
+    server.readable = false;
+    const before = [server.posts.length, server.reads];
+    pad.unmount();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect([server.posts.length, server.reads], "asked once whether it still answers").toEqual([before[0], before[1]! + 1]);
+    expect((await queueStoreRegistry.get(dbName)!.list()).map((entry) => entry.payload)).toEqual([ENTRY]);
+    server.says = null;
+    server.readable = true;
+    await mount(server, { dbName });
+    expect(server.ours()).toEqual([ENTRY]);
+  });
+
+  it("leaving spends no try of an entry the server will not have, which is the scorer's", async () => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    server.says = () => ({ kind: "conflict", currentSeq: server.rows.length, message: "seq conflict" });
+    server.other(); // something to aim at again
+    await vi.advanceTimersByTimeAsync(SECOND);
+    const spent = async () => (await queueStoreRegistry.get(dbName)!.list())[0]?.conflictPasses;
+    const sent = server.posts.length;
+    expect(await spent(), "rig: one is spent").toBe(1);
+    pad.unmount();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([server.posts.length, await spent()]).toEqual([sent, 1]);
+  });
+
+  it("with nothing waiting, leaving asks the server for nothing", async () => {
+    const server = contended(0);
+    const { pad } = await mount(server);
+    await pad.current.submit("generic.score", ENTRY);
+    const before = [server.posts.length, server.reads];
+    expect([server.ours(), pad.current.queueDepth], "rig: recorded").toEqual([[ENTRY], 0]);
+    pad.unmount();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([server.posts.length, server.reads]).toEqual(before);
   });
 
   it("two phones on one link recorded the same: both entries stand", async () => {
