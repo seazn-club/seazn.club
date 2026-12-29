@@ -3,6 +3,7 @@
 // - an entry that loses twice in one pass goes by itself, once, with nobody touching the pad (2026-12-28: it stayed on the phone as "1 waiting" until the
 //   next tap), and also when the scorer has left the pad. The pauses, and what ends them, are in use-pad-pipeline.test.tsx;
 // - what the other device wrote is on this pad (2026-12-28: it was missing until a reload).
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { foldMatch, type EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
@@ -17,8 +18,11 @@ import { lineupPairFrom, ScorePad } from "../../registry";
 import { deviceLinkTransport, sessionTransport } from "../../transport";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
 import { envelopeOf, ledger } from "../phone/__tests__/_ledger";
-import { PhonePad } from "../phone/phone-pad";
+import { PhonePad, type PhonePadProps } from "../phone/phone-pad";
 import { ActivityPanel } from "../activity";
+import { DetailDock, type DetailDockProps } from "../detail-dock";
+import { HOLD_MS } from "../../queue";
+import { POLL_MS } from "../../use-fixture-stream";
 import { resolvePad } from "../registry";
 import { TileGrid } from "../tile-grid";
 import type { TileSpec } from "../types";
@@ -113,6 +117,20 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
     const amend = (eventId: string) => list().onAmend(eventId);
     /** *Undo*: the phone's button takes the last entry, the list beside the board the row that is pressed. */
     const undo = (row: string) => (layout === "phone" ? list().onUndo!() : list().onVoid(row));
+    /** A tap in the panel or the question that is open: on this player, or on the first thing there. What it makes of `payload`. */
+    const answer = async (payload: Record<string, unknown>, person?: string) => {
+      const picks = (makes: (payload: Record<string, unknown>) => Record<string, unknown>) => person === undefined || Object.values(makes(payload)).includes(person);
+      const { followUp, detail } = (layout === "phone" ? pad() : { followUp: null, detail: host.tree().find((e) => e.type === DetailDock) }) as unknown as Pick<PhonePadProps, "followUp"> & { detail: ReactElement };
+      if (followUp !== null) {
+        const row = followUp.spec.groups.flatMap(({ rows }) => rows).find((one) => picks(one.answer))!;
+        followUp.onAnswer(row.answer);
+        return row.answer(payload);
+      }
+      const { spec, store, heldId } = propsOf(detail) as unknown as DetailDockProps;
+      const { mutate } = spec!.chips.find((chip) => picks(chip.mutate))!;
+      await store.mutateHeld(heldId, mutate);
+      return mutate(payload);
+    };
     const said = (): string | null => {
       if (layout === "phone") return (pad() as unknown as { refusal: { text: string } | null }).refusal?.text ?? null;
       const line = host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-role"] === "v3-rejection");
@@ -122,7 +140,7 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
       layout === "phone"
         ? (pad() as unknown as { refusal: { onDismiss: () => void } }).refusal.onDismiss()
         : (propsOf(host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-testid"] === "pad-rejection-dismiss")!) as unknown as { onClick: () => void }).onClick();
-    return { fixtureId, again, net, refused, shown, pad, amend, undo, said, dismiss, waiting: async () => (await indexedDbQueueStore(props.queueDbName!).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
+    return { fixtureId, again, net, refused, shown, pad, amend, answer, undo, said, dismiss, waiting: async () => (await indexedDbQueueStore(props.queueDbName!).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
   };
   const devices = Array.from({ length: pads }, device);
   /** The score of these entries, by the engine. */
@@ -518,5 +536,84 @@ describe("a refused change to a recorded entry is not called a lost entry", () =
     const all = [...new Set(CASES.filter(({ sport }) => sport !== "cricket").map(({ sport, layout }) => `${sport}, ${layout}`))].sort();
     expect(all.length).toBeGreaterThan(10);
     expect([[...completed].sort(), [...takenBack].sort()]).toEqual([all, all]);
+  });
+});
+
+// Review I3 of the tennis phone board, 2026-12-29: a change to an entry goes to the end of the match, and waits up to 10 s for its panel. A point of the other
+// device came in between: the game went behind it, and the point was gone (1-0, 0-15 became 1-0, 0-0), and nobody was told. The change is left out then, and
+// only then: a name given late is recorded behind a goal or a card of theirs, whichever of the two comes first in a list.
+describe("a change to a recorded entry, and the other device's next entry comes before it is sent", () => {
+  const times = (n: number, entry: Entry) => Array.from({ length: n }, () => entry);
+  /** Ours, theirs, and who is named in ours. `opened`: what is there before. `out`: behind theirs it would be another match, so it is left out. */
+  const LATE: Record<string, { ours: Entry; theirs: Entry; person?: string; opened?: readonly Entry[]; out?: true }> = {
+    "tennis, the game": { ours: ["tennis.point", { by: "H" }], theirs: ["tennis.point", { by: "A" }], opened: times(3, ["tennis.point", { by: "H" }]), out: true },
+    "carrom, a board": { ours: ["carrom.board.summary", { winner: "H", opponentCoinsLeft: 4 }], theirs: OTHERS.carrom!, out: true },
+    "badminton, the game": { ours: ["badminton.rally", { wonBy: "H" }], theirs: ["badminton.rally", { wonBy: "A" }], opened: times(20, ["badminton.rally", { wonBy: "H" }]), out: true },
+    "badminton, a rally": { ours: ["badminton.rally", { wonBy: "H" }], theirs: ["badminton.rally", { wonBy: "A" }] },
+    "tabletennis, the game": { ours: ["tabletennis.rally", { wonBy: "H" }], theirs: ["tabletennis.rally", { wonBy: "A" }], opened: times(10, ["tabletennis.rally", { wonBy: "H" }]), out: true },
+    "volleyball, the set": { ours: ["volleyball.rally", { wonBy: "H", serving: "H" }], theirs: ["volleyball.rally", { wonBy: "A", serving: "A" }], opened: times(24, ["volleyball.rally", { wonBy: "H", serving: "H" }]), out: true },
+    "football, a goal before the half ends": { ours: ["football.goal", { by: "H" }], theirs: ["football.period", { phase: "HT" }], person: "H-9", out: true },
+    "tabletennis, a rally": { ours: ["tabletennis.rally", { wonBy: "H", serving: "H" }], theirs: OTHERS.tabletennis! },
+    "volleyball, a rally": { ours: ["volleyball.rally", { wonBy: "H", serving: "H" }], theirs: OTHERS.volleyball! },
+    "generic, a point": { ours: ["generic.score", { by: "H", points: 1 }], theirs: OTHERS.generic! },
+    "football, a goal": { ours: ["football.goal", { by: "H" }], theirs: ["football.goal", { by: "A", scorer: "A-9" }], person: "H-9" },
+    "football, a card": { ours: ["football.card", { by: "H", color: "yellow" }], theirs: ["football.card", { by: "A", color: "yellow", person: "A-9" }], person: "H-9" },
+    "hockey, a goal": { ours: ["hockey.goal", { by: "H", kind: "fg" }], theirs: ["hockey.goal", { by: "A", kind: "fg", person: "A-9" }], person: "H-9" },
+    "hockey, a card": { ours: ["hockey.suspension.start", { by: "H", class: "green" }], theirs: ["hockey.suspension.start", { by: "A", class: "green", person: "A-9" }], person: "H-9" },
+    "icehockey, a goal": { ours: ["icehockey.goal", { by: "H" }], theirs: ["icehockey.goal", { by: "A", person: "A-9" }], person: "H-9" },
+    "icehockey, a penalty": { ours: ["icehockey.suspension.start", { by: "H", class: "minor" }], theirs: ["icehockey.suspension.start", { by: "A", class: "minor", person: "A-9" }], person: "H-9" },
+  };
+  const COMES = ["while it is on hold", "as it is sent", "as it is sent again, behind a remark"] as const;
+  const ROWS = Object.keys(LATE).flatMap((entry) => {
+    const layouts = (["wide", "phone"] as const).filter((layout) => layout === "wide" || PHONES.includes(entry.split(",")[0]!));
+    return layouts.flatMap((layout) => COMES.flatMap((comes) => (["with an answer", "without one"] as const).map((given) => ({ entry, layout, comes, given }))));
+  });
+  const REFUSED = /^A change to an entry was refused \([^)]+\)\. That action couldn't be recorded\.$/;
+
+  it("covers every sport where a second entry fits behind the first", () => {
+    expect([...new Set(Object.keys(LATE).map((entry) => entry.split(",")[0]!))].sort()).toEqual(Object.keys(OTHERS).sort());
+  });
+
+  it.each(ROWS)("$entry, $layout, $comes, $given", async ({ entry, layout, comes, given }) => {
+    const { ours, theirs, person, opened = [], out = false } = LATE[entry]!;
+    const sport = entry.split(",")[0]!;
+    const { server, net, shown, waiting, tap, amend, answer, said, scoreOf } = mount(sport, layout, "a device link", { opened });
+    await vi.advanceTimersByTimeAsync(0);
+    tap(ours);
+    await vi.advanceTimersByTimeAsync(60_000); // the hold and every question are over
+    const recorded = server.rows.at(-1)!;
+    expect([recorded.type, recorded.payload, said(), await waiting()], "rig: recorded").toEqual([...ours, null, 0]);
+    const their = () => void server.theirs(...theirs);
+    const remark = () => void server.theirs("core.note", { text: "theirs" });
+
+    // The pad reads every 15 s. The change is made so that the next read falls into the middle of its hold, or right after a read, so that none does.
+    net.asked.length = 0;
+    for (let waited = 0; net.asked.length === 0 && waited < 2 * POLL_MS; waited += 50) await vi.advanceTimersByTimeAsync(50);
+    if (comes === "while it is on hold") await vi.advanceTimersByTimeAsync(POLL_MS - HOLD_MS / 2);
+    await amend(recorded.id);
+    if (comes === "while it is on hold") their();
+    const inFront = comes === "as it is sent" ? [their] : comes === "while it is on hold" ? [] : [remark, their];
+    server.refusing = (post) => (post.replaces_event_id !== undefined && inFront.shift()?.(), false);
+    await vi.advanceTimersByTimeAsync(400);
+    const changed = given === "with an answer" ? await answer(ours[1], person) : ours[1];
+    if (given === "with an answer") expect(changed, "rig").not.toEqual(ours[1]);
+    if (person !== undefined && given === "with an answer") expect(Object.values(changed)).toContain(person);
+    const told = out && given === "with an answer" ? expect.stringMatching(REFUSED) : null;
+    if (comes === "while it is on hold" && layout === "wide") {
+      await vi.advanceTimersByTimeAsync((HOLD_MS * 3) / 4 - 400);
+      expect([said(), await waiting()], "left out at once, or on hold as long as ever").toEqual([told, out ? 0 : 2]);
+    }
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const [mine, second] = ([["dl-1", ours], ["dl-2", theirs]] as const).map(([by, [type]]) => server.rows.filter((row) => row.device_link_id === by && row.type === type && row.seq >= recorded.seq && !server.rows.some((one) => one.voids_event_id === row.id)));
+    expect([mine!.map(({ payload }) => payload), second!.map(({ payload }) => payload)], "each once").toEqual([[out ? ours[1] : changed], [theirs[1]]]);
+    expect(mine![0]!.id === recorded.id, "the entry as it was").toBe(out);
+    if (out) {
+      const both = scoreOf([...server.rows.slice(0, recorded.seq), second![0]!].map(envelopeOf));
+      if (sport === "tennis") expect(both, "1-0, 0-15").toMatchObject({ games: { home: 1, away: 0 }, points: { home: 0, away: 1 } });
+      expect(scoreOf(server.rows.map(envelopeOf)), "their point is there").toEqual(both);
+    }
+    expect(shown.state, "and this pad shows it").toEqual(scoreOf(server.rows.map(envelopeOf)));
+    expect([said(), await waiting()]).toEqual([told, 0]);
   });
 });

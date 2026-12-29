@@ -353,7 +353,7 @@ import {
 import { queueShareOf, successorOf } from "./hand-over";
 import type { QueueStore } from "./queue-store";
 import { hasTime } from "./v3/clock";
-import { OUTRUN_RETRY_BASE_MS, RECORDED_MEANWHILE, deepEqual, nextOfflineRetryMs, nextOutrunRetryMs, nextServerRetryMs, outrunDelayMs, reconcile, sendOne } from "./pipeline";
+import { CORRECTED_TOO_LATE, OUTRUN_RETRY_BASE_MS, RECORDED_MEANWHILE, deepEqual, nextOfflineRetryMs, nextOutrunRetryMs, nextServerRetryMs, outrunDelayMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
 import { recordedSince, type AddsTo, type OfferedAfter } from "./offered";
 import { ACCESS_ENDED_CODES, isRefusedRead, rulesVersionOf, terminalRefusalOf, type PadAuthMode, type PadTransport } from "./transport";
@@ -1021,6 +1021,11 @@ function unbrokenTo(events: readonly EventEnvelope[]): number {
     seq = event.seq;
   }
   return seq;
+}
+
+/** An engine's state without the order of its own lists (cards, goals, suspensions): they say in which order the entries came, and the score is the same. */
+function withoutListOrder(state: unknown): unknown {
+  return Object.fromEntries(Object.entries(state as object).map(([key, value]) => [key, Array.isArray(value) ? value.map((one) => JSON.stringify(one)).sort() : value]));
 }
 
 /**
@@ -1827,16 +1832,40 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     },
     [markOwn, rekey, commitLedgerEvents, commitPendingEnvelopes],
   );
+  /**
+   * A Correct goes to the end of the match, and another device's entry can have come behind the one it corrects. Whether the two then make another match
+   * than they do with the correction in its place: a tennis game that goes behind the point after it takes that point away. False where only
+   * the order of a list differs (a name for a goal or a card), and where the server refuses the correction behind that entry: it says why (its time is earlier).
+   */
+  const comesTooLateRef = useRef<(entry: PendingEvent) => boolean>(() => false);
+  useEffect(() => {
+    comesTooLateRef.current = ({ replaces, type, payload }) => {
+      if (replaces === undefined) return false;
+      const rows = ledgerEventsRef.current;
+      const at = rows.findIndex(({ id }) => id === replaces || id === voidTargetServerIdRef.current.get(replaces));
+      if (at === -1 || at === rows.length - 1) return false;
+      const corrected = { ...rows[at]!, type, payload };
+      const before = rows.slice(0, at);
+      const after = rows.slice(at + 1);
+      const last = { ...corrected, seq: ledgerTipSeq(rows) + 1 };
+      try {
+        const behind = foldClient(sportModule, cfg, lineups, [...before, ...after, last], { strictFromSeq: last.seq }); // throws what the server refuses
+        return !deepEqual(withoutListOrder(foldClient(sportModule, cfg, lineups, [...before, corrected, ...after])), withoutListOrder(behind));
+      } catch {
+        return false;
+      }
+    };
+  }, [sportModule, cfg, lineups]);
   // Another device's entry ends the hold of an entry with a time, which goes at once: their next one may carry a later
   // time than ours, and the server refuses a time that goes back. An answer being written is waited for, and goes too.
-  // An entry without a time has nothing to lose, and is held as long as ever.
+  // An entry without a time has nothing to lose, and is held as long as ever: but not a Correct that comes too late now, which is told at once.
   /** `arrived`: the new rows. `waiting`: this pad's own entries when they came, any of which may be among them. */
   const endHoldsFor = useCallback(
     async (arrived: readonly EventEnvelope[], waiting: readonly EventEnvelope[]) => {
       await Promise.all(enqueuesInFlight.current.values());
       const queued = await peekInOrder(store);
       const held = queued.findIndex((entry) => stillHeld(entry, Date.now()));
-      if (held === -1 || !hasTime(queued[held]!.payload)) return;
+      if (held === -1 || (!hasTime(queued[held]!.payload) && !comesTooLateRef.current(queued[held]!))) return;
       // The one on hold and those behind it were never sent, so a row like one of them is another scorer's.
       const unsent = new Set(queued.slice(held).map((entry) => entry.idempotencyKey));
       const sent = waiting.filter((mine) => !unsent.has(mine.id));
@@ -2365,6 +2394,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           ackedSeqsRef.current,
           boundVoid?.idempotencyKey,
           async (entry) => {
+            if (entry.replaces !== undefined) return !comesTooLateRef.current(entry);
             try {
               found = await transport.listEventsSince(fixtureId, 0);
             } catch (err) {
@@ -2572,8 +2602,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             ...(queuedAfter.some((entry) => entry.idempotencyKey !== next.idempotencyKey && !followers.includes(entry.idempotencyKey)) ? { earlier: true as const } : {}),
           };
           const endsThePad = terminalRefusalOf(outcome) !== null;
+          // Left out, and it says what the entry says already: a panel that was opened and not answered. Nothing is lost.
+          const sameAgain =
+            outcome.code === CORRECTED_TOO_LATE && ledgerEventsRef.current.some(({ id, payload }) => id === eventToSend.replaces && deepEqual(payload, next.payload));
           // Kept before anything is waited for: the scorer can drop the change at any moment from here on.
-          if (inItsPlace !== undefined && !endsThePad) unsaidRef.current.set(inItsPlace.idempotencyKey, refusal);
+          if (inItsPlace !== undefined && !endsThePad && !sameAgain) unsaidRef.current.set(inItsPlace.idempotencyKey, refusal);
           // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
           // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
           // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
@@ -2590,7 +2623,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // Nothing is lost when the scorer had taken it back. When he had changed it, the change goes in its place, and what comes of that is said. But a
           // refusal that ends what this pad may do is about more than the entry. Said after its row is gone, so the last word is the server's and not an
           // error of the fold that still held it.
-          if ((!undone && inItsPlace === undefined) || endsThePad) sayRefused(refusal);
+          if ((!undone && inItsPlace === undefined && !sameAgain) || endsThePad) sayRefused(refusal);
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never
           // resent; said out loud (`lastRejection`); and the pad moves to the corrected rules so the scorer retakes it
           // under them.

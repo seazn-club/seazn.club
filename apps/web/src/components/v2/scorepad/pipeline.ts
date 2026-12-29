@@ -488,6 +488,9 @@ function refOf(r: { nextMatch?: NextMatchRef; reason?: string; rulesVersion?: nu
 /** Why an entry was not sent: what it is for stands on the server already (`PendingEvent.unlessRecorded`). The pad says so (`refusal-copy.ts`): the scorer
  *  tapped it, and has to know that the one on the board is not his. */
 export const RECORDED_MEANWHILE = "RECORDED_MEANWHILE";
+/** Why a Correct was not sent: another device's entry came behind the one it corrects, and a Correct goes behind that one, which makes another match of the
+ *  two (`stillNeeded`). The entry stands as it was. */
+export const CORRECTED_TOO_LATE = "CORRECTED_TOO_LATE";
 
 /**
  * Drive ONE pending event through the transport, applying the full
@@ -505,7 +508,8 @@ export const RECORDED_MEANWHILE = "RECORDED_MEANWHILE";
  * the void alone, which would drain on its own against an event the Correct already retired. An answer without
  * `void_event` leaves it queued, to go on its own.
  *
- * `stillNeeded` — reads the ledger for an entry with `unlessRecorded`. Null: it cannot be read now.
+ * `stillNeeded` — asked about an entry with `unlessRecorded`, and about a Correct: whether it is still to be recorded behind what the ledger holds now.
+ * Null: that cannot be read now.
  */
 export async function sendOne(
   transport: ScoringTransport,
@@ -518,14 +522,15 @@ export async function sendOne(
   stillNeeded?: (event: PendingEvent) => Promise<boolean | null>,
 ): Promise<SendOutcome> {
   const base = { localId: event.localId, idempotencyKey: event.idempotencyKey };
+  const asksFirst = event.unlessRecorded !== undefined || event.replaces !== undefined;
   /** Null: send it. */
   const notSent = async (): Promise<SendOutcome | null> => {
-    if (event.unlessRecorded === undefined || stillNeeded === undefined) return null;
+    if (!asksFirst || stillNeeded === undefined) return null;
     const needed = await stillNeeded(event);
     if (needed === true) return null;
     if (needed === null) return { kind: "stayed-queued", ...base, reason: "network" };
     await markDropped(store, event.idempotencyKey);
-    return { kind: "rejected", ...base, code: RECORDED_MEANWHILE, message: "" };
+    return { kind: "rejected", ...base, code: event.replaces === undefined ? RECORDED_MEANWHILE : CORRECTED_TOO_LATE, message: "" };
   };
 
   // W1 (2026-09-21), spec §4.6 — the pacing gate, BEFORE the pre-send marker
@@ -655,9 +660,9 @@ export async function sendOne(
   // often it is lost, and says nothing against the entry. The next pass starts at the number just named, so it needs one round trip and
   // not three. A 409 at the very number the server had named, or one that names none, is no race.
   if (second.kind === "conflict" && second.currentSeq !== null && second.currentSeq > resolution.expectedSeq) {
-    // Not for one that is only for what nobody has recorded: that number takes it past entries nobody has asked about. It keeps the place it was
+    // Not for one that is asked about first (`notSent`): that number takes it past entries nobody has asked about. It keeps the place it was
     // asked about, which the server refuses, and `notSent` above asks again.
-    if (event.unlessRecorded === undefined) await renegotiateExpectedSeq(store, event.idempotencyKey, second.currentSeq);
+    if (!asksFirst) await renegotiateExpectedSeq(store, event.idempotencyKey, second.currentSeq);
     await recordAttempt(store, event.idempotencyKey, { attempts: attemptsAsLoaded + 1, lastError: "outrun by another device, twice in one pass" });
     return { kind: "stayed-queued", ...base, reason: "outrun" };
   }
