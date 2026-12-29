@@ -385,6 +385,8 @@ test.describe("on a phone", () => {
     // The first point: the second partner won it. The board never asks; the button beside Undo does.
     await rally("home");
     await expect(phoneSheet(page), "a point opens nothing by itself").toHaveCount(0);
+    // A sheet comes up from below the screen, and the pad behind it stays where it is. The browser scrolled the whole pad up to this one, 273px and back.
+    await phonePad(page).evaluate((pad) => pad.addEventListener("scroll", () => pad.setAttribute("data-scrolled", String(pad.scrollTop))));
     await detail.click();
     await expect(phoneSheet(page)).toContainText("Which player won it?");
     await expectNoScroll(page, "the detail sheet");
@@ -392,6 +394,7 @@ test.describe("on a phone", () => {
     await phoneSheet(page).getByRole("button", { name: match.names.home[1]!, exact: true }).click();
     await phoneSheet(page).getByRole("button", { name: "Send now", exact: true }).click();
     await expect(phoneSheet(page)).toHaveCount(0);
+    await expect(phonePad(page), "the pad did not move as the sheet came up").not.toHaveAttribute("data-scrolled");
     await expect.poll(async () => rallies(await rows()).map(({ payload }) => payload), { timeout: LANDS }).toEqual([{ wonBy: match.entrant.home, scorer: match.people.home[1] }]);
     await phoneGuardGone(page);
 

@@ -77,10 +77,11 @@ export function PhoneShell({
   return (
     // `top-0 h-dvh`, not `inset-0`: a fixed `inset-0` box is as tall as the screen with the browser's bars hidden, so the keys at
     // the bottom would sit under them (globals.css, the note at `.modal-overlay`). `touch-manipulation`: quick taps must not zoom.
+    // `overflow-clip`, not `hidden`: a sheet comes up from below, and the browser would scroll the whole pad to anything in it that asks to be seen.
     <div
       ref={frame}
       data-role="phone-pad"
-      className="pad-board pad-ink fixed inset-x-0 top-0 z-50 flex h-dvh touch-manipulation select-none flex-col overflow-hidden"
+      className="pad-board pad-ink fixed inset-x-0 top-0 z-50 flex h-dvh touch-manipulation select-none flex-col overflow-clip"
     >
       <div className="phone-night shrink-0 pt-[env(safe-area-inset-top)]">
         <div className="flex h-12 items-center gap-1 px-1">
