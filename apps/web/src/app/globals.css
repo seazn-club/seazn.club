@@ -2239,6 +2239,10 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   --phone-caution: color-mix(in srgb, var(--sport-caution) 55%, var(--sport-ink));
   --color-violet-50: color-mix(in srgb, var(--sport-led) 3%, var(--phone-raised));
 }
+/* Volleyball's lime is a blue, darker than most, so a row under a finger takes less of it. */
+[data-sport-theme="volleyball"] .phone-night {
+  --color-violet-50: color-mix(in srgb, var(--sport-led) 3%, var(--phone-raised));
+}
 /* Carrom's board is a red, so what went wrong is paler here. */
 [data-sport-theme="carrom"] .phone-night {
   --phone-caution: color-mix(in srgb, var(--sport-caution) 55%, var(--sport-ink));

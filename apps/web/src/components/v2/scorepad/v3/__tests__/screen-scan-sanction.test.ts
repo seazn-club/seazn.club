@@ -154,6 +154,27 @@ describe("a screen's scan: the sanction sheet never ends the match (task 10 re-r
     expect(checked).toBe(SANCTIONING.length);
   });
 
+  it("the phone's own sheets too: no level that ends the match, and no question whose answer does", () => {
+    let endings = 0;
+    for (const m of SANCTIONING) {
+      const decl = m.sanctionEnding!;
+      const view = liveView(m.key, { entrantNames: NAMES });
+      const skin = resolvePad(m.key, t);
+      const ofPhone = (from: typeof skin) => Object.values(from.phoneBoard?.(view, t)?.sheets?.(undefined) ?? {}).filter((sheet) => sheet.event === decl.eventType);
+      /** What ends a match in these sheets: an option that does by itself, or the wide pad's question about the team. */
+      const endingsIn = (sheets: readonly GuidedSheetSpec[]) =>
+        sheets.flatMap((sheet) => [
+          ...sheet.steps.flatMap((step) => (step.kind === "choice" ? step.options.filter(({ id }) => decl.endLevels.includes(id)) : [])),
+          ...(sheet.sideRetires === undefined ? [] : [sheet.sideRetires]),
+        ]).length;
+      const [plain, scanned] = [ofPhone(skin), ofPhone(screenScanSkin(skin, decl))];
+      expect(scanned.length, m.key).toBe(plain.length);
+      expect(endingsIn(scanned), m.key).toBe(0);
+      endings += endingsIn(plain);
+    }
+    expect(endings, "premise: without a scan the phone has them").toBeGreaterThan(0);
+  });
+
   it("every sport: a sport that declares no ending keeps its own skin; a declaring sport's other sheets are its own; no More sheet records a sanction", () => {
     let identity = 0;
     let others = 0;

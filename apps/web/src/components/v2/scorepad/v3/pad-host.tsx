@@ -407,7 +407,7 @@ export function quickMatchSkin(skin: SkinDefV3, spec: PadSpec, ceiling: Fidelity
  * up records the ending if one is owed. Every other sheet, and every sport that declares no ending, is left as it is.
  */
 export function screenScanSkin(skin: SkinDefV3, decl: SanctionEndingDecl | undefined): SkinDefV3 {
-  const sheetsOf = skin.sheets;
+  const { sheets: sheetsOf, phoneBoard: boardOf } = skin;
   if (decl === undefined || sheetsOf === undefined) return skin;
   const withoutEnding = (sheet: GuidedSheetSpec): GuidedSheetSpec => {
     const adapted: GuidedSheetSpec = {
@@ -415,7 +415,7 @@ export function screenScanSkin(skin: SkinDefV3, decl: SanctionEndingDecl | undef
       steps: sheet.steps
         .filter((step) => step.id !== SANCTION_PROMPT_STEP_ID)
         .map((step) =>
-          step.id === SANCTION_LEVEL_STEP_ID && step.kind === "choice"
+          (step.id === SANCTION_LEVEL_STEP_ID || step.id.startsWith(`${SANCTION_LEVEL_STEP_ID}-`)) && step.kind === "choice"
             ? { ...step, options: step.options.filter((option) => !decl.endLevels.includes(option.id)) }
             : step,
         ),
@@ -423,12 +423,17 @@ export function screenScanSkin(skin: SkinDefV3, decl: SanctionEndingDecl | undef
     delete adapted.sideRetires;
     return adapted;
   };
+  const allWithout = (sheets: Readonly<Record<string, GuidedSheetSpec>>): Record<string, GuidedSheetSpec> =>
+    Object.fromEntries(Object.entries(sheets).map(([key, sheet]) => [key, sheet.event === decl.eventType ? withoutEnding(sheet) : sheet]));
+  const phoneBoard: SkinDefV3["phoneBoard"] = (view, t) => {
+    const board = boardOf!(view, t);
+    return board?.sheets === undefined ? board : { ...board, sheets: (at) => allWithout(board.sheets!(at)) };
+  };
   return {
     ...skin,
-    sheets: (view) =>
-      Object.fromEntries(
-        Object.entries(sheetsOf(view)).map(([key, sheet]) => [key, sheet.event === decl.eventType ? withoutEnding(sheet) : sheet]),
-      ),
+    sheets: (view) => allWithout(sheetsOf(view)),
+    // The phone's own sheets too: a level may be asked once for each side there (`level-home`).
+    ...(boardOf === undefined ? {} : { phoneBoard }),
   };
 }
 

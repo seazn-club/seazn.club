@@ -115,6 +115,7 @@
   "timeline.setbased.game.summary": "Manche terminée {home}–{away}",
   "timeline.setbased.sanction": "Sanction ({level}) — {side} {detail}",
   "timeline.setbased.sub": "Remplacement — {side} : {on} pour {off}",
+  "timeline.setbased.sub.team": "Remplacement — {side}",
   "timeline.setbased.timeout": "Temps mort — {side}",
   "timeline.setbased.expedite": "Système accéléré en vigueur",
   "timeline.periodsport.goal": "But — {side} {detail}",

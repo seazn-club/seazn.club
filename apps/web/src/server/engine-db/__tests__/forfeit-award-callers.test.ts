@@ -19,6 +19,8 @@
 //   lib/ladder/final-score.ts    does not: it folds the events a typed final score is made of, never a forfeit (W7b PR 2)
 //   components/v2/scorepad/v3/skins/tennis-phone.ts   the tennis phone pad's look back at which set each violation came in: tennis
 //                                only, which is offered no award by construction either - pinned below, not assumed
+//   components/v2/scorepad/v3/skins/volleyball-phone.ts   the volleyball phone pad's look back at the time-outs and sanctions
+//                                there were when the set began: volleyball only, offered no award either - pinned below
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -27,6 +29,7 @@ import type { AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { boardgame } from "@seazn/engine/sports/boardgame";
 import { football } from "@seazn/engine/sports/football";
+import { volleyball } from "@seazn/engine/sports/setbased";
 import { tennis } from "@seazn/engine/sports/tennis";
 import { forfeitAwardOffer, pointsRuleAwardReachesTable } from "@seazn/engine/competition";
 import { sql } from "@/lib/db";
@@ -119,10 +122,16 @@ const LEDGER: Record<string, { folds: number; offering: number; why: string }> =
     offering: 0,
     why: "the tennis phone pad folds tennis only, to find the set each violation came in, and the one offer gives tennis no award (pinned below)",
   },
+  "components/v2/scorepad/v3/skins/volleyball-phone.ts": {
+    folds: 1,
+    offering: 0,
+    why: "the volleyball phone pad folds volleyball only, to count what was recorded before this set, and the one offer gives volleyball no award (pinned below)",
+  },
 };
 const ROOM_SNAPSHOT = "components/public-site/match-room/room-snapshot.ts";
 const OVERLAY_RECENT = "server/overlay/recent.ts";
 const TENNIS_PHONE = "components/v2/scorepad/v3/skins/tennis-phone.ts";
+const VOLLEYBALL_PHONE = "components/v2/scorepad/v3/skins/volleyball-phone.ts";
 
 describe("every production fold of a fixture's ledger is on the ledger, and the ones that must offer the award do", () => {
   it("the source scan: exactly the ledger's files fold, with the ledger's counts", () => {
@@ -204,6 +213,27 @@ describe("every production fold of a fixture's ledger is on the ledger, and the 
       offered++;
     }
     expect(offered, "anti-vacuity: awards offered to tennis").toBe(AWARDS.length);
+  });
+
+  it("the volleyball phone pad offers nothing because there is nothing to offer: it folds volleyball alone, and the offer is undefined for it", () => {
+    // The state counts time-outs and sanctions for the match, so the pad folds the ledger again and notes how many there were when the
+    // set began. Not offering is right only while BOTH hold - the fold is of the volleyball module and nothing else, and the engine's offer never
+    // awards volleyball a score. Football is the witness that these awards are ones the offer does hand to a sport that takes them.
+    const text = readFileSync(join(SRC, VOLLEYBALL_PHONE), "utf8");
+    const calls = foldCalls(text);
+    expect(calls.length, "the volleyball phone pad folds once").toBe(1);
+    expect(calls[0], "it folds volleyball, and only it").toMatch(/^foldMatch\(\s*volleyballModule,/);
+    expect(text, "volleyballModule is the engine's volleyball").toContain('import { volleyball as volleyballModule } from "@seazn/engine/sports/setbased";');
+    expect(pointsRuleAwardReachesTable(volleyball), "premise: an award never reaches a volleyball table").toBe(false);
+    const AWARDS: [number, number][] = [[1, 0], [0, 0], [7, 1]];
+    let offered = 0;
+    for (const awardScore of AWARDS) {
+      const rule = { forfeit: { winnerPoints: 1, loserPoints: 0, awardScore } };
+      expect(forfeitAwardOffer(rule, football), `the witness: ${JSON.stringify(awardScore)}`).toEqual(awardScore);
+      expect(forfeitAwardOffer(rule, volleyball), JSON.stringify(awardScore)).toBeUndefined();
+      offered++;
+    }
+    expect(offered, "anti-vacuity: awards offered to volleyball").toBe(AWARDS.length);
   });
 });
 

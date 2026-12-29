@@ -1145,14 +1145,17 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
     const generics = [["generic.score", { by: "H", points: -1 }], ["generic.result", {}], ["generic.result", { p1Score: 2, p2Score: 1 }], ["generic.result", { isDraw: true }]] as const;
     const others = generics.flatMap(([type, payload]) => linesOf(args({ sportKey: "generic", events: [env(0, type, payload)] })));
     expect(others).toHaveLength(generics.length);
-    for (const line of [...online, ...notReady, ...others]) {
+    // Volleyball: a substitution with its two players, and one of a team without a team sheet.
+    const [named, nobody] = [{ by: "H", off: "x", on: "y" }, { by: "H" }].map((payload) => linesOf(args({ sportKey: "volleyball", events: [env(0, "volleyball.sub", payload)] })));
+    expect([...named!, ...nobody!].map((l) => l.text.key)).toEqual(["timeline.setbased.sub", "timeline.setbased.sub.team"]);
+    for (const line of [...online, ...notReady, ...others, ...nobody!]) {
       emitted.add(line.text.key);
       if (TIMELINE_OVERRIDE_KEYS.includes(line.text.key)) overridden++;
     }
     // The gate says what it saw: both no-side branches, both halves of a pairing card, both goal flags, every
-    // settle method, every forfeit kind, both plain (disqualified) lines, the two of an online knockout and another game's four fired — each override key
+    // settle method, every forfeit kind, both plain (disqualified) lines, the two of an online knockout, another game's four and the nameless substitution fired — each override key
     // exactly once.
-    expect(overridden).toBe(6 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 2 + generics.length);
+    expect(overridden).toBe(6 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 2 + generics.length + 1);
     expect(overridden).toBe(TIMELINE_OVERRIDE_KEYS.length);
     const overrides = [...emitted].filter((k) => !Object.values(TIMELINE_KEY_FOR).includes(k));
     expect(overrides.sort()).toEqual([...TIMELINE_OVERRIDE_KEYS].sort());

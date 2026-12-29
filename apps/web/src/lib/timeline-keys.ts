@@ -89,6 +89,8 @@ export const TIMELINE_OVERRIDE_KEYS: readonly string[] = [
   "timeline.generic.result.score",
   "timeline.generic.result.draw",
   "timeline.generic.result.plain",
+  // Volleyball: a substitution that names nobody.
+  "timeline.setbased.sub.team",
   // W2a (X-ST-1): a settle's method is part of its sentence ("by lot", "on
   // higher seed", "by organiser's decision"); `timeline.core.settle` is the
   // table entry and the method-free fallback.

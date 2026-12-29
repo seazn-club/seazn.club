@@ -115,6 +115,7 @@
   "timeline.setbased.game.summary": "Game afgelopen {home}–{away}",
   "timeline.setbased.sanction": "Sanctie ({level}) — {side} {detail}",
   "timeline.setbased.sub": "Wissel — {side}: {on} voor {off}",
+  "timeline.setbased.sub.team": "Wissel — {side}",
   "timeline.setbased.timeout": "Time-out — {side}",
   "timeline.setbased.expedite": "Versnellingssysteem van kracht",
   "timeline.periodsport.goal": "Doelpunt — {side} {detail}",

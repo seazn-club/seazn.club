@@ -86,9 +86,11 @@ const [BADMINTON, TENNIS] = ["badminton", "tennis"].map((sport) => builtinModule
 const CHESS = builtinModules.find(({ key }) => key === "boardgame")!;
 const CARROM = builtinModules.find(({ key }) => key === "carrom")!;
 const GENERIC = builtinModules.find(({ key }) => key === "generic")!;
+const [TABLETENNIS, VOLLEYBALL] = ["tabletennis", "volleyball"].map((sport) => builtinModules.find(({ key }) => key === sport)!) as [(typeof builtinModules)[number], (typeof builtinModules)[number]];
 /** Each match as More opens on it, and what another scorer records then, one entry after the other. `none`: this sport's board has a key for everything,
- *  and nothing is left for More. `fixed`: the rows are the same ones all through a match, and only which of them take a tap changes. */
-const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: true; fixed?: true }> = {
+ *  and nothing is left for More. `fixed`: the rows are the same ones all through a match, and only which of them take a tap changes. `anew`: so are they here, but a row
+ *  for what he has just recorded is off, or it would be recorded twice. In a list opened anew it takes a tap again. By the entry, which row that is. */
+const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: true; fixed?: true; anew?: Readonly<Record<string, string>> }> = {
   cricket: {
     match: { sport: "cricket", skin: resolvePad("cricket", en), cfg: T20, lineups: cricketLineups(), names, opened: [["core.start"], bowled()] },
     theirs: [bowled(), bowled(), bowled(), bowled(), bowled(), bowled("A-10"), ["cricket.innings.close", { reason: "other" }]],
@@ -102,6 +104,16 @@ const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: tr
     match: { sport: "tennis", skin: resolvePad("tennis", en), cfg: TENNIS.configSchema.parse({}), lineups: defaultLineupPair(TENNIS.positions), names },
     theirs: [["tennis.point", { by: "H" }]],
     none: true,
+  },
+  tabletennis: {
+    match: { sport: "tabletennis", skin: resolvePad("tabletennis", en), cfg: TABLETENNIS.configSchema.parse({}), lineups: defaultLineupPair(TABLETENNIS.positions), names },
+    theirs: [["tabletennis.rally", { wonBy: "H", serving: "H" }], ["tabletennis.sanction", { by: "A", level: "warning" }], ["tabletennis.timeout", { by: "H" }]],
+    anew: { "tabletennis.sanction": "card-away", "tabletennis.timeout": "timeout-home" },
+  },
+  volleyball: {
+    match: { sport: "volleyball", skin: resolvePad("volleyball", en), cfg: VOLLEYBALL.configSchema.parse({}), lineups: defaultLineupPair(VOLLEYBALL.positions), names },
+    theirs: [["volleyball.rally", { wonBy: "H", serving: "H" }], ["volleyball.timeout", { by: "H" }], ["volleyball.sanction", { by: "A", level: "warning" }]],
+    anew: { "volleyball.sanction": "sanction-away" },
   },
   boardgame: {
     match: { sport: "boardgame", skin: resolvePad("boardgame", en), cfg: CHESS.configSchema.parse({}), lineups: defaultLineupPair(CHESS.positions), names },
@@ -138,7 +150,7 @@ describe("another scorer records while More is open", () => {
   it("every sport with a phone board is here", () => expect(Object.keys(MATCHES).sort()).toEqual([...new Set([...PHONE_SPORTS, "icehockey"])].sort()));
 
   it.each(Object.keys(MATCHES))("%s: no row comes, goes, moves or says anything else, whatever he records; the next time it opens it is as the match is", async (sport) => {
-    const { match, theirs, none, fixed } = MATCHES[sport]!;
+    const { match, theirs, none, fixed, anew } = MATCHES[sport]!;
     const pad = await mount(match);
     const open = async () => {
       pad.fromHost().onOpenSheet(MORE_SHEET_KEY);
@@ -161,6 +173,11 @@ describe("another scorer records while More is open", () => {
     if (fixed === true) {
       expect(then).toBe(first);
       return expect(rowsOf(pad.html()).on, "rig: what he recorded changes what takes a tap").not.toEqual(atFirst);
+    }
+    if (anew !== undefined) {
+      expect(then).toBe(first);
+      expect(on.length, "some of the open one are off by then").toBeLessThan(all);
+      return expect(rowsOf(pad.html()).on).toEqual(atFirst);
     }
     expect(then, "rig: what he recorded changes the list").not.toBe(first);
     expect(on.length, "and some of the old one are off by then").toBeLessThan(all);
@@ -189,8 +206,10 @@ describe("another scorer records while More is open", () => {
   };
 
   it.each(Object.keys(MATCHES).flatMap((sport) => MATCHES[sport]!.theirs.map((_, i) => ({ sport, n: i + 1 }))))("$sport, after $n of his entries: a row that is off had to be, there is no such row now", async ({ sport, n }) => {
-    const { off, now } = await through(sport, MATCHES[sport]!.theirs.slice(0, n));
-    expect(off.filter((row) => now.includes(row))).toEqual([]);
+    const { theirs, anew = {} } = MATCHES[sport]!;
+    const { off, now } = await through(sport, theirs.slice(0, n));
+    const again = off.filter((row) => now.includes(row)).map((row) => row.split(": ")[0]);
+    expect(again.sort()).toEqual(theirs.slice(0, n).flatMap(([type]) => anew[type] ?? []).sort());
   });
 
   // Two innings a side has a tile more, "Declare".

@@ -1161,7 +1161,7 @@ describe("the host's own wiring, audited at the source (a mirror — see the not
     //      view is built once and the countdown freezes at its first reading
     //      while `PadClockBar` above it keeps ticking.
     expect(src).toContain("const liveStamp = stampOf(clock, nowMs);");
-    expect(src).toContain("contextOverrides, clockAt]");
+    expect(src).toContain("contextPicks, clockAt]");
     // Split into primitives before the memo, so a 2 Hz tick does not rebuild
     // every tile, sheet, dock and swap slot in the pad twice a second.
     expect(src).toContain("[livePeriod, liveElapsed]");
