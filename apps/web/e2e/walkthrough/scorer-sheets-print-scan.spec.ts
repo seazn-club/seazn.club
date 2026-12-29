@@ -453,10 +453,11 @@ async function hitTest(control: Locator, label: string) {
  *  text, in DOM order — the membership-and-order diff (AGENTS phone
  *  composition), never box sizes. */
 // A button with a shorter phone label is the same control, so it goes by its full name at every width.
+// "Open phone view" is left out: it is on a wide page only, because what it opens is the phone's own layout.
 const controlSet = (scope: Locator) =>
   scope.evaluate((root) =>
     [root, ...Array.from(root.querySelectorAll("*"))]
-      .filter((el) => el.matches("button, select, a[href]"))
+      .filter((el) => el.matches('button, select, a[href]:not([data-testid="phone-view-open"])'))
       .filter((el) => {
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
@@ -632,6 +633,7 @@ test("golden: the day printed from the Schedule page — EVERY QR, decoded from 
     await expect(confirm).toBeVisible({ timeout: STEP_MS });
     await expect(confirm).toContainText(LONG_NAME);
     await captureScreen(phone, confirm, phone.locator("body"), testInfo, "confirm", undefined, undefined, 430);
+    await expect(phone.getByTestId("phone-view-open"), "a wide page has the way to the phone pad").toBeVisible();
     await phone.getByTestId("score-start-match").click();
     await expect(phone.locator('[data-role="pad-v3"]'), "Start opens the pad").toBeVisible({ timeout: STEP_MS });
     await enterResultOnPad(phone, 3, 1);
