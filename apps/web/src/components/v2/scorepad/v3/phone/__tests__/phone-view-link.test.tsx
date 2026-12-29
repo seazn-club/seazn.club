@@ -1,5 +1,6 @@
 // "Phone view": the link on a wide page that opens the match at its phone pad in a new tab. What that tab shows is phone-view-tab.test.tsx, and that a
 // real browser gives the pad a phone's width there is `e2e/open-phone-view.spec.ts`.
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ArrowUpRight, Smartphone } from "lucide-react";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
@@ -77,5 +78,48 @@ describe("PhoneViewLink", () => {
       expect(classes.some((name) => name === "btn-ghost" || name === "border"), classes.join(" ")).toBe(true);
     }
     expect(looks[0]).not.toEqual(looks[1]);
+  });
+
+  it("the phone rings once for a page that is opened: not when its button is drawn again, and again on the next page", () => {
+    const draw = (island = renderIsland(PhoneViewLink, { place: "start" })) => {
+      const phone = island.tree().find((el) => el.type === Smartphone)!;
+      const classes = new Set<string>();
+      // What React does with a new element on the page, the first one or a later one.
+      const icon = { classList: { add: (name: string) => classes.add(name), remove: (name: string) => classes.delete(name) } };
+      const attach = propsOf(phone).ref as (icon: unknown) => void;
+      attach(icon);
+      return { island, phone, icon, classes, attach };
+    };
+    vi.stubGlobal("window", { location: { pathname: "/o/acme/c/cup/d/open/f/7" } });
+    const first = draw();
+    expect([...first.classes]).toEqual(["phone-ring"]);
+    // The match starts, a score arrives: the same element, and React has nothing to do for it.
+    first.island.rerender({ place: "pad" });
+    const same = first.island.tree().find((el) => el.type === Smartphone)!;
+    expect([propsOf(same).ref, propsOf(same).className]).toEqual([first.attach, propsOf(first.phone).className]);
+    // Done: a page made narrow and wide again shows the icon anew, and a class that is still there would ring it.
+    (propsOf(first.phone).onAnimationEnd as (event: unknown) => void)({ currentTarget: first.icon });
+    expect([...first.classes]).toEqual([]);
+    first.attach(null);
+    expect([...draw().classes], "the button is drawn again").toEqual([]);
+
+    vi.stubGlobal("window", { location: { pathname: "/o/acme/c/cup/d/open/f/8" } });
+    expect([...draw().classes], "the next match's page").toEqual(["phone-ring"]);
+  });
+
+  it("the ring is short, turns the icon and moves nothing else, and is off for a reader who asked for less motion", () => {
+    const css = readFileSync(new URL("../../../../../../app/globals.css", import.meta.url), "utf8");
+    const frames = /@keyframes phone-ring \{([\s\S]*?)\n\}/.exec(css)![1]!;
+    const changed = [...frames.matchAll(/([a-z-]+):\s*([^;]+);/g)].map(([, property, value]) => ({ property, value: value! }));
+    expect(changed.length, "steps of the shake").toBeGreaterThan(2);
+    for (const { property, value } of changed) {
+      expect(property).toBe("transform");
+      expect(Math.abs(Number(/^rotate\((-?\d+)(?:deg)?\)$/.exec(value)![1]))).toBeLessThanOrEqual(10);
+    }
+    const [, seconds, wait] = /\.phone-ring \{\s*animation: phone-ring ([\d.]+)s linear ([\d.]+)s;/.exec(css)!.map(Number);
+    expect(wait).toBe(0.5);
+    expect(seconds! + wait!).toBeLessThan(1.5);
+    const calm = [...css.matchAll(/@media \(prefers-reduced-motion: reduce\) \{\s*([^{}]*)\{\s*animation: none;/g)].map(([, names]) => names!.split(",").map((name) => name.trim()));
+    expect(calm.filter((names) => names.includes(".phone-ring"))).toHaveLength(1);
   });
 });

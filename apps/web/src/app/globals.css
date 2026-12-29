@@ -192,13 +192,43 @@ body {
   animation: news-digit-settle 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* The phone in the "Phone view" button (phone-view-link.tsx) rings when the page has loaded: two short bursts, then still. */
+@keyframes phone-ring {
+  0%,
+  34%,
+  66%,
+  100% {
+    transform: rotate(0);
+  }
+  5%,
+  17%,
+  71%,
+  83% {
+    transform: rotate(-10deg);
+  }
+  11%,
+  23%,
+  77%,
+  89% {
+    transform: rotate(10deg);
+  }
+  29%,
+  95% {
+    transform: rotate(-5deg);
+  }
+}
+.phone-ring {
+  animation: phone-ring 0.9s linear 0.5s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-trophy,
   .animate-blob,
   .animate-live-pulse,
   .animate-stream-pulse,
   .chip-pulse-dot,
-  .news-digit-settle {
+  .news-digit-settle,
+  .phone-ring {
     animation: none;
   }
 }
