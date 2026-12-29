@@ -327,6 +327,7 @@ import type { AnySportModule } from "@seazn/engine/sport";
 import { foldClient, foldClientFacts } from "./module-client";
 import { indexedDbQueueStore } from "./queue-store";
 import {
+  aimAtRecorded,
   boundTo,
   isCorrectsVoid,
   correctionsOf,
@@ -2063,20 +2064,26 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // every Correct queued against any of them, settled durably (`settleCorrectionsOf`: its link removed, its bound void
   // deleted). All of their rows leave in the synchronous step that reads `snapshot`, and everything behind any of them
   // is re-aimed in ONE pass, so a tap behind an unsent void lands at the slot the void would have taken.
+  // `recorded`: the refused entry was a change of a recorded one, which stands. What names the change is about that one now: in the queue
+  // (`aimAtRecorded`), on the screen, and in the map that a change written too late for either is read by.
   const dropUnlanded = useCallback(
-    async (snapshot: readonly PendingEvent[], left: readonly string[], followers: readonly string[]): Promise<void> => {
+    async (snapshot: readonly PendingEvent[], left: readonly string[], followers: readonly string[], recorded?: string): Promise<void> => {
       const unlanded = new Set([...left, ...followers]);
-      const { boundVoids } = correctionsOf(snapshot, unlanded);
+      const { boundVoids } = recorded === undefined ? correctionsOf(snapshot, unlanded) : { boundVoids: [] };
+      if (recorded !== undefined) {
+        for (const key of unlanded) voidTargetServerIdRef.current.set(key, recorded);
+        commitPendingEnvelopes(new Map([...pendingEnvelopesRef.current].map(([key, row]) => [key, unlanded.has(row.voids ?? "") ? { ...row, voids: recorded } : row])));
+      }
       const gone = new Set([...unlanded, ...boundVoids]);
       const order = releaseRows(snapshot, gone);
       // Through the queue's own write (review rr5), so it waits its turn: a re-aim already reading a follower (it sits
       // behind a taken-back tap) would otherwise write it back after this delete, and it would drain alone after all.
       for (const followerId of followers) await dropFollower(store, followerId);
-      await settleCorrectionsOf(store, unlanded, null);
+      await (recorded === undefined ? settleCorrectionsOf(store, unlanded, null) : aimAtRecorded(store, unlanded, recorded));
       if (followers.length > 0 || boundVoids.length > 0) await refreshDepth();
       await reaimBehind(order, gone);
     },
-    [store, releaseRows, reaimBehind, refreshDepth],
+    [store, releaseRows, reaimBehind, refreshDepth, commitPendingEnvelopes],
   );
 
   const onRefusedRef = useRef(params.onRefused);
@@ -2478,7 +2485,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
           // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
           // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
-          await dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers);
+          // A refused Correct of a recorded entry takes nothing off it: a newer one waiting is a Correct of that entry.
+          await dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers, eventToSend.replaces);
           // After its row is gone, so the last word is the server's and not an error of the fold that still held it.
           sayRefused({
             code: outcome.code,
