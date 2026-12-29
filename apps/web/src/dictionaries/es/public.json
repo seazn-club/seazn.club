@@ -475,6 +475,7 @@
   "format.rules.decider.penalties": "penaltis ({n} por equipo)",
   "format.rules.decider.overtime": "prórroga ({n} min)",
   "format.rules.decider.shootout": "tanda de penaltis ({n} por equipo)",
+  "format.rules.decider.shootoutHockey": "shoot-out ({n} por equipo)",
   "format.rules.decider.superOver": "super over",
   "format.rules.decider.rapid": "desempate de rápidas",
   "format.rules.decider.blitz": "desempate de blitz",

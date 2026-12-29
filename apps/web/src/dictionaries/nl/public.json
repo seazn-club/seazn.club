@@ -475,6 +475,7 @@
   "format.rules.decider.penalties": "strafschoppen ({n} per team)",
   "format.rules.decider.overtime": "verlenging ({n} min)",
   "format.rules.decider.shootout": "shoot-out ({n} per team)",
+  "format.rules.decider.shootoutHockey": "shoot-out ({n} per team)",
   "format.rules.decider.superOver": "super over",
   "format.rules.decider.rapid": "rapid-tiebreak",
   "format.rules.decider.blitz": "blitz-tiebreak",

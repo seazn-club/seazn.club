@@ -12,7 +12,7 @@ import type { AnySportModule } from "@seazn/engine/sport";
 import { canonicalJson } from "@/lib/canonical-json";
 import type { Tx } from "@/lib/db";
 import type { Dict } from "@/lib/i18n-constants";
-import { rulesLineText } from "@/lib/rules-line";
+import { rulesLineText, type RulesClause } from "@/lib/rules-line";
 import { matchRulesLine } from "@/server/public-site/describe-rules";
 import { extraGamesLine } from "@/server/public-site/extra-games-line";
 import { hasFrozenCfg, resolveFixtureCfg, stageForfeitAward } from "./fixture-cfg";
@@ -36,8 +36,13 @@ export function formatLineOf(
   dict: Dict,
 ): string | null {
   const line = matchRulesLine(sportKey, module, cfg, divisionCfg, stage?.kind, extraGamesLine(sportKey, divisionCfg, stage?.kind, stage?.config));
-  return line === null ? null : rulesLineText(dict, line);
+  return line === null ? null : rulesLineText(dict, sportKey === "hockey" ? line.map(asFieldHockeySays) : line);
 }
+
+/** The pad follows this line, and field hockey's pad has the FIH's own word, "shoot-out", in every language. The clause it shares with ice hockey has
+ *  that sport's word in Spanish and French, as field hockey's public pages do. */
+const asFieldHockeySays = (clause: RulesClause): RulesClause =>
+  clause.key === "format.rules.decider.shootout" ? { ...clause, key: "format.rules.decider.shootoutHockey" } : clause;
 
 /** One match's own version moved by one: the per-match override's bump (`fixture-rules.ts`), under the fixture lock
  *  every append takes before it reads the version. Returns the version the match now carries. */

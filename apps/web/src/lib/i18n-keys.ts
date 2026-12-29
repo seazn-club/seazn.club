@@ -4927,6 +4927,7 @@ export type DictionaryKey =
   | "format.rules.decider.penalties"
   | "format.rules.decider.rapid"
   | "format.rules.decider.shootout"
+  | "format.rules.decider.shootoutHockey"
   | "format.rules.decider.superOver"
   | "format.rules.decider.thenOrganiser"
   | "format.rules.decider.twoExtraGames"
