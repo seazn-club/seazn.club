@@ -22,6 +22,7 @@ import { entrantDisplayName } from "@/lib/entrant-name";
 import type { ReportedMatch } from "@/lib/ladder/reported-score";
 import type { MessageKey } from "@/lib/messages";
 import { resolveModuleClient } from "./module-client";
+import { padQueueName } from "./queue-store";
 import { deviceLinkTransport, sessionTransport, type PadAuthMode } from "./transport";
 import type { OwnIdentity } from "./types";
 import type { RejectionInfo } from "./use-pad-pipeline";
@@ -384,7 +385,7 @@ export function ScorePad(props: ScorePadProps) {
       onStateChange={props.onStateChange}
       onTerminalRefusal={props.onTerminalRefusal}
       onRulesChanged={props.onRulesChanged}
-      queueDbName={`scorepad-${props.fixtureId}`}
+      queueDbName={padQueueName(props.fixtureId)}
       personNames={personNames}
       showActivity={!props.hideActivity}
       onPartialResolver={props.onPartialResolver}

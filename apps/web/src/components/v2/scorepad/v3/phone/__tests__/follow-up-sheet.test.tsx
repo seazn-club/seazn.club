@@ -85,7 +85,7 @@ const pass = async (ms: number) => {
 };
 const now = () => performance.now();
 const undo: (() => void)[] = [];
-let page: { press: (madeAt: number, handler: () => void) => void; focus: () => void };
+let page: { press: (madeAt: number, handler: () => void) => void; focus: () => void; closing: () => void; hidden: (is: boolean) => void };
 let n = 0;
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -109,6 +109,14 @@ beforeEach(async () => {
       draw();
     },
     focus: () => void win.dispatchEvent(new Event("focus")),
+    /** The browser closes the page, or puts it away for its Back. */
+    closing: () => void win.dispatchEvent(new Event("pagehide")),
+    /** Another tab, another app, or the phone locked. */
+    hidden(is) {
+      Object.assign(document, { visibilityState: is ? "hidden" : "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      draw();
+    },
   };
   await pass(10_000); // a page that has been open for a while, so no press falls at the clock's zero
 });
@@ -189,7 +197,7 @@ function skinOf(sport: Sport, over: Partial<SkinDefV3> = {}): SkinDefV3 {
   const tiles = [tile("goal-home", sport.goal, { by: home.entrantId }), tile("goal-away", sport.goal, { by: away.entrantId }), tile("kick-home", "football.shootout.kick", { by: home.entrantId, scored: true }), tile("spare", sport.goal, { by: away.entrantId })];
   const phoneBoard = (view: PadHostView): PhoneBoardSpec => ({
     board: { kind: "innings", title: "", big: summaryHeadline(view.summary) ?? "", bigNote: "", lines: [], people: [], strip: null, previous: null, facts: [], notice: null },
-    rows: [{ height: "action", keys: [{ tile: "goal-home", look: "plain" }, { tile: "goal-away", look: "plain" }, { tile: "kick-home", look: "plain" }] }, { height: "action", keys: [{ control: "undo" }, { control: "more" }] }],
+    rows: [{ height: "action", keys: [{ tile: "goal-home", look: "plain" }, { tile: "goal-away", look: "plain" }, { tile: "kick-home", look: "plain" }, { tile: "penalty", look: "plain" }] }, { height: "action", keys: [{ control: "undo" }, { control: "more" }] }],
     undo: "key", question: null, extraActions: [], players: null,
     result: engine.outcome(view.state as never) === null ? null : RESULT,
   });
@@ -278,6 +286,8 @@ async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start
     key: (id: string) => tap("data-key", id),
     answer: (id: string) => tap("data-answer", id),
     flip: (id: string) => tap("data-switch", id),
+    step: (to: "less" | "more") => tap("data-step", to),
+    add: () => tap("data-role", "phone-follow-up-adds"),
     skip: () => tap("data-role", "phone-follow-up-skip"),
     undo: () => tap("data-role", "phone-follow-up-undo"),
     more: () => tap("data-role", "phone-follow-up-more"),
@@ -306,6 +316,26 @@ async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start
     },
     /** Start or stop the pad's clock. */
     clock: () => page.press(now(), () => fromHost().clock!.onToggle()),
+    /** The pad is closed, by its Back or the browser's. The host stays on the page. What it says there, or null. */
+    async back() {
+      drawn.delete(cover);
+      props.phone = { open: false, onBack: () => {} };
+      host.rerender({ ...props });
+      await pass(0);
+      return () => (host.tree()[0] === undefined ? null : textOf(host.tree()[0]!));
+    },
+    async reopened() {
+      props.phone = { open: true, onBack: () => {} };
+      host.rerender({ ...props });
+      cover();
+      drawn.add(cover);
+      await pass(400);
+    },
+    /** A link inside the app: the pad is gone from the page, and the page lives. */
+    gone() {
+      undo.splice(undo.indexOf(leave), 1);
+      leave();
+    },
     /** The phone is turned, and the screen has room for the wide pad. */
     async turn() {
       drawn.delete(cover);
@@ -316,6 +346,11 @@ async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start
     },
     openActivity: () => (propsOf(deep(pad.tree()[0]).find((e) => propsOf(e).onActivity !== undefined)!).onActivity as () => void)(),
     amend: (id: string) => page.press(now(), () => (propsOf(find(ActivityPanel)!).onAmend as (id: string) => void)(id)),
+    /** What the list of entries says of a row like this one: "Partial". */
+    unfinished: (type: string, payload: Payload) => {
+      const list = fromHost().activity!(() => {}) as ReactElement<{ isPartial: (type: string, payload: Payload) => boolean }>;
+      return list.props.isPartial(type, payload);
+    },
     /** The pad with other props than the host's, drawn once. */
     markup: (over: Partial<PhonePadProps> = {}) => {
       const other = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, { ...fromHost(), ...over });
@@ -780,6 +815,8 @@ describe("the server refuses the goal while the scorer answers", () => {
     expect(pad.mine()).toEqual([expect.not.objectContaining({ scorer: SCORER })]);
     await pass(HOLD_MS * 4);
     expect([pad.server.posts.length, await pad.queue(), pad.server.standing().map((e) => [e.payload.by, e.payload.scorer])]).toEqual([2, [], [["H", undefined]]]);
+    // Told that the goal was not recorded, he would enter it again.
+    expect(pad.refusal()).toBe("A change to an entry was refused (Goal). That action isn't valid here.");
   });
 
   it("and Undo right after the name: nothing stands, and nothing comes back", async () => {
@@ -967,7 +1004,7 @@ describe.each([[FOOTBALL, "H1"], [HOCKEY, "P1"]] as const)("another device has w
     await pad.refresh();
     await pass(HOLD_MS * 4);
     expect(goals(pad)).toEqual([{ ...stands, at: TAPPED }]);
-    expect(pad.refusal()).toBe(refused === null ? null : en(refused));
+    expect(pad.refusal(), "the goal stands, so it is not called lost").toBe(refused === null ? null : `A change to an entry was refused (Goal). ${en(refused)}`);
     expect([pad.asks(), await pad.queue()], "nothing is left open").toEqual([null, []]);
   });
 
@@ -1157,7 +1194,7 @@ describe("Undo pressed just as the hold ends", () => {
 });
 
 describe("Undo of a goal that is on its way and is refused", () => {
-  it("takes nothing else, and what is said is about the goal", async () => {
+  it("takes nothing else, and nothing is said: he had taken the goal back himself", async () => {
     const pad = await mount();
     pad.key("goal-away");
     await pass(400);
@@ -1173,7 +1210,7 @@ describe("Undo of a goal that is on its way and is refused", () => {
     await pass(HOLD_MS);
     expect(pad.server.posts.filter((p) => p.type === "football.goal"), "rig: it was sent").toHaveLength(2);
     expect([pad.server.standing().map((e) => e.payload.by), pad.mine().map((p) => p.by), await pad.queue()]).toEqual([["A"], ["A"], []]);
-    expect(pad.refusal()).toBe(en("scorepad.rejection.fallback"));
+    expect(pad.refusal()).toBeNull();
   });
 });
 
@@ -1603,6 +1640,739 @@ describe("what the sheet shows", () => {
   });
 });
 
+// ---------------------------------------------------------------------------------------------------------------------------------------------------
+// A question with a number to step, on a penalty: the sport whose entry has one. Who had it is asked first, and who serves it once nobody knows.
+
+const PENALTY = { by: HOCKEY.lineups.home.entrantId, class: "minor" };
+const SERVES = "Who serves it?";
+const [SERVER, SERVER_2] = starters(HOCKEY, "home") as [string, string];
+describe("a number to step", () => {
+  /** A minor is two minutes, and the entry has a number only while it is another one. */
+  const minutes = (payload: Payload) => ({
+    label: "Minutes", value: (payload.minutes as number | undefined) ?? 2, min: 1, max: 4, usual: payload.minutes === undefined ? "The usual time" : "Usually 2 min",
+    answer: (value: number) => (entry: Payload) => ({ ...Object.fromEntries(Object.entries(entry).filter(([field]) => field !== "minutes")), ...(value === 2 ? {} : { minutes: value }) }),
+  });
+  const alone = (payload: Payload): PhoneFollowUp => ({ id: "minutes", title: "Minutes", note: null, switches: [], groups: [], skip: "Done", stepper: minutes(payload) });
+  const row = (id: string, field: string) => ({ id, label: `Name of ${id}`, answer: (payload: Payload) => ({ ...payload, [field]: id }) });
+  /** Who had it, and after *Don't know* who serves it, with the minutes. */
+  const who = (): PhoneFollowUp => ({
+    id: "had", title: "Who had it?", note: null, switches: [], groups: [{ rows: [row(SERVER, "person")] }], skip: "Don't know",
+    // The list is made from the match it is given, as the skin's own question is.
+    afterSkip: (payload, view) => ("servedBy" in payload ? null : { id: "serves", title: SERVES, note: null, switches: [], groups: [{ rows: view.squads.home.members.map(({ personId }) => row(personId, "servedBy")) }], skip: "Not known", stepper: minutes(payload) }),
+  });
+  const asks = (question: (payload: Payload) => PhoneFollowUp | null): Partial<SkinDefV3> => ({
+    tiles: () => [tile("penalty", "icehockey.suspension.start", PENALTY), tile("spare", "icehockey.goal", { by: PENALTY.by })],
+    phoneFollowUp: (type, _view, payload) => (type === "icehockey.suspension.start" && !("person" in payload) ? question(payload) : null),
+  });
+  const opened = async (question: (payload: Payload) => PhoneFollowUp | null) => {
+    const pad = await mount({ sport: HOCKEY, skin: asks(question) });
+    pad.key("penalty");
+    await pass(400);
+    return pad;
+  };
+  type Pad = Awaited<ReturnType<typeof mount>>;
+  const entry = async (pad: Pad) => (await pad.queue()).map((e) => e.payload);
+  const stepperOf = (pad: Pad) => pad.markup().find((e) => propsOf(e)["data-role"] === "phone-follow-up-stepper")!;
+  const says = (pad: Pad) => textOf(stepperOf(pad)).replace(/\s+/g, " ").trim();
+  const off = (pad: Pad) => (["less", "more"] as const).map((to) => propsOf(pad.markup().find((e) => propsOf(e)["data-step"] === to)!).disabled === true);
+
+  it("each press changes the one entry and starts its hold again, and the question stays; at the least and the most there is no further", async () => {
+    const pad = await opened(alone);
+    const before = (await entry(pad))[0];
+    expect([pad.asks(), off(pad), before], "rig").toEqual(["Minutes", [false, false], PENALTY]);
+    const seen: unknown[] = [];
+    for (const to of ["more", "more", "more"] as const) {
+      await pass(7_600);
+      pad.step(to);
+      await pass(400);
+      seen.push([pad.asks(), pad.server.posts.length, off(pad), ...(await entry(pad))]);
+    }
+    // 24 s after the key, and none of the presses let its own 10 s run out. The third changes nothing: four is the most.
+    expect(seen).toEqual([["Minutes", 0, [false, false], { ...PENALTY, minutes: 3 }], ["Minutes", 0, [false, true], { ...PENALTY, minutes: 4 }], ["Minutes", 0, [false, true], { ...PENALTY, minutes: 4 }]]);
+    pad.step("less");
+    await pass(400);
+    pad.step("less");
+    await pass(400);
+    expect(await entry(pad), "at its first number the entry is what it was").toEqual([before]);
+    pad.step("less");
+    await pass(400);
+    expect([off(pad), await entry(pad)]).toEqual([[true, false], [{ ...PENALTY, minutes: 1 }]]);
+    pad.skip();
+    await pass(HOLD_MS * 4);
+    expect([pad.asks(), pad.server.posts.map((p) => p.payload)], "one entry").toEqual([null, [{ ...PENALTY, minutes: 1 }]]);
+  });
+
+  it("alone it draws no empty list; the number is between its two keys, with the usual one under it", async () => {
+    const pad = await opened(alone);
+    const sheet = renderToStaticMarkup(pad.markup().find((e) => propsOf(e)["data-role"] === "phone-follow-up")!);
+    expect(sheet).not.toMatch(/<ul|<section|data-answer/);
+    expect(says(pad)).toBe("−1 2 The usual time +1");
+    const { role, "aria-label": name } = propsOf(stepperOf(pad));
+    expect([role, name]).toEqual(["group", "Minutes"]);
+    pad.step("more");
+    await pass(400);
+    expect(says(pad)).toBe("−1 3 Usually 2 min +1");
+    expect(renderToStaticMarkup(stepperOf(pad)), "a new number is read out").toMatch(/<p aria-live="polite"[^>]*>.*3.*Usually 2 min.*<\/p>/);
+  });
+
+  it("with the skin's own words on the two keys and for the number", async () => {
+    const pad = await opened((payload) => ({ ...alone(payload), stepper: { ...minutes(payload), words: { less: "−1 min", value: `${minutes(payload).value} min`, more: "+1 min" } } }));
+    expect(says(pad)).toBe("−1 min 2 min The usual time +1 min");
+  });
+
+  // As in the correction of the clock: + is tapped quickly on purpose, and what it did is seen.
+  it("three quick presses are three steps; one that comes while the last is still written is none, and says so", async () => {
+    const pad = await opened((payload) => ({ ...alone(payload), stepper: { ...minutes(payload), max: 9 } }));
+    for (let i = 0; i < 3; i++) {
+      pad.step("more");
+      await pass(120);
+    }
+    expect([await entry(pad), pad.refusal()]).toEqual([[{ ...PENALTY, minutes: 5 }], null]);
+    storage.writeMs = 900;
+    pad.step("more");
+    await pass(400);
+    pad.step("less");
+    await pass(0);
+    expect(pad.refusal()).toBe(en("scorepad.rejection.doublePress"));
+    await pass(3_000);
+    expect([await entry(pad), says(pad)]).toEqual([[{ ...PENALTY, minutes: 6 }], "−1 6 Usually 2 min +1"]);
+  });
+
+  // Each correction is a take-back and a new entry in the match's history, so the number goes out once, when the scorer is done with it.
+  describe.each([["its hold is over", false], ["another device writes too, so it went at once", true]] as const)("the penalty was sent: %s", (_when, others) => {
+    const AT = { at: { period: "P1", elapsed: 60 } };
+    const SENT = others ? { ...PENALTY, ...AT } : PENALTY;
+    /** The minutes, and who had it. */
+    const both = (payload: Payload): PhoneFollowUp => ({ ...alone(payload), groups: [{ rows: [row(SERVER, "person")] }], stepper: { ...minutes(payload), max: 9 } });
+    const sent = async (question: (payload: Payload) => PhoneFollowUp | null = both, skin: Partial<SkinDefV3> = {}) => {
+      const pad = await mount({ sport: HOCKEY, skin: { ...asks(question), ...skin } });
+      if (others) {
+        pad.server.theirs("icehockey.clock", { at: { period: "P1", elapsed: 0 }, running: true });
+        await pad.refresh();
+        await pass(60_000);
+      }
+      pad.key("penalty");
+      await pass(others ? 400 : HOLD_MS + 400);
+      expect([pad.asks() !== null, pad.server.posts.map((p) => p.payload), await pad.queue()], "rig: it was sent").toEqual([true, [SENT], []]);
+      return pad;
+    };
+    const steps = async (pad: Pad, ...to: ("less" | "more")[]) => {
+      for (const one of to) {
+        pad.step(one);
+        await pass(300);
+      }
+    };
+    const FIVE = ["more", "more", "more", "more", "more"] as const;
+    const five = async (...more: Parameters<typeof sent>) => {
+      const pad = await sent(...more);
+      await steps(pad, ...FIVE);
+      return pad;
+    };
+    const penalties = (pad: Pad) => pad.server.standing().filter((e) => e.type === "icehockey.suspension.start").map((e) => e.payload);
+    const voids = (pad: Pad) => pad.server.rows.filter((e) => e.type === "core.void").length;
+    const settled = async (pad: Pad) => {
+      await pass(HOLD_MS * 4);
+      return [penalties(pad), voids(pad), pad.server.posts.length, await pad.queue()];
+    };
+    /** One correction, with this. */
+    const once = (payload: Payload) => [[{ ...SENT, ...payload }], 1, 2, []];
+    const NOTHING = [[SENT], 0, 1, []];
+
+    it("five steps change the number on the sheet, and nothing goes out for as long as it is open", async () => {
+      const pad = await five();
+      expect([pad.asks(), says(pad), pad.server.posts.length, await pad.queue(), pad.refusal()]).toEqual(["Minutes", "−1 7 Usually 2 min +1", 1, [], null]);
+      expect([await settled(pad), says(pad)]).toEqual([NOTHING, "−1 7 Usually 2 min +1"]);
+    });
+
+    it("then an answer: one correction, with both", async () => {
+      const pad = await five();
+      pad.answer(SERVER);
+      await pass(0);
+      expect([pad.asks(), penalties(pad)]).toEqual([null, [{ ...SENT, minutes: 7, person: SERVER }]]);
+      expect(await settled(pad)).toEqual(once({ minutes: 7, person: SERVER }));
+    });
+
+    it.each([
+      ["skip", (pad: Pad) => pad.skip()],
+      ["a tap outside", (pad: Pad) => pad.outside()],
+      ["More", (pad: Pad) => pad.more()],
+    ] as const)("then %s: one correction, at once", async (_name, press) => {
+      const pad = await five();
+      press(pad);
+      await pass(0);
+      expect([pad.asks(), penalties(pad)]).toEqual([null, [{ ...SENT, minutes: 7 }]]);
+      expect([await settled(pad), pad.refusal()]).toEqual([once({ minutes: 7 }), null]);
+    });
+
+    it("then Back: one correction, at once, and the question is still there when the pad is opened again", async () => {
+      const pad = await five();
+      await pad.back();
+      expect(penalties(pad)).toEqual([{ ...SENT, minutes: 7 }]);
+      expect(await settled(pad)).toEqual(once({ minutes: 7 }));
+      await pad.reopened();
+      expect([pad.asks(), says(pad)]).toEqual(["Minutes", "−1 7 Usually 2 min +1"]);
+      pad.answer(SERVER);
+      await pass(400);
+      expect(penalties(pad)).toEqual([{ ...SENT, minutes: 7, person: SERVER }]);
+    });
+
+    it("then the pad is gone from the page: one correction, at once", async () => {
+      const pad = await five();
+      pad.gone();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(penalties(pad)).toEqual([{ ...SENT, minutes: 7 }]);
+      expect(await settled(pad)).toEqual(once({ minutes: 7 }));
+    });
+
+    // A page that is closed gets no answer from its storage any more: what is not asked for inside the event is not sent.
+    it("then the page is closed: it is asked for inside the event, once, though the page says a second time that it goes", async () => {
+      const pad = await five();
+      page.closing();
+      expect(pad.server.posts.map((p) => p.payload)).toEqual([SENT, { ...SENT, minutes: 7 }]);
+      page.hidden(true);
+      page.closing();
+      await pass(0);
+      expect([await settled(pad), pad.refusal()]).toEqual([once({ minutes: 7 }), null]);
+    });
+
+    it("then another app: one correction, at once; back on the pad the question goes on, and what is stepped there is one more", async () => {
+      const pad = await five();
+      page.hidden(true);
+      await pass(0);
+      expect(penalties(pad)).toEqual([{ ...SENT, minutes: 7 }]);
+      expect(await settled(pad)).toEqual(once({ minutes: 7 }));
+      page.hidden(false);
+      await pass(400);
+      expect([pad.asks(), says(pad)]).toEqual(["Minutes", "−1 7 Usually 2 min +1"]);
+      page.hidden(true);
+      await pass(400);
+      page.hidden(false);
+      expect(pad.server.posts, "nothing new, nothing sent").toHaveLength(2);
+      await steps(pad, "less", "less");
+      pad.skip();
+      expect(await settled(pad)).toEqual([[{ ...SENT, minutes: 5 }], 2, 3, []]);
+    });
+
+    it.each([
+      ["skip", (pad: Pad) => pad.skip()],
+      ["a tap outside", (pad: Pad) => pad.outside()],
+      ["Back", (pad: Pad) => pad.back()],
+      ["another app", () => page.hidden(true)],
+      ["the page is closed", () => page.closing()],
+      ["the pad is gone", (pad: Pad) => pad.gone()],
+    ] as const)("up and back to the first number, then %s: nothing goes out", async (_name, press) => {
+      const pad = await sent();
+      await steps(pad, "more", "more", "less", "less");
+      expect(says(pad)).toBe("−1 2 The usual time +1");
+      await press(pad);
+      expect(await settled(pad)).toEqual(NOTHING);
+    });
+
+    it("another scorer's entry between two steps: the penalty is not the last any more, so it keeps its minutes, and the scorer is told", async () => {
+      const pad = await sent();
+      await steps(pad, "more", "more");
+      pad.server.theirs("icehockey.goal", { by: "A", kind: "pp", ...(others ? { at: { period: "P1", elapsed: 90 } } : {}) });
+      await pad.refresh();
+      expect([pad.asks(), pad.refusal()]).toEqual([null, en("scorepad.rejection.fallback")]);
+      await pass(HOLD_MS * 4);
+      expect([penalties(pad), pad.server.posts.length, await pad.queue()]).toEqual([[SENT], 1, []]);
+    });
+
+    it("without a step before it, that entry closes the question and there is nothing to tell", async () => {
+      const pad = await sent();
+      pad.server.theirs("icehockey.goal", { by: "A", kind: "pp", ...(others ? { at: { period: "P1", elapsed: 90 } } : {}) });
+      await pad.refresh();
+      expect([pad.asks(), pad.refusal()]).toEqual([null, null]);
+    });
+
+    it("the question goes for something that happened elsewhere, and the penalty is still the last: one correction", async () => {
+      let nothingMore = false;
+      const pad = await five((payload) => (nothingMore ? null : both(payload)));
+      nothingMore = true;
+      await pad.refresh();
+      expect([pad.asks(), penalties(pad)]).toEqual([null, [{ ...SENT, minutes: 7 }]]);
+      expect([await settled(pad), pad.refusal()]).toEqual([once({ minutes: 7 }), null]);
+    });
+
+    it("Undo between two steps takes the penalty back, and its number does not bring it back", async () => {
+      const pad = await sent();
+      await steps(pad, "more", "more");
+      pad.undo();
+      await pass(400);
+      expect([pad.asks(), penalties(pad)]).toEqual([null, []]);
+      page.hidden(true);
+      expect([await settled(pad), pad.refusal()]).toEqual([[[], 1, 2, []], null]);
+    });
+
+    it("another scorer takes it back between two steps: the question closes, and nothing goes out or is said", async () => {
+      const pad = await sent();
+      await steps(pad, "more");
+      pad.server.takeBack(pad.server.rows.at(-1)!.id);
+      await pad.refresh();
+      expect([pad.asks(), await settled(pad), pad.refusal()]).toEqual([null, [[], 1, 1, []], null]);
+    });
+
+    it("the server refuses the number: the penalty stands as it was, and the scorer is told, on the pad and beside a closed one", async () => {
+      const pad = await five();
+      pad.server.refusing = true;
+      pad.skip();
+      await pass(400);
+      expect([pad.asks(), penalties(pad), pad.refusal()]).toEqual([null, [SENT], expect.stringMatching(/^A change to an entry was refused \([^)]+\)\. That action isn't valid here\.$/)]);
+      const closed = await five();
+      closed.server.refusing = true;
+      const line = await closed.back();
+      await pass(400);
+      expect([penalties(closed), line()]).toEqual([[SENT], pad.refusal()]);
+    });
+
+    it.each([
+      ["a tap outside", (pad: Pad) => pad.outside()],
+      ["another app", () => (page.hidden(true), page.hidden(false))],
+    ] as const)("the phone has no room for the correction, %s: it says so, and the penalty stands as it was", async (_name, press) => {
+      const said = vi.spyOn(console, "error").mockImplementation(() => {});
+      undo.push(() => said.mockRestore());
+      const pad = await five();
+      storage.full = true;
+      press(pad);
+      await pass(400);
+      expect([pad.asks(), pad.refusal(), penalties(pad)]).toEqual([null, en("scorepad.rejection.fallback"), [SENT]]);
+      await pass(HOLD_MS);
+      expect([pad.server.posts.length, said.mock.calls.length], "and it does not try again by itself").toEqual([1, 1]);
+    });
+
+    if (others) it("a question that was asked for: once its number has gone out, Add detail has the entry as it is now", async () => {
+      const pad = await mount({ sport: HOCKEY, skin: asks((payload) => ({ ...both(payload), onRequest: true })) });
+      pad.server.theirs("icehockey.clock", { at: { period: "P1", elapsed: 0 }, running: true });
+      await pad.refresh();
+      await pass(60_000);
+      pad.key("penalty");
+      await pass(400);
+      pad.addDetail();
+      await pass(400);
+      await steps(pad, ...FIVE);
+      pad.outside();
+      await pass(400);
+      expect([pad.asks(), penalties(pad)]).toEqual([null, [{ ...PENALTY, ...AT, minutes: 7 }]]);
+      pad.addDetail();
+      await pass(400);
+      expect(says(pad)).toBe("−1 7 Usually 2 min +1");
+      pad.answer(SERVER);
+      expect(await settled(pad)).toEqual([[{ ...PENALTY, ...AT, minutes: 7, person: SERVER }], 2, 3, []]);
+    });
+
+    it("a second entry from the question's own row: the number goes first, then that entry", async () => {
+      const pad = await five((payload) => ({ ...both(payload), adds: { label: "Add another", event: { type: "icehockey.suspension.start", payload: { ...PENALTY, by: HOCKEY.lineups.away.entrantId } }, asks: false } }));
+      pad.add();
+      await pass(HOLD_MS * 2);
+      expect([pad.asks(), penalties(pad), voids(pad)]).toEqual([null, [{ ...SENT, minutes: 7 }, expect.objectContaining({ by: HOCKEY.lineups.away.entrantId, class: "minor" })], 1]);
+    });
+
+    it("skip on to another question: the number goes, and that question's answer after it", async () => {
+      const pad = await five((payload) => ({ ...both(payload), afterSkip: who().afterSkip }));
+      pad.skip();
+      await pass(400);
+      expect(pad.asks()).toBe(SERVES);
+      pad.answer(SERVER_2);
+      await pass(400);
+      // Alone the number waits for that answer on its new hold, and they go as one.
+      expect(await settled(pad)).toEqual([[{ ...SENT, minutes: 7, servedBy: SERVER_2 }], others ? 2 : 1, others ? 3 : 2, []]);
+    });
+  });
+
+  it("the hold ends during a step: the penalty goes as it was, and the number waits on the sheet like any after it", async () => {
+    const pad = await opened(alone);
+    await pass(HOLD_MS - 400 - 100);
+    storage.writeMs = 300;
+    // The queue is at work when the hold ends, and the step comes behind it.
+    await pass(100);
+    pad.step("more");
+    await pass(2_000);
+    storage.writeMs = 0;
+    expect([pad.asks(), says(pad), pad.server.posts.map((p) => p.payload)]).toEqual(["Minutes", "−1 3 Usually 2 min +1", [PENALTY]]);
+    pad.outside();
+    await pass(HOLD_MS);
+    expect(pad.server.posts.map((p) => p.payload)).toEqual([PENALTY, { ...PENALTY, minutes: 3 }]);
+  });
+
+  it("and the question is closed before the step is through: the number goes all the same", async () => {
+    const pad = await opened(alone);
+    await pass(HOLD_MS - 400 - 100);
+    storage.writeMs = 300;
+    await pass(100);
+    pad.step("more");
+    await pass(100);
+    pad.outside();
+    await pass(3_000);
+    storage.writeMs = 0;
+    await pass(HOLD_MS);
+    expect([pad.asks(), pad.server.posts.map((p) => p.payload)]).toEqual([null, [PENALTY, { ...PENALTY, minutes: 3 }]]);
+  });
+
+  describe("a question after Don't know", () => {
+    it("skip sends nothing and opens it, and the hold runs on as it was; an answer after the hold is a correction, once", async () => {
+      const pad = await opened(who);
+      await pass(3_600);
+      pad.skip();
+      await pass(400);
+      expect([pad.asks(), pad.has("data-answer", SERVER_2), pad.server.posts.length]).toEqual([SERVES, true, 0]);
+      await pass(5_500);
+      expect(pad.server.posts, "9.9 s from the key").toEqual([]);
+      await pass(200);
+      expect([pad.asks(), pad.server.posts.map((p) => p.payload)], "10.1 s").toEqual([SERVES, [PENALTY]]);
+      pad.answer(SERVER_2);
+      await pass(HOLD_MS * 2);
+      expect([pad.asks(), pad.server.posts.length, pad.server.standing().map((e) => e.payload)]).toEqual([null, 2, [{ ...PENALTY, servedBy: SERVER_2 }]]);
+    });
+
+    it("its number is stepped without the first question coming back, and each step starts the hold again; the answer goes with it, as one entry", async () => {
+      const pad = await opened(who);
+      pad.skip();
+      await pass(400);
+      for (const value of [3, 4]) {
+        await pass(7_000);
+        pad.step("more");
+        await pass(400);
+        expect([pad.asks(), says(pad).startsWith(`−1 ${value} `), await entry(pad), pad.server.posts.length], `${value}`).toEqual([SERVES, true, [{ ...PENALTY, minutes: value }], 0]);
+      }
+      pad.answer(SERVER);
+      await pass(HOLD_MS * 4);
+      expect([pad.asks(), pad.server.posts.map((p) => p.payload)]).toEqual([null, [{ ...PENALTY, minutes: 4, servedBy: SERVER }]]);
+    });
+
+    it("skip in both: the penalty goes once, as it was made", async () => {
+      const pad = await opened(who);
+      pad.skip();
+      await pass(400);
+      pad.skip();
+      await pass(0);
+      expect([pad.asks(), pad.server.posts.map((p) => p.payload)]).toEqual([null, [PENALTY]]);
+      await pass(HOLD_MS * 4);
+      expect(pad.server.posts).toHaveLength(1);
+    });
+
+    it("none after all: the penalty goes at once", async () => {
+      const pad = await opened(() => ({ ...who(), afterSkip: () => null }));
+      pad.skip();
+      await pass(0);
+      expect([pad.asks(), pad.server.posts.map((p) => p.payload)]).toEqual([null, [PENALTY]]);
+    });
+
+    it("the second half of a double press on skip does not skip it too", async () => {
+      const pad = await opened(who);
+      const first = now();
+      pad.skip();
+      await pass(900); // the page is busy; by now the glass is gone
+      page.press(first + 200, pad.press("data-role", "phone-follow-up-skip"));
+      await pass(400);
+      expect([pad.asks(), pad.server.posts.length]).toEqual([SERVES, 0]);
+      pad.skip();
+      await pass(0);
+      expect([pad.asks(), pad.server.posts.length], "a press of its own does").toEqual([null, 1]);
+    });
+  });
+
+  it("More from the question: it closes, and the penalty stays on hold with its new number", async () => {
+    const pad = await opened(alone);
+    pad.step("more");
+    await pass(400);
+    pad.more();
+    await pass(400);
+    expect([pad.asks(), pad.sheet(), pad.server.posts.length, await entry(pad)]).toEqual([null, en("pad.host.moreTitle"), 0, [{ ...PENALTY, minutes: 3 }]]);
+    await pass(HOLD_MS);
+    expect(pad.server.posts.map((p) => p.payload)).toEqual([{ ...PENALTY, minutes: 3 }]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------
+// A question with a row that records an entry of its own: here a goal by the other team, with the time of the first.
+
+describe("a row that records a second entry", () => {
+  const ADD = "Add the goal";
+  /** The home team's goal is asked about, and the row adds one of the away team. */
+  const adding = (asks: boolean, question: Partial<PhoneFollowUp> = {}): Partial<SkinDefV3> => ({
+    phoneFollowUp: (type, view, payload) =>
+      payload.by === "H"
+        ? { id: "add", title: "Add the goal too?", note: null, switches: [], groups: [], skip: "Not now", adds: { label: ADD, event: { type: "football.goal", payload: { by: "A", ...("at" in payload ? { at: payload.at } : {}) } }, asks }, ...question }
+        : followUpOf(FOOTBALL)(type, view as PadHostView, payload),
+  });
+  const opened = async (asks: boolean, question?: Partial<PhoneFollowUp>, wait = 0) => {
+    const pad = await mount({ skin: adding(asks, question) });
+    pad.key("goal-home");
+    await pass(400 + wait);
+    expect([pad.asks(), pad.server.posts.length], "rig").toEqual(["Add the goal too?", wait === 0 ? 0 : 1]);
+    return pad;
+  };
+  const both = scoreAfter(FOOTBALL, [["core.start"], ["football.goal", { by: "H" }], ["football.goal", { by: "A" }]]);
+  const scorers = (pad: Awaited<ReturnType<typeof mount>>) => pad.server.standing().map((e) => [e.payload.by, e.payload.scorer]);
+
+  it.each([["on hold", 0], ["sent", HOLD_MS]])("one press: both count, the first is first in the list, and nothing more is asked: %s", async (_name, wait) => {
+    const pad = await opened(false, {}, wait);
+    expect(textOf(pad.markup().find((e) => propsOf(e)["data-role"] === "phone-follow-up-adds")!)).toBe(ADD);
+    pad.add();
+    await pass(0);
+    expect([pad.sheet(), pad.board().score, scorers(pad)]).toEqual([null, both, [["H", undefined], ["A", undefined]]]);
+    await pass(HOLD_MS * 4);
+    expect([pad.sheet(), pad.server.posts.length, pad.refusal()]).toEqual([null, 2, null]);
+  });
+
+  it("where the second is asked about, its own question opens, and the first goes meanwhile", async () => {
+    const pad = await opened(true);
+    pad.add();
+    await pass(400);
+    expect([pad.asks(), pad.has("data-answer", THEIR_SCORER), pad.board().score, scorers(pad)]).toEqual([WHO, true, both, [["H", undefined]]]);
+    pad.answer(THEIR_SCORER);
+    await pass(400);
+    pad.skip();
+    await pass(HOLD_MS * 4);
+    expect([scorers(pad), pad.server.posts.length]).toEqual([[["H", undefined], ["A", THEIR_SCORER]], 2]);
+  });
+
+  it("its question is closed at the press, and does not wait for the phone's storage", async () => {
+    const pad = await opened(true);
+    storage.writeMs = 900;
+    pad.add();
+    await pass(300);
+    expect([pad.sheet(), pad.board().score]).toEqual([null, both]);
+    await pass(1_000);
+    expect([pad.asks(), pad.has("data-answer", THEIR_SCORER)], "then the second one's").toEqual([WHO, true]);
+    await pass(HOLD_MS * 4);
+    expect(scorers(pad)).toEqual([["H", undefined], ["A", undefined]]);
+  });
+
+  it("its time is the one it was given, and not that of the press", async () => {
+    const pad = await mount({ skin: adding(false) });
+    pad.clock();
+    await pass(60_000);
+    pad.key("goal-home");
+    await pass(7_000);
+    pad.add();
+    await pass(400);
+    const at = { period: "H1", elapsed: 60 };
+    expect(pad.server.standing().filter((e) => e.type === "football.goal").map((e) => e.payload)).toEqual([{ by: "H", at }, { by: "A", at }]);
+  });
+
+  it.each([[false, 80, 0], [false, 200, 900], [true, 80, 0], [true, 200, 900]])("a double press adds one goal and names nobody (asked about: %s, %i ms apart, the page busy for %i)", async (asks, apart, busy) => {
+    const pad = await opened(asks);
+    const first = now();
+    pad.add();
+    await pass(busy === 0 ? apart : busy);
+    // Where the finger was there is now a name of the next question, or the row again.
+    const under = pad.has("data-answer", THEIR_SCORER) ? pad.press("data-answer", THEIR_SCORER) : pad.has("data-role", "phone-follow-up-adds") ? pad.press("data-role", "phone-follow-up-adds") : () => {};
+    page.press(busy === 0 ? now() : first + apart, under);
+    await pass(400);
+    if (asks) pad.skip();
+    await pass(HOLD_MS * 4);
+    expect(scorers(pad)).toEqual([["H", undefined], ["A", undefined]]);
+  });
+
+  it("skip adds nothing, and so does More", async () => {
+    const skipped = await opened(false);
+    skipped.skip();
+    await pass(HOLD_MS * 4);
+    expect(scorers(skipped)).toEqual([["H", undefined]]);
+    const more = await opened(true);
+    more.more();
+    await pass(400);
+    expect([more.asks(), more.sheet(), more.server.posts.length, (await more.queue()).length]).toEqual([null, en("pad.host.moreTitle"), 0, 1]);
+    await pass(HOLD_MS * 4);
+    expect(scorers(more)).toEqual([["H", undefined]]);
+  });
+
+  it.each([false, true])("Undo takes back the second one first, and then the first (asked about: %s)", async (asks) => {
+    const pad = await opened(asks);
+    pad.add();
+    await pass(400);
+    if (asks) pad.undo();
+    else pad.key("undo");
+    await pass(400);
+    expect([pad.asks(), scorers(pad)]).toEqual([null, [["H", undefined]]]);
+    pad.key("undo");
+    await pass(HOLD_MS * 4);
+    expect([scorers(pad), pad.board().score]).toEqual([[], scoreAfter(FOOTBALL, [["core.start"]])]);
+  });
+
+  it("stands with the question's own answers", async () => {
+    const pad = await opened(false, { groups: [{ rows: [{ id: SCORER, label: "Him", answer: (p) => ({ ...p, scorer: SCORER }) }] }] });
+    expect([pad.has("data-answer", SCORER), pad.has("data-role", "phone-follow-up-adds")]).toEqual([true, true]);
+    pad.answer(SCORER);
+    await pass(400);
+    expect([pad.asks(), pad.has("data-role", "phone-follow-up-adds")], "the same question again, with its row").toEqual(["Add the goal too?", true]);
+    pad.add();
+    await pass(400);
+    expect(scorers(pad)).toEqual([["H", SCORER], ["A", undefined]]);
+  });
+
+  it("pressed while an answer is still being written it adds nothing, and says so; after it, it does", async () => {
+    const pad = await opened(false, { groups: [{ rows: [{ id: SCORER, label: "Him", answer: (p) => ({ ...p, scorer: SCORER }) }] }] });
+    storage.writeMs = 900;
+    pad.answer(SCORER);
+    await pass(300);
+    pad.add();
+    await pass(0);
+    expect(pad.refusal()).toBe(en("scorepad.rejection.doublePress"));
+    await pass(3_000);
+    expect([pad.asks(), pad.mine()]).toEqual(["Add the goal too?", [{ by: "H", scorer: SCORER }]]);
+    storage.writeMs = 0;
+    pad.add();
+    await pass(400);
+    expect(scorers(pad)).toEqual([["H", SCORER], ["A", undefined]]);
+  });
+});
+
+describe("a question that waits to be asked for", () => {
+  const waiting = (over: Partial<SkinDefV3> = {}): Partial<SkinDefV3> => ({
+    phoneFollowUp: (type, view, payload) => {
+      const question = followUpOf(FOOTBALL)(type, view as PadHostView, payload);
+      return question && { ...question, onRequest: true };
+    },
+    ...over,
+  });
+
+  it.each([["none", () => null], ["one", NOBODY_NAMED]])("the key opens no sheet and the goal is held; Add detail opens the question, and not the panel (the skin has %s)", async (_name, dock) => {
+    const pad = await mount({ skin: waiting({ dock: dock as SkinDefV3["dock"] }) });
+    pad.key("goal-home");
+    await pass(3_000);
+    expect([pad.sheet(), pad.server.posts.length, (await pad.queue()).length, pad.has("data-role", "phone-add-detail")]).toEqual([null, 0, 1, true]);
+    pad.addDetail();
+    await pass(400);
+    expect(pad.asks()).toBe(WHO);
+    // The scorer has asked for it, so it stays through its own switches and goes on to the next.
+    pad.flip("penalty");
+    await pass(400);
+    expect([pad.asks(), pad.on("penalty")]).toEqual([WHO, true]);
+    pad.answer(SCORER);
+    await pass(400);
+    expect(pad.asks()).toBe(HELP);
+    pad.skip();
+    await pass(400);
+    expect(pad.server.standing().map((e) => e.payload)).toEqual([{ ...GOAL, penalty: true, scorer: SCORER }]);
+  });
+
+  it("left alone, the goal goes when its hold is over", async () => {
+    const pad = await mount({ skin: waiting() });
+    pad.key("goal-home");
+    await pass(HOLD_MS + 100);
+    expect([pad.sheet(), pad.server.posts.map((p) => p.payload), pad.has("data-role", "phone-add-detail")]).toEqual([null, [GOAL], false]);
+  });
+
+  it("with another device in the match, but no time in the goal: nothing can come before it, so it waits", async () => {
+    const pad = await mount({ skin: waiting() });
+    pad.server.theirs("football.goal", { by: "A" });
+    await pad.refresh();
+    pad.key("goal-home");
+    await pass(HOLD_MS - 100);
+    expect([pad.server.posts.length, (await pad.queue()).length, pad.has("data-role", "phone-add-detail")]).toEqual([0, 1, true]);
+  });
+});
+
+// The server takes no entry with an earlier time than the last one. What waits here while they record something later is lost.
+describe.each([[FOOTBALL, "H1"], [HOCKEY, "P1"]] as const)("an entry that opens no question, with another device in the match: $key", (sport, period) => {
+  const [scorer, helper] = starters(sport, "home") as [string, string];
+  const goal = { by: sport.lineups.home.entrantId, at: { period, elapsed: 60 } };
+  const their = { by: sport.lineups.away.entrantId, at: goal.at };
+  const pause = (elapsed: number): [string, Payload] => [`${sport.key}.clock`, { at: { period, elapsed }, running: false }];
+  type Pad = Awaited<ReturnType<typeof mount>>;
+  const goals = (pad: Pad) => pad.server.standing().filter((e) => e.type === sport.goal).map((e) => e.payload);
+  const canAdd = (pad: Pad) => pad.has("data-role", "phone-add-detail");
+  const atOneMinute = async (skin: Partial<SkinDefV3>) => {
+    const pad = await mount({ sport, skin });
+    pad.server.theirs(`${sport.key}.clock`, { at: { period, elapsed: 0 }, running: true });
+    await pad.refresh();
+    await pass(60_000);
+    pad.key("goal-home");
+    await pass(0);
+    return pad;
+  };
+  const question = followUpOf(sport);
+  const waiting: Partial<SkinDefV3> = {
+    phoneFollowUp: (type, view, payload) => {
+      const spec = question(type, view as PadHostView, payload);
+      return spec && { ...spec, onRequest: true };
+    },
+  };
+
+  it.each([["none", () => null], ["one", NOBODY_NAMED]])("it goes at once, so it stands when they pause 4 s later (the skin has a panel: %s)", async (_name, dock) => {
+    const pad = await atOneMinute({ ...waiting, dock: dock as SkinDefV3["dock"] });
+    expect([goals(pad), pad.sheet(), await pad.queue()]).toEqual([[goal], null, []]);
+    await pass(4_000);
+    pad.server.theirs(...pause(64));
+    await pass(HOLD_MS * 4);
+    await pad.refresh();
+    expect([goals(pad), pad.refusal(), pad.server.posts.length]).toEqual([[goal], null, 1]);
+    expect(canAdd(pad), "an answer would go behind their pause").toBe(false);
+  });
+
+  it("Add detail stays for as long as it is the last entry; each answer is a correction, at once", async () => {
+    const pad = await atOneMinute(waiting);
+    await pass(HOLD_MS * 2);
+    expect([pad.sheet(), canAdd(pad)]).toEqual([null, true]);
+    pad.addDetail();
+    await pass(400);
+    expect(pad.asks()).toBe(WHO);
+    pad.answer(scorer);
+    await pass(0);
+    expect([pad.asks(), goals(pad)]).toEqual([HELP, [sport.scored(goal, scorer)]]);
+    await pass(400);
+    // Left half way, it is there again, about the goal as it is now.
+    pad.outside();
+    await pass(HOLD_MS);
+    expect([pad.asks(), canAdd(pad)]).toEqual([null, true]);
+    pad.addDetail();
+    await pass(400);
+    expect(pad.asks()).toBe(HELP);
+    pad.answer(helper);
+    await pass(400);
+    expect([pad.asks(), canAdd(pad), goals(pad)], "nothing is left to add").toEqual([null, false, [sport.assisted(sport.scored(goal, scorer), helper)]]);
+    await pass(HOLD_MS * 4);
+    expect([pad.server.posts.length, pad.refusal(), await pad.queue()]).toEqual([3, null, []]);
+  });
+
+  it("Add detail is about the last entry: not about one that was taken back, and not about the one before a later key", async () => {
+    const pad = await atOneMinute(waiting);
+    await pass(400);
+    pad.key("undo");
+    await pass(400);
+    expect([goals(pad), canAdd(pad)]).toEqual([[], false]);
+    pad.key("goal-home");
+    await pass(1_000);
+    pad.key("goal-away");
+    await pass(400);
+    pad.addDetail();
+    await pass(400);
+    pad.answer(starters(sport, "away")[0]!);
+    await pass(HOLD_MS);
+    const [first, second] = goals(pad);
+    expect([first, second]).toEqual([{ by: goal.by, at: expect.anything() }, sport.scored({ by: their.by, at: expect.anything() as unknown as object }, starters(sport, "away")[0]!)]);
+  });
+
+  // On the phone as on the wide pad: a panel can only change what is on hold.
+  it("one with a panel and no question about it waits for the panel, as ever", async () => {
+    const pad = await atOneMinute({ dock: NOBODY_NAMED as SkinDefV3["dock"], phoneFollowUp: () => null });
+    await pass(HOLD_MS - 100);
+    expect([goals(pad), (await pad.queue()).length, canAdd(pad)]).toEqual([[], 1, true]);
+    await pass(200);
+    expect([goals(pad), canAdd(pad)]).toEqual([[goal], false]);
+  });
+
+  it("the one a question's own row records, with nothing asked about it: it goes at once, and stands when they pause 3 s later", async () => {
+    const pad = await atOneMinute({
+      dock: NOBODY_NAMED as SkinDefV3["dock"],
+      phoneFollowUp: (type, view, payload) =>
+        type === sport.goal && payload.by === goal.by ? { ...question(type, view as PadHostView, payload)!, adds: { label: "Add the other", event: { type: sport.goal, payload: their }, asks: false } } : null,
+    });
+    await pass(400);
+    expect(pad.asks(), "rig").toBe(WHO);
+    pad.add();
+    await pass(0);
+    expect([goals(pad), pad.sheet(), await pad.queue()]).toEqual([[goal, their], null, []]);
+    await pass(3_000);
+    pad.server.theirs(...pause(64));
+    await pass(HOLD_MS * 4);
+    await pad.refresh();
+    expect([goals(pad), pad.refusal()]).toEqual([[goal, their], null]);
+  });
+});
+
 it("a skin that asks nothing: the goal is sent at once, as before, and no sheet opens", async () => {
   const pad = await mount({ skin: { phoneFollowUp: undefined } });
   pad.key("goal-home");
@@ -1635,4 +2405,49 @@ it("a skin that asks nothing about this entry: the same", async () => {
   pad.key("goal-home");
   await pass(0);
   expect([pad.sheet(), pad.server.posts.length, await pad.queue()]).toEqual([null, 1, []]);
+});
+
+describe("an entry a skin has nothing to ask about, though its wide pad has a panel for it", () => {
+  const silent = (over: Partial<SkinDefV3> = {}): Partial<SkinDefV3> => ({ dock: NOBODY_NAMED, phoneFollowUp: () => null, phoneAsksNothing: () => true, ...over });
+
+  it("goes at once; no sheet, no Add detail, and the list of entries does not call it unfinished", async () => {
+    const pad = await mount({ skin: silent() });
+    pad.key("goal-home");
+    await pass(0);
+    expect([pad.sheet(), pad.server.posts.map((p) => p.payload), await pad.queue(), pad.has("data-role", "phone-add-detail")]).toEqual([null, [GOAL], [], false]);
+    await pass(400);
+    expect(pad.unfinished("football.goal", GOAL)).toBe(false);
+    const other = await mount({ skin: silent({ phoneAsksNothing: () => false }) });
+    expect(other.unfinished("football.goal", GOAL), "the panel is there for it").toBe(true);
+  });
+
+  it("is unfinished on the wide pad, which has the panel: the same entry, before and after the phone is turned", async () => {
+    const pad = await mount({ skin: silent() });
+    expect(pad.unfinished("football.goal", GOAL), "on the phone").toBe(false);
+    const wide = await pad.turn();
+    const { isPartial } = propsOf(wide.tree().find((e) => e.type === ActivityPanel)!) as unknown as { isPartial: (type: string, payload: Payload) => boolean };
+    expect([isPartial("football.goal", GOAL), isPartial("football.goal", { ...GOAL, scorer: SCORER })], "on the wide pad").toEqual([true, false]);
+  });
+
+  it("two in a row are two entries, and Undo takes the last one back", async () => {
+    const pad = await mount({ skin: silent() });
+    pad.key("goal-home");
+    await pass(1_000);
+    pad.key("goal-away");
+    await pass(1_000);
+    expect(pad.mine()).toEqual([GOAL, { by: "A" }]);
+    pad.key("undo");
+    await pass(400);
+    expect([pad.mine(), pad.has("data-role", "phone-add-detail")]).toEqual([[GOAL], false]);
+  });
+
+  it("a question comes first, and once it is answered the panel does not follow it", async () => {
+    const asks: SkinDefV3["phoneFollowUp"] = (type, view, payload) => ("scorer" in payload ? null : followUpOf(FOOTBALL)(type, view as PadHostView, payload));
+    const pad = await mount({ skin: silent({ phoneFollowUp: asks, phoneAsksNothing: (_type, _view, payload) => "scorer" in payload }) });
+    pad.key("goal-home");
+    await pass(400);
+    pad.answer(SCORER);
+    await pass(400);
+    expect([pad.asks(), pad.server.posts.map((p) => p.payload)]).toEqual([null, [{ ...GOAL, scorer: SCORER }]]);
+  });
 });

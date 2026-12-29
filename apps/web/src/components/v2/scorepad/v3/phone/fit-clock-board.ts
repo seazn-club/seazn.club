@@ -35,6 +35,7 @@ export interface ColumnParts {
   edge: number;
   top: number;
   name: number;
+  /** One line, or the two of who is off. */
   marks: number;
   small: number;
   note: number;
@@ -43,10 +44,12 @@ export interface ColumnParts {
   gap: number;
 }
 
-/** A column from top to bottom, without its tall key. The name keeps the room of all its lines, so the keys of the two teams are side by side. */
-export function columnParts({ nameLines, gap }: Pick<ClockBoardFit, "nameLines" | "gap">): ColumnParts {
+/** A column from top to bottom, without its tall key. The name keeps the room of all its lines, so the keys of the two teams are side by side.
+ *  `running`: with the two lines of who is off. On the shortest screens they are smaller and so are the small keys, or the tall key would pay. */
+export function columnParts({ nameLines, gap }: Pick<ClockBoardFit, "nameLines" | "gap">, running = false): ColumnParts {
   const sizes = gap === 6 ? { bottom: 6, gap: 5 } : { bottom: 8, gap: 6 };
-  return { edge: 4, top: 6, name: nameLines === 1 ? 21 : gap === 6 ? 2 * 17 : 2 * 22, marks: 18, small: 48, note: 16, ...sizes };
+  const rows = !running ? { marks: 18, small: 48 } : nameLines === 1 ? { marks: 2 * 14, small: 44 } : { marks: 2 * 18, small: 48 };
+  return { edge: 4, top: 6, name: nameLines === 1 ? 21 : gap === 6 ? 2 * 17 : 2 * 22, ...rows, note: 16, ...sizes };
 }
 
 /**
@@ -69,12 +72,12 @@ export function columnMin(parts: ColumnParts, has: { small: boolean; note: boole
   return columnHead(parts) + GOAL_MIN + (has.small ? gap + small : 0) + (has.note ? gap + note : 0) + bottom;
 }
 
-/** What is left for the tall key, in px, with every other part there: the note too, though it seldom is. */
-export function roomForGoal(height: number): number {
+/** What is left for the tall key, in px, with every other part there: the note too, though it seldom is. `running`: on a board with who is off. */
+export function roomForGoal(height: number, running = false): number {
   const { digits, buttonBeside, bottom, gap, nameLines } = fitClockBoard(height);
   const face = digits + CLOCK_WORDS;
   const clock = CLOCK_TOP + (buttonBeside ? Math.max(face, bottom) : face + gap + bottom);
-  const column = columnMin(columnParts({ nameLines, gap }), { small: true, note: true }) - GOAL_MIN;
+  const column = columnMin(columnParts({ nameLines, gap }, running), { small: true, note: true }) - GOAL_MIN;
   return height - BAR - clock - gap - column - gap - LAST - gap - bottom - KEYS_BOTTOM;
 }
 

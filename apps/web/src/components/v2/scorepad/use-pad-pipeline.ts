@@ -325,9 +325,10 @@ import { EngineError, summaryOf, type EventEnvelope, type FoldedOutcomeFacts, ty
 import { foldedFactsOf, storedTimeCall } from "../../../lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { foldClient, foldClientFacts } from "./module-client";
-import { indexedDbQueueStore } from "./queue-store";
+import { indexedDbQueueStore, padQueueName } from "./queue-store";
 import {
   aimAtRecorded,
+  allAbout,
   boundTo,
   isCorrectsVoid,
   correctionsOf,
@@ -347,13 +348,15 @@ import {
   stillHeld,
   takeBackHeld,
   takeOverQueue,
+  takenBack,
 } from "./queue";
 import { queueShareOf, successorOf } from "./hand-over";
 import type { QueueStore } from "./queue-store";
 import { hasTime } from "./v3/clock";
-import { OUTRUN_RETRY_BASE_MS, deepEqual, nextOfflineRetryMs, nextOutrunRetryMs, nextServerRetryMs, outrunDelayMs, reconcile, sendOne } from "./pipeline";
+import { OUTRUN_RETRY_BASE_MS, RECORDED_MEANWHILE, deepEqual, nextOfflineRetryMs, nextOutrunRetryMs, nextServerRetryMs, outrunDelayMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
-import { ACCESS_ENDED_CODES, rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
+import { recordedSince, type AddsTo, type OfferedAfter } from "./offered";
+import { ACCESS_ENDED_CODES, isRefusedRead, rulesVersionOf, terminalRefusalOf, type PadAuthMode, type PadTransport } from "./transport";
 import type { NextMatchRef } from "@/lib/next-match-started";
 import type { SetScoreRule } from "@/lib/set-score-refusal";
 import type { ShownSides } from "@/lib/players-changed";
@@ -494,6 +497,8 @@ export interface UsePadPipelineParams {
   onRefused?: (refused: { code: string; event: PendingEvent }) => void;
   /** A lineup was saved on another screen (the fixture's push says so): the caller loads the page's lineups again. */
   onLineupSaved?: () => void;
+  /** Tells whether two entries record the same (`PendingEvent.unlessRecorded`). Absent: every entry is sent. */
+  addsTo?: AddsTo;
 }
 
 /** W2c Task 15 — the rules a pad reloaded after a correction, until its own page hands down newer ones. */
@@ -503,6 +508,9 @@ export interface RulesChangedInfo {
   formatLine: string | null;
   rulesVersion: number;
 }
+
+/** `change`: the server has the entry, and refused only a change to it (its scorer, its time). */
+export type LostEntry = Pick<PendingEvent, "type" | "payload"> & { change?: true };
 
 export interface RejectionInfo {
   code: string;
@@ -516,6 +524,16 @@ export interface RejectionInfo {
   /** G9 #201: the rule an unreachable game score broke (INVALID_EVENT `set_score_unreachable`), said by `refusal-copy.ts`. The
    *  server's word only: the pad's own fold is a non-strict replay (`foldClientFacts`) and banks such a score as recorded. */
   setRule?: SetScoreRule;
+  /** An added goal was not sent either, because it was there already (`RECORDED_MEANWHILE`). Said after this one. */
+  goalThere?: true;
+  /** A later entry is kept on the device, because the session has ended (`UNAUTHENTICATED`). Said after this one, and never of its lost entries: those are
+   *  not kept. It goes with the next tap, and this stays. */
+  signedOut?: true;
+  /** The entries the server refused since the scorer last closed the notice, in the order they were made, but none that he had taken back himself. The
+   *  rest of this is about the last. */
+  lost?: readonly LostEntry[];
+  /** The scorer had already made another entry when the last was refused: without a name for it, the words read as if they were about that one. */
+  earlier?: true;
   /** Who said it. `"fold"`: this pad's OWN optimistic fold threw on a tap - a guess made from what this device happens to know, which the
    *  server may well contradict by recording that very tap. Absent: the server's word (a 422 on a write, or a write that can never be
    *  sent): that entry is not recorded. Only the second is evidence; see `isSticky`. */
@@ -575,7 +593,7 @@ export interface UsePadPipelineResult {
    *  that id, and the marker is DURABLE (a `PendingEvent` field, not a
    *  callback), so a reload mid-hold resumes both. See `PendingEvent.dropWith`
    *  for why an amendment needs exactly those two properties together. */
-  submit: (type: string, payload: unknown, opts?: { dropWith?: string }) => Promise<void>;
+  submit: (type: string, payload: unknown, opts?: { dropWith?: string; unlessRecorded?: OfferedAfter }) => Promise<void>;
   /** Task 4 fix round 1 (controller review finding 2): a public trigger for
    *  a real drain pass, with no new enqueue attached — the SAME `runDrain`
    *  this hook already runs at mount, on `online`, and after every
@@ -595,7 +613,7 @@ export interface UsePadPipelineResult {
    *  `runDrain`/`submitHeld`/`dropHeldSubmission` all read and write, not a
    *  second, independently-opened handle a caller would otherwise have to
    *  reconstruct by re-deriving this hook's own `dbName` default
-   *  (`scorepad-queue-\${fixtureId}\`, or `queueDbName` when a caller passes
+   *  (`padQueueName`, or `queueDbName` when a caller passes
    *  one) — exactly the "second data path" this wave's own brief forbids.
    *  Stable across renders (the same `useMemo` `runDrain`/`submit` already
    *  key off). */
@@ -616,12 +634,13 @@ export interface UsePadPipelineResult {
    *  `null` on the identical double-submit guard `submit` itself silently
    *  no-ops on (an indistinguishable repeat within `DOUBLE_SUBMIT_WINDOW_MS`,
    *  or the same tick) — nothing new was held, so a caller has no id to open
-   *  a dock against. */
+   *  a dock against. `unlessRecorded`: as in `PendingEvent`. */
   submitHeld: (
     type: string,
     payload: unknown,
     holdMs: number,
     onDue: () => void,
+    unlessRecorded?: OfferedAfter,
   ) => Promise<{ heldId: string; heldUntil: number } | null>;
   /** R55/R56 — a CORRECT (the v3 pad's amendment, `v3/pad-host.tsx`'s `runAmend`): `submitHeld`'s held replacement,
    *  naming the event it `replaces`, plus a `core.void` of that event queued right behind it and bound to it
@@ -923,15 +942,29 @@ function mergeEnvelopesIntoLedger(
  *  may record the very tap it refused (the help page tells the scorer to enter a not-recorded ball again, so a guess left up over a
  *  recorded ball is a double count). The duplicate-press notice lost nothing either. Neither is sticky. */
 function isSticky(rejection: RejectionInfo): boolean {
+  if (rejection.code === "UNAUTHENTICATED") return false; // nothing is lost: kept, and said again by the next tap that is
   return rejection.source !== "fold" && rejection.code !== "DOUBLE_SUBMIT";
+}
+
+/** What a refusal leaves there. That an added goal was there already is said beside it, and not in its place: neither may hide the other. Nor may the
+ *  refusal of one entry hide that another was lost. That an entry is kept after a sign-out is said beside a lost one too, which is an earlier entry then. */
+function beside(before: RejectionInfo | null, next: RejectionInfo): RejectionInfo {
+  const prev = afterNextTap(before); // a refusal is the answer to somebody signed in; if he is not, the next try says so again
+  if (prev === null) return next;
+  if (next.code === "UNAUTHENTICATED") return { ...prev, earlier: true, signedOut: true };
+  if (next.code === RECORDED_MEANWHILE) return prev.code === RECORDED_MEANWHILE ? next : { ...prev, goalThere: true };
+  const all = prev.lost === undefined ? next : { ...next, lost: [...prev.lost, ...(next.lost ?? [])] };
+  return prev.code === RECORDED_MEANWHILE || prev.goalThere === true ? { ...all, goalThere: true } : all;
 }
 
 /** What a new tap leaves on the pad's refusal line (P0, 2026-12). A refusal that is evidence - the server's 422 or a dead-lettered write -
  *  stays reported until the scorer dismisses it (`dismissRejection`): a later tap that lands must not erase the only evidence that an
  *  earlier one did not, which is how six rapid cricket taps read as four with nothing said. The others (`isSticky`) go with the next tap:
- *  a fold's refusal is raised again by the render if the fold still throws, and the duplicate-press notice lost nothing. */
+ *  a fold's refusal is raised again by the render if the fold still throws, and the duplicate-press notice lost nothing. So does what is said of an
+ *  entry that is kept after a sign-out. */
 function afterNextTap(prev: RejectionInfo | null): RejectionInfo | null {
-  return prev !== null && !isSticky(prev) ? null : prev;
+  if (prev === null || !isSticky(prev)) return null;
+  return prev.signedOut === undefined ? prev : { ...prev, signedOut: undefined };
 }
 
 /** What a double press leaves there: its own notice, but never over a refusal that is evidence. The notice goes with the next tap, and the
@@ -1312,7 +1345,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     (): ShownSides | undefined => (shownHome === undefined || shownAway === undefined ? undefined : { home: shownHome, away: shownAway }),
     [shownHome, shownAway],
   );
-  const dbName = params.queueDbName ?? `scorepad-queue-${fixtureId}`;
+  const dbName = params.queueDbName ?? padQueueName(fixtureId);
 
   const store = useMemo(() => indexedDbQueueStore(dbName), [dbName]);
   // What `pagehide` asked for itself, for the drain to take if the page lives (leave-send.ts).
@@ -1531,8 +1564,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
    *  current, and would arm a retry for a pad that is not on the page. */
   const mountedRef = useRef(true);
   const runDrainRef = useRef<(by?: "pad") => Promise<void>>(async () => {});
-  /** The link or the session had ended when the pad last tried a waiting entry by itself: it stays queued, and the next try is the scorer's or the next pad's. */
-  const endedRef = useRef(false);
+  /** The code, when the link or the session had ended at the last send: the entry stays queued, and the next try is the scorer's or the next pad's. */
+  const endedRef = useRef<string | null>(null);
+  /** The refusal of an entry whose change, on hold under this key, is to go in its place. Not said, unless the scorer drops that change. */
+  const unsaidRef = useRef(new Map<string, RejectionInfo>());
   /** The one retry there is, in place of any other. */
   const armRetry = useCallback((ms: number) => {
     if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
@@ -1746,7 +1781,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
    *  throw, `foldedState` raises it again on the next render. */
   const clearHealedRefusal = useCallback((healedIds: readonly string[]) => {
     setLastRejection((prev) =>
-      prev !== null && prev.code === "INVALID_EVENT" && healedIds.some((id) => prev.message.includes(`"${id}"`))
+      prev !== null && prev.lost === undefined && prev.code === "INVALID_EVENT" && healedIds.some((id) => prev.message.includes(`"${id}"`))
         ? null
         : prev,
     );
@@ -2092,11 +2127,28 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   useEffect(() => {
     onRefusedRef.current = params.onRefused;
   }, [params.onRefused]);
+  /** Whether an entry is still to be sent, given what the server has (`PendingEvent.unlessRecorded`). */
+  const neededGivenRef = useRef<(entry: PendingEvent, rows: readonly LedgerSlotEvent[]) => boolean>(() => true);
+  const { addsTo } = params;
+  useEffect(() => {
+    neededGivenRef.current = (entry, rows) => {
+      // Its own send can have arrived, and only the answer was lost.
+      if (addsTo === undefined || entry.unlessRecorded === undefined || rows.some((row) => row.idempotency_key === entry.idempotencyKey)) return true;
+      const keys = new Map(rows.map((row) => [row.id, row.idempotency_key]));
+      const ledger = {
+        events: mergeLedgerEvents(fixtureId, [], rows),
+        is: (event: EventEnvelope, id: string) => event.id === id || keys.get(event.id) === id,
+        phases: sportModule.playPhases?.(cfg as never) ?? [],
+      };
+      return !recordedSince(entry.unlessRecorded, entry, ledger, addsTo);
+    };
+  }, [addsTo, sportModule, cfg, fixtureId]);
+
   /** A refusal is said on this pad - or, once it has left, kept for the one in its place. */
   const sayRefused = useCallback(
     (rejection: RejectionInfo) => {
-      setLastRejection(rejection);
-      if (!share.pads.has(pad)) share.refused = rejection;
+      setLastRejection((prev) => beside(prev, rejection));
+      if (!share.pads.has(pad)) share.refused = beside(share.refused, rejection);
     },
     [share, pad],
   );
@@ -2121,8 +2173,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       else if (!(await share.running)) return;
     }
     const own = by === "pad" || !mountedRef.current; // a hold that ends after the pad has gone has nobody to be told either
-    if (own && endedRef.current) return;
-    endedRef.current = false;
+    if (own && endedRef.current !== null) return;
+    endedRef.current = null;
     const run = (async (): Promise<boolean> => {
       // True when this pass stopped on an entry that did not go FOR A REASON A RETRY CAN CURE (the network, a
       // throttle, an indeterminate 409, an unreadable void target, another device's entry in its place), as opposed to
@@ -2288,15 +2340,16 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           }
         }
 
+        let found: LedgerSlotEvent[] = [];
         const wire = leaveSends.through(transport);
         const outcome = await sendOne(
           {
             ...wire,
-            // Sent again by the pad itself, to be told that the link or the session has ended: not an answer about the entry, which is kept as without one.
+            // That the link or the session has ended is no answer about the entry, which is kept as without one, and with it those behind it.
             appendEvent: async (id, body) => {
               const answer = await wire.appendEvent(id, body);
-              endedRef.current = own && next.attempts > 0 && answer.kind === "rejected" && ACCESS_ENDED_CODES.has(answer.code);
-              return endedRef.current ? { kind: "network-error", message: "access ended" } : answer;
+              endedRef.current = answer.kind === "rejected" && ACCESS_ENDED_CODES.has(answer.code) ? answer.code : null;
+              return endedRef.current === null ? answer : { kind: "network-error", message: "access ended" };
             },
             // What took this entry's number is on the pad from here on, and not only a reason to send it again.
             listEventsSince: async (id, since) => {
@@ -2311,6 +2364,15 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           identity,
           ackedSeqsRef.current,
           boundVoid?.idempotencyKey,
+          async (entry) => {
+            try {
+              found = await transport.listEventsSince(fixtureId, 0);
+            } catch (err) {
+              // Not a lost connection when the server will not have this phone: the entry goes, and is refused where the scorer sees it.
+              return isRefusedRead(err) ? true : null;
+            }
+            return neededGivenRef.current(entry, found);
+          },
         );
         await refreshDepth();
 
@@ -2488,25 +2550,47 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // chip that latches "Catching up" forever lies the other way.
           setThrottled(false);
           setSlow(false);
+          const meanwhile = outcome.code === RECORDED_MEANWHILE;
           // Told from the drain, not from `lastRejection`: the pad's own fold of the same entry can put its error there first (pad gate review I-2).
-          onRefusedRef.current?.({ code: outcome.code, event: next });
+          if (!meanwhile) onRefusedRef.current?.({ code: outcome.code, event: next });
           // An answer to it can still be being written, and would stay on the screen until its own hold ends.
           await Promise.all(enqueuesInFlight.current.values());
           const queuedAfter = await store.list();
-          const followers = boundTo(queuedAfter, next.idempotencyKey);
-          // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
-          // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
-          // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
-          // A refused Correct of a recorded entry takes nothing off it: a newer one waiting is a Correct of that entry.
-          await dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers, eventToSend.replaces);
-          // After its row is gone, so the last word is the server's and not an error of the fold that still held it.
-          sayRefused({
+          // By what was sent: a change whose own entry was refused goes as that entry (`settleCorrectionsOf`). Any other leaves its entry recorded.
+          const change = eventToSend.replaces !== undefined;
+          const undone = takenBack(queuedAfter, next.idempotencyKey);
+          // The Undo of a refused change takes its entry back, so it is still sent.
+          const followers = (meanwhile || (undone && !change) ? allAbout : boundTo)(queuedAfter, next.idempotencyKey);
+          const inItsPlace = queuedAfter.find((entry) => entry.replaces === next.idempotencyKey && !followers.includes(entry.idempotencyKey));
+          const refusal: RejectionInfo = {
             code: outcome.code,
             message: outcome.message,
             ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
             ...(outcome.reason ? { reason: outcome.reason } : {}),
             ...(outcome.setRule ? { setRule: outcome.setRule } : {}),
-          });
+            lost: [{ type: next.type, payload: next.payload, ...(change ? { change: true as const } : {}) }],
+            ...(queuedAfter.some((entry) => entry.idempotencyKey !== next.idempotencyKey && !followers.includes(entry.idempotencyKey)) ? { earlier: true as const } : {}),
+          };
+          const endsThePad = terminalRefusalOf(outcome) !== null;
+          // Kept before anything is waited for: the scorer can drop the change at any moment from here on.
+          if (inItsPlace !== undefined && !endsThePad) unsaidRef.current.set(inItsPlace.idempotencyKey, refusal);
+          // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
+          // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
+          // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
+          // A refused Correct of a recorded entry takes nothing off it: a newer one waiting is a Correct of that entry.
+          const dropped = dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers, eventToSend.replaces);
+          if (meanwhile) {
+            // Its row left in the call above, and the one that is there in its place comes in the same step: the score never shows neither, nor both.
+            onStreamEvents(found);
+            await dropped;
+            sayRefused({ code: RECORDED_MEANWHILE, message: "" });
+            continue;
+          }
+          await dropped;
+          // Nothing is lost when the scorer had taken it back. When he had changed it, the change goes in its place, and what comes of that is said. But a
+          // refusal that ends what this pad may do is about more than the entry. Said after its row is gone, so the last word is the server's and not an
+          // error of the fold that still held it.
+          if ((!undone && inItsPlace === undefined) || endsThePad) sayRefused(refusal);
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never
           // resent; said out loud (`lastRejection`); and the pad moves to the corrected rules so the scorer retakes it
           // under them.
@@ -2514,11 +2598,13 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         } else {
           // stayed-queued: network failure, throttling, or an indeterminate
           // 409 — stop here, in order: nothing behind it may jump ahead.
-          setOffline(outcome.reason === "network" && !endedRef.current);
+          setOffline(outcome.reason === "network" && endedRef.current === null);
           setThrottled(outcome.reason === "throttled");
           setSlow(outcome.reason === "server");
-          if (endedRef.current) {
+          if (endedRef.current !== null) {
             commitPendingEnvelopes(new Map(pendingEnvelopesRef.current)); // told to the page around the pad, which reads, and says that it has ended
+            // The organiser's page has no screen for that, so after a sign-out the pad says it. Not to the next pad: he has signed in by then.
+            if (endedRef.current === "UNAUTHENTICATED" && mountedRef.current) sayRefused({ code: endedRef.current, message: "" });
             return true; // a tap that waited for this pass has one of its own
           }
           stalled = outcome.reason !== "conflict-again";
@@ -2788,7 +2874,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // page and takes the queue as it always has. With none there, anything still held is released and sent now rather than at the end of a
   // hold nobody can act on.
   // What waits without a hold (its number was taken, or the network was gone) has no timer any more either, and goes now too (2026-12-28). But the pad
-  // also leaves when its link has ended, and an entry sent with that is refused and gone: so the server is asked first whether it still answers this pad.
+  // also leaves when its link has ended, and a write with that is only refused: so the server is asked first whether it still answers this pad.
   // And not an entry that it refuses at its own number: each try counts against that one, and they are the scorer's (`drainUnasked`).
   useEffect(() => {
     // Like the mount effect above: a browser concern. Without a window (the server render, the node-only unit suites that model a RELOAD
@@ -2822,7 +2908,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   }, [unsent]);
 
   const submit = useCallback(
-    async (type: string, payload: unknown, opts?: { dropWith?: string }) => {
+    async (type: string, payload: unknown, opts?: { dropWith?: string; unlessRecorded?: OfferedAfter }) => {
       // Synchronous section — no `await` until the enqueue below, so a
       // same-tick repeat already finds `lastAccepted` written and meets the
       // window guard. `expectedSeq` assumes every event ahead (confirmed +
@@ -2868,6 +2954,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         attempts: 0,
         ...(voidTargetSeq === undefined ? {} : { voidTargetSeq }),
         ...(opts?.dropWith === undefined ? {} : { dropWith: opts.dropWith }),
+        ...(opts?.unlessRecorded === undefined ? {} : { unlessRecorded: opts.unlessRecorded }),
         // W2c Task 15 (X-SR-7): the version this tap is made under, captured NOW and never re-stamped.
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
         ...(sides === undefined ? {} : { sides }),
@@ -2932,6 +3019,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       payload: unknown,
       holdMs: number,
       onDue: () => void,
+      unlessRecorded?: OfferedAfter,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
       if (!admitAction(lastAccepted, type, pressedFields(type, payload), presses.read())) {
         // R7-42/R7-30 — the SAME visible-refusal fix as submit() above.
@@ -2963,6 +3051,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         createdAt: new Date().toISOString(),
         attempts: 0,
         ...(voidTargetSeq === undefined ? {} : { voidTargetSeq }),
+        ...(unlessRecorded === undefined ? {} : { unlessRecorded }),
         // W2c Task 15 (X-SR-7): as `submit` — the version this tap is made under, captured NOW.
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
         ...(sides === undefined ? {} : { sides }),
@@ -3163,6 +3252,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         for (const [key, row] of now) if (!rows.has(key)) rows.set(key, row); // tapped since, in tap order
         commitPendingEnvelopes(rows);
       }
+      const unsaid = unsaidRef.current.get(id);
+      if (dropped && unsaid !== undefined) sayRefused(unsaid);
       await refreshDepth();
       // The take-back cancelled the held tap's own release tick, the one thing
       // that drains behind it: without this the taps behind it wait for the
@@ -3170,7 +3261,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       void runDrain();
       return dropped;
     },
-    [store, refreshDepth, releaseRows, reaimBehind, runDrain, commitPendingEnvelopes],
+    [store, refreshDepth, releaseRows, reaimBehind, runDrain, commitPendingEnvelopes, sayRefused],
   );
 
   // S12/#421 — every known entry, exposed for a persistent activity feed: the

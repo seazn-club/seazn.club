@@ -7,7 +7,9 @@ import type { PhoneBoardKey, PhoneBoardSpec, PhoneKey, PhoneKeyLook, PhoneRow } 
 export type PlacedKey =
   | { kind: "tile"; tile: TileSpec; look: PhoneKeyLook }
   | { kind: "board"; key: PhoneBoardKey }
-  | { kind: "control"; control: "undo" | "more" };
+  | { kind: "control"; control: "undo" | "more" }
+  /** An empty place. */
+  | { kind: "control"; control: "gap"; id: string };
 
 /** The tile that opens More on today's pad. The phone pad has its own More key, so this one is neither a key nor a row in it.
  *  Found by its sheet, not its id: the skins do not agree on the id. */
@@ -42,6 +44,7 @@ export function placeKeys(
   const place = (key: PhoneKey): PlacedKey[] => {
     if ("control" in key) return [{ kind: "control", control: key.control }];
     if ("board" in key) return [{ kind: "board", key: key.board }];
+    if ("gap" in key) return [{ kind: "control", control: "gap", id: key.gap }];
     const tile = offered.find((candidate) => candidate.id === key.tile);
     if (tile === undefined) return [];
     placed.add(tile);

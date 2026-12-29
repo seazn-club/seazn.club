@@ -23,7 +23,7 @@ import {
   type SideInfo,
   type SportInfo,
 } from "@/components/v2/fixture-console";
-import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { scoringErrorText } from "@/lib/scoring-vocab";
 import { LOCKED_FIXTURE_REFUSAL_CODE, LOCKED_FIXTURE_STATUSES } from "@/lib/fixture-status";
 // S13/#422 W11 — the v2 scoring pad is now the only pad this dispatcher
@@ -34,14 +34,16 @@ import { LOCKED_FIXTURE_REFUSAL_CODE, LOCKED_FIXTURE_STATUSES } from "@/lib/fixt
 // bootstrap-resolution failure (fidelity.ts's own doc) means "no pad
 // renders", never a fallback to a v1 chain that no longer exists.
 import { personNamesFrom, ScorePad, type ScorePadBootstrap } from "@/components/v2/scorepad/registry";
+import { ledgerLine } from "@/components/v2/scorepad/ledger-line";
 import { describeEvent } from "@/lib/event-copy";
 import type { MsgFn } from "@/lib/scoring-vocab";
+import type { MessageKey } from "@/lib/messages";
 import { TimeCallControl } from "@/components/v2/time-call-control";
 import { timeCallOffer, type TimeCallOffer } from "@/lib/time-call-offer";
 import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
 import { RulesChangedBanner } from "@/components/v2/scorepad/v3/rules-changed-banner";
 import { StartTossQuestion, useStartWithToss, type CatchUp } from "@/components/v2/scorepad/v3/start-match-control";
-import { isVoidableEventType } from "@/components/v2/scorepad/v3/activity";
+import { isVoidableEntry, type ActivityEvent } from "@/components/v2/scorepad/v3/activity";
 import { ownEntriesKey, useRememberedEntries } from "@/components/v2/scorepad/v3/phone/own-entries";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link";
@@ -53,6 +55,7 @@ import { useQuickMatchExit } from "@/components/v2/quick-match-back-link";
 import { runTossThenStart } from "@/lib/start-with-toss";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
 import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
+import { EntriesStillHere } from "@/components/v2/scorepad/entries-still-here";
 import { ACCESS_ENDED_CODES, rulesVersionOf, type FixtureRulesResult } from "@/components/v2/scorepad/transport";
 import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { entrantDisplayName } from "@/lib/entrant-name";
@@ -171,12 +174,17 @@ interface Props {
  *  change both together. From md up, the natural " · " the line had before. */
 const SCOREBUG_SEP = "whitespace-pre max-md:inline-block max-md:w-4 max-md:shrink-0 max-md:text-center";
 
+/** A row of this page's ledger as the pad's own rules read it. */
+const rowOf = (e: PadEventIn): ActivityEvent => ({ id: e.id, seq: e.seq, type: e.type, payload: e.payload, voids: e.voids_event_id });
+
 /** The entry an undo takes back, in the ledger's own words (`lib/event-copy`): its name and, where the sentence is a short one,
- *  the sentence. A ball, an innings summary and an interruption write out their raw fields, so their name has to do. */
-function entryWords(event: PadEventIn, home: SideInfo | null, away: SideInfo | null, msg: MsgFn): string {
+ *  the sentence. A ball, an innings summary and an interruption write out their raw fields, so their name has to do. An entry the ledger has no sentence for
+ *  is what the pad's list says it is (`padLine`). */
+function entryWords(event: PadEventIn, home: SideInfo | null, away: SideInfo | null, msg: MsgFn, padLine: (id: string) => string | null): string {
   const names =
     home && away ? { ...personNamesFrom(home, away), [home.id]: entrantDisplayName(home), [away.id]: entrantDisplayName(away) } : {};
-  const { label, text } = describeEvent(event.type, event.payload, names, msg);
+  const { label, text, raw } = describeEvent(event.type, event.payload, names, msg);
+  if (raw === true) return padLine(event.id) ?? label;
   return text === "" || /\.(ball|innings\.summary|interruption)$/.test(event.type) ? label : `${label} · ${text}`;
 }
 
@@ -200,6 +208,7 @@ export function DeviceScorePad({
   stageKind = null,
 }: Props) {
   const msg = useMsg();
+  const msgPlural = useMsgPlural();
   // Design audit 1.5: formatting only (a refusal's list of reasons) — English outside a provider.
   const locale = useLocaleOrDefault();
   const reportPlayersChanged = useReportPlayersChanged();
@@ -698,6 +707,7 @@ export function DeviceScorePad({
         <p className="text-4xl">⏱️</p>
         <h1 className="mt-3 text-lg font-semibold text-slate-100">{msg(deadLinkKey(dead))}</h1>
         <p className="mt-2 text-sm text-slate-400">{msg(askFreshLinkKey(quickMatch, tvScan))}</p>
+        <EntriesStillHere fixtureId={fixture.id} one={msg("device.dead.waiting.one")} other={msg("device.dead.waiting.other")} />
       </div>
     );
   }
@@ -784,9 +794,16 @@ export function DeviceScorePad({
         !events.some((v) => v.voids_event_id === e.id),
     );
   const voidsScreenEntry = lastVoidable?.screen_entry_voidable === true;
+  const padLine = (id: string) =>
+    home && away
+      ? ledgerLine(events.map(rowOf), id, {
+          sportKey: sport.key, home, away, state: live.state, cfg: chromeRules?.cfg ?? scorePadV2?.resolvedConfig ?? sport.config, plural: msgPlural,
+          t: (key, vars) => msg(key as MessageKey, vars),
+        })
+      : null;
   // A finished match mounts no sport pad, so there is no activity list to read the entry off, and the button's `title` cannot be
   // hovered on a phone: say which entry the undo takes back. In play the list below says it.
-  const voidWhich = decided && lastVoidable ? msg("device.undoWhich", { seq: lastVoidable.seq, entry: entryWords(lastVoidable, home, away, msg) }) : null;
+  const voidWhich = decided && lastVoidable ? msg("device.undoWhich", { seq: lastVoidable.seq, entry: entryWords(lastVoidable, home, away, msg, padLine) }) : null;
   // "Open in app" (task 12): this same link, opened in the Android app. The href is this page's own credential, so it is only ever
   // the row's anchor (`ph-no-capture`, spec 2026-11-25 §5.5). Null on the server; the row draws nothing before hydration either way.
   const origin = clientOrigin();
@@ -820,6 +837,8 @@ export function DeviceScorePad({
       onCall={() => send(TIME_CALLED_EVENT, {})}
     />
   );
+  // The entry's name alone is in the `title`: analytics is sent the attributes of a button that is pressed, and the rest of it names a player. The line
+  // under it has the rest, and `ph-no-capture` keeps that out of a replay.
   const voidLast = (className: string) =>
     lastVoidable && (
       <button
@@ -828,7 +847,7 @@ export function DeviceScorePad({
         disabled={busy || padSyncing}
         onClick={() => send("core.void", { event_id: lastVoidable.id })}
         className={className}
-        title={msg("score.voidLastTitle", { type: entryWords(lastVoidable, home, away, msg), seq: lastVoidable.seq })}
+        title={msg("score.voidLastTitle", { type: describeEvent(lastVoidable.type, lastVoidable.payload, {}, msg).label, seq: lastVoidable.seq })}
       >
         <span aria-hidden className="text-base leading-none">⟲</span>
         {msg(voidsScreenEntry ? "device.undoScreen" : "device.undoMine")}
@@ -881,14 +900,14 @@ export function DeviceScorePad({
 
   // The phone frame's own parts. The pad's Undo takes back what this scorer recorded on this phone. It never takes back the Start, and
   // it does not know what the same link recorded on another phone, so those two are offered above its activity, by name.
-  const padUndoes = started && lastVoidable !== undefined && isVoidableEventType(lastVoidable.type) && (voidsScreenEntry || rememberedHere.includes(lastVoidable.id));
+  const padUndoes = started && lastVoidable !== undefined && isVoidableEntry(rowOf(lastVoidable), events.map(rowOf)) && (voidsScreenEntry || rememberedHere.includes(lastVoidable.id));
   const phoneVoid = (className: string) =>
     lastVoidable &&
     !padUndoes && (
       <div className="flex min-w-0 flex-col gap-1">
         {voidLast(`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border-2 px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${className}`)}
-        <p data-testid="device-void-which" className="break-words text-sm">
-          {msg("device.undoWhich", { seq: lastVoidable.seq, entry: entryWords(lastVoidable, home, away, msg) })}
+        <p data-testid="device-void-which" className="ph-no-capture break-words text-sm">
+          {msg("device.undoWhich", { seq: lastVoidable.seq, entry: entryWords(lastVoidable, home, away, msg, padLine) })}
         </p>
       </div>
     );
@@ -1167,7 +1186,7 @@ export function DeviceScorePad({
         <div className="flex flex-wrap gap-2">
           {voidLast("flex h-12 items-center justify-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-6 text-sm font-semibold text-amber-300 transition hover:border-amber-400/60 hover:bg-amber-500/20 active:scale-[0.98] disabled:opacity-50")}
           {voidWhich !== null && (
-            <p data-testid="device-void-which" className="w-full break-words text-sm text-slate-400">
+            <p data-testid="device-void-which" className="ph-no-capture w-full break-words text-sm text-slate-400">
               {voidWhich}
             </p>
           )}

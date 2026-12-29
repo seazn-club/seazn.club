@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PendingEvent } from "../types";
 import { memoryQueueStore, type QueueStore } from "../queue-store";
 import {
+  allAbout,
   depth,
   dropHeld,
   enqueue,
@@ -792,5 +793,19 @@ describe("queueStatus", () => {
 
   it("is 'pending' when online, something queued, and nothing blocking it", () => {
     expect(queueStatus({ depth: 2, connection: "online", blocked: false })).toBe("pending");
+  });
+});
+
+describe("allAbout: what goes with an entry that is not needed", () => {
+  const takesBack = (key: string, id: string) => event(key, { type: "core.void", payload: { event_id: id } });
+  it.each<[name: string, all: PendingEvent[], about: string[]]>([
+    ["nothing", [event("goal"), event("next")], []],
+    ["what is bound to it", [event("goal"), event("next"), event("bound", { dropWith: "goal" })], ["bound"]],
+    ["its correction, and the void that came with that", [event("goal"), event("named", { replaces: "goal" }), event("void", { type: "core.void", payload: { event_id: "goal" }, dropWith: "named" })], ["named", "void"]],
+    ["what takes it back", [event("goal"), takesBack("void", "goal")], ["void"]],
+    ["what takes its correction back", [event("goal"), event("named", { replaces: "goal" }), takesBack("void", "named")], ["named", "void"]],
+    ["and nothing of another entry", [event("goal"), event("other"), event("named", { replaces: "other" }), takesBack("void", "named"), event("bound", { dropWith: "other" })], []],
+  ])("%s", (_, all, about) => {
+    expect(allAbout(all, "goal")).toEqual(about);
   });
 });

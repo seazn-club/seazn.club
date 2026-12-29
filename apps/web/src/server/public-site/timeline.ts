@@ -73,6 +73,7 @@ import {
 import type { AnySportModule } from "@seazn/engine/sport";
 import { admittedLevelWithdrawal } from "@/lib/level-withdrawal";
 import { foldedFactsOf, kernelFactsOf, timeCallOf } from "@/lib/folded-facts";
+import { PHASES_WITHOUT_CLOCK } from "@/lib/period-clock";
 import { matchPhase, periodBreakdown, servingSide, setBreakdown, type PeriodScoreRow, type SetScore } from "@/lib/public-site";
 import { log } from "@/server/logger";
 import {
@@ -192,7 +193,7 @@ function markerOf(payload: Payload, minuteAt: MinuteAt): string | null {
   const at = asPayload(payload.at);
   const period = at.period;
   const elapsed = at.elapsed;
-  if (typeof period === "string" && period !== "" && typeof elapsed === "number") {
+  if (typeof period === "string" && period !== "" && !PHASES_WITHOUT_CLOCK.has(period) && typeof elapsed === "number") {
     const played = minuteAt({ period, elapsed });
     if (played !== null) return `${played}'`;
     const mins = Math.floor(elapsed / 60);

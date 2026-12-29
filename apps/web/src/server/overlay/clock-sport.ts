@@ -22,6 +22,7 @@ import type {
   OverlayShootoutKick,
 } from "@/components/public-site/live-score-data";
 import type { RecentPerson } from "@/lib/overlay-recent-types";
+import { PHASES_WITHOUT_CLOCK } from "@/lib/period-clock";
 import { clockPeriodsOf, matchMinuteFigures, minutePlayed } from "@/components/v2/scorepad/v3/skins/football-match-time";
 import { matchTimeOf, nominalSecondsOf } from "./project";
 
@@ -58,12 +59,12 @@ function sideOfEntrant(state: unknown, entrantId: unknown): Side | undefined {
 // periodPlan — the ONE source every period label is read from (I5, M12; P19)
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** The module's play periods in order: its `playPhases(cfg)` field minus `pre` and `SHOOTOUT` (football quarters iff it holds
+/** The module's play periods in order: its `playPhases(cfg)` field minus `PHASES_WITHOUT_CLOCK` (football quarters iff it holds
  *  `Q2`; a quarter's number is its index + 1). Group 1 only; undefined for every other sport and for a module that declares
  *  none. `cfg` is the PARSED cfg (`state.cfg`), which `playPhases` reads. */
 export function periodPlanOf(module: AnySportModule, cfg: unknown): string[] | undefined {
   if (!isGroup1(module.key) || cfg === undefined || typeof module.playPhases !== "function") return undefined;
-  return module.playPhases(cfg as never).filter((p) => p !== "pre" && p !== "SHOOTOUT");
+  return module.playPhases(cfg as never).filter((p) => !PHASES_WITHOUT_CLOCK.has(p));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -104,9 +105,10 @@ export function minuteOf(sportKey: string, state: unknown, at: GameAt, periodPla
   return null;
 }
 
-/** R39, ice hockey: the event's own `at` — the period plus the seconds into it, drawn `P2 07:23` — as recorded. */
+/** R39, ice hockey: the event's own `at` — the period plus the seconds into it, drawn `P2 07:23` — as recorded. None in a phase without a
+ *  match clock: a penalty before the start or in the shoot-out has no time of the match, as `minuteOf` has none there. */
 export function periodTimeOf(sportKey: string, at: GameAt): { period: string; elapsed: number } | undefined {
-  return sportKey === "icehockey" ? { period: at.period, elapsed: at.elapsed } : undefined;
+  return sportKey === "icehockey" && !PHASES_WITHOUT_CLOCK.has(at.period) ? { period: at.period, elapsed: at.elapsed } : undefined;
 }
 
 /** A group 1 event type whose slab or scorer line draws its time: a goal, a card, a penalty, a suspension, a set piece. */

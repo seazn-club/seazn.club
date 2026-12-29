@@ -1020,6 +1020,31 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
     }
   });
 
+  // The pad stamps a card 0:00 there so that the engine can end it. The raw names of those phases are no words for a spectator.
+  it.each(["hockey", "icehockey"] as const)("%s: a card before the start or in the shoot-out has no time on its line, one in a period does", (sportKey) => {
+    const mod = moduleFor(sportKey);
+    const base = defaultCfgFor(sportKey) as Record<string, unknown>;
+    const cfg = mod.configSchema.parse({ ...base, overtime: null, shootout: { attempts: 5 } });
+    const count = (cfg as { periods: { count: number } }).periods.count;
+    const [first] = mod.playPhases!(cfg as never).filter((phase) => phase !== "pre");
+    const card = (period: string, elapsed = 0) => ({ by: "H", class: sportKey === "hockey" ? "green" : "minor", at: { period, elapsed } });
+    const names = mod.playPhases!(cfg as never).filter((phase) => phase !== "pre" && phase !== "SHOOTOUT");
+    const ledger = [
+      env(0, `${sportKey}.suspension.start`, card("pre")),
+      env(1, "core.start", {}),
+      env(2, `${sportKey}.suspension.start`, card(first!, 75)),
+      ...names.map((_, n) => env(3 + n, `${sportKey}.period.advance`, { to: names[n + 1] ?? "FT" })),
+      env(3 + count, `${sportKey}.suspension.start`, card("SHOOTOUT")),
+    ];
+    const state = foldMatchWithStoppage(mod as never, cfg as never, defaultLineupPair(resolvePositions(mod, cfg)), ledger, { strictFromSeq: 0 }).state;
+    expect(state, "premise: the engine takes all three").toMatchObject({ phase: "SHOOTOUT" });
+    const cards = linesOf(args({ sportKey, events: ledger, cfg }))
+      .filter((line) => line.text.key === TIMELINE_KEY_FOR[`${sportKey}.suspension.start`])
+      .sort((one, other) => one.seq! - other.seq!);
+    // Field hockey says the minute being played, as football does; ice hockey the time in its period.
+    expect(cards.map(({ marker }) => marker)).toEqual([null, sportKey === "hockey" ? "2'" : `${first} 1:15`, null]);
+  });
+
   it("every KEY_OVERRIDE branch returns a key the gates know about", () => {
     // The override map is reachable at runtime and its keys are NOT in
     // `TIMELINE_KEY_FOR`, so nothing else in the suite would notice one that no

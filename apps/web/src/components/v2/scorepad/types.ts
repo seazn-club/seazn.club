@@ -10,6 +10,7 @@
 import type { NextMatchRef } from "@/lib/next-match-started";
 import type { SetScoreRule } from "@/lib/set-score-refusal";
 import type { ShownSides } from "@/lib/players-changed";
+import type { OfferedAfter } from "./offered";
 
 /**
  * One event queued for append, durable across tab death (queue-store.ts).
@@ -124,6 +125,10 @@ export interface PendingEvent {
   /** Fix round 4 (item 7) — the two entrants the pad showed when this tap was MADE, sent as `sides`. Captured at submit and never re-stamped, as
    *  `rulesVersion`: a tap queued for players who no longer play the match must be REFUSED (FIXTURE_PLAYERS_CHANGED), never recorded for the new ones. */
   sides?: ShownSides;
+  /** This entry is for one thing that somebody else can have recorded meanwhile: a goal that is offered after its shot. When that stands on the server
+   *  already (`recordedSince`), this one is not sent, and the pad says so. `sendOne` asks before the first send, and again before the entry takes a later
+   *  place than it was made for. Absent: sent whatever is there. */
+  unlessRecorded?: OfferedAfter;
   /** ScoringPad v3 R1 chassis soft-commit (spec §2.3, task 4) — epoch-ms
    *  deadline before which this entry, though already durably enqueued and
    *  already folded into the optimistic state, must NOT be sent. Set only

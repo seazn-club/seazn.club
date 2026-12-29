@@ -6,17 +6,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { foldMatch, type EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
-import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import { resolveModuleClient } from "../../module-client";
+import { EntriesStillHere } from "../../entries-still-here";
 import { indexedDbQueueStore, type QueueStore } from "../../queue-store";
-import { lineupPairFrom, personNamesFrom } from "../../registry";
+import { lineupPairFrom, ScorePad } from "../../registry";
 import { deviceLinkTransport, sessionTransport } from "../../transport";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
 import { envelopeOf, ledger } from "../phone/__tests__/_ledger";
 import { PhonePad } from "../phone/phone-pad";
+import { ActivityPanel } from "../activity";
 import { resolvePad } from "../registry";
 import { TileGrid } from "../tile-grid";
 import type { TileSpec } from "../types";
@@ -83,7 +85,8 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
     // `ended`: the link, or the scorer's session.
     const net = { offline: false, ended: false, asked: [] as string[] };
     const refused: string[] = [];
-    const queue = `two-devices-${++n}`;
+    // A match has one queue in a browser. Two devices do not share it, so here each has a match id of its own.
+    const fixtureId = `fx-${++n}`;
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
       if (net.offline) throw new TypeError("offline");
       if (init?.method !== "POST") net.asked.push(String(input).split("/").at(-1)!);
@@ -92,16 +95,34 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
     }) as typeof fetch;
     // What the pad tells the page around it is what it shows: its list of entries, and the score of its board.
     const shown = { events: server.rows.map(envelopeOf) as readonly EventEnvelope[], state: null as unknown, reports: 0 };
-    const props: PadHostV3Props = {
-      module: engine, cfg, stageKind: null, canOrganise: door === "a session", entrantNames: { home: "Riverside", away: "Summit" }, sideWords: {}, fixtureId: "fx-1", lineups,
-      identity, transport: over(fetchFn), entitlements: {}, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[], queueDbName: queue,
-      skin: resolvePad(sport, en), auth, personNames: personNamesFrom(...SIDES), phone: { open: true, onBack: () => {} },
+    // The scoring page's own pad (`ScorePad`), and in it the host with what it is given there, the queue's name too. Only the way to the server is this file's.
+    const [home, away] = SIDES;
+    const given = renderIsland(ScorePad, {
+      sportKey: sport, moduleVersion: found.version, resolvedConfig: cfg, stageKind: null, rulesVersion: undefined, canOrganise: door === "a session", fixtureId, home, away,
+      identity, auth, entitlements: {}, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[], phone: { open: true, onBack: () => {} },
       onEvents: (events) => ((shown.events = events), (shown.reports += 1)), onStateChange: (state) => (shown.state = state),
-    };
+    }).tree().find((e) => e.type === PadHostV3)!;
+    const props: PadHostV3Props = { ...(given.props as PadHostV3Props), transport: over(fetchFn) };
     const host = renderIsland<PadHostV3Props>(PadHostV3, props);
     mounted.push(() => host.unmount());
+    /** The match opened here once more: a new pad, over what the server has by then. */
+    const again = () => void mounted.push(renderIsland<PadHostV3Props>(PadHostV3, { ...props, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[] }).unmount);
     const pad = () => propsOf((host.tree().find((e) => e.type === (layout === "wide" ? TileGrid : PhonePad)))!) as unknown as { tiles: readonly TileSpec[]; onAction: (action: TileSpec["action"]) => void };
-    return { net, refused, shown, pad, waiting: async () => (await indexedDbQueueStore(queue).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
+    // The activity list is the pad's own on a phone, and a panel beside the board elsewhere.
+    const list = () => propsOf(host.tree().find((e) => e.type === (layout === "wide" ? ActivityPanel : PhonePad))!) as unknown as { onAmend: (eventId: string) => Promise<string | null>; onUndo: (() => void) | null; onVoid: (eventId: string) => void };
+    const amend = (eventId: string) => list().onAmend(eventId);
+    /** *Undo*: the phone's button takes the last entry, the list beside the board the row that is pressed. */
+    const undo = (row: string) => (layout === "phone" ? list().onUndo!() : list().onVoid(row));
+    const said = (): string | null => {
+      if (layout === "phone") return (pad() as unknown as { refusal: { text: string } | null }).refusal?.text ?? null;
+      const line = host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-role"] === "v3-rejection");
+      return line === undefined ? null : String((propsOf(line) as { children: unknown }).children);
+    };
+    const dismiss = () =>
+      layout === "phone"
+        ? (pad() as unknown as { refusal: { onDismiss: () => void } }).refusal.onDismiss()
+        : (propsOf(host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-testid"] === "pad-rejection-dismiss")!) as unknown as { onClick: () => void }).onClick();
+    return { fixtureId, again, net, refused, shown, pad, amend, undo, said, dismiss, waiting: async () => (await indexedDbQueueStore(props.queueDbName!).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
   };
   const devices = Array.from({ length: pads }, device);
   /** The score of these entries, by the engine. */
@@ -181,6 +202,18 @@ describe("an entry outrun twice in one pass goes by itself", () => {
     expect([server.posts.length, await waiting()]).toEqual([3, 0]);
   });
 
+  /** What the screen of the ended link says of this match's entries, ten times a second for five seconds from the moment it is there. */
+  const endedScreen = async (fixtureId: string) => {
+    const line = renderIsland(EntriesStillHere, { fixtureId, one: "one waits", other: "{count} wait" });
+    mounted.push(() => line.unmount());
+    const said: string[] = [];
+    for (let i = 0; i <= 50; i++) {
+      said.push(textOf(line.tree()[0]) ?? "");
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    return said;
+  };
+
   it.each(CASES)("$sport, $layout, over $door: not with a link or a session that has ended, and it is kept", async ({ sport, layout, door }) => {
     const { server, net, refused, leave, waiting } = await waits(sport, layout, door);
     net.ended = true;
@@ -190,7 +223,7 @@ describe("an entry outrun twice in one pass goes by itself", () => {
   });
 
   it.each(CASES)("$sport, $layout, over $door: the link or the session ends while the pad stays open, and it is kept", async ({ sport, layout, door }) => {
-    const { server, net, refused, shown, waiting, leave } = await waits(sport, layout, door);
+    const { fixtureId, server, net, refused, shown, waiting, leave } = await waits(sport, layout, door);
     net.ended = true;
     const { reports } = shown;
     const posts = () => refused.filter((method) => method === "POST").length;
@@ -202,7 +235,118 @@ describe("an entry outrun twice in one pass goes by itself", () => {
     leave();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect([posts(), server.posts.length, await waiting()], "and never again by itself").toEqual([1, 2, 1]);
+    expect((await endedScreen(fixtureId)).at(-1), "and the screen that takes the pad's place says so").toBe("one waits");
   });
+
+  // Seen in the browser on 2026-12-29: the goal's first send met a link that had been replaced. It was gone from the phone, and nothing said so.
+  it.each(CASES.flatMap((row) => (["it is sent", "the page takes the pad away"] as const).map((then) => ({ ...row, then }))))(
+    "$sport, $layout, over $door: an entry made after the end, and $then: kept, said, and recorded once by the pad that may",
+    async ({ sport, layout, door, then }) => {
+      const { fixtureId, server, net, refused, tap, leave, waiting, again } = mount(sport, layout, door);
+      await vi.advanceTimersByTimeAsync(0);
+      net.ended = true;
+      tap([ENTRIES[sport]!.type, ENTRIES[sport]!.payload]);
+      const posts = () => refused.filter((method) => method === "POST").length;
+      for (let waited = 0; then === "it is sent" && posts() === 0 && waited < 60_000; waited += 50) await vi.advanceTimersByTimeAsync(50);
+      leave();
+      expect((await endedScreen(fixtureId)).at(-1), "the screen that takes the pad's place says so").toBe("one waits");
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect([posts(), await waiting(), server.posts.length], "asked once").toEqual([1, 1, 0]);
+      net.ended = false;
+      again();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([server.rows.filter((row) => row.type === ENTRIES[sport]!.type).length, await waiting()], "recorded once").toEqual([1, 0]);
+    },
+  );
+});
+
+// Review I3, 2026-12-29: a refusal nobody had dismissed, and then a sign-out. The pad called the refused entry saved, and told him not to enter it again. Over a
+// session only: when a link ends, another screen takes the pad's place. The words are typed here, not read from the dictionary.
+describe("an entry that is lost, and one that is kept because the session has ended", () => {
+  const SESSIONS = CASES.filter(({ door }) => door === "a session");
+  const KEPT = "Not recorded — your session has ended. What you entered is saved on this device and is sent when you sign in and open this match here again. Do not enter it again.";
+  const LOST = "Not recorded — that action isn't valid here.";
+  /** The lost entry by its name, its own reason, and nothing behind that. */
+  const EARLIER = /^An earlier entry was not recorded \(.+\)\. That action isn't valid here\.$/;
+  const signedIn = async (sport: string, layout: "wide" | "phone") => {
+    const match = mount(sport, layout, "a session");
+    await vi.advanceTimersByTimeAsync(0);
+    const asked = () => match.server.posts.length + match.refused.filter((method) => method === "POST").length;
+    /** A tap, its answer, and what the pad says then. */
+    const answered = async (tap: () => void) => {
+      const before = asked();
+      tap();
+      for (let waited = 0; asked() === before && waited < 60_000; waited += 50) await vi.advanceTimersByTimeAsync(50);
+      expect(asked(), "rig: it was sent").toBeGreaterThan(before);
+      await vi.advanceTimersByTimeAsync(1_000);
+      return match.said();
+    };
+    return { ...match, enter: () => answered(() => match.tap([ENTRIES[sport]!.type, ENTRIES[sport]!.payload])), takeBack: () => answered(() => match.undo(match.shown.events.at(-1)!.id)) };
+  };
+  /** Two sentences: the lost entry's, and the kept one's behind it. */
+  const expectBoth = (said: string | null) => {
+    expect(said?.endsWith(` ${KEPT}`), said ?? "nothing said").toBe(true);
+    expect(said!.slice(0, -KEPT.length - 1)).toMatch(EARLIER);
+  };
+
+  /** Board games: the first entry is the match, so there is no second beside one that is kept. */
+  const SECOND = SESSIONS.filter(({ sport }) => sport !== "boardgame");
+
+  it("covers every sport of the registry", () => {
+    expect([SESSIONS, SECOND].map((rows) => new Set(rows.map(({ sport }) => sport)).size)).toEqual([builtinModules.length, builtinModules.length - 1]);
+  });
+
+  it.each(SESSIONS)("$sport, $layout: refused, then the session ends: both are said, and after he has signed in only the lost one, until he closes it", async ({ sport, layout }) => {
+    const { server, net, enter, takeBack, said, dismiss, waiting } = await signedIn(sport, layout);
+    server.refusing = true;
+    expect(await enter()).toBe(LOST);
+    server.refusing = false;
+    net.ended = true;
+    const both = await enter();
+    expectBoth(both);
+    expect([await takeBack(), await waiting()], "said once, however often he taps").toEqual([both, 2]);
+    net.ended = false;
+    const left = await enter();
+    expect(left).toMatch(EARLIER);
+    expect([await waiting(), server.rows.map(({ type }) => type)], "all sent, once, in order").toEqual([0, ["core.start", ENTRIES[sport]!.type, "core.void", ENTRIES[sport]!.type]]);
+    expect(await takeBack(), "a refusal does not go with a tap").toBe(left);
+    dismiss();
+    expect(said()).toBeNull();
+  });
+
+  it.each(SECOND.flatMap((row) => [false, true].map((endsAgain) => ({ ...row, endsAgain }))))(
+    "$sport, $layout: the session ends, he signs in, and the kept entry is refused: no more is it called saved (it ends again: $endsAgain)",
+    async ({ sport, layout, endsAgain }) => {
+      const { server, net, enter, waiting } = await signedIn(sport, layout);
+      net.ended = true;
+      expect(await enter()).toBe(KEPT);
+      net.ended = false;
+      let judged = 0;
+      server.refusing = () => judged++ === 0 && ((net.ended = endsAgain), true);
+      const said = await enter();
+      if (endsAgain) expectBoth(said);
+      else expect(said).toMatch(EARLIER);
+      expect(await waiting()).toBe(endsAgain ? 1 : 0);
+    },
+  );
+
+  it.each(SESSIONS.flatMap((row) => (["before", "after"] as const).map((closed) => ({ ...row, closed }))))(
+    "$sport, $layout: he closes the refusal $closed the session ends: the next tap says only that its entry is kept",
+    async ({ sport, layout, closed }) => {
+      const { server, net, enter, takeBack, said, dismiss } = await signedIn(sport, layout);
+      server.refusing = true;
+      expect(await enter()).toBe(LOST);
+      server.refusing = false;
+      if (closed === "before") dismiss();
+      net.ended = true;
+      if (closed === "after") {
+        expectBoth(await enter());
+        dismiss();
+      }
+      expect(said()).toBeNull();
+      expect(await (closed === "before" ? enter() : takeBack())).toBe(KEPT);
+    },
+  );
 });
 
 describe("what the other device recorded is on this pad after a lost race", () => {
@@ -316,5 +460,63 @@ describe("what the other device recorded is on this pad after a lost race", () =
     for (const { net } of devices) net.asked.length = 0;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(devices.map(({ net }) => net.asked.length)).toEqual(devices.map(() => 4));
+  });
+});
+
+// The scorer of a recorded goal is named, and the server refuses the name, because the other device has written a later time. The goal stands. A scorer who
+// reads that it was "not recorded" enters it again (2026-12-28). Every sport that lets an entry be completed later, on both pads.
+describe("a refused change to a recorded entry is not called a lost entry", () => {
+  /** The entry of `ENTRIES` leaves nothing to add here. A win without how does. */
+  const INCOMPLETE: typeof ENTRIES = { boardgame: { type: "boardgame.result", payload: { winner: "H" } } };
+  const completed = new Set<string>();
+  it.each(CASES)("$sport, $layout, over $door", async ({ sport, layout, door }) => {
+    const { server, waiting, tap, amend, said } = mount(sport, layout, door);
+    await vi.advanceTimersByTimeAsync(0);
+    const { type, payload } = INCOMPLETE[sport] ?? ENTRIES[sport]!;
+    tap([type, payload]);
+    for (let waited = 0; server.posts.length === 0 && waited < 60_000; waited += 100) await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(60_000); // the hold and every question are over
+    const recorded = server.rows.map((row) => [row.id, row.type]);
+    const entry = server.rows.at(-1)!;
+    expect([entry.type, said()], "rig: recorded").toEqual([type, null]);
+    server.refusing = (post) => post.replaces_event_id !== undefined;
+    await amend(entry.id);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const change = server.posts.at(-1)!;
+    if (change.replaces_event_id === undefined) return expect(said(), "nothing to complete").toBeNull();
+    completed.add(`${sport}, ${layout}`);
+    expect(said()).toMatch(/^A change to an entry was refused \([^)]+\)\. That action isn't valid here\.$/);
+    expect([server.rows.map((row) => [row.id, row.type]), await waiting()], "the entry stands, and nothing waits").toEqual([recorded, 0]);
+  });
+
+  const takenBack = new Set<string>();
+  it.each(CASES)("$sport, $layout, over $door: the entry itself is refused with a change to it on hold, and the scorer takes the change back: now it is said that the entry is lost", async ({ sport, layout, door }) => {
+    const { server, net, shown, waiting, tap, amend, undo, said } = mount(sport, layout, door);
+    await vi.advanceTimersByTimeAsync(0);
+    const before = server.rows.length;
+    net.offline = true;
+    const { type, payload } = INCOMPLETE[sport] ?? ENTRIES[sport]!;
+    tap([type, payload]);
+    await vi.advanceTimersByTimeAsync(60_000); // the hold and every question are over
+    expect([await waiting(), server.posts.length], "rig: it waits").toEqual([1, 0]);
+    await amend(shown.events.at(-1)!.id);
+    await vi.advanceTimersByTimeAsync(0);
+    if ((await waiting()) === 1) return; // nothing to complete
+    takenBack.add(`${sport}, ${layout}`);
+    net.offline = false;
+    server.refusing = () => true;
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(100);
+    expect([server.posts.length, await waiting(), said()], "the entry is refused, and its change is to go in its place").toEqual([1, 1, null]);
+    undo(shown.events.at(-1)!.id);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(said()).toMatch(/^An earlier entry was not recorded \([^)]+\)\. That action isn't valid here\.$/);
+    expect([server.posts.length, server.rows.length, await waiting()]).toEqual([1, before, 0]);
+  });
+
+  it("were asked of every sport but cricket, whose ball is complete when it is recorded", () => {
+    const all = [...new Set(CASES.filter(({ sport }) => sport !== "cricket").map(({ sport, layout }) => `${sport}, ${layout}`))].sort();
+    expect(all.length).toBeGreaterThan(10);
+    expect([[...completed].sort(), [...takenBack].sort()]).toEqual([all, all]);
   });
 });

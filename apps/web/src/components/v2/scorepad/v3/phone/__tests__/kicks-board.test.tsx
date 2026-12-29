@@ -6,7 +6,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
-import { propsOf } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import enUi from "@/dictionaries/en/ui.json";
 import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
@@ -19,10 +19,10 @@ import { KNOCKOUT, numbered, say } from "../../skins/__tests__/_football-phone";
 import { fitClockBoard, fitKicksBoard, kicksRowMin } from "../fit-clock-board";
 import { KICK_REST_MS, KicksBoard } from "../kicks-board";
 import { PhonePad } from "../phone-pad";
-import type { PhoneBoardKey, PhoneKickMark, PhoneKickRow, PhoneKicksBoard } from "../types";
+import type { PhoneBoardKey, PhoneClockBoard, PhoneKickMark, PhoneKickRow, PhoneKicksBoard } from "../types";
 import type { Payload, Spec } from "./_ledger";
 import { lineOf, seenOf } from "./_last-line";
-import { all, classes, keyIn, mount as mountPad, one, pass, plain, takeDown, type Match } from "./_pad-rig";
+import { all, classes, keyIn, mount as mountPad, one, pass, plain, takeDown, undo, type Match } from "./_pad-rig";
 
 const screen = vi.hoisted(() => ({ height: 664 }));
 vi.mock("../use-phone-pad", () => ({ usePhonePad: () => "phone" }));
@@ -108,6 +108,14 @@ describe("what the board draws", () => {
     const teams = draw(boardOf({ taker: null, rest: false }));
     expect([filled(teams, "in"), filled(teams, "out"), teams.includes("data-key=\"taker\"")]).toEqual([false, false, false]);
     expect(classes(one(teams, "data-key", "in").tag)).toEqual(classes(one(teams, "data-key", "out").tag));
+  });
+
+  it("where whose turn it is needs saying why, that stands in the same place and names the keys", () => {
+    const html = draw(boardOf({ note: "They begin now" }));
+    expect(one(html, "id", "phone-kicks-ask").text).toBe("They begin now");
+    expect(html).not.toContain("Whose turn");
+    const without = draw(boardOf());
+    expect(html.replace("They begin now", "Whose turn"), "and nothing else moves").toBe(without);
   });
 
   it("the number of who was picked stands before his name, with what a tap does at the other end", () => {
@@ -419,6 +427,17 @@ describe("a kick with its taker, while the one before it still waits for his", (
   });
 });
 
+/** The page is handling a finger's press that was made then. */
+const fingerOn = (pad: Awaited<ReturnType<typeof mount>>) => async (madeAt: number, id: string) => {
+  for (const [type, stamp] of [["pointerup", madeAt], ["click", performance.now()]] as const) {
+    const event = Object.defineProperties(new Event(type), { timeStamp: { value: stamp }, detail: { value: 1 }, pointerId: { value: 7 } });
+    Object.assign(window, { event });
+    window.dispatchEvent(event);
+  }
+  await pad.key(id);
+  Object.assign(window, { event: undefined });
+};
+
 describe("the rest after a kick", () => {
   const off = (pad: Awaited<ReturnType<typeof mount>>) => ["taker", "scored", "missed", "undo", "more"].map((id) => pad.off("data-key", id));
 
@@ -550,16 +569,6 @@ describe("the rest after a kick", () => {
     expect(pad.kicks()).toEqual([kick("A", false, "A-p9")]);
   });
 
-  /** The page is handling a finger's press that was made then. */
-  const fingerOn = (pad: Awaited<ReturnType<typeof mount>>) => async (madeAt: number, id: string) => {
-    for (const [type, stamp] of [["pointerup", madeAt], ["click", performance.now()]] as const) {
-      const event = Object.defineProperties(new Event(type), { timeStamp: { value: stamp }, detail: { value: 1 }, pointerId: { value: 7 } });
-      Object.assign(window, { event });
-      window.dispatchEvent(event);
-    }
-    await pad.key(id);
-    Object.assign(window, { event: undefined });
-  };
   // A phone that is busy hands the page a finger late: after the rest, when the keys are on again and are the other team's.
   it("a press made in it and handled after it does nothing; the next one counts", async () => {
     const pad = await mount();
@@ -590,6 +599,102 @@ describe("the rest after a kick", () => {
     }
     await finger(performance.now(), "scored");
     expect(pad.ask()).toBe("Next kicker: Westbrook FC");
+  });
+});
+
+describe("a key of the bottom row in the rest", () => {
+  const football = resolvePad("football", en)!;
+  const card = (by: string) => ({ event: { type: "football.card", payload: { by, color: "yellow" } } });
+  /** Football's own board, with a row of its own under it: an empty place, a key that rests with the two, and one that does not. */
+  const skin: Match["skin"] = {
+    ...football,
+    dock: () => null,
+    phoneBoard: (view, t) => {
+      const spec = football.phoneBoard!(view, t)!;
+      return { ...spec, rows: [{ height: "action", keys: [{ gap: "left" }, { board: key("rests", { rests: true, press: card("H") }) }, { board: key("works", { press: card("A") }) }] }, { height: "action", keys: [{ control: "undo" }, { control: "more" }] }] };
+    },
+  };
+  const cards = (pad: Awaited<ReturnType<typeof mount>>) => pad.server.standing().filter((e) => e.type === "football.card").map((e) => e.payload.by);
+  const off = (pad: Awaited<ReturnType<typeof mount>>) => ["scored", "rests", "works"].map((id) => pad.off("data-key", id));
+
+  it("is off with the two keys for as long as they are, after my kick and after another scorer's; the one beside it is not", async () => {
+    const pad = await mount({ skin });
+    await pad.first("home");
+    expect(off(pad)).toEqual([false, false, false]);
+    for (const [whose, record] of [["mine", () => pad.key("scored")], ["theirs", async () => (pad.server.theirs("football.shootout.kick", kick("A", true)), pad.refresh())]] as const) {
+      await record();
+      await pass(0);
+      expect(off(pad), whose).toEqual([true, true, false]);
+      await pad.key("rests");
+      await pass(699);
+      expect([off(pad), cards(pad)], `${whose}, 699 ms`).toEqual([[true, true, false], []]);
+      await pass(1);
+      expect(off(pad), `${whose}, 700 ms`).toEqual([false, false, false]);
+      await pass(HOLD_MS);
+    }
+    await pad.key("rests");
+    await pass(0);
+    expect(cards(pad)).toEqual(["H"]);
+  });
+
+  // The rig's pad gives the board a new listener with every draw. The page gives it the same one, so the board has to speak up by itself.
+  it("a listener that stays the same is told when the rest begins, and when it is over", async () => {
+    await mount();
+    const told: boolean[] = [];
+    const frame = fitClockBoard(664);
+    const island = renderIsland(KicksBoard, { board: boardOf(), fit: fitKicksBoard(664), frame, result: null, notice: null, covered: false, off: () => false, onPress: () => {}, onRest: ({ on }) => void told.push(on) });
+    undo.push(() => island.unmount());
+    const pressed = island.tree().find((e) => propsOf(e)["data-key"] === boardOf().keys![0].id)!;
+    expect(told).toEqual([false]);
+    (propsOf(pressed).onClick as () => void)();
+    expect(told, "at the press").toEqual([false, true]);
+    await pass(KICK_REST_MS - 1);
+    expect(told).toEqual([false, true]);
+    await pass(1);
+    expect(told, "after it").toEqual([false, true, false]);
+  });
+
+  it("rests only with the two keys: on a board that comes in the middle of the rest it works, then and later", async () => {
+    let next = false;
+    const column = (side: "home" | "away") => ({ side, name: side, score: "1", note: null, marks: [], main: null, small: [] });
+    const clock: PhoneClockBoard = { kind: "clock", clock: { face: String, shown: null, words: "Another board", started: true, button: null, atFloor: String }, columns: [column("home"), column("away")] };
+    const pad = await mount({ skin: { ...skin, phoneBoard: (view, t) => ({ ...skin.phoneBoard!(view, t)!, ...(next ? { board: clock } : {}) }) } });
+    await pad.first("home");
+    await pad.key("scored");
+    expect(pad.off("data-key", "rests"), "rig: the rest is on").toBe(true);
+    next = true;
+    pad.server.theirs("football.card", { by: "A", color: "yellow" });
+    await pad.refresh();
+    expect(pad.has("data-key", "scored"), "rig: another board").toBe(false);
+    expect(pad.off("data-key", "rests")).toBe(false);
+    await pass(500);
+    await pad.key("rests");
+    await pass(KICK_REST_MS * 2);
+    expect([pad.off("data-key", "rests"), cards(pad)]).toEqual([false, ["A", "H"]]);
+  });
+
+  it("a press on it starts no rest", async () => {
+    const pad = await mount({ skin });
+    await pad.first("home");
+    await pad.key("rests");
+    await pass(0);
+    expect([off(pad), pad.bar(), cards(pad)]).toEqual([[false, false, false], false, ["H"]]);
+  });
+
+  it("a press made in the rest and handled after it does nothing; one of its own does", async () => {
+    const pad = await mount({ skin });
+    await pad.first("home");
+    const finger = fingerOn(pad);
+    const start = performance.now();
+    await finger(start, "scored");
+    await pass(900);
+    expect(off(pad), "rig: the rest is over").toEqual([false, false, false]);
+    await finger(start + 300, "rests");
+    await pass(0);
+    expect(cards(pad)).toEqual([]);
+    await finger(performance.now(), "rests");
+    await pass(0);
+    expect(cards(pad)).toEqual(["H"]);
   });
 });
 

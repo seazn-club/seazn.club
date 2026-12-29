@@ -2196,6 +2196,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   --phone-dim: color-mix(in srgb, color-mix(in srgb, var(--sport-board) 50%, black) 70%, transparent);
   --phone-line: color-mix(in srgb, var(--sport-ink) 72%, var(--sport-board));
   --phone-caution: color-mix(in srgb, var(--sport-caution) 80%, var(--sport-ink));
+  --color-slate-500: color-mix(in srgb, var(--sport-ink) 78%, var(--sport-board));
 }
 
 /* One look for every answer on a dark sheet. `.phone-borrowed` holds a part of the desktop pad (its guided sheets, the lineup
@@ -2350,11 +2351,30 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   border-color: var(--phone-line);
   border-style: dashed;
 }
-/* Cancel stays in reach under a long list. */
+/* The row of buttons that stays in reach under a long list. `--color-white` is the sheet's own ground, dark or light. */
+.phone-foot,
 .phone-borrowed [data-role="sheet-foot"] {
   position: sticky;
   bottom: 0;
-  background-color: var(--phone-raised);
+  background-color: var(--color-white);
+}
+/* The list goes on under it, or under the edge of a sheet without one (phone-sheet.tsx). Drawn over the list, so no row moves for it, and no tap ends on it. */
+[data-more-below] :is(.phone-foot, .phone-borrowed [data-role="sheet-foot"])::before,
+[data-more-below]:not(:has(.phone-foot, .phone-borrowed [data-role="sheet-foot"]))::after {
+  content: "";
+  height: 32px;
+  background: linear-gradient(to top, var(--color-white), transparent);
+  pointer-events: none;
+}
+[data-more-below] :is(.phone-foot, .phone-borrowed [data-role="sheet-foot"])::before {
+  position: absolute;
+  inset: auto 0 100%;
+}
+[data-more-below]:not(:has(.phone-foot, .phone-borrowed [data-role="sheet-foot"]))::after {
+  position: sticky;
+  bottom: 0;
+  display: block;
+  margin-top: -32px;
 }
 .phone-borrowed [data-role="sheet-foot"] > button {
   flex: 1;

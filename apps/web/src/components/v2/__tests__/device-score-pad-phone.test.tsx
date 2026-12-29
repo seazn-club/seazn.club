@@ -1,12 +1,14 @@
 // The courtside link on a phone (spec 2026-12-21, sections 5 and 6): a sport with a phone board starts, scores and ends in one
 // full-screen frame. The fake server below keeps a ledger and refuses a stale seq, and refuses a toss after the Start as the engine
 // does, so the order of the two writes is asserted from what it accepted and not from what was called.
-// Sport: cricket, the first with a phone board and the one that asks before the start. Football is one that asks nothing. Table tennis
-// stands for every sport without a board.
+// Sport: cricket, the first with a phone board and the one that asks before the start. Football and both hockeys ask nothing. Table
+// tennis stands for every sport without a board.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { football } from "@seazn/engine/sports/football";
+import { hockey } from "@seazn/engine/sports/hockey";
+import { icehockey } from "@seazn/engine/sports/icehockey";
 import { DeviceScorePad, type PadEventIn } from "@/components/v2/device-score-pad";
 import { shouldMountPad, type SideInfo } from "@/components/v2/fixture-console";
 import { OpenInAppRow } from "@/components/v2/open-in-app";
@@ -18,8 +20,11 @@ import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/ph
 import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link";
 import { StartTossQuestion, tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
+import enPublic from "@/dictionaries/en/public.json";
 import en from "@/dictionaries/en/ui.json";
+import { rulesLineText } from "@/lib/rules-line";
 import { decidedKey } from "@/lib/scan-screen";
+import { matchRulesLine } from "@/server/public-site/describe-rules";
 
 const view = vi.hoisted(() => ({ mode: "phone" as "phone" | "wide" | "unknown", remembered: [] as string[], exit: null as (() => void) | null, said: null as string | null }));
 vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", () => ({ usePhonePad: () => view.mode }));
@@ -44,6 +49,8 @@ const T20 = cricket.configSchema.parse(cricket.variants.t20);
 const REAL: Record<string, { moduleVersion: string; resolvedConfig: Record<string, unknown> }> = {
   cricket: { moduleVersion: cricket.version, resolvedConfig: T20 },
   football: { moduleVersion: football.version, resolvedConfig: football.configSchema.parse({}) },
+  hockey: { moduleVersion: hockey.version, resolvedConfig: { ...hockey.configSchema.parse(hockey.variants["fih-outdoor"]) } },
+  icehockey: { moduleVersion: icehockey.version, resolvedConfig: { ...icehockey.configSchema.parse(icehockey.variants.iihf) } },
 };
 const server = vi.hoisted(() => ({
   ledger: [] as { id: string; seq: number; type: string; payload: unknown; device_link_id: string; voids_event_id: string | null; screen_entry_voidable?: true }[],
@@ -129,6 +136,8 @@ function props(over: Partial<PadProps> = {}): PadProps {
   };
 }
 const FOOTBALL = { key: "football", config: {}, scorerLabel: "Referee", positionGroups: [], roles: [], lineupSize: 11, benchMax: 7 };
+const HOCKEY = { key: "hockey", config: {}, scorerLabel: "Umpire", positionGroups: [], roles: [], lineupSize: 11, benchMax: 5 };
+const ICE_HOCKEY = { ...HOCKEY, key: "icehockey", scorerLabel: "Referee", lineupSize: 6 };
 const tabletennis = { key: "tabletennis", config: {}, scorerLabel: "Umpire", positionGroups: [], roles: [], lineupSize: 2, benchMax: 1 };
 
 const settle = async () => {
@@ -392,6 +401,36 @@ describe("the way back", () => {
     expect(server.asked).toEqual(["core.start"]);
   });
 
+  it.each([
+    { name: "field hockey", sport: HOCKEY, module: hockey, rules: "4 quarters of 15 min" },
+    { name: "ice hockey", sport: ICE_HOCKEY, module: icehockey, rules: "3 periods of 20 min, overtime (5 min), shoot-out (5 each)" },
+  ])("$name: the match in words, its rules as the server writes them, and a Start that asks nothing; Back on the pad says Continue scoring and sends nothing", async ({ sport, module, rules }) => {
+    const { resolvedConfig } = REAL[sport.key]!;
+    const line = matchRulesLine(sport.key, module as never, resolvedConfig, resolvedConfig);
+    const page = open({ sport, formatLine: rulesLineText(enPublic, line!) });
+    const before = page.startScreen()!;
+    expect(before).toMatchObject({ onBack: null, stage: "before", place: PLACE, sportKey: sport.key });
+    const drawn = renderIsland(PhoneStart, before).tree().map(textOf);
+    expect([...PLACE, "Riverside", "Summit", "Start match"].filter((words) => !drawn.includes(words)), "all of it is there, each in a line of its own").toEqual([]);
+    const facts = within(before.card).filter((el) => el.type === "dt" || el.type === "dd").map(textOf);
+    expect(facts[facts.indexOf("Match rules") + 1]).toBe(rules);
+    before.start.press();
+    expect(page.startScreen()!.start.asking, "no toss").toBe(false);
+    await settle();
+    expect(server.asked).toEqual(["core.start"]);
+    expect(page.phone()).toMatchObject({ open: true });
+
+    page.phone()!.onBack();
+    expect(page.phone(), "the pad is still there, with its queue").toMatchObject({ open: false });
+    const back = page.startScreen()!;
+    expect(back).toMatchObject({ stage: "live", result: null, place: PLACE });
+    expect(renderIsland(PhoneStart, back).tree().filter((el) => el.type === "button").map(textOf)).toEqual(["Continue scoring"]);
+    back.onEnter();
+    expect(page.phone()).toMatchObject({ open: true });
+    await settle();
+    expect(server.asked).toEqual(["core.start"]);
+  });
+
   it("a step between the pad and the start screen keeps the focus in the frame, unless something there has it; a page that loads moves nothing", () => {
     accept("core.start");
     view.mode = "unknown";
@@ -474,6 +513,13 @@ describe("Open phone view, on a wide page", () => {
     expect(checked).toBe(2);
   });
 
+  it.each([["field hockey", HOCKEY], ["ice hockey", ICE_HOCKEY]])("%s has it as well, before the start and after", (_name, sport) => {
+    view.mode = "wide";
+    expect(link(open({ sport }))).toMatchObject({ fixtureId: "f1", place: "start" });
+    accept("core.start");
+    expect(link(open({ sport }))).toMatchObject({ fixtureId: "f1", place: "pad" });
+  });
+
   it("is only there where a phone would get the pad", () => {
     view.mode = "wide";
     accept("core.start");
@@ -497,12 +543,23 @@ describe("scoring and the result", () => {
     expect(within(details).some((el) => el.type === TimeCallControl), "no time call in cricket").toBe(false);
     expect(rowIn(details, "device-void-mine")).toBeUndefined();
     expect(rowIn(activityTop, "device-void-mine")).toBeDefined();
+    expect(String(propsOf(rowIn(activityTop, "device-void-which")!).className), "the line that names a player stays out of a replay").toContain("ph-no-capture");
     expect(within(activityTop).some((el) => el.type === OpenInAppRow)).toBe(false);
 
     accept("cricket.ball");
     expect(rowIn(open().phone()!.activityTop, "device-void-mine"), "recorded by this link on another phone").toBeDefined();
     view.remembered = ["ev-2"];
     expect(rowIn(open().phone()!.activityTop, "device-void-mine"), "the pad's own Undo takes it back").toBeUndefined();
+  });
+
+  it("a substitution is the pad's to take back while it is the newest entry that stands, and this page's again once another came after it", () => {
+    accept("core.start");
+    accept("core.lineup.substitution", {}, { id: "sub" });
+    view.remembered = ["sub"];
+    const offered = () => rowIn(open().phone()!.activityTop, "device-void-mine");
+    expect(offered(), "the pad's own Undo takes it back").toBeUndefined();
+    accept("football.goal", {}, { id: "theirs", device_link_id: "another-link" });
+    expect(offered(), "the pad's Undo stops at somebody else's entry").toBeDefined();
   });
 
   it("a take-back the server refuses says so where it was pressed, and among the match details", async () => {

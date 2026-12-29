@@ -25,7 +25,7 @@
 // it was a scorer believing two penalties were on the sheet and that their
 // side was short. So every string below leads with "Not recorded", then says
 // what to do about it. No apology, no system vocabulary, no status number.
-// One line is not about a lost entry, and says so: a double press (`isDoublePress`).
+// Two lines are not about a lost entry, and say so: a double press (`isDoublePress`), and a goal that somebody else had recorded (`RECORDED_MEANWHILE`).
 //
 // The codes are `http.ts`'s own `statusCode()` map — the single place a
 // non-engine HTTP status becomes a stable machine code — restated here rather
@@ -33,9 +33,11 @@
 // purity gate (`__tests__/server-boundary.test.ts`). `__tests__/refusal-copy
 // .test.ts` pins the two lists against each other so a new server code cannot
 // arrive without copy.
+import { describeEvent } from "@/lib/event-copy";
 import type { MessageKey } from "@/lib/messages";
 import { engineErrorLabel, type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
-import type { RejectionInfo } from "./use-pad-pipeline";
+import { RECORDED_MEANWHILE } from "./pipeline";
+import type { LostEntry, RejectionInfo } from "./use-pad-pipeline";
 import { NEXT_MATCH_STARTED_CODE, nextMatchLabel } from "@/lib/next-match-started";
 import { americanoErrorText } from "@/lib/americano-error";
 import { TIME_CALLED_NOT_OFFERED } from "@/lib/time-called-policy";
@@ -109,6 +111,62 @@ export const REFUSAL_FALLBACK: MessageKey = "scorepad.rejection.fallback";
  */
 export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console", control?: string): string | null {
   if (!rejection) return null;
+  if (rejection.signedOut === true) return `${refusalText({ ...rejection, signedOut: undefined }, m, surface, control)} ${m("scorepad.refusal.signedOut")}`;
+  const there = m("scorepad.rejection.goalThere");
+  if (rejection.code === RECORDED_MEANWHILE) return there;
+  const reason = whyRefused(rejection, m, surface, control);
+  const { lost } = rejection;
+  // One entry that was the last thing the scorer did needs no name. A change does: without it the words read as if the entry itself were missing.
+  const plain = lost === undefined || (lost.length === 1 && rejection.earlier === undefined && lost[0]!.change === undefined);
+  const why = plain ? reason : withLost(lost, rejection.earlier, reason, m);
+  return rejection.goalThere === true ? `${why} ${there}` : why;
+}
+
+const NAMED_AT_MOST = 3;
+/** Which entries were lost and which changes to an entry were refused, then the reason, which does not say "Not recorded" once more. The reason is about the
+ *  last of them, so its kind stands next to it. A scorer who is told that a recorded goal was not recorded enters it again, and it stands twice. */
+function withLost(lost: readonly LostEntry[], earlier: true | undefined, reason: string, m: MsgFn): string {
+  const lead = m("scorepad.rejection.lead");
+  const rest = reason.startsWith(lead) ? reason.slice(lead.length).trimStart() : reason;
+  const why = rest.charAt(0).toUpperCase() + rest.slice(1);
+  const changes = lost.filter((entry) => entry.change);
+  const entries = lost.filter((entry) => !entry.change);
+  const ofChanges = (then: string) => named(changes, "scorepad.rejection.change", "scorepad.rejection.changeMany", then, m);
+  if (lost.at(-1)!.change) return named(entries, "scorepad.rejection.earlier", "scorepad.rejection.earlierMany", ofChanges(why), m);
+  return ofChanges(named(entries, earlier ? "scorepad.rejection.earlier" : "scorepad.rejection.one", earlier ? "scorepad.rejection.earlierMany" : "scorepad.rejection.many", why, m));
+}
+/** One sentence about these, and what comes after it. Many are named by the first kinds of them. */
+function named(lost: readonly LostEntry[], one: MessageKey, many: MessageKey, why: string, m: MsgFn): string {
+  if (lost.length === 0) return why;
+  if (lost.length === 1) return m(one, { entry: entryName(lost[0]!, m), why });
+  const times = new Map<string, number>();
+  for (const name of lost.map((entry) => entryName(entry, m))) times.set(name, (times.get(name) ?? 0) + 1);
+  const names = [...times].map(([name, n]) => (n === 1 ? name : `${name} ×${n}`));
+  const entries = [...names.slice(0, NAMED_AT_MOST), ...(names.length > NAMED_AT_MOST ? ["…"] : [])].join(", ");
+  return m(many, { count: lost.length, entries, why });
+}
+
+/** The entries that the pad calls otherwise than the match's list does, by their type and by what was picked for them. */
+const PAD_NAME: Readonly<Record<string, MessageKey>> = {
+  "football.sinbin.end": "pad.football.action.sinbinEnd",
+  "hockey.suspension.start": "pad.hockey.action.suspensionStart",
+  "hockey.suspension.start green": "pad.hockey.class.green",
+  "hockey.suspension.start yellow": "pad.hockey.class.yellow",
+  "hockey.suspension.start red": "pad.hockey.class.red",
+  "hockey.suspension.end": "pad.hockey.ribbon.suspension.end",
+  "hockey.set_piece stroke": "pad.hockey.setPiece.stroke",
+  "icehockey.suspension.start": "pad.icehockey.action.suspensionStart",
+  "icehockey.suspension.end": "pad.icehockey.ribbon.suspension.end",
+  "icehockey.set_piece ps": "pad.icehockey.setPiece.ps",
+};
+/** "Own goal", "Red card", "Penalty stroke". */
+function entryName({ type, payload }: LostEntry, m: MsgFn): string {
+  const picked = (payload ?? {}) as { class?: unknown; kind?: unknown };
+  const key = PAD_NAME[`${type} ${picked.class ?? picked.kind}`] ?? PAD_NAME[type];
+  return key === undefined ? describeEvent(type, payload, {}, m).label : m(key);
+}
+
+function whyRefused(rejection: RejectionInfo, m: MsgFn, surface: RefusalSurface, control: string | undefined): string {
   if (isDoublePress(rejection)) return m("scorepad.rejection.doublePress");
   // G9 #201: a game score no game can end on says the rule it broke ("Play to 15, win by 2, up to 21"), not the code's generic copy.
   if (rejection.code === "INVALID_EVENT" && rejection.reason === SET_SCORE_UNREACHABLE && rejection.setRule) {

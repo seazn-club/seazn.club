@@ -1,11 +1,13 @@
 // hockey and icehockey: one pad shape, because the product builds both from
 // one file (period-shared.ts) and the matrix generates both from one
 // generator (streams/period.ts). The references into period-shared.ts:
-//  - :439-440 the event names `${k}.goal` and `${k}.period.advance`;
-//  - :919-931 the goal tiles `goal-${side}`, writing `{by}`;
-//  - :966-984 the `advance` tile: ONE tap to whatever the engine names next
-//    (detail.nextAdvance), and :979 always stamps `at` beside `to` (the
-//    whistle: whistleAt, :536-550).
+//  - :557-558 the event names `${k}.goal` and `${k}.period.advance`;
+//  - :989-1001 the goal tiles `goal-${side}`, writing `{by}`;
+//  - :1035-1052 the `advance` tile: ONE tap to whatever the engine names next
+//    (detail.nextAdvance), and :1048 stamps `at` beside `to` (the whistle:
+//    whistleAt, :639-646). It leaves `at` out only while a card of a later
+//    period still stands after a whistle was taken back; the generator takes
+//    nothing back.
 // W2d T18 (HK-TB-2): a HOCKEY goal tile no longer holds `{by}` — its dock is a
 // CHOICE of the goal's type (`DockSpec.requires`), and nothing is queued until
 // a chip answers it. So a hockey goal is the tile, then its type's chip
@@ -36,17 +38,17 @@
 //    the cfg's, because the adapter holds no score to know a match was decided
 //    sooner; the fixture's strict fold refuses a whistle past a decision.
 //  - a shoot-out (FIH) or GWS (IIHF) attempt is its side's attempt tile
-//    `attempt-${side}` (attemptSheetKey :891, offered in the SHOOTOUT phase :513 with
-//    the out-of-turn side disabled by the engine's shootoutNext, :935-948),
-//    which opens attemptSheet (:1304): one choice step whose options are
+//    `attempt-${side}` (attemptSheetKey :964, offered in the SHOOTOUT phase :601 with
+//    the out-of-turn side disabled by the engine's shootoutNext, :1008-1022),
+//    which opens attemptSheet (:1373): one choice step whose options are
 //    `scored` / `missed`, building `{by, scored}`. The dock's taker, keeper and
-//    retake chips (:1661) are band 2+ and the generator writes none.
+//    retake chips (:1763-1785) are band 2+ and the generator writes none.
 import { START_MATCH_TESTID, type TapAdapterContext, type TapStep } from "../../../bench/lib/drivers/scorer.ts";
 import { overtimeWhistles, periodLabels, type PeriodOvertime } from "../streams/period.ts";
 import { judgeKeys, judgeOneRow, type Stamp } from "./judge.ts";
 import type { MatrixPadAdapter } from "./types.ts";
 
-/** What the advance tile stamps beside `to` (period-shared.ts:902, Step 0
+/** What the advance tile stamps beside `to` (period-shared.ts:1078, Step 0
  *  2026-09-30: `{period: "Q1", elapsed: 0}`): the phase it leaves and the
  *  seconds into it, nothing else. */
 const AT_STAMP: Stamp = {
@@ -60,14 +62,14 @@ const AT_STAMP: Stamp = {
   },
 };
 
-/** period-shared.ts:893 (text-pinned in pad-adapters.test.ts). */
+/** period-shared.ts:1069 (text-pinned in pad-adapters.test.ts). */
 export const PERIOD_ADVANCE_TILE = "advance";
-/** period-shared.ts:846 (text-pinned). */
+/** period-shared.ts:1022 (text-pinned). */
 export const periodGoalTile = (side: "home" | "away"): string => `goal-${side}`;
 
-/** period-shared.ts:818-819 attemptSheetKey (text-pinned in pad-adapters.test.ts). */
+/** period-shared.ts:994-995 attemptSheetKey (text-pinned in pad-adapters.test.ts). */
 export const periodAttemptTile = (side: "home" | "away"): string => `attempt-${side}`;
-/** period-shared.ts:1234-1235 attemptSheet's option ids (text-pinned). */
+/** period-shared.ts:1414-1415 attemptSheet's option ids (text-pinned). */
 export const PERIOD_ATTEMPT_SCORED = "scored";
 export const PERIOD_ATTEMPT_MISSED = "missed";
 
@@ -116,7 +118,8 @@ export function makePeriodPad(sport: "hockey" | "icehockey"): MatrixPadAdapter {
       // The tile HOLDS; the replay's closing releaseHold sends it now.
       return [{ kind: "tile", tileId: periodGoalTile(side) }];
     }
-    // The tile opens the type CHOICE; the chip answers it, and the answered goal HOLDS like any other tap.
+    // The tile opens the type CHOICE; the chip answers it, and the answered goal HOLDS like any other tap. An own goal with
+    // nobody to name does not: nothing is left to ask, so the pad sends it at once. The replay takes both.
     if (p.kind === "og") {
       return [
         { kind: "tile", tileId: periodGoalTile(side === "home" ? "away" : "home") },
@@ -164,7 +167,7 @@ export function makePeriodPad(sport: "hockey" | "icehockey"): MatrixPadAdapter {
       {
         eventType: advance,
         writes: [advance],
-        why: "period-shared.ts:902 — the advance tile stamps `at` {period, elapsed} beside `to` (Step 0 2026-09-30: row keys [at, to]); an object is no tolerable id, so its judge holds `to` to the event and `at` to the shape the tile stamps",
+        why: "period-shared.ts:1078 — the advance tile stamps `at` {period, elapsed} beside `to` (Step 0 2026-09-30: row keys [at, to]); an object is no tolerable id, so its judge holds `to` to the event and `at` to the shape the tile stamps",
         rowsFor: () => 1,
         // Fix round 1 (I-1): the label the pad wrote is the one the event names.
         judge: (event, rows) => judgeOneRow(rows, "the advance tile", (row) => judgeKeys(event, row, { required: ["to"], stamped: { at: AT_STAMP } })),

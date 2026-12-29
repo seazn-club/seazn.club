@@ -31,6 +31,8 @@ export interface EventDescription {
   text: string;
   /** Badge tint bucket. */
   tone: "start" | "score" | "card" | "period" | "admin" | "void" | "note";
+  /** `text` is no sentence: there is none for this type, so it is the entry's own fields as they are stored. Not to be shown to anybody. */
+  raw?: true;
 }
 
 type Payload = Record<string, unknown>;
@@ -266,8 +268,8 @@ export function describeEvent(
     };
   }
 
-  // A type no shipped module declares: `eventLabel` already prettified it.
-  return { label: badge, text: scalars(p), tone: "note" };
+  // No sentence of its own here, as most of what the sports declare (a suspension, a time-out, a point in tennis).
+  return { label: badge, text: scalars(p), tone: "note", ...(Object.keys(p).length > 0 ? { raw: true } : {}) };
 }
 
 export const EVENT_TONE_STYLE: Record<EventDescription["tone"], string> = {

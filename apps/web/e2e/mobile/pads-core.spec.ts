@@ -1,7 +1,7 @@
 // Split out of the former e2e/mobile.spec.ts (2026-11-13, verbatim move): ScoringPad v3 pads: cricket, tennis (singles + doubles), badminton, table tennis, volleyball, the clock-sport loop, carrom, boardgame and the hockey goal-type question.
 // Runs ONLY in the seven width projects (mobile-320/360/se/14/430, tablet-768/834 — MOBILE_SPECS in playwright.config.ts).
 
-import { test, expect, type Page, type Locator } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Page, type Locator } from "@playwright/test";
 import {
   TAG,
   apiJson,
@@ -16,7 +16,7 @@ import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { V3_SKIN_CASES, type V3SkinRosterSlot } from "../v3-skin-catalog";
 import { WIDTH_MATRIX_CLOCK_SPORTS } from "../v3-width-matrix-coverage";
 import { consolePanel, openConsolePanel } from "../helpers/console-panels";
-import { answerBowler, answerOpeners, closePhonePad, isPhoneWidth, openPhoneMore, openPhonePad, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phonePad, phoneSheet, startWithToss } from "../helpers/phone-pad";
+import { answerBowler, answerOpeners, closePhonePad, dismissPhoneSheet, isPhoneWidth, onPhonePad, openPhoneMore, openPhonePad, phoneBoardKey, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phonePad, phoneSheet, startWithToss } from "../helpers/phone-pad";
 import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, v3Sheet } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
@@ -1078,6 +1078,18 @@ function v3SkinSeed(
   };
 }
 
+/** An entry of a stopped clock, `elapsed` seconds into the period the match is in. */
+async function postClock(request: APIRequestContext, fixtureId: string, sportKey: string, elapsed: number): Promise<void> {
+  const now = await apiJson<{ last_seq: number; state: { phase?: string } }>(request, `/api/v1/fixtures/${fixtureId}/state`);
+  expect(now.status, "state read before the clock").toBe(200);
+  const posted = await apiJson(request, `/api/v1/fixtures/${fixtureId}/events`, "POST", {
+    expected_seq: now.data!.last_seq,
+    type: `${sportKey}.clock`,
+    payload: { at: { period: now.data!.state.phase, elapsed }, running: false },
+  });
+  expect(posted.status, `${sportKey}.clock POST: ${JSON.stringify(posted.error)}`).toBeLessThan(300);
+}
+
 // HOCKEY + ICE HOCKEY share one skin builder (`v3/skins/period-shared.ts`) and
 // one engine kernel under two presets, so they are driven by one parametrised
 // test rather than two hand-copied ones — but they get a test EACH (the loop
@@ -1088,6 +1100,8 @@ function v3SkinSeed(
 // the floor with zero headroom (reference_v3_pad_44px_floor_has_zero_headroom).
 // It is therefore the one control here most likely to go red on a restyle,
 // and the one no other project measures at 320px.
+// Below 768 a sport of the two that has the phone pad is held to the same bar there: its clock and its goals are keys of the board, the
+// correction of its clock is a row of More, and its suspensions are the sheet of a card key.
 // WS-M fix round 1, item 3: the pair comes from `v3-width-matrix-coverage.ts`,
 // not a literal here — that module is what `width-matrix-totality.test.ts` pins
 // against the skin registry, and reading it back is what stops the declaration
@@ -1121,44 +1135,53 @@ for (const [sportKey, short] of WIDTH_MATRIX_CLOCK_SPORTS) {
         `count asserted below would be pinned to nothing`,
     ).toBeGreaterThan(0);
 
+    const onPhone = onPhonePad(page, sportKey);
+    // The phone pad offers to correct a clock once there is one, so there the match has an entry of it, stopped.
+    if (onPhone) await postClock(request, fx.fixtureId, sportKey, 60);
     await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
     await dismissCookieBanner(page);
-    await assertV3PadHoldsAtThisWidth(page, `${sportKey} pad at rest`, 4);
+    if (onPhone) await openPhonePad(page);
+    const pad = onPhone ? phonePad(page) : page.getByTestId("score-pad");
+    const sheet = onPhone ? phoneSheet(page) : v3Sheet(page);
+    const tile = (id: string) => (onPhone ? phoneBoardKey(page, id) : padTile(page, id));
+    await assertV3PadHoldsAtThisWidth(page, `${sportKey} pad at rest`, 4, pad);
 
     // THE CLOCK BAR — the surface only these two skins have at all.
-    const clock = page.getByTestId("score-pad").locator('[data-role="v3-clock"]');
+    const clock = pad.locator(onPhone ? '[data-role="phone-clock-digits"]' : '[data-role="v3-clock"]');
     await expect(clock, `${sportKey} declares clock(), so the clock bar must render`).toBeVisible({
       timeout: 20_000,
     });
     await assertTouchFloor(
-      clock.locator('[data-role="v3-clock-toggle"]'),
+      onPhone ? tile("clock") : clock.locator('[data-role="v3-clock-toggle"]'),
       `${sportKey}: the clock start/pause toggle`,
     );
+    if (onPhone) await openPhoneMore(page);
     await assertTouchFloor(
-      clock.locator('[data-role="v3-clock-value"]'),
+      onPhone ? sheet.locator('[data-more="clock"]') : clock.locator('[data-role="v3-clock-value"]'),
       `${sportKey}: the clock correction control`,
     );
+    if (onPhone) await dismissPhoneSheet(page);
 
     // The two primaries. `goal-<side>` is band 0 and phase "live", so both are
     // unconditionally on a fresh started fixture — a missing one is a real
     // failure here, never a legitimately absent tile.
-    await assertTouchFloor(padTile(page, "goal-home"), `${sportKey}: home goal tile`);
-    await assertTouchFloor(padTile(page, "goal-away"), `${sportKey}: away goal tile`);
+    await assertTouchFloor(tile("goal-home"), `${sportKey}: home goal tile`);
+    await assertTouchFloor(tile("goal-away"), `${sportKey}: away goal tile`);
 
     // THE SUSPENSION SHEET — the densest surface either pad opens, and the one
     // whose height scales with a preset this file does not control. Opening a
     // sheet commits nothing (`action: {sheet}`), so this drives a real surface
     // without posting an event or racing the pad's soft-commit hold.
-    await padTile(page, "suspension-home").click();
-    await expect(v3Sheet(page), `${sportKey}: the suspension sheet must open`).toBeVisible({
+    await tile(onPhone ? "card-home" : "suspension-home").click();
+    await expect(sheet, `${sportKey}: the suspension sheet must open`).toBeVisible({
       timeout: 20_000,
     });
-    const classOptions = v3Sheet(page).locator("[data-choice-option-id]");
+    const classOptions = sheet.locator("[data-choice-option-id]");
     await expect(
       classOptions,
       `the class step must offer exactly the classes the division declares (${classKeys.join(", ")})`,
     ).toHaveCount(classKeys.length, { timeout: 20_000 });
-    await assertV3PadHoldsAtThisWidth(page, `${sportKey} suspension sheet, class step`, 4);
+    await assertV3PadHoldsAtThisWidth(page, `${sportKey} suspension sheet, class step`, 4, pad);
   });
 }
 
@@ -1266,6 +1289,8 @@ test("boardgame v3 pad: the pairing card (pre) and the halves + Draw tile (live)
 // GOAL_KIND_REQUIRED). The question is a new surface in the dock slot, so it owes the pad's own width bar here: every
 // choice and Cancel at the 44px floor and hit-testable by a finger, nothing clipped, no page scroll, and the same
 // choices in the same order as 1280. Not folded behind a phone disclosure (class 22 does not apply): it is the dock.
+// Below 768 the phone pad asks it, in a sheet over its board. The two name their answers differently, so they are compared by what they
+// record: a kind of goal, an own goal, or nothing.
 test("hockey v3 pad (W2d T18): the goal-type question holds the 44px floor, hit-tests, clips nothing, does not scroll, and offers the 1280 choices in order", async ({
   page,
   request,
@@ -1273,36 +1298,44 @@ test("hockey v3 pad (W2d T18): the goal-type question holds the 44px floor, hit-
   test.setTimeout(120_000);
   const fx = await seedRosteredFixture(request, { ...v3SkinSeed("hockey", "HKT"), emitCoreStart: true });
   const projectWidth = page.viewportSize()!.width;
-  const question = page.getByTestId("score-pad").getByTestId("pad-dock-choice");
-  const controls = () =>
-    question
-      .locator('[data-testid^="pad-dock-chip-"], [data-testid="pad-dock-cancel"]')
-      .evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")!));
-  const ask = async () => {
-    await padTile(page, "goal-home").click();
-    await expect(question, "a hockey goal tap opens the goal-type question").toBeVisible({ timeout: 20_000 });
+  const onPhone = onPhonePad(page, "hockey");
+  const wide = page.getByTestId("score-pad").getByTestId("pad-dock-choice");
+  const question = onPhone ? phoneSheet(page) : wide;
+  const answers = (asked: Locator) => asked.locator('[data-testid^="pad-dock-chip-"], [data-testid="pad-dock-cancel"], [data-choice-option-id], [data-role="sheet-quiet"]');
+  const controls = (asked: Locator) =>
+    answers(asked).evaluateAll((els) =>
+      els.map((el) => {
+        const id = el.getAttribute("data-choice-option-id") ?? el.getAttribute("data-testid")?.replace(/^pad-dock-(chip-(kind:)?)?/, "") ?? "cancel";
+        return id === "ownGoal" ? "og" : id;
+      }),
+    );
+  const ask = async (asked: Locator, goal: Locator) => {
+    await goal.click();
+    await expect(asked, "a hockey goal tap opens the goal-type question").toBeVisible({ timeout: 20_000 });
   };
 
   await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
   await dismissCookieBanner(page);
-  await ask();
-  const here = await controls();
+  if (onPhone) await openPhonePad(page);
+  await ask(question, onPhone ? phoneBoardKey(page, "goal-home") : padTile(page, "goal-home"));
+  const here = await controls(question);
   expect(here.length, "anti-vacuity: three goal types, Own goal and Cancel were read").toBeGreaterThanOrEqual(5);
-  for (const id of here) await assertTapFloor(question.getByTestId(id), `goal-type question ${id} at ${projectWidth}`);
-  const clip = await overflowingIn(page, '[data-testid="pad-dock-choice"]', "*", "the goal-type question is missing");
+  for (const [index, id] of here.entries()) await assertTapFloor(answers(question).nth(index), `goal-type question ${id} at ${projectWidth}`);
+  const clip = await overflowingIn(page, onPhone ? '[data-role="phone-sheet"]' : '[data-testid="pad-dock-choice"]', "*", "the goal-type question is missing");
   expect(clip.clipped, `nothing in the question is clipped at ${projectWidth}`).toEqual([]);
   expect(clip.scrollable, `the question has no scroll rail at ${projectWidth}`).toEqual([]);
   await expectNoHorizontalScroll(page);
   const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
   expect(widths.scroll, `${projectWidth}: scrollWidth ${widths.scroll} within clientWidth ${widths.client}`).toBeLessThanOrEqual(widths.client);
-  await question.getByTestId("pad-dock-cancel").click();
+  await answers(question).nth(here.indexOf("cancel")).click();
   await expect(question).toHaveCount(0, { timeout: 5_000 });
+  if (onPhone) await closePhonePad(page);
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await ask();
-  expect(here, `the question's controls at ${projectWidth} vs 1280: membership, order, repeats`).toEqual(await controls());
-  await question.getByTestId("pad-dock-cancel").click();
-  await expect(question).toHaveCount(0, { timeout: 5_000 });
+  await ask(wide, padTile(page, "goal-home"));
+  expect(here, `the question's controls at ${projectWidth} vs 1280: membership, order, repeats`).toEqual(await controls(wide));
+  await wide.getByTestId("pad-dock-cancel").click();
+  await expect(wide).toHaveCount(0, { timeout: 5_000 });
   // Asking twice and cancelling twice wrote nothing.
   const events = await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`);
   expect(events.data!.filter((e) => e.type === "hockey.goal"), "a cancelled question writes no goal").toEqual([]);

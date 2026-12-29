@@ -70,7 +70,7 @@ function homePerson(fixture: RosteredFixture): string {
   return id;
 }
 
-/** Matches registry.tsx's own `queueDbName` literal (`scorepad-${fixtureId}`)
+/** Matches the pad's own `padQueueName` (queue-store.ts, `scorepad-${fixtureId}`)
  *  exactly — this reads the browser's real IndexedDB by name. */
 function queueDbName(fixtureId: string): string {
   return `scorepad-${fixtureId}`;

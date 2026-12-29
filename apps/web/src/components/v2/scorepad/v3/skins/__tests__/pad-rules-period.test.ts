@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { initSquads } from "@seazn/engine/core";
 import { hockeyPadRules, icehockeyPadRules, padNumberBound, type PeriodPadRules } from "@seazn/engine/pad";
 import type { AnySportModule, PadSpec } from "@seazn/engine/sport";
+import uiEn from "@/dictionaries/en/ui.json";
 import { resolveInitial } from "../../guided-sheet";
 import type { GuidedSheetSpec, PadHostView, SheetChoiceStep, SheetNumberStep, TileSpec } from "../../types";
 import { HOCKEY_CLASSES, hockeySkinV3, hockeySpec } from "../hockey";
@@ -334,5 +335,24 @@ describe("the assist chips stop at the record's assistsMax", () => {
     expect(checked).toBeGreaterThan(0);
     // The other sport shares the cap.
     expect(SPORTS[0]!.rules.assistsMax).toBe(sport.rules.assistsMax);
+  });
+});
+
+describe("Advance period says what it records", () => {
+  it("every shipped cfg: the last whistle says Full time, in the pad's own word, and every other one its period", () => {
+    // B34: the shared `matchPhase.FT` ("Full-time") is football's word too, so the hockeys say their own.
+    const said: Record<string, number> = { hockey: 0, icehockey: 0 };
+    for (const sport of SPORTS) {
+      for (const { label, cfg, state, summary } of foldedPhases(sport.module)) {
+        const next = (summary as { detail?: { nextAdvance?: string | null } }).detail?.nextAdvance ?? null;
+        if (next === null || state.phase === "pre") continue;
+        const tile = sport.skin.tiles(viewFor(sport, cfg, state)).find(({ id }) => id === "advance");
+        expect(tile?.sublabelText, `${sport.key} ${label}`).toBe(next === "FT" ? `pad.${sport.key}.phase.done` : next);
+        if (next === "FT") said[sport.key]! += 1;
+      }
+      expect((uiEn as Record<string, string>)[`pad.${sport.key}.phase.done`]).toBe("Full time");
+    }
+    console.info(`[pad-rules-period] tiles that end the match: ${JSON.stringify(said)}`);
+    expect(Math.min(...Object.values(said))).toBeGreaterThan(2);
   });
 });

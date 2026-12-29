@@ -49,6 +49,7 @@ import { ClientTime } from "@/components/client-time";
 import { isWicketBehindLaterBall, voidBackIds } from "@/lib/cricket-wicket-void";
 import { describeEvent, type EventDescription } from "@/lib/event-copy";
 import { buildRibbon, type MsgFn } from "./ribbon";
+import type { ActivityHistory, EntryWords } from "./types";
 
 /** The subset of the pipeline's event envelope this panel reads. Deliberately
  *  structural rather than importing `EventEnvelope`: the panel needs four
@@ -142,10 +143,26 @@ export function isVoidableEventType(type: string): boolean {
 }
 
 /**
+ * A substitution may be taken back too, but only as the newest entry that stands: with nothing after it, the match folds to what it was
+ * before it (`substitution-take-back.test.ts`, every sport that takes one). An older one stays: a later entry may name the player who came
+ * on. The other `core.*` types keep the rule above.
+ *
+ * That is the pad. The page of a device link has a button of its own, "Void my last entry" (`device-score-pad.tsx`), and that one offers the
+ * link's newest entry whatever it is: also a substitution with another scorer's entries after it. That is wanted (ruled for field hockey's
+ * phone pad), not something this rule missed.
+ */
+const VOIDABLE_WHEN_NEWEST: ReadonlySet<string> = new Set(["core.lineup.substitution"]);
+
+/** The type half of the pad's void rule, for one entry of this ledger. */
+export function isVoidableEntry(event: ActivityEvent, all: readonly ActivityEvent[]): boolean {
+  return isVoidableEventType(event.type) || (VOIDABLE_WHEN_NEWEST.has(event.type) && isNewestFoldingEvent(event, all));
+}
+
+/**
  * Ported from `timeline.tsx:259-261`.
  *
  * `deviceLinkId === null` means "not a device link" — the in-app console
- * scorer, who may void anything (subject to `isVoidableEventType` above).
+ * scorer, who may void anything (subject to `isVoidableEntry` above).
  * A device link may void ONLY events it recorded itself, and those the
  * server marks for it, which is why `ownEventIds` (the pipeline's own set of
  * locally-submitted ids, plus the host's marked ones: `PadHostV3.screenEntryIds`)
@@ -171,7 +188,7 @@ export function activityRowState(
       voidingEnabled &&
       !voided &&
       !wicketBehindBall &&
-      (authority ? event.type !== "core.void" : isVoidableEventType(event.type)) &&
+      (authority ? event.type !== "core.void" : isVoidableEntry(event, all)) &&
       ownedByMe,
   };
 }
@@ -371,18 +388,18 @@ export function orderedActivity(events: readonly ActivityEvent[]): ActivityEvent
  *
  * Empty array at the oldest row, or when every remaining older row is
  * voided — this function is always total, never returns `undefined`.
+ *
+ * For the newest row it also says so (`ActivityHistory.newest`).
  */
-export function priorActivityEvents(
-  rows: readonly ActivityEvent[],
-  index: number,
-): { type: string; payload: Record<string, unknown> }[] {
+export function priorActivityEvents(rows: readonly ActivityEvent[], index: number): ActivityHistory {
   const out: { type: string; payload: Record<string, unknown> }[] = [];
   for (let i = rows.length - 1; i > index; i--) {
     const candidate = rows[i]!;
     const voided = rows.some((v) => v.voids === candidate.id);
     if (!voided) out.push({ type: candidate.type, payload: (candidate.payload ?? {}) as Record<string, unknown> });
   }
-  return out;
+  // Not enumerable: whoever walks, copies or compares the entries meets the entries alone.
+  return index === 0 ? Object.defineProperty(out, "newest", { value: true }) : out;
 }
 
 /** The panel scrolls internally past this many rows instead of growing the
@@ -510,7 +527,7 @@ export interface ActivityPanelProps {
    * console — undoing a mistaken `core.abandon` from its own row still
    * works, and `scoring.spec.ts` pins that an abandon stays reversible.
    *
-   * `false` (the device link) keeps `isVoidableEventType`'s allowlist, and
+   * `false` (the device link) keeps `isVoidableEntry`'s allowlist, and
    * the reasoning for it is unchanged and still correct: that surface cannot
    * re-run the engine to answer "would voiding THIS break something later in
    * the ledger", it has no chrome to repair a mistake with, and a destructive
@@ -535,7 +552,7 @@ export interface ActivityPanelProps {
    *  the scorer taps the toggle. At `md` and up the toggle is not rendered and
    *  no row is hidden — desktop markup is what it was. Omitted = today. */
   collapsible?: boolean;
-  /** `false`: what it stands in has the title already, so there is no heading and no count. Omitted = today. */
+  /** `false`: it stands in a sheet, which has the title and scrolls. So there is no heading and no count, and the list has its full length. Omitted = today. */
   titled?: boolean;
   /** W3 T15 ruling 2 / W4 T18 (K12): the ENTRANT ids that are DISQUALIFIED (`disqualifiedForfeiters`) — the withdrawal
    *  cascade's forfeit BY such an entrant (its `by` is the entrant, never a seat) reads as the disqualification
@@ -575,10 +592,10 @@ const TONE_STRIPE: Record<EventDescription["tone"], string> = {
 export type ActivityDetailResolver = (
   eventType: string,
   payload: Record<string, unknown>,
-  history?: readonly { type: string; payload: Record<string, unknown> }[],
+  history?: ActivityHistory,
   /** The row's own event id (W7a app PR B Task 10: the one Time row that stands names its score, a voided one does not). */
   eventId?: string,
-) => string | undefined;
+) => EntryWords | undefined;
 
 /**
  * The detail for the NEWEST row — the one the TOP RIBBON shows.
@@ -596,7 +613,7 @@ export type ActivityDetailResolver = (
 export function latestRowDetail(
   events: readonly ActivityEvent[],
   resolveDetail: ActivityDetailResolver | undefined,
-): string | undefined {
+): EntryWords | undefined {
   if (resolveDetail === undefined) return undefined;
   const rows = orderedActivity(events);
   const newest = rows[0];
@@ -680,10 +697,10 @@ export function ActivityPanel({
         // ACTIVITY_SCROLL_AFTER_ROWS rows so a long innings never grows the
         // page. `overscroll-contain` stops a flick at the list's end from
         // scrolling the page behind it, which on a phone reads as the pad
-        // jumping while a scorer is reviewing.
+        // jumping while a scorer is reviewing. A sheet does both by itself.
         <ul
           id="v3-activity-list"
-          className="max-h-96 divide-y divide-slate-100 overflow-y-auto overscroll-contain"
+          className={titled ? "max-h-96 divide-y divide-slate-100 overflow-y-auto overscroll-contain" : "divide-y divide-slate-100"}
           data-role="v3-activity-list"
         >
           {rows.map((event, index) => {

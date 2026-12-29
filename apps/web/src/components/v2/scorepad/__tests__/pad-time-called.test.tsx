@@ -154,7 +154,7 @@ describe("X-AM-11 the pad says a Time refusal by its reason (review I-3a, I-3b)"
     const pad = mount(paramsOf(padTransport((body) => wire.appendEvent(FIXTURE, body)), ledger(TO_15_12, false)));
     await pad.current.submit("badminton.rally", { wonBy: "H" });
     await tick();
-    expect(pad.current.lastRejection).toEqual({ code: TIME_CALLED_NOT_OFFERED, message: SERVER, reason: "time_called" });
+    expect(pad.current.lastRejection).toEqual({ code: TIME_CALLED_NOT_OFFERED, message: SERVER, reason: "time_called", lost: [{ type: "badminton.rally", payload: { wonBy: "H" } }] });
     let said = 0;
     for (const locale of LOCALES) {
       expect(refusalText(pad.current.lastRejection, msgIn(locale)), locale).toBe(TIME_CALLED_SAYS[locale]);

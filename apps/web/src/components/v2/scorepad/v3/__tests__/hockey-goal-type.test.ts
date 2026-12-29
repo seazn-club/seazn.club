@@ -183,7 +183,7 @@ describe("W2d T18 — hockey: the goal tap opens a choice, and nothing is queued
     expect(after.goals).toEqual({ home: 1, away: 0 });
   });
 
-  it("after the choice the dock is the ordinary enrichment dock: no kind or own-goal chip again, the scorer at band 3, and it HOLDS", () => {
+  it("after the choice the dock is the ordinary enrichment dock: no kind or own-goal chip again, the scorer at band 3, and it HOLDS while it asks something", () => {
     const cfg = periodCfg(FIH.module);
     const state = foldPeriod(FIH.module, cfg, [["core.start"]]);
     let checked = 0;
@@ -197,7 +197,8 @@ describe("W2d T18 — hockey: the goal tap opens a choice, and nothing is queued
         expect(next.chips.filter((c) => c.id.startsWith("kind:") || c.id === "ownGoal").map((c) => c.id), `b${band}/${chip.id}`).toEqual([]);
         // The scorer is band 2+ (the same band gate the dock always had).
         expect(next.chips.some((c) => c.id.startsWith("person:")), `b${band}/${chip.id}`).toBe(band >= 2);
-        expect(softCommitPlan(next, chosen), `b${band}/${chip.id}`).toBe("hold");
+        // An own goal is not offered Empty net, so below the band that asks for a name nothing is left to ask, and it goes out at once.
+        expect(softCommitPlan(next, chosen), `b${band}/${chip.id}`).toBe(chip.id === "ownGoal" && band < 2 ? "send" : "hold");
         // Every enrichment chip on the typed goal still folds strictly.
         for (const extra of next.chips) {
           expect(writeCode(FIH.module, state, tap.type, extra.mutate(chosen)), `b${band}/${chip.id}+${extra.id}`).toBeNull();

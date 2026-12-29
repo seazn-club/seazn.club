@@ -393,7 +393,7 @@ export interface LiveState {
   summary: unknown;
   state: unknown;
   outcome: unknown;
-  /** Fix round 4 (item 7): who plays the match now. On a re-read only: the page's own load hands the sides themselves. */
+  /** Fix round 4 (item 7): who plays the match now. The organiser's page leaves it out of its first load, which hands the sides themselves; a scoring link's has it. */
   home_entrant_id?: string | null;
   away_entrant_id?: string | null;
   /** The reported events of a match whose score came from a player's report (`reportedSpanSql`); absent for every other. */

@@ -49,6 +49,7 @@
 import { padLabel, PAD_LABEL_KEYS } from "@/lib/scoring-vocab";
 import { forfeitCopyKind, isExpungeAbandon, type ForfeitCopyKind } from "@/lib/forfeit-copy-kind";
 import type { MessageKey } from "@/lib/messages";
+import type { EntryWords } from "./types";
 
 // Sign-off review 2026-08-17 (D1 + D2, found in a real 320px cricket
 // screenshot): `core.start` rendered verbatim as "core.start recorded", and
@@ -193,6 +194,8 @@ function coreRibbonKey(
  * scores!") can interpolate a person's name or a payload field without a
  * signature change here.
  *
+ * `words` is that `detail` alone, or with a `line` that stands in the place of the type's own (`EntryWords`).
+ *
  * `detail` (D2 fix, sign-off review 2026-08-17): an OPTIONAL,
  * already-localised fragment distinguishing this event from a same-type
  * sibling — "4 runs" vs "Wide" vs "Dot ball" for three `cricket.ball` rows
@@ -218,13 +221,16 @@ export function buildRibbon(
   payload: Record<string, unknown>,
   names: (personId: string) => string,
   t: MsgFn,
-  detail?: string,
+  words?: EntryWords,
   /** W3 T15 ruling 2 / W4 T18: the ENTRANT ids that are DISQUALIFIED (`disqualifiedForfeiters`, `coreRibbonKey`). */
   disqualifiedEntrants?: ReadonlySet<string>,
 ): Ribbon {
+  const { line, detail } = typeof words === "object" ? words : { line: undefined, detail: words };
   const coreKey = coreRibbonKey(eventType, payload, disqualifiedEntrants);
   let base: string;
-  if (coreKey) {
+  if (line !== undefined) {
+    base = line;
+  } else if (coreKey) {
     base = t(coreKey);
   } else {
     const perSportKey = ribbonKeyFor(eventType);
@@ -249,7 +255,7 @@ type DetailResolver = (
   payload: Record<string, unknown>,
   history?: readonly { type: string; payload: Record<string, unknown> }[],
   eventId?: string,
-) => string | undefined;
+) => EntryWords | undefined;
 
 /**
  * W7a app PR B Task 10 (Task 2 leftover): the id of the Time that stands - the NEWEST `core.time_called` no `core.void` cancels - or

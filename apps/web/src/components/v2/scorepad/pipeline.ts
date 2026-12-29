@@ -485,6 +485,10 @@ function refOf(r: { nextMatch?: NextMatchRef; reason?: string; rulesVersion?: nu
     ...(r.setRule ? { setRule: r.setRule } : {}),
   };
 }
+/** Why an entry was not sent: what it is for stands on the server already (`PendingEvent.unlessRecorded`). The pad says so (`refusal-copy.ts`): the scorer
+ *  tapped it, and has to know that the one on the board is not his. */
+export const RECORDED_MEANWHILE = "RECORDED_MEANWHILE";
+
 /**
  * Drive ONE pending event through the transport, applying the full
  * append/replay protocol, and leave the queue in the right state for
@@ -500,6 +504,8 @@ function refOf(r: { nextMatch?: NextMatchRef; reason?: string; rulesVersion?: nu
  * that dies between the two deletes leaves the replacement queued, whose resend the server answers from its key — never
  * the void alone, which would drain on its own against an event the Correct already retired. An answer without
  * `void_event` leaves it queued, to go on its own.
+ *
+ * `stillNeeded` — reads the ledger for an entry with `unlessRecorded`. Null: it cannot be read now.
  */
 export async function sendOne(
   transport: ScoringTransport,
@@ -509,8 +515,18 @@ export async function sendOne(
   identity: OwnIdentity,
   ackedSeqs: ReadonlySet<number> = NO_ACKED_SEQS,
   boundVoidKey?: string,
+  stillNeeded?: (event: PendingEvent) => Promise<boolean | null>,
 ): Promise<SendOutcome> {
   const base = { localId: event.localId, idempotencyKey: event.idempotencyKey };
+  /** Null: send it. */
+  const notSent = async (): Promise<SendOutcome | null> => {
+    if (event.unlessRecorded === undefined || stillNeeded === undefined) return null;
+    const needed = await stillNeeded(event);
+    if (needed === true) return null;
+    if (needed === null) return { kind: "stayed-queued", ...base, reason: "network" };
+    await markDropped(store, event.idempotencyKey);
+    return { kind: "rejected", ...base, code: RECORDED_MEANWHILE, message: "" };
+  };
 
   // W1 (2026-09-21), spec §4.6 — the pacing gate, BEFORE the pre-send marker
   // and before any transport call: a throttled entry must not feed the limiter
@@ -545,6 +561,11 @@ export async function sendOne(
   // existed reads 0, which fails SAFE (more passes allowed, never fewer). An
   // event must never be dropped because its counter was missing.
   const conflictPassesAsLoaded = event.conflictPasses ?? 0;
+
+  // Before the marker below, so an entry whose ledger cannot be read stays one that was never sent. One that was sent is not asked about here: the server
+  // takes it only at the place it was made for, or at one it was asked about already, and answers for it when it has it.
+  const early = attemptsAsLoaded === 0 ? await notSent() : null;
+  if (early !== null) return early;
 
   // Pre-send marker (Task 10 fix round 4, ruling R68, review finding C1) —
   // persisted to the store BEFORE the network call, unconditionally, on
@@ -612,6 +633,9 @@ export async function sendOne(
     return { kind: "stayed-queued", ...base, reason: "indeterminate" };
   }
 
+  const late = await notSent();
+  if (late !== null) return late;
+
   // resolution.kind === "renegotiate" — persist FIRST (durable across a
   // second tab death), then resend exactly once.
   await renegotiateExpectedSeq(store, event.idempotencyKey, resolution.expectedSeq);
@@ -631,7 +655,9 @@ export async function sendOne(
   // often it is lost, and says nothing against the entry. The next pass starts at the number just named, so it needs one round trip and
   // not three. A 409 at the very number the server had named, or one that names none, is no race.
   if (second.kind === "conflict" && second.currentSeq !== null && second.currentSeq > resolution.expectedSeq) {
-    await renegotiateExpectedSeq(store, event.idempotencyKey, second.currentSeq);
+    // Not for one that is only for what nobody has recorded: that number takes it past entries nobody has asked about. It keeps the place it was
+    // asked about, which the server refuses, and `notSent` above asks again.
+    if (event.unlessRecorded === undefined) await renegotiateExpectedSeq(store, event.idempotencyKey, second.currentSeq);
     await recordAttempt(store, event.idempotencyKey, { attempts: attemptsAsLoaded + 1, lastError: "outrun by another device, twice in one pass" });
     return { kind: "stayed-queued", ...base, reason: "outrun" };
   }

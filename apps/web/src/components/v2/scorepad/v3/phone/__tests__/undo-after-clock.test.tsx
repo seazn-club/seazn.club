@@ -7,10 +7,12 @@ import enUi from "@/dictionaries/en/ui.json";
 import { HOLD_MS } from "../../../queue";
 import type { QueueStore } from "../../../queue-store";
 import { footballCfg, lineupsFor } from "../../__tests__/_football-fold";
+import { hockey, lineupsFor as periodLineups, shootoutCfgOf } from "../../__tests__/_period-fold";
 import { DetailDock } from "../../detail-dock";
 import { PadClockBar } from "../../pad-host";
 import { resolvePad } from "../../registry";
 import { NO_LINEUP, numbered, say } from "../../skins/__tests__/_football-phone";
+import { IIHF, TEAMS as ICE_TEAMS, skinOf } from "../../skins/__tests__/_ice-phone";
 import { TileGrid } from "../../tile-grid";
 import type { TileSpec } from "../../types";
 import { all, keyIn, mount as mountPad, mountHost, pass, plain, takeDown, type Match } from "./_pad-rig";
@@ -101,6 +103,27 @@ const FOOTBALL: Sport = {
   card: async (pad) => (await pad.open("yellow-home"), pad.choose("data-candidate-id", "H-p8")),
   types: { goal: "football.goal", card: "football.card" },
 };
+const HOCKEY_CFG = shootoutCfgOf(hockey as never).cfg;
+const HOCKEY: Sport = {
+  key: "hockey",
+  period: "Q1",
+  match: { sport: "hockey", skin: resolvePad("hockey", en)!, cfg: HOCKEY_CFG, lineups: numbered(periodLineups(hockey as never, HOCKEY_CFG)), names: NAMES },
+  forward: "10",
+  goal: async (pad) => (await pad.open("goal-home"), pad.choose("data-choice-option-id", "fg")),
+  card: async (pad) => (await pad.open("card-home"), await pad.choose("data-choice-option-id", "green"), pad.choose("data-candidate-id", "H-p8")),
+  types: { goal: "hockey.goal", card: "hockey.suspension.start" },
+};
+/** Its clock counts down. */
+const ICE: Sport = {
+  key: "icehockey",
+  period: "P1",
+  match: { sport: "icehockey", skin: skinOf(), cfg: IIHF, lineups: ICE_TEAMS, names: NAMES },
+  forward: "-10",
+  goal: (pad) => pad.open("goal-home"),
+  card: async (pad) => (await pad.open("card-home"), pad.choose("data-choice-option-id", "minor")),
+  types: { goal: "icehockey.goal", card: "icehockey.suspension.start" },
+};
+
 /** One minute into the match. `beside`: the other device has the clock. */
 const oneMinuteIn = async ({ key, period, match }: Sport, { running = true, beside = false, lineups = match.lineups }: { running?: boolean; beside?: boolean; lineups?: Match["lineups"] } = {}) => {
   const pad = await mountOn({ ...match, lineups });
@@ -133,7 +156,7 @@ const correct = async (pad: Own, step: string) => {
   await pad.tap("data-role", "phone-clock-done");
 };
 
-describe.each([FOOTBALL])("an entry, a press on the clock, Undo and Undo again: $key", (sport) => {
+describe.each([FOOTBALL, HOCKEY, ICE])("an entry, a press on the clock, Undo and Undo again: $key", (sport) => {
   const ROWS = (["a goal", "a card", "a goal of a team without a line-up"] as const).flatMap((what) =>
     ([["Pause", true], ["Start", false], ["Correct the clock", false]] as const).flatMap(([press, running]) => ([["alone", false], ["beside another device", true]] as const).map(([where, beside]) => ({ what, press, running, where, beside }))),
   );

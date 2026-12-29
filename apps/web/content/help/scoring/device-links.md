@@ -16,7 +16,7 @@ A **device link** turns a phone or tablet into the scorer for exactly one match.
 
 The phone opens a card headed **Check the match before you start**, with both names. When they are the right players, the holder presses **Start match** and scores on the same pad you use.
 
-Cricket, badminton and football on a phone fill the screen instead, with both names, the match rules and **Start match**. Cricket then asks for the toss, the openers and the first bowler, one question at a time. See [cricket on a phone](/help/sports/cricket#on-a-phone), [badminton on a phone](/help/sports/badminton#on-a-phone) and [football on a phone](/help/sports/football#on-a-phone).
+Cricket, badminton, football, field hockey and ice hockey on a phone fill the screen instead, with both names, the match rules and **Start match**. Cricket then asks for the toss, the openers and the first bowler, one question at a time. See [cricket on a phone](/help/sports/cricket#on-a-phone), [badminton on a phone](/help/sports/badminton#on-a-phone), [football on a phone](/help/sports/football#on-a-phone), [field hockey on a phone](/help/sports/hockey#on-a-phone) and [ice hockey on a phone](/help/sports/icehockey#on-a-phone).
 
 On a computer, the page for those sports has an **Open phone view** link, in a quick match too. It opens the same match in a small window, laid out as it is on a phone.
 
@@ -27,9 +27,9 @@ Come back to the panel later and it reads "A scoring link is live for this match
 ## What the holder can do
 
 - Score that one match, with the same pad, [detail levels](/help/scoring/fidelity) and [player credits](/help/scoring/attribution) you have.
-- Void the link's own entries with the pad button **Void my last entry**, until the result moves the competition on. The phone pad for cricket, badminton and football also has an **Undo** key, for what was recorded on that phone. When **Undo** is greyed, because the newest entry was made on another phone with the same link or is the start of the match, press the clock at the top right, then **Void my last entry**. A link cannot void an organiser's entry or one made through a different link. See [fixing a mistake](/help/scoring/corrections).
+- Void the link's own entries with the pad button **Void my last entry**, until the result moves the competition on. The phone pad for cricket, badminton, football, field hockey and ice hockey also has an **Undo** key, for what was recorded on that phone. When **Undo** is greyed, because the newest entry was made on another phone with the same link or is the start of the match, press the clock at the top right, then **Void my last entry**. A link cannot void an organiser's entry or one made through a different link. See [fixing a mistake](/help/scoring/corrections).
 
-On a phone, the arrow at the top left of the cricket, badminton or football pad goes to the match's start screen, with **Continue scoring** and, unless the competition is private, a link to the match's public page.
+On a phone, the arrow at the top left of the cricket, badminton, football, field hockey or ice hockey pad goes to the match's start screen, with **Continue scoring** and, unless the competition is private, a link to the match's public page.
 
 What the holder cannot do:
 
@@ -51,7 +51,7 @@ A link works until the match is finalized or cancelled, or its result moves the 
 
 - **The match is over.** Once it is finalized or cancelled, the phone shows the result with no controls.
 - **The result moves the competition on.** In a knockout that is the moment the result is entered, because the winner goes straight into the next match. After that the link is refused with "This result has already moved the competition on", and corrections are the organiser's, from the console. In Swiss the same happens when the next round is paired, in a mexicano when the next round is drawn, and in any format when the stage is completed.
-- **You revoke it.** If a sheet is lost or the link reached the wrong person, choose **Revoke & reissue**: it switches the old link off and makes a new one. **Revoke** switches it off with no replacement. The old QR answers "This scoring link was revoked. Ask the organiser for a fresh link." on its next tap.
+- **You revoke it.** If a sheet is lost or the link reached the wrong person, choose **Revoke & reissue**: it switches the old link off and makes a new one. **Revoke** switches it off with no replacement. The old QR answers "This scoring link was revoked. Ask the organiser for a fresh link." on its next tap. If an entry was still waiting to be sent, the same screen says so. The entry stays on that phone and is sent when the phone opens the match again with a fresh link, so do not enter it yourself in the meantime.
 - **The match is deleted.** **Rebuild fixtures** deletes every match in the stage and makes new ones, so every link and printed QR for that stage stops working. The rebuild dialog warns you first. Deleting the stage, undoing the step that generated its matches, or a Swiss round losing a board when the number of players changes does the same to those matches' links.
 
 > **Example**

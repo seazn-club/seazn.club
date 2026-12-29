@@ -1208,6 +1208,7 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
     ["led", "press", "ground", SHAPE], // 4 and 6 while a finger is on them
     ["caution", "press", "ground", SHAPE], // an extra or Wicket; held to more below
     ...["home", "away"].flatMap((team) => ["ground", "surface"].map((on): Pair => [team, on, "ground", SHAPE])), // the edge of a team's column
+    ...["home", "away"].map((team): Pair => [team, "ground", "ground", TEXT]), // how many it has on the field, beside the clock's words
   ];
   /** What a sport owes only once it has a phone board. An extra or Wicket under a finger is 18px semi-bold, which WCAG does not
    *  count as large; and the platform's colours as the desktop pad's sheets pair them (guided-sheet, swap-sheet, action-form,
@@ -1261,9 +1262,30 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
     expect(checked).toBeGreaterThan(100);
   });
 
+  it("a card with a shape in a sheet: its edge on an option washed with its own colour, in every sport with a phone board", () => {
+    let checked = 0;
+    for (const [name, palette] of PALETTES.filter(([one]) => WITH_A_BOARD.has(one))) {
+      const sport = Object.fromEntries(Object.entries(palette).map(([token, value]) => [`--sport-${token}`, value]));
+      const vars = { ...ROOT, ...NIGHT, ...(name in SPORT_PALETTES ? THEMED : {}), ...sport };
+      for (const tone of SPORT_TONES) {
+        const ground = work(WASH, { ...vars, "--pad-tone": `var(--sport-${tone})` }).hex;
+        expect(contrastRatio(work("var(--phone-line)", vars).hex, ground), `${name}, ${tone}`).toBeGreaterThanOrEqual(SHAPE);
+        checked++;
+      }
+    }
+    expect(checked).toBe(WITH_A_BOARD.size * SPORT_TONES.length);
+  });
+
   it("the little card's edge, on the ground of a key and of a half, in every sport; and without it a red card would be too faint", () => {
-    const edges = (["caution", "dismissal"] as const).map((look) => / border-phone-([\w-]+) /.exec(renderToStaticMarkup(PhoneCard({ look })))?.[1]);
-    expect(new Set(edges).size, "one edge for both").toBe(1);
+    const looks = ["advisory", "caution", "dismissal"] as const;
+    const edges = looks.flatMap((look) => [undefined, "triangle", "square", "circle"].map((shape) => {
+      const html = renderToStaticMarkup(PhoneCard({ look, shape: shape as "triangle" | "square" | "circle" | undefined }));
+      // A shape has its edge along its own line: a border would be a box around it.
+      expect([/ border-phone-/.test(html), / stroke-phone-/.test(html)], `${look} ${shape}`).toEqual([shape === undefined, shape !== undefined]);
+      return / (?:border|stroke)-phone-([\w-]+)[ "]/.exec(html)?.[1];
+    }));
+    expect(edges).toHaveLength(12);
+    expect(new Set(edges).size, "one edge for all").toBe(1);
     let checked = 0;
     const faint: string[] = [];
     for (const [name, palette] of PALETTES) {

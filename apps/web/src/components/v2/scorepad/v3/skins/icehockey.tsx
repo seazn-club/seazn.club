@@ -39,6 +39,8 @@
 
 import { icehockeyPadRules } from "@seazn/engine/pad";
 import type { SportTone } from "../sport-theme";
+import { icehockeyPhoneFacts } from "./icehockey-phone";
+import { makePeriodPhone } from "./period-phone";
 import { makePeriodSkin, type PeriodSkinSpec, type TFn } from "./period-shared";
 import type { PadHostView, SkinDefV3 } from "../types";
 
@@ -61,6 +63,8 @@ export const icehockeySpec: PeriodSkinSpec = {
   key: "icehockey",
   classes: ICEHOCKEY_CLASSES,
   rules: icehockeyPadRules,
+  // A penalty shot is the only one it has, and `pad.icehockey.ribbon.set_piece` names it.
+  setPieceInLine: "ps",
 };
 
-export const icehockeySkinV3: (t: TFn) => SkinDefV3<PadHostView> = makePeriodSkin(icehockeySpec);
+export const icehockeySkinV3: (t: TFn) => SkinDefV3<PadHostView> = makePeriodSkin(icehockeySpec, makePeriodPhone(icehockeySpec, icehockeyPhoneFacts));

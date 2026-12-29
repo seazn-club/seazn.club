@@ -2,7 +2,7 @@
 // tiles are keys and where, and the question it is asking, if any. Every string is already in the reader's language and already
 // formatted. The spec chooses place and size only: what a key does comes from the skin's `TileSpec`, or from the key's own `PhonePress`.
 import type { GameTimeStamp } from "../clock";
-import type { ContextStripSpec, GuidedSheetSpec, TapEvent } from "../types";
+import type { ContextStripSpec, GuidedSheetSpec, PadHostView, TapEvent } from "../types";
 
 export type PhoneKeyLook = "run" | "boundary" | "extra" | "out" | "plain";
 
@@ -31,11 +31,17 @@ export interface PhoneBoardKey {
   mark?: "caution" | "dismissal";
   /** Two arrows over the label: one goes off, one comes on. */
   glyph?: "swap";
+  /** What it ends has been played out, so it is due. In the bottom row only: another look and the same size. */
+  lit?: true;
+  /** Off too while the keys of a shoot-out rest (`PhoneKicksBoard.rest`): it means the other team after an attempt, as they do. In the bottom row only.
+   *  A press on it starts no rest. */
+  rests?: true;
 }
 
 /** `tile` is a TileSpec id. A tile the skin withholds is no key, and the others in its row take its room. `board` is a key of the
- *  bottom row that is not a tile. */
-export type PhoneKey = { tile: string; look: PhoneKeyLook } | { board: PhoneBoardKey } | { control: "undo" | "more" };
+ *  bottom row that is not a tile. `gap` is a place with a key's width and no key in it, under a name of its own in the row: the others stay where they
+ *  are when a key comes there. */
+export type PhoneKey = { tile: string; look: PhoneKeyLook } | { board: PhoneBoardKey } | { control: "undo" | "more" } | { gap: string; tile?: never };
 
 /** `stays`: left without a key the row keeps its height, because one comes back while the board above must not change size. */
 export type PhoneRow = { height: "run" | "extra" | "action"; keys: readonly PhoneKey[]; stays?: true };
@@ -115,10 +121,18 @@ export interface PhoneHalvesBoard {
   halves: readonly [PhoneHalf, PhoneHalf];
 }
 
-/** One mark on a column's line: a little card, or plain words. `text` is drawn, `says` is read out. */
-export interface PhoneMark {
-  look: "caution" | "dismissal" | "plain";
+/** The colour of a card, and the shape the official shows it in. Without a shape it is the little card. */
+export interface PhoneCardFace {
+  look: "advisory" | "caution" | "dismissal";
+  shape?: "triangle" | "square" | "circle";
+}
+
+/** One mark on a column's line: a card, or plain words. `text` is drawn, `says` is read out. */
+export interface PhoneMark extends Pick<PhoneCardFace, "shape"> {
+  look: PhoneCardFace["look"] | "plain";
   text: string;
+  /** How long it lasts, after `text`. It is never cut short: a long name gives way to it. So it does not belong in `text`. */
+  time?: string;
   says: string;
 }
 
@@ -128,6 +142,9 @@ export interface PhoneColumn {
   name: string;
   score: string;
   marks: readonly PhoneMark[];
+  /** Who is off now: two lines in place of the line of `marks`, which is `[]` then. They are there with nobody off too, on both sides when either has
+   *  them, so no key moves when somebody goes. `rest`: how many more, at the end of the second line. */
+  running?: { lines: readonly [PhoneMark | null, PhoneMark | null]; rest: string | null };
   /** The tall key that holds the score. Null: the score alone, once the match is over. */
   main: PhoneBoardKey | null;
   /** Three at most, or they are under 44 px wide on the narrowest phone. Null: a place kept empty, because its key can be back during play. `[]` on
@@ -147,6 +164,11 @@ export interface PhoneClockFace {
   /** Under the digits: the period, or the break. A new one also closes an open correction, which was for the last period, so never a
    *  running time. */
   words: string;
+  /** After the words: how many each team has on the field. `says` is drawn as it is, with `home` first in it, and `coloured` gives each number its
+   *  team's colour. */
+  beside?: { home: string; away: string; coloured: boolean; says: string };
+  /** The period's length in seconds, where the face goes down from it to 0:00. The steps of the correction are steps of the face, so they turn round. */
+  countsDownFrom?: number;
   /** False: stopped, but not yet Paused. This period's clock has not been started. */
   started: boolean;
   /** The wide key's label in either state. Null: no key, and no correction. */
@@ -200,6 +222,8 @@ export interface PhoneKicksBoard {
   rows: readonly [PhoneKickRow, PhoneKickRow];
   /** Over the keys: whose turn it is, or which team begins. `""` once it is over. */
   ask: string;
+  /** Stands in place of `ask`, where it has to say more than whose turn it is: that the same team has the next one too. */
+  note?: string;
   /** Who takes it. Its press is a `question` on a slot of `PhoneBoardSpec.context`. Null: nobody to ask for. */
   taker: PhoneBoardKey | null;
   /** The two teams, before anybody knows who begins. Then in and not in, in that order. Null once it is over. Other ids are other keys: the pad takes no
@@ -253,9 +277,24 @@ export interface PhoneFollowUp {
   groups: readonly { heading?: string; rows: readonly PhoneFollowUpRow[] }[];
   /** What to call the way out without an answer: "Don't know", "No assist". */
   skip: string;
-  /** It does not open by itself: *Add detail* opens it, and so does the entry's row in the activity. */
+  /** It does not open by itself: *Add detail* opens it, and so does the entry's row in the activity. The entry waits for it as for a panel. With another
+   *  device in the match an entry with a time goes at once, and *Add detail* is there for as long as it is the last one: the answers are corrections. */
   onRequest?: true;
+  /** A number to change by one, between two keys over the rows. The question stays open. `usual` stands under the number. `words`: the two keys and the
+   *  number with their unit; without them "−1", the number and "+1". */
+  stepper?: { label: string; value: number; min: number; max: number; usual: string; answer: (value: number) => PhoneAnswer; words?: { less: string; value: string; more: string } };
+  /** A row that records an entry of its own, after the one this is about. It closes the question. `asks` false: nothing is asked about the new entry.
+   *  Give the event the time it has to have (`at`): without one it gets the time of the press. It corrects nothing, so the question stays open when
+   *  another entry comes after its own: give it no rows, switches or number beside this. It is offered only while nobody else has recorded the
+   *  same (`SkinDefV3.phoneAddsTo`), and recorded only then: the pad says when it was not. */
+  adds?: { label: string; event: TapEvent; asks: boolean };
+  /** What is asked after *skip*. Asked again with every answer given there, and with the match, as `phoneFollowUp` is. Absent, or null: the entry goes. */
+  afterSkip?: (payload: Record<string, unknown>, view: PadHostView) => PhoneFollowUp | null;
 }
+
+/** The first question about an entry. Null: none, and *Add detail* opens the wide pad's panel. `"nothing"`: not that panel either
+ *  (`SkinDefV3.phoneAsksNothing`). */
+export type PhoneAsks = PhoneFollowUp | "nothing" | null;
 
 export interface PhoneBoardSpec {
   board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard | PhoneKicksBoard;
@@ -271,11 +310,13 @@ export interface PhoneBoardSpec {
   /** Ids of tiles that wait for the question's answer although the desktop pad lets them through. */
   waiting?: readonly string[];
   result: string | null;
+  /** A second line under the result. */
+  resultNote?: string;
   /** The last entry in the line beside Undo, where the history's own sentence is too long for it. What must not be cut off comes first. */
   last?: string;
   /** Rows More shows beside tiles and engine actions: a pick that is not a tile, or a question of the pad's own to answer again. That
-   *  one records nothing and can be closed without an answer. The skin gives it only while an answer still counts. */
-  extraActions: readonly ({ id: string; label: string } & ({ select: { slotId: string; personId: string } } | { question: PhoneQuestion }))[];
+   *  one records nothing and can be closed without an answer. The skin gives it only while an answer still counts. `means`: as a tile's. */
+  extraActions: readonly ({ id: string; label: string; means?: string } & ({ select: { slotId: string; personId: string } } | { question: PhoneQuestion }))[];
   players: readonly { heading: string; people: readonly PhonePerson[] }[] | null;
   /** More's first rows, in this order. Under them comes whatever no key and no row covers. */
   more?: readonly PhoneBoardKey[];

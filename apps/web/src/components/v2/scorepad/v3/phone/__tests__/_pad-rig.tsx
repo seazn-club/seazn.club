@@ -13,7 +13,8 @@ import { DetailDock } from "../../detail-dock";
 import { GuidedSheet } from "../../guided-sheet";
 import { PadHostV3, type PadHostV3Props } from "../../pad-host";
 import { SwapSheet } from "../../swap-sheet";
-import type { SkinDefV3 } from "../../types";
+import { TileGrid } from "../../tile-grid";
+import type { SkinDefV3, TileSpec } from "../../types";
 import { ClockSheet } from "../clock-sheet";
 import { KicksBoard } from "../kicks-board";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
@@ -64,12 +65,15 @@ export interface Match {
   cfg: unknown;
   lineups: LineupPair;
   names: PadHostV3Props["entrantNames"];
+  /** What the pad's own words call each side, and its players. Without them: Home and Away, and nobody has a name. */
+  sideWords?: PadHostV3Props["sideWords"];
+  personNames?: PadHostV3Props["personNames"];
   opened?: readonly Spec[];
   /** Which of those a player's report wrote, as the page tells the pad. */
   reportedSpan?: PadHostV3Props["reportedSpan"];
 }
 /** The host over a real match, with the server that folds what it sends. */
-export async function mountHost({ sport = "football", skin, cfg, lineups, names, opened = [["core.start"]], reportedSpan }: Match) {
+export async function mountHost({ sport = "football", skin, cfg, lineups, names, sideWords = {}, personNames, opened = [["core.start"]], reportedSpan }: Match) {
   vi.useFakeTimers();
   vi.stubGlobal("window", Object.assign(new EventTarget(), { event: undefined }));
   vi.stubGlobal("document", Object.assign(new EventTarget(), { activeElement: null, visibilityState: "visible", querySelectorAll: () => [] }));
@@ -79,12 +83,12 @@ export async function mountHost({ sport = "football", skin, cfg, lineups, names,
   const engine = resolveModuleClient(sport, builtinModules.find((m) => m.key === sport)!.version);
   const server = ledger(engine, cfg, lineups, opened);
   const props: PadHostV3Props = {
-    module: engine, cfg, stageKind: null, canOrganise: false, entrantNames: names, sideWords: {}, fixtureId: "fx-1", lineups,
+    module: engine, cfg, stageKind: null, canOrganise: false, entrantNames: names, sideWords, personNames, fixtureId: "fx-1", lineups,
     identity: { recordedBy: null, deviceLinkId: "dl-1" }, transport: deviceLinkTransport("dl_secret", { fetchFn: server.fetchFn }), entitlements: {},
     initialEvents: server.rows.map(envelopeOf), queueDbName: `rig-${++mounts}`, skin, auth: { kind: "device_link", token: "dl_secret" },
     phone: { open: true, onBack: () => {} }, reportedSpan,
   };
-  const host = renderIsland(PadHostV3, props);
+  let host = renderIsland<PadHostV3Props>(PadHostV3, props);
   undo.push(() => host.unmount());
   /** The page hands the pad the server's list again, as it does when another scorer has recorded something. */
   const refresh = async () => {
@@ -93,12 +97,18 @@ export async function mountHost({ sport = "football", skin, cfg, lineups, names,
   };
   /** The page opens the pad, or closes it. */
   const show = (open: boolean) => host.rerender({ ...props, phone: { ...props.phone!, open } });
-  return { host, server, refresh, show };
+  /** The pad goes from the page, and a new one opens on the same queue. */
+  const reopen = () => {
+    host.unmount();
+    return (host = renderIsland<PadHostV3Props>(PadHostV3, { ...props, initialEvents: server.rows.map(envelopeOf) }));
+  };
+  return { host, server, refresh, show, reopen };
 }
 
 /** The phone pad of that host. A press goes through the glass first, and the sheets that hold something between presses are drawn as the page does. */
 export async function mount(match: Match) {
-  const { host, server, refresh, show } = await mountHost(match);
+  const { server, refresh, show, reopen, ...first } = await mountHost(match);
+  let { host } = first;
   const fromHost = () => propsOf(host.tree().find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
   const opened = () => renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, fromHost());
   let pad = opened();
@@ -133,20 +143,41 @@ export async function mount(match: Match) {
   redraw.add(cover);
   undo.push(() => (redraw.delete(cover), pad.unmount(), glass.over.unmount(), inner?.island.unmount(), kicks?.unmount()));
   await pass(400);
-  /** The scorer goes back to the match page, and opens the pad again after so long. */
-  const away = async (ms: number) => {
+  /** The phone pad is not on the screen while this is done. */
+  const without = async (meanwhile: () => Promise<void>) => {
     redraw.delete(cover);
     pad.unmount();
     inner = (inner?.island.unmount(), null);
     kicks = (kicks?.unmount(), null);
-    show(false);
-    await pass(ms);
-    show(true);
+    await meanwhile();
     pad = opened();
     cover();
     redraw.add(cover);
     await pass(400);
   };
+  /** The scorer goes back to the match page, and opens the pad again after so long. */
+  const away = (ms: number) =>
+    without(async () => {
+      show(false);
+      await pass(ms);
+      show(true);
+    });
+  /** The phone is turned to the wide pad, a tile is tapped there, and it is turned back. `turn`: what the file's `usePhonePad` answers from then on. */
+  const turned = (turn: (to: "wide" | "phone") => void, action: TileSpec["action"]) =>
+    without(async () => {
+      turn("wide");
+      show(true);
+      (propsOf(host.tree().find((e) => e.type === TileGrid)!).onAction as (action: TileSpec["action"]) => void)(action);
+      await pass(1_000);
+      turn("phone");
+      show(true);
+    });
+  /** The page is loaded again after so long, or another page takes this one's place. */
+  const reloaded = (ms: number) =>
+    without(async () => {
+      host = reopen();
+      await pass(ms);
+    });
   const elements = () => [...deep(pad.tree()[0]), ...deep(kicks?.tree()[0]), ...(inner?.island.tree() ?? [])];
   const button = (attribute: string, value: string) => elements().find((e) => e.type === "button" && String(propsOf(e)[attribute]) === value);
   /** A finger on this button. */
@@ -160,7 +191,7 @@ export async function mount(match: Match) {
   };
   const html = () => renderToStaticMarkup(pad.tree()[0]!);
   return {
-    server, refresh, away, tap, html, fromHost,
+    server, refresh, away, turned, reloaded, tap, html, fromHost,
     key: (id: string) => tap("data-key", id),
     /** The clock key, and then so many seconds. */
     async clock(seconds: number) {
@@ -194,6 +225,8 @@ export async function mount(match: Match) {
       const open = found(PhoneSheet);
       return open === undefined ? null : [propsOf(open).title, propsOf(open).of].filter((part) => part !== undefined).join(" / ");
     },
+    /** What the open sheet holds, as it is drawn. */
+    inner: () => renderToStaticMarkup(inner!.island.tree()[0]!),
     face: () => one(html(), "data-role", "phone-clock-digits").text,
     corrected: () => one(renderToStaticMarkup(inner!.island.tree()[0]!), "data-role", "phone-clock-corrected").text,
     /** What the correction says about the steps that are off. */

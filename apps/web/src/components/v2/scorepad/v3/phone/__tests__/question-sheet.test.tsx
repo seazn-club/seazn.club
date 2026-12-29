@@ -389,6 +389,8 @@ describe("cricket's questions through the real pad", () => {
     expect(title({ choice: content })).toBe("First");
     expect(title({ openSheet: { kind: "guided", key: "wicket" }, guided: () => "Wicket" })).toBe(en("pad.cricket.action.wicket"));
     expect(title({ held: { id: "h" }, detail: "Dock" })).toBeNull();
+    expect(title({ held: { id: "h" }, onAsk: () => {} })).toBeNull();
+    expect(title({ held: null, onAsk: () => {} }), "one that was sent holds nothing up").toBe(title({}));
     expect(title({})).toBe("Innings 1: who opens for Riverside?");
   });
 });

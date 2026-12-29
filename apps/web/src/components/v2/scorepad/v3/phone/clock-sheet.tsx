@@ -16,11 +16,30 @@ const STEPS = [
 ] as const;
 const DIGITS = 58;
 
+/** The seconds on the face, as it is drawn: counting down it stands still at 0:00. */
+const faceSeconds = (played: number, countsDownFrom: number | undefined) => (countsDownFrom === undefined ? played : Math.max(0, countsDownFrom - played));
+
+/** The seconds played after the FACE has gone so far. Counting down it goes the other way, stands still at 0:00 however long is played on, and is never
+ *  over a whole period. A step that cannot move the face gives `elapsed` back. */
+export function stepPlayed(elapsed: number, faceDelta: number, countsDownFrom: number | undefined): number {
+  if (countsDownFrom === undefined) return elapsed + faceDelta;
+  const face = faceSeconds(elapsed, countsDownFrom);
+  const next = Math.min(countsDownFrom, Math.max(0, face + faceDelta));
+  return next === face ? elapsed : countsDownFrom - next;
+}
+
 export function ClockSheet({ face, clock, onClose, t }: { face: PhoneClockFace; clock: PhoneClockControls; onClose: () => void; t: TFn }): ReactNode {
   const [sum, setSum] = useState(0);
   const { elapsed, floor } = clock.read();
-  const text = face.face(Math.max(floor, elapsed + sum));
-  const tooFar = (step: number) => step < 0 && elapsed + sum + step < floor;
+  // The time on the face is the one a step starts from: another scorer can have recorded something later since the last step.
+  const played = Math.max(floor, elapsed + sum);
+  const text = face.face(played);
+  const after = (step: number) => stepPlayed(played, step, face.countsDownFrom);
+  const tooFar = (step: number) => after(step) < played && after(step) < floor;
+  const isOff = (step: number) => tooFar(step) || after(step) === played;
+  const onFace = (time: number) => faceSeconds(time, face.countsDownFrom);
+  /** Back at the time the board shows is no correction. Played on past 0:00 the way back ends at 0:00, and not at the seconds it began with. */
+  const correct = (time: number) => setSum(onFace(time) === onFace(Math.max(floor, elapsed)) ? 0 : time - elapsed);
   return (
     <div data-role="phone-clock-sheet">
       <div className="flex flex-col gap-2 px-3.5 pb-2.5">
@@ -31,7 +50,7 @@ export function ClockSheet({ face, clock, onClose, t }: { face: PhoneClockFace; 
         </div>
         <div className="grid grid-cols-2 gap-2">
           {STEPS.map(({ seconds, label }) => (
-            <button key={seconds} type="button" data-step={seconds} data-blocked={tooFar(seconds) || undefined} disabled={tooFar(seconds)} title={t(`${label}.hint`)} onClick={() => setSum(sum + seconds)} className="phone-option tabular-nums transition-colors">
+            <button key={seconds} type="button" data-step={seconds} data-blocked={isOff(seconds) || undefined} disabled={isOff(seconds)} title={t(`${label}.hint`)} onClick={() => correct(after(seconds))} className="phone-option tabular-nums transition-colors">
               {t(label)}
             </button>
           ))}
@@ -41,7 +60,7 @@ export function ClockSheet({ face, clock, onClose, t }: { face: PhoneClockFace; 
           {STEPS.some(({ seconds }) => tooFar(seconds)) && face.atFloor(floor)}
         </p>
       </div>
-      <div className="sticky bottom-0 z-10 flex gap-2 border-t border-phone-rule bg-phone-raised px-3.5 py-2.5">
+      <div className="phone-foot z-10 flex gap-2 border-t border-phone-rule px-3.5 py-2.5">
         <button type="button" data-role="phone-clock-cancel" onClick={onClose} className="phone-option phone-quiet min-w-0 flex-1 break-words transition-colors">
           {t("pad.sheet.cancel")}
         </button>
@@ -49,7 +68,7 @@ export function ClockSheet({ face, clock, onClose, t }: { face: PhoneClockFace; 
           type="button"
           data-role="phone-clock-done"
           onClick={() => {
-            if (sum !== 0) clock.onCorrect(sum);
+            if (sum !== 0 && played !== elapsed) clock.onCorrect(played - elapsed);
             onClose();
           }}
           className="phone-option phone-chosen min-w-0 flex-1 break-words transition-colors"

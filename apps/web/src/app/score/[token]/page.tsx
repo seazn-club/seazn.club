@@ -32,6 +32,7 @@ import {
 import { hasFeature } from "@/lib/entitlements";
 import { resolveScorePadBootstrap } from "@/server/usecases/fidelity";
 import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
+import { EntriesStillHere, type EntriesStillHereProps } from "@/components/v2/scorepad/entries-still-here";
 import { ScanWaiting } from "@/components/v2/scan-waiting";
 import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { askFreshLinkKey, deadLinkKey, fixtureTimeLabel, scanScreen } from "@/lib/scan-screen";
@@ -78,11 +79,14 @@ export default async function ScorePadPage({
     let quickMatch = false;
     // A screen's scan is sent back to the screen, in any org (task 10 re-review (d)).
     let tvScan = false;
+    /** The link's match: what waits for it may still be in this browser. */
+    let fixtureId: string | null = null;
     if (code !== null) {
       try {
         const facts = await deviceLinkCopyFacts(token);
         quickMatch = facts?.orgId === QUICK_MATCH_SYSTEM_ORG_ID;
         tvScan = facts?.fromScreen === true;
+        fixtureId = facts?.fixtureId ?? null;
       } catch {
         // The lookup only refines the hint: its failure (the database, after the resolver answered) never costs the dead
         // screen, which keeps its code's message and the ordinary hint (final review A m-1). No error object is logged: a
@@ -90,11 +94,12 @@ export default async function ScorePadPage({
         log.warn({ code }, "dead link: the org lookup for its hint failed; the ordinary hint is shown");
       }
     }
-    return <DeadLink message={t(deadLinkKey(code))} hint={t(askFreshLinkKey(quickMatch, tvScan))} />;
+    return <DeadLink message={t(deadLinkKey(code))} hint={t(askFreshLinkKey(quickMatch, tvScan))} waiting={fixtureId === null ? null : { fixtureId, one: t("device.dead.waiting.one"), other: t("device.dead.waiting.other") }} />;
   }
 
   // Server-trusted read context: this page IS the device-link surface, so it
-  // loads exactly what the pad shows — fixture state, events, sides, sport.
+  // loads exactly what the pad shows: the sides, the sport, the match's rules
+  // (its state and its entries are read as the link itself, below).
   // The HTTP restrictions (fixtures.ts rejectDeviceLink) target the API
   // surface; this read runs in trusted server code, RLS-bounded to the org.
   const read: AuthCtx = {
@@ -108,7 +113,7 @@ export default async function ScorePadPage({
   const fixture = await readScanFixture(link.org_id, link.fixture_id);
   if (!fixture) {
     return (
-      <DeadLink message={t("device.dead.gone")} hint={t(askFreshLinkKey(link.org_id === QUICK_MATCH_SYSTEM_ORG_ID, link.tv_link_id !== null))} />
+      <DeadLink message={t("device.dead.gone")} hint={t(askFreshLinkKey(link.org_id === QUICK_MATCH_SYSTEM_ORG_ID, link.tv_link_id !== null))} waiting={null} />
     );
   }
 
@@ -256,8 +261,9 @@ export default async function ScorePadPage({
   // FR4 m2: a quick match's Not played match also says whether its league has finished (`/state`'s own addition), so
   // the pad's first paint already knows no Put back can come.
   const [state, events, formatLine, place] = await Promise.all([
-    getFixtureState(read, fixture.id).then((s) => withQuickMatchFinished(link.org_id, s)),
-    // As the link itself, not `read`: the ledger read marks the entries this link may void besides its own (link-void.ts).
+    // Both as the link itself, not `read`: the state goes to its holder whole, as `/state` answers this link, and the ledger read
+    // marks the entries this link may void besides its own (link-void.ts).
+    getFixtureState(deviceLinkActor(link), fixture.id).then((s) => withQuickMatchFinished(link.org_id, s)),
     listEvents(deviceLinkActor(link), fixture.id, 0),
     // The match's rules in the viewer's words, for the phone pad, which may be offline later. As on the organiser's page, a read that
     // fails costs the line and never the pad.
@@ -374,14 +380,8 @@ export default async function ScorePadPage({
         }}
         home={home}
         away={away}
-        initialState={{
-          status: state.status,
-          last_seq: state.last_seq,
-          summary: state.summary,
-          state: state.state,
-          outcome: state.outcome,
-          ...("quick_match_finished" in state ? { quick_match_finished: state.quick_match_finished } : {}),
-        }}
+        // Whole, as `/state` answers this same link: a field left out here is missing until the pad's first re-read.
+        initialState={state}
         initialEvents={events.map((e) => ({
           id: e.id,
           seq: e.seq,
@@ -479,9 +479,9 @@ function firstWarning(key: string): boolean {
   return true;
 }
 
-/** Doc 13 §7's dead end. Both lines arrive localised: no English literal is
+/** Doc 13 §7's dead end. Every line arrives localised: no English literal is
  *  left in this file. */
-function DeadLink({ message, hint }: { message: string; hint: string }) {
+function DeadLink({ message, hint, waiting }: { message: string; hint: string; waiting: EntriesStillHereProps | null }) {
   return (
     <main
       data-testid="scan-dead-link"
@@ -490,6 +490,7 @@ function DeadLink({ message, hint }: { message: string; hint: string }) {
       <p className="text-4xl">⏱️</p>
       <h1 className="mt-3 text-lg font-semibold text-slate-100">{message}</h1>
       <p className="mt-2 text-sm text-slate-400">{hint}</p>
+      {waiting !== null && <EntriesStillHere {...waiting} />}
     </main>
   );
 }

@@ -601,6 +601,8 @@ export interface ActionFormListProps {
   /** The type currently mid-flight, or `null` — only the matching row reads
    *  as submitting; every other action in the list stays live. */
   submittingType: string | null;
+  /** The types that cannot be recorded any more: their row stays where it is and takes no tap. For a list that is not to change while it is open. */
+  off?: readonly string[];
   onSubmit: (type: string, payload: Record<string, unknown>) => void;
   /** Attribution candidate source — REQUIRED, not optional. An optional
    *  prop here is exactly how S10's own attribution picker shipped
@@ -633,7 +635,7 @@ export interface ActionFormListProps {
  * its OWN expand/values independently — collapsing one action never
  * discards another's in-progress entry.
  */
-export function ActionFormList({ actions, t, submittingType, onSubmit, squads, lineups, personNames, onOpenSheet, onStep }: ActionFormListProps) {
+export function ActionFormList({ actions, t, submittingType, off = [], onSubmit, squads, lineups, personNames, onOpenSheet, onStep }: ActionFormListProps) {
   const [expandedTypes, setExpandedTypes] = useState<ReadonlySet<string>>(() => new Set());
   const [valuesByType, setValuesByType] = useState<Readonly<Record<string, ActionFormValues>>>({});
 
@@ -666,7 +668,7 @@ export function ActionFormList({ actions, t, submittingType, onSubmit, squads, l
           t,
           expanded: expandedTypes.has(action.type),
           values: valuesFor(action),
-          submitting: submittingType === action.type,
+          submitting: submittingType === action.type || off.includes(action.type),
           squads,
           lineups,
           personNames,

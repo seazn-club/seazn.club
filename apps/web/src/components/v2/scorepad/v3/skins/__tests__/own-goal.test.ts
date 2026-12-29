@@ -15,12 +15,13 @@ import { football } from "@seazn/engine/sports/football";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import * as footballFold from "../../__tests__/_football-fold";
 import * as periodFold from "../../__tests__/_period-fold";
-import { dockFor, squadStateOf } from "../../pad-host";
+import { dockController } from "../../detail-dock";
+import { dockFor, softCommitPlan, squadStateOf } from "../../pad-host";
 import type { DockChip, DockSpec, PadHostView, SkinDefV3 } from "../../types";
 import { footballSkinV3 } from "../football";
 import { hockeySkinV3 } from "../hockey";
 import { icehockeySkinV3 } from "../icehockey";
-import { ownGoalPayload } from "../own-goal";
+import { goalFor, ownGoalPayload } from "../own-goal";
 
 type Side = "home" | "away";
 type Payload = Record<string, unknown>;
@@ -50,6 +51,7 @@ const SPORTS: readonly Sport[] = [
   { key: "icehockey", module: periodFold.icehockey as AnySportModule, skin: icehockeySkinV3(T), cfg: icehockeyCfg, lineups: periodFold.lineupsFor(periodFold.icehockey as AnySportModule, icehockeyCfg), person: "person" },
 ];
 const FOOTBALL = SPORTS[0]!;
+const HOCKEY = SPORTS[1]!;
 const ICE = SPORTS[2]!;
 
 const EMPTY_LINEUPS: LineupPair = { home: { entrantId: "H", slots: [] }, away: { entrantId: "A", slots: [] } };
@@ -267,20 +269,89 @@ describe("the sequences around an own goal", () => {
     expect(dockOf(ICE, view, own).chips.filter((c) => c.id.startsWith("kind:"))).toEqual([]);
   });
 
-  it("ice hockey: Empty net, then Own goal: the net stays empty, and the goal stays with the team tapped", () => {
-    // Ice hockey only: football has no empty net, and hockey asks for the goal's type before it offers Empty net.
+  it("ice hockey: Empty net, then Own goal: an own goal has no empty net, and it stays with the team tapped", () => {
+    // Only there can Empty net come first: field hockey asks for the goal's type before it offers it, and football has none.
     let checked = 0;
     for (const side of ["home", "away"] as const) {
       const view = viewOf(ICE, [START], ICE.lineups, 2);
       const emptyNet = answer(ICE, view, tapGoal(ICE, view, side), "emptyNet");
       expect(emptyNet.payload, "premise: the empty net was said").toEqual({ by: ENTRANT[side], emptyNet: true });
       const own = answer(ICE, view, emptyNet, "ownGoal");
-      expect(own.payload).toEqual({ by: ENTRANT[OTHER[side]], emptyNet: true, kind: "og" });
+      expect(own.payload, side).toEqual({ by: ENTRANT[OTHER[side]], kind: "og" });
       expect(fold(ICE, [START, own], ICE.lineups).goals, side).toEqual(goalsFor(side, 1));
       checked += 1;
     }
     expect(checked).toBe(2);
   });
+
+  it.each([
+    // What is said first, so that Empty net is there to begin with: field hockey asks for the type, ice hockey does not.
+    ["hockey", "kind:fg"],
+    ["icehockey", null],
+  ] as const)("%s: Own goal, then no Empty net: the panel does not offer it, with and without line-ups", (key, first) => {
+    const sport = SPORTS.find((one) => one.key === key)!;
+    let checked = 0;
+    for (const side of ["home", "away"] as const) {
+      for (const [band, lineups] of [[2, sport.lineups], [2, EMPTY_LINEUPS], [0, sport.lineups]] as const) {
+        const view = viewOf(sport, [START], lineups, band);
+        const tapped = tapGoal(sport, view, side);
+        const goal = first === null ? tapped : answer(sport, view, tapped, first);
+        expect(dockOf(sport, view, goal).chips.map((c) => c.id), "the pair: a goal of the team's own is offered it").toContain("emptyNet");
+        const own = answer(sport, view, tapped, "ownGoal");
+        expect(dockOf(sport, view, own).chips.map((c) => c.id), `${side}, band ${band}`).not.toContain("emptyNet");
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(6);
+  });
+
+  it("field hockey: an own goal with nobody to name has nothing left to ask, so it goes out at once", () => {
+    const view = viewOf(HOCKEY, [START], EMPTY_LINEUPS, 2);
+    const own = answer(HOCKEY, view, tapGoal(HOCKEY, view, "home"), "ownGoal");
+    expect(softCommitPlan(dockFor(HOCKEY.skin, own.type, view, own.payload), own.payload)).toBe("send");
+    // The pair: with a line-up it waits for the player's name.
+    const named = viewOf(HOCKEY, [START], HOCKEY.lineups, 2);
+    expect(softCommitPlan(dockFor(HOCKEY.skin, own.type, named, own.payload), own.payload)).toBe("hold");
+  });
+
+  it.each([["hockey", ["person"]], ["icehockey", ["ownGoal", "person"]]] as const)(
+    "%s: an own goal with its player named: the panel shows the answer it was given, never a question with none",
+    async (key, answered) => {
+      const sport = SPORTS.find((one) => one.key === key)!;
+      let checked = 0;
+      for (const side of ["home", "away"] as const) {
+        const theirs = starters(sport.lineups, OTHER[side]);
+        const view = { ...viewOf(sport, [START], sport.lineups, 2), personNames: { [theirs[0]!]: "J. Smith" } };
+        const tapped = tapGoal(sport, view, side);
+        // Field hockey asks for the type first, and holds the goal after that. Ice hockey holds the goal as it is tapped.
+        let held = key === "hockey" ? answer(sport, view, tapped, "ownGoal") : tapped;
+        const panel = dockController(dockOf(sport, view, held), "held", {
+          mutateHeld: async (_, change) => {
+            held = { ...held, payload: change(held.payload) };
+            return true;
+          },
+          releaseHeld: async () => {},
+        })!;
+        const press = async (id: string) => {
+          await panel.tapChip(id);
+          panel.setSpec(dockOf(sport, view, held));
+        };
+        if (key === "icehockey") await press("ownGoal");
+        expect(panel.chips.map(({ chip }) => chip.id).filter((id) => id.startsWith("person:")), "premise: it asks who").toEqual(theirs.map((id) => `person:${id}`));
+        await press(`person:${theirs[0]!}`);
+        expect(panel.chips.map(({ chip, selected }) => [chip.id, chip.labelText, selected])).toEqual(
+          answered.map((id) => (id === "person" ? [`person:${theirs[0]!}`, "J. Smith", true] : [id, undefined, true])),
+        );
+        const saved = { by: ENTRANT[OTHER[side]], kind: "og", person: theirs[0]! };
+        expect(held.payload, "what is saved").toEqual(saved);
+        // The answer says the same again, should it ever be pressed.
+        expect(chipOf(dockOf(sport, view, held), `person:${theirs[0]!}`).mutate(held.payload)).toEqual(saved);
+        expect(fold(sport, [START, held], sport.lineups).goals).toEqual(goalsFor(side, 1));
+        checked += 1;
+      }
+      expect(checked).toBe(2);
+    },
+  );
 
   it("the list of entries names the team a goal counts for first, an own goal's too, then who put it in", () => {
     // `scorepad.attribution.<side>` is the side's name on a real screen (the host turns it into the team).
@@ -288,7 +359,7 @@ describe("the sequences around an own goal", () => {
     for (const sport of SPORTS) {
       const view = viewOf(sport, [START], sport.lineups, 2);
       const say = (entry: Entry, person: string): string[] =>
-        (
+        String(
           sport.skin.activityDetail!({
             t: T,
             eventType: entry.type,
@@ -296,7 +367,7 @@ describe("the sequences around an own goal", () => {
             personNames: { [person]: "J. Smith" },
             cfg: view.cfg,
             state: view.state,
-          } as never) ?? ""
+          } as never) ?? "",
         ).split(" · ");
       for (const side of ["home", "away"] as const) {
         const tapped = tapGoal(sport, view, side);
@@ -330,5 +401,36 @@ describe("the sequences around an own goal", () => {
       }
     }
     expect(checked).toBe(6);
+  });
+});
+
+// Whose goal it is, against the engine: the team whose goals go up by one when it takes the entry.
+describe("which team a goal counts for", () => {
+  const FLAG = { football: { ownGoal: true }, hockey: { kind: "og" }, icehockey: { kind: "og" } } as const;
+  const SIDES = ["home", "away"] as const;
+  const kindsOf = (sport: Sport): readonly Payload[] =>
+    sport.key === "football" ? [{}, { penalty: true }, FLAG.football] : (sport.cfg as { goalKinds: readonly string[] }).goalKinds.map((kind) => ({ kind }));
+  const ROWS = SPORTS.flatMap((sport) => SIDES.flatMap((side) => kindsOf(sport).map((given) => ({ sport, name: sport.key, side, given }))));
+
+  it.each(ROWS)("$name, by $side, $given", ({ sport, side, given }) => {
+    const entry: Entry = { type: `${sport.key}.goal`, payload: { by: ENTRANT[side], ...given } };
+    const [before, after] = [[START], [START, entry]].map((entries) => fold(sport, entries, EMPTY_LINEUPS).goals);
+    const [credited, ...rest] = SIDES.filter((one) => after![one] === before![one] + 1);
+    expect(rest, "rig: one team has one goal more").toEqual([]);
+    expect(goalFor(entry.payload, FLAG[sport.key], side, OTHER[side])).toBe(credited);
+    // What the phone pad's offer of a goal goes by. Football offers none.
+    expect(sport.skin.phoneAddsTo?.(entry, { home: "H", away: "A" })).toBe(sport.key === "football" ? undefined : ENTRANT[credited!]);
+  });
+
+  it("covers every way to score in every sport that has an own goal, an own goal for each side among them", () => {
+    expect(ROWS.length).toBeGreaterThanOrEqual(SPORTS.length * 4);
+    for (const { key } of SPORTS) expect(ROWS.filter(({ name, given }) => name === key && Object.entries(FLAG[key]).every(([field, value]) => given[field] === value))).toHaveLength(2);
+  });
+
+  it("no other entry is a goal, and neither is one by nobody in the match", () => {
+    for (const { key, skin } of [HOCKEY, ICE]) {
+      for (const type of ["shot", "set_piece", "suspension.start"]) expect(skin.phoneAddsTo!({ type: `${key}.${type}`, payload: { by: "H", kind: "ps", outcome: "scored" } }, { home: "H", away: "A" }), type).toBeNull();
+      expect(skin.phoneAddsTo!({ type: `${key}.goal`, payload: { by: "X" } }, { home: "H", away: "A" })).toBeNull();
+    }
   });
 });

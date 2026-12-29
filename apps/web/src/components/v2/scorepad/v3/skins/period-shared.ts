@@ -34,7 +34,7 @@
 //                SHOOTOUT | done/final/abandoned) mapped DOWN to the three-value
 //                UI concept here, never by widening `PadPhase`.
 
-import { AttemptOutcome, onFieldPersons, playingSquad } from "@seazn/engine/core";
+import { AttemptOutcome, gameTimeOf, onFieldPersons, playingSquad, type EventEnvelope } from "@seazn/engine/core";
 import { POST_PHASES, type PeriodPadRules } from "@seazn/engine/pad";
 import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
@@ -42,8 +42,10 @@ import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import { laterAsOf, type GameTimeShape } from "@/lib/period-clock";
 import type { SportTone } from "../sport-theme";
 import type { PadClockSpec } from "../clock";
-import { ownGoalPayload } from "./own-goal";
-import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
+import { goalFor, ownGoalPayload } from "./own-goal";
+import type { PeriodPhone } from "./period-phone";
+import { RETIREMENT_TYPE, retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
+import { numberedName } from "../shirt-numbers";
 import {
   MORE_SHEET_KEY,
   type ActivityDetailContext,
@@ -51,6 +53,7 @@ import {
   type CandidateMeta,
   type DockChip,
   type DockSpec,
+  type EntryWords,
   type GuidedSheetSpec,
   type GuidedSheetStep,
   type PadHostView,
@@ -204,6 +207,9 @@ export interface PeriodSkinSpec {
    * payload carries a kind, the dock is the ordinary enrichment dock without the kind chips.
    */
   readonly rules: PeriodPadRules;
+  /** The kind of set piece that this sport's own line for one already names ("Penalty shot recorded"), so the words after it do not say it
+   *  again. Absent: the line does not say which kind it was, and the words do. */
+  readonly setPieceInLine?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -227,7 +233,18 @@ interface PeriodStateShape {
   goals?: { home?: number; away?: number };
   suspensions?: SuspensionShape[];
   asOf?: GameTimeShape;
+  periods?: { phase: string }[];
+  /** Null until the shoot-out begins. Still there once it is over, and when the match was abandoned in it. */
+  shootout?: null | { kicks?: readonly ShootoutAttempt[] };
   outcome?: { kind?: string; method?: string } | null;
+}
+
+/** One entry of the shoot-out. `void`: a retake, which is no attempt. */
+export interface ShootoutAttempt {
+  readonly side: Side;
+  readonly scored: boolean;
+  readonly person?: string;
+  readonly void?: boolean;
 }
 
 interface SuspensionClassShape {
@@ -293,7 +310,7 @@ function sideOfEntrant(state: PeriodStateShape, entrantId: unknown): Side | null
  *  piece's `goalkeeper` are both the DEFENDING side's player (kernel.ts's own
  *  comment on each: "the keeper facing the attempt, i.e. the other side's
  *  player" / "the keeper defending it"), never the attacking side `by` names. */
-function otherSide(side: Side): Side {
+export function otherSide(side: Side): Side {
   return side === "home" ? "away" : "home";
 }
 
@@ -307,7 +324,7 @@ export function onFieldOf(view: PadHostView, side: Side): readonly string[] {
 }
 
 /** Who may come ON: a player off the field (the same filter, for a coach or staff member on the bench). */
-function benchOf(view: PadHostView, side: Side): readonly string[] {
+export function benchOf(view: PadHostView, side: Side): readonly string[] {
   return playingSquad(view.squads[side]).filter((m) => !m.onField).map((m) => m.personId);
 }
 
@@ -339,10 +356,14 @@ export function resolvePhase(view: Pick<PadHostView, "state">): PadPhase {
 
 /** The phase tokens this skin words itself: `pre`, the shoot-out, and every match-over phase (the engine's `POST_PHASES`, so a
  *  post phase added there is worded here, not left to fall through as a raw token). Everything else is either in the shared
- *  `matchPhase.*` vocabulary (FT/HT/QT/3QT/ET_*) or a scoreboard token a scorer already reads verbatim — Q3, P2, OT, OT2. */
+ *  `matchPhase.*` vocabulary (HT/QT/3QT/ET_*) or a scoreboard token a scorer already reads verbatim — Q3, P2, OT, OT2. */
 const OWN_PHASE_TOKENS: ReadonlySet<string> = new Set(["pre", SHOOTOUT_PHASE, ...POST_PHASES]);
 
-function vocabKey(field: string, value: string): MessageKey | null {
+/** What the last whistle of play, and of overtime, is on its way to (the kernel's `expectedAdvance`). Said with the word of the
+ *  phase it leads to, "Full time", in both hockeys: the shared `matchPhase.FT` ("Full-time") is football's word too. */
+const FULL_TIME = "FT";
+
+export function vocabKey(field: string, value: string): MessageKey | null {
   for (const map of ENUM_VOCAB[field] ?? []) {
     const key = map[value];
     if (key) return key;
@@ -357,6 +378,7 @@ function vocabText(field: string, value: unknown, t: TFn): string | undefined {
 }
 
 export function phaseLabel(spec: PeriodSkinSpec, phase: string, t: TFn): string {
+  if (phase === FULL_TIME) return t(`pad.${spec.key}.phase.done`);
   if (OWN_PHASE_TOKENS.has(phase)) return t(`pad.${spec.key}.phase.${phase}`);
   const shared = vocabKey("phase", phase);
   return shared !== null ? t(shared) : phase;
@@ -384,25 +406,164 @@ export function phaseLabel(spec: PeriodSkinSpec, phase: string, t: TFn): string 
  *                                     Every shoot-out payload takes `at`
  *                                     optionally and simply goes unstamped.
  *
- * `seed` is `state.asOf.elapsed` GUARDED against a stamp left over from a phase
- * the match has already left — the same staleness guard football's `readClock`
- * applies, and the reason `PadClockSpec.seed` is the skin's job rather than the
- * chassis's: only the skin knows the shape of its own state.
+ * `seed` is the newest stamp of THIS phase (`newestStamp`), never one left over
+ * from a phase the match has already left — the same staleness guard football's
+ * `readClock` applies, and the reason `PadClockSpec.seed` is the skin's job
+ * rather than the chassis's: only the skin knows the shape of its own state.
+ * It is left out while that stamp is 0:00 and nobody has read a clock in this
+ * phase (R1): the 0:00 is then a card's own (`suspensionStamp`), and as a seed
+ * it would become the time of every goal after the card.
+ *
+ * No clock either while an entry of a later phase stands (`laterPhaseStands`):
+ * the engine refuses every time this one could give. The shared clock is back
+ * where it was when that entry is taken back, read off the ledger again.
  */
 export function buildClock(view: PadHostView): PadClockSpec | null {
-  const state = asState(view.state);
-  const phase = readPhase(state);
-  if (!isPlayPhaseToken(phase)) return null;
-  const asOf = state.asOf;
-  const fresh =
-    asOf !== undefined &&
-    asOf.period === phase &&
-    typeof asOf.elapsed === "number" &&
-    Number.isFinite(asOf.elapsed) &&
-    asOf.elapsed >= 0;
+  const phase = readPhase(view.state);
+  if (!isPlayPhaseToken(phase) || laterPhaseStands(view)) return null;
+  const seed = newestStamp(view)?.elapsed;
+  const known = seed !== undefined && (seed > 0 || clockReadInPhase(view));
   // `shared` (owner, 2026-11-18): the clock is the MATCH's, as football's is — the pad follows the ledger's newest
   // clock event, the one the stream overlay already reads, so a reloaded or second pad shows what is on air.
-  return fresh ? { period: phase, seed: asOf.elapsed, shared: true } : { period: phase, shared: true };
+  return known ? { period: phase, seed, shared: true } : { period: phase, shared: true };
+}
+
+// ---------------------------------------------------------------------------
+// The time of an entry (the phone pad's hockey design, section 7, R1 to R3)
+// ---------------------------------------------------------------------------
+
+/** The match's entries that still stand: those the state was folded from, without what a `core.void` took back. Not the engine's
+ *  `resolveVoids`: that throws on a void whose entry this pad has not received yet, and this runs while the pad draws. */
+export function standingOf(view: PadHostView): readonly EventEnvelope[] {
+  const events = view.foldedEvents ?? view.events;
+  const takenBack = new Set(events.map(({ voids }) => voids));
+  return events.filter(({ id, type }) => type !== "core.void" && !takenBack.has(id));
+}
+
+/** A clock entry somebody read a time for. The engine also takes one without `at`, and that says nothing about the time. */
+const isClockEntry = ({ type, payload }: EventEnvelope): boolean => type.endsWith(".clock") && gameTimeOf(payload) !== null;
+
+/** `at` where it is a time in `phase`, else nothing. */
+function stampIn(at: { period?: unknown; elapsed?: unknown } | null | undefined, phase: string): GameTimeShape | undefined {
+  const elapsed = at?.elapsed;
+  return at?.period === phase && typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed >= 0 ? { period: phase, elapsed } : undefined;
+}
+
+/** Whether somebody has read a clock in this phase. One read in the phase before says nothing about the time in this one. */
+function clockReadInPhase(view: PadHostView): boolean {
+  const phase = readPhase(view.state);
+  return standingOf(view).some((entry) => isClockEntry(entry) && stampIn(gameTimeOf(entry.payload), phase) !== undefined);
+}
+
+/** Those of these standing entries with a time in a phase the match has not reached: a whistle was taken back, and a card given after
+ *  it was not. The engine refuses every time before that one, so in this phase it takes an entry without a time only. */
+function ofLaterPhase<E extends { readonly payload: unknown }>(state: unknown, standing: readonly E[]): readonly E[] {
+  const { periods = [] } = asState(state);
+  const reached = new Set(["pre", readPhase(state), ...periods.map(({ phase }) => phase)]);
+  return standing.filter(({ payload }) => !reached.has(gameTimeOf(payload)?.period ?? "pre"));
+}
+
+const laterPhaseStands = (view: PadHostView): boolean => ofLaterPhase(view.state, standingOf(view)).length > 0;
+
+/** The newest time in this phase; the engine refuses an entry before it. The state's `asOf` alone is not it: a substitution's time
+ *  (every `core.*` entry's) counts for that refusal and is not in `asOf`. */
+function newestStamp(view: PadHostView): GameTimeShape | undefined {
+  const phase = readPhase(view.state);
+  return standingOf(view).reduce(
+    (newest, { payload }) => laterAsOf(newest, stampIn(gameTimeOf(payload), phase)),
+    stampIn(asState(view.state).asOf, phase),
+  );
+}
+
+/**
+ * R2. The time of an entry that is asked first and saved later. Read it when
+ * the entry is SAVED: another scorer goes on recording in between.
+ *
+ * Press known: the later of the press and the newest stamp in this phase.
+ * Press unknown, or from a phase that is over: the newest stamp in this phase
+ * if a clock entry stands in it, else none. Never the pad's clock at the save,
+ * which another scorer may have started after the tap. None at all while an
+ * entry of a later phase stands: the engine would refuse it.
+ */
+export function pressStamp(view: PadHostView, pressedAt: GameTimeShape | undefined): GameTimeShape | undefined {
+  if (laterPhaseStands(view)) return undefined;
+  const press = stampIn(pressedAt, readPhase(view.state));
+  if (press !== undefined) return laterAsOf(press, newestStamp(view));
+  return clockReadInPhase(view) ? newestStamp(view) : undefined;
+}
+
+/** The sport's own standing entries of this phase. Which phase an entry is of its own time says, wherever it stands: one of the last second can be
+ *  saved after the whistle, and one of this phase stands before a whistle that was taken back and given again. Without a time it is of the phase it
+ *  was saved in. */
+function ofThisPhase(view: PadHostView): readonly EventEnvelope[] {
+  const phase = readPhase(view.state);
+  const standing = standingOf(view);
+  const opened = standing.findLastIndex(({ type }) => type === "core.start" || type.endsWith(".period.advance"));
+  return standing.filter(({ type, payload }, place) => !type.startsWith("core.") && (gameTimeOf(payload)?.period ?? (place > opened ? phase : null)) === phase);
+}
+
+/** Whether nothing in this phase says that time has passed: of the sport's own entries in it none is stamped above 0:00, and one
+ *  without a time says so only where nobody reads a clock in this match. */
+function untouched(view: PadHostView): boolean {
+  const clockRead = standingOf(view).some(isClockEntry);
+  return ofThisPhase(view).every(({ payload }) => {
+    const at = gameTimeOf(payload);
+    return at === null ? clockRead : at.elapsed === 0;
+  });
+}
+
+/** Whether a goal has been scored in this phase. */
+const goalInPhase = (view: PadHostView): boolean => ofThisPhase(view).some(({ type }) => type.endsWith(".goal"));
+
+/**
+ * Whether a card's time left can be shown: the strip here (`boxOf`) and the
+ * board's cards (`period-live.ts`) both ask this, so they show the same number
+ * where both show one, but for one place: past the end of the last period. The
+ * engine gives a card's end no later period there, so the board's number stands
+ * still from the end of the period on (`timeLeft`), and the strip counts on.
+ *
+ * One can show a number where the other has a word, by design (O2): the strip
+ * does not count over a whistle, so a card carried over from the last period is
+ * a word there and a number on the board, until an entry has a time in the new
+ * period, or for as long as it ends in a later one.
+ *
+ * It can once somebody has read a clock in this phase. It can too in the break
+ * before it (O2), in a match with a clock: nothing has been played, so all of
+ * the time is left. The first goal ends that break (`breakAfter`): play is on
+ * then, nobody reads a clock, and the number would stand still beside a player
+ * who is off. Never outside play, nor while an entry of a later phase stands:
+ * the pad has no clock then (`buildClock`).
+ */
+export function showsTimeLeft(view: PadHostView): boolean {
+  if (!isPlayPhaseToken(readPhase(view.state)) || laterPhaseStands(view)) return false;
+  if (clockReadInPhase(view)) return true;
+  return standingOf(view).some(isClockEntry) && untouched(view) && !goalInPhase(view);
+}
+
+/**
+ * The time of a card or penalty. Without one the engine can not end it, and the
+ * team stays short for the rest of the match, so a card in a break, or before
+ * anybody has started a clock, starts at 0:00 of the phase it is given in.
+ * Nobody reads a clock, and an entry of this phase has a time (the clock's
+ * start was taken back after it): the newest such time, where the pad's own
+ * clock then stands (`buildClock`), so that is the press. The card may have been
+ * given later, but nobody knows when: the engine refuses an earlier time, and
+ * never ends a card without one.
+ * None where no entry says how much time has passed: 0:00 would end the card
+ * too early. The shoot-out has no clock, so everything in it is at 0:00.
+ * None after the match, or while an entry of a later phase stands.
+ */
+export function suspensionStamp(view: PadHostView, pressedAt: GameTimeShape | undefined): GameTimeShape | undefined {
+  const phase = readPhase(view.state);
+  if (POST_PHASES.has(phase) || laterPhaseStands(view)) return undefined;
+  const pressed = pressStamp(view, pressedAt);
+  if (pressed !== undefined) return pressed;
+  return phase === SHOOTOUT_PHASE || untouched(view) ? (newestStamp(view) ?? { period: phase, elapsed: 0 }) : undefined;
+}
+
+/** `at` when there is a time, and no key when there is none: the pad's own stamp fills a key that is not there. */
+export function withStamp(payload: Record<string, unknown>, at: GameTimeShape | undefined): Record<string, unknown> {
+  return at === undefined ? payload : { ...payload, at };
 }
 
 // ---------------------------------------------------------------------------
@@ -484,25 +645,34 @@ export function nextAdvanceOf(view: PadHostView): string | null {
 /**
  * Stamp for a period whistle. Names the phase being CLOSED, so two "FT"
  * advances in a row (regulation → OT, then OT → shoot-out) never share a
- * payload on the ledger. Prefer the host's live
- * `clockAt` when it is seated on that same phase; otherwise `{period, 0}` —
- * a stop-clock whistle with no running pad clock is still "the end of this
- * period at its origin", not an unstamped event.
+ * payload on the ledger.
+ *
+ * R3. The time of the tap where it is known, but never before the newest stamp
+ * in this phase: the engine refuses that whistle, and a phone asks before it
+ * sends one, so another scorer can record in between. Neither known: `{period,
+ * 0}` — a stop-clock whistle with no running pad clock is still "the end of
+ * this period at its origin", not an unstamped event.
+ *
+ * Undefined outside play, and while a card or another entry of a later phase
+ * stands: a period ended by mistake, a card in that break, the whistle taken
+ * back. The engine then takes this period's end only without a time.
+ *
+ * A clock of a later phase is the exception: it keeps the time, and the engine
+ * refuses the end of the period until that clock is taken back. Without a time
+ * it would be taken, and the next period would open with a clock that has been
+ * running since the mistake, and save wrong times.
+ *
+ * `pressedAt` left out is the host's live `clockAt`, as from 768 up. Handed in
+ * as `undefined` it says the clock was unknown at the tap, and the live one,
+ * read later, is not used.
  */
-export function whistleAt(view: PadHostView): GameTimeShape | undefined {
+export function whistleAt(view: PadHostView, ...press: [pressedAt?: GameTimeShape | undefined]): GameTimeShape | undefined {
   const phase = readPhase(view.state);
   if (!isPlayPhaseToken(phase)) return undefined;
-  const clockAt = view.clockAt;
-  if (
-    clockAt !== undefined &&
-    clockAt.period === phase &&
-    typeof clockAt.elapsed === "number" &&
-    Number.isFinite(clockAt.elapsed) &&
-    clockAt.elapsed >= 0
-  ) {
-    return { period: phase, elapsed: clockAt.elapsed };
-  }
-  return { period: phase, elapsed: 0 };
+  const later = ofLaterPhase(view.state, standingOf(view));
+  if (later.length > 0 && !later.some(isClockEntry)) return undefined;
+  const pressed = stampIn(press.length === 0 ? view.clockAt : press[0], phase);
+  return laterAsOf(pressed, newestStamp(view)) ?? { period: phase, elapsed: 0 };
 }
 
 export function refusedEventTypesFor(spec: PeriodSkinSpec, view: PadHostView): string[] {
@@ -524,7 +694,9 @@ export interface BoxEntry {
   readonly permanent: boolean;
   /** Whole game seconds still to run at the moment the pad is displaying —
    *  `view.clockAt` where the host has a live clock, the fold's own `asOf`
-   *  otherwise — or `null` when this suspension has no countdown to show. */
+   *  otherwise — or `null` when this suspension has no countdown to show, as
+   *  in a period nobody reads a clock in (`showsTimeLeft`), and in the
+   *  shoot-out. */
   readonly remaining: number | null;
 }
 
@@ -541,18 +713,25 @@ export interface BoxEntry {
  * (`PadHostView.clockAt`, R6 fix pass 2 gap 2) AND NOT AGAINST `state.asOf`.
  * `asOf` is the last moment anybody RECORDED, so a countdown against it stands
  * still through every second of play in which nothing happened — which is most
- * of them, and all of the ones a scorer is watching the box for. The fold's own
- * stamp remains the fallback for a pad with no clock, or one nobody has started.
+ * of them, and all of the ones a scorer is watching the box for. The newest
+ * stamp of this phase is the fallback, for a break and for a pad that has not
+ * read the clock yet.
  *
  * A suspension whose expiry names a DIFFERENT phase is reported with no
  * countdown rather than a wrong one: minutes across a whistle are the kernel's
  * arithmetic (`sweepThroughPhase`), not the pad's. That is why `clockAt` carries
  * its period — the live clock is only comparable within the period it counts in.
+ *
+ * NO NUMBER BESIDE PLAY THAT NOBODY TIMES. Without a clock in this period, and
+ * in the shoot-out, "now" would be the card's own 0:00 (`suspensionStamp`) until
+ * the next whistle, and the number would stand still beside a player who is off.
+ * In the break before the period it does stand still, and is true
+ * (`showsTimeLeft`).
  */
 export function boxOf(view: PadHostView): BoxEntry[] {
   const state = asState(view.state);
   // NOW, as the scorer is watching it — the host clock's live reading when it
-  // has one it trusts, and the fold's last stamp otherwise.
+  // has one it trusts, and the newest stamp of this phase otherwise.
   //
   // R6 fix pass 2, gap 2. Measured against `state.asOf` alone, the box was a
   // countdown that never counted: `asOf` moves only when an event is stamped,
@@ -562,10 +741,9 @@ export function boxOf(view: PadHostView): BoxEntry[] {
   // nowMs)` — the same value the `send` gateway stamps with — and it advances a
   // second at a time, so this re-derives to a smaller number on every tick.
   //
-  // THE FALLBACK IS NOT DEAD. `clockAt` is absent for a pad whose clock nobody
-  // has started and whose fold left no stamp in this period (`PadClock.known`
-  // is false, so the host refuses to speak), and for any skin that declares no
-  // clock at all. `asOf` is then the only honest source there is.
+  // THE FALLBACK IS NOT DEAD. `clockAt` is absent in a break, where nobody has
+  // read a clock yet (`PadClock.known` is false, so the host refuses to speak).
+  // The newest stamp is then the card's own 0:00, and all of its time is left.
   //
   // THE ENGINE'S LAZINESS STAYS. This is a DISPLAY, and the kernel says itself
   // (kernel.ts:842-843) that its lazily-swept state and a ticking display
@@ -575,7 +753,7 @@ export function boxOf(view: PadHostView): BoxEntry[] {
   // unconditionally. See `laterAsOf`'s own doc, immediately above this
   // function, for why a PAUSED pad clock can be stale and a fold stamp never
   // can.
-  const asOf = laterAsOf(view.clockAt, state.asOf);
+  const now = showsTimeLeft(view) ? stampIn(laterAsOf(view.clockAt, newestStamp(view)), readPhase(state)) : undefined;
   const out: BoxEntry[] = [];
   (state.suspensions ?? []).forEach((susp, index) => {
     const side = susp.side === "home" || susp.side === "away" ? susp.side : null;
@@ -584,12 +762,11 @@ export function boxOf(view: PadHostView): BoxEntry[] {
     const remaining =
       susp.permanent === true ||
       expires === undefined ||
-      asOf === undefined ||
-      expires.period !== asOf.period ||
-      typeof expires.elapsed !== "number" ||
-      typeof asOf.elapsed !== "number"
+      now === undefined ||
+      expires.period !== now.period ||
+      typeof expires.elapsed !== "number"
         ? null
-        : Math.max(0, Math.floor(expires.elapsed - asOf.elapsed));
+        : Math.max(0, Math.floor(expires.elapsed - now.elapsed));
     out.push({
       index,
       side,
@@ -620,7 +797,7 @@ export function classLabel(spec: PeriodSkinSpec, classKey: string, t: TFn): stri
   return classKey in spec.classes ? t(`pad.${spec.key}.class.${classKey}`) : classKey;
 }
 
-function personName(view: PadHostView, personId: string, t: TFn): string {
+export function personName(view: PadHostView, personId: string, t: TFn): string {
   return view.personNames[personId] ?? t("eventCopy.unknownPerson");
 }
 
@@ -746,14 +923,13 @@ export function buildScorebug(spec: PeriodSkinSpec, view: PadHostView, t: TFn): 
     // was off. That is not an edge case twice over: a card late in a period
     // carries its remainder into the next one (`expiryOf`, and `expiresAt.period`
     // then differs from `state.asOf.period` until something is stamped there),
-    // and a card recorded before anyone started the clock never gets an
-    // `expiresAt` at all.
+    // and in a period nobody reads a clock in, or in the shoot-out, no card can
+    // be counted down at all (`showsTimeLeft`).
     //
     // A WORD, NEVER A NUMBER. Subtracting across a whistle is arithmetic on two
-    // clocks — `sweepThroughPhase` is the kernel's, not the pad's — and a
-    // suspension with no expiry has no arithmetic to do. The countdown arm above
-    // still wins whenever one honestly exists; this is what the band says when
-    // it does not.
+    // clocks — `sweepThroughPhase` is the kernel's, not the pad's — and without a
+    // clock the number would never move. The countdown arm above still wins
+    // whenever one honestly exists; this is what the band says when it does not.
     strip.push({
       id: "box",
       label: t(`pad.${spec.key}.strip.box`),
@@ -879,9 +1055,9 @@ export function buildTiles(spec: PeriodSkinSpec, view: PadHostView, t: TFn): Til
   // and the tile says which marker it is about to record rather than making the
   // scorer open a picker to find out.
   //
-  // `at` is ALWAYS on the payload (current play phase + live elapsed, or 0 when
-  // the pad clock has not been told the time), so two consecutive advances that
-  // both target "FT" — P3→OT then OT→SHOOTOUT — each say which period they
+  // `at` is on the payload (`whistleAt`: the live time of this phase, the newest
+  // stamp in it, or 0) unless a card of a later phase stands, so two whistles
+  // that both target "FT" — P3→OT then OT→SHOOTOUT — each say which period they
   // closed. `stampFor` leaves a skin-supplied `at` untouched, so this is the
   // stamp the ledger sees. Neither field tells two whistles apart for the
   // double-submit guard: the pad fills in both, and a double tap here used to
@@ -1165,13 +1341,17 @@ function suspensionSheet(spec: PeriodSkinSpec, view: PadHostView, side: Side, t:
   return {
     event: e.suspStart,
     steps,
-    buildPayload: (answers) => ({
-      by,
-      class: answers.class,
-      ...(answers.reason ? { reason: answers.reason } : {}),
-      ...(answers.minutes ? { minutes: Number(answers.minutes) } : {}),
-      ...(answers.servedBy ? { servedBy: answers.servedBy } : {}),
-    }),
+    buildPayload: (answers) =>
+      withStamp(
+        {
+          by,
+          class: answers.class,
+          ...(answers.reason ? { reason: answers.reason } : {}),
+          ...(answers.minutes ? { minutes: Number(answers.minutes) } : {}),
+          ...(answers.servedBy ? { servedBy: answers.servedBy } : {}),
+        },
+        suspensionStamp(view, view.clockAt),
+      ),
   };
 }
 
@@ -1380,11 +1560,30 @@ function periodCandidateMeta(
   return meta;
 }
 
+/** The entry of a substitution, without its time. The VACATED position leads, exactly as volleyball's libero exchange learned to send it: the
+ *  incoming player takes the slot the outgoing one was holding, which is what a rolling change actually is. */
+export function swapPayload(view: PadHostView, side: Side, off: string, on: string): Record<string, unknown> {
+  const { members } = view.squads[side];
+  const offMember = members.find((m) => m.personId === off);
+  const onMember = members.find((m) => m.personId === on);
+  const positionKey = offMember?.positionKey ?? onMember?.lastPositionKey;
+  return {
+    side: entrantOf(asState(view.state), side),
+    off,
+    on: {
+      personId: on,
+      slot: "starting" as const,
+      orderNo: onMember?.orderNo ?? 1,
+      ...(positionKey === undefined ? {} : { positionKey }),
+      ...(onMember?.roles === undefined ? {} : { roles: onMember.roles }),
+    },
+  };
+}
+
 export function buildSwap(spec: PeriodSkinSpec, view: PadHostView, t: TFn): SwapSlot[] {
   const state = asState(view.state);
   if (!isPlayPhaseToken(readPhase(state)) || view.band < spec.rules.swapBand) return [];
   return SIDES.map((side) => {
-    const members = view.squads[side].members;
     const onField = onFieldOf(view, side);
     const blocked: Record<string, string> = {};
     return {
@@ -1398,28 +1597,7 @@ export function buildSwap(spec: PeriodSkinSpec, view: PadHostView, t: TFn): Swap
       offCandidates: onField,
       candidates: benchOf(view, side),
       blocked: blocked as Blocked,
-      buildEvent: (off: string, on: string) => {
-        const offMember = members.find((m) => m.personId === off);
-        const onMember = members.find((m) => m.personId === on);
-        // The VACATED position leads, exactly as volleyball's libero exchange
-        // learned to send it: the incoming player takes the slot the outgoing
-        // one was holding, which is what a rolling change actually is.
-        const positionKey = offMember?.positionKey ?? onMember?.lastPositionKey;
-        return {
-          type: SWAP_TYPE,
-          payload: {
-            side: entrantOf(state, side),
-            off,
-            on: {
-              personId: on,
-              slot: "starting" as const,
-              orderNo: onMember?.orderNo ?? 1,
-              ...(positionKey === undefined ? {} : { positionKey }),
-              ...(onMember?.roles === undefined ? {} : { roles: onMember.roles }),
-            },
-          },
-        };
-      },
+      buildEvent: (off: string, on: string) => ({ type: SWAP_TYPE, payload: swapPayload(view, side, off, on) }),
     };
   });
 }
@@ -1490,6 +1668,40 @@ function assistChip(spec: PeriodSkinSpec, id: string, personId: string, labelTex
   };
 }
 
+/** Whether the shoot-out has begun, or is over. */
+const hasShootout = (state: unknown): boolean => (asState(state).shootout ?? null) !== null;
+
+/** The attempts of both teams that count, in order. A retake is not one of them. */
+export const attemptsTaken = (state: unknown): readonly ShootoutAttempt[] => (asState(state).shootout?.kicks ?? []).filter((kick) => kick.void !== true);
+
+/** The phone's own pick of who takes an attempt (`PadHostView.contextOverrides`). It has the number of attempts before it: an Undo gives an attempt its
+ *  taker back, the next one begins without one, and a retake keeps the one there is. */
+export const takerSlot = (taken: number): string => `taker:${taken}`;
+
+/** Whether this player was picked for an attempt before it was recorded: the one that is about to be, or the last one there is. */
+function pickedToTake(view: PadHostView, person: unknown): boolean {
+  const taken = attemptsTaken(view.state).length;
+  return person !== undefined && [taken, taken - 1].some((before) => view.contextOverrides[takerSlot(before)] === person);
+}
+
+/** Those on the field, and whoever of the bench the entry names already. The phone offers the bench, and an answer that is not in the panel would leave
+ *  the entry "Partial" for ever. The panel itself offers nobody there. */
+function onFieldAnd(view: PadHostView, side: Side, named: unknown): readonly string[] {
+  return [...onFieldOf(view, side), ...benchOf(view, side).filter((id) => id === named)];
+}
+
+/** A panel's names. A bench player is said to be one. */
+function peopleChips(spec: PeriodSkinSpec, view: PadHostView, side: Side, ids: readonly string[], t: TFn): DockChip[] {
+  const bench = new Set(benchOf(view, side));
+  return ids.map((id) => {
+    const name = personName(view, id, t);
+    return personChip(spec, `person:${id}`, "person", id, bench.has(id) ? `${name} · ${t("pad.phone.bench")}` : name);
+  });
+}
+
+/** The kind of a goal from a penalty shot, and of the shot itself. */
+const PENALTY_SHOT = "ps";
+
 export function buildDock(
   spec: PeriodSkinSpec,
   eventType: string,
@@ -1522,7 +1734,9 @@ export function buildDock(
               id: "ownGoal",
               label: `pad.${spec.key}.dock.ownGoal`,
               kind: "flag",
-              mutate: (p) => ownGoalPayload(p, sides, { kind: "og" }, ["person", "assists"]),
+              // Whoever was named is of the side tapped, and an own goal is not a shot at an empty net. Only ice hockey can have
+              // those by now: field hockey asks for the type before it offers a name or Empty net.
+              mutate: (p) => ownGoalPayload(p, sides, { kind: "og" }, ["person", "assists", "emptyNet"]),
             },
           ];
     if (spec.rules.goalKindRequired && payload?.kind === undefined) {
@@ -1537,7 +1751,7 @@ export function buildDock(
     const required = spec.rules.goalKindRequired;
     const ownGoal = payload?.kind === "og";
     const chips: DockChip[] = [];
-    // HOW it was scored, from the cfg's own list. `fg` is the default and needs
+    // HOW it was scored, from the cfg's own list, and so a flag: with it or without it, the scorer is still to be named. `fg` is the default and needs
     // no chip; `og` is the own-goal FLAG below, because it does not describe the
     // shot, it says the other side put it in (`applyGoal` credits the opponent
     // of `by`, so the flag turns `by` too). A sport that REQUIRES the type answered it on the choice
@@ -1549,16 +1763,19 @@ export function buildDock(
       chips.push({
         id: `kind:${kind}`,
         label: `pad.${spec.key}.kind.${kind}`,
+        kind: "flag",
         mutate: (p) => ({ ...p, kind }),
       });
     }
     if (!required) chips.push(...ownGoalChips);
-    chips.push({
-      id: "emptyNet",
-      label: `pad.${spec.key}.action.goal.field.emptyNet`,
-      kind: "flag",
-      mutate: (p) => ({ ...p, emptyNet: true }),
-    });
+    if (!ownGoal) {
+      chips.push({
+        id: "emptyNet",
+        label: `pad.${spec.key}.action.goal.field.emptyNet`,
+        kind: "flag",
+        mutate: (p) => ({ ...p, emptyNet: true }),
+      });
+    }
 
     if (side !== null && view.band >= 2) {
       const scorer = typeof payload?.person === "string" ? payload.person : undefined;
@@ -1566,7 +1783,10 @@ export function buildDock(
         for (const id of onFieldOf(view, side)) {
           chips.push(personChip(spec, `person:${id}`, "person", id, personName(view, id, t)));
         }
-      } else if (!ownGoal && cfg.assists === true) {
+      } else if (ownGoal) {
+        // Nothing is left to ask. The answer given stays on the panel, beside its Send now, as in badminton and table tennis.
+        chips.push(personChip(spec, `person:${scorer}`, "person", scorer, personName(view, scorer, t)));
+      } else if (cfg.assists === true) {
         // ASSISTS ONLY WHERE THE SPORT HAS THEM. `cfg.assists` is false for
         // hockey and `applyGoal` refuses a non-empty `assists` outright when it
         // is; an own goal cannot carry them in either sport.
@@ -1580,16 +1800,18 @@ export function buildDock(
       typeof payload?.person === "string" && payload.kind !== "og" && cfg.assists === true
         ? `pad.${spec.key}.dock.goal.assist.title`
         : `pad.${spec.key}.dock.goal.title`;
-    return { title: t(titled), chips };
+    // A goal from a penalty shot has a scorer and no assist (IIHF).
+    const complete = payload?.kind === PENALTY_SHOT && typeof payload.person === "string";
+    return { title: t(titled), chips, ...(complete ? { optional: true } : {}) };
   }
 
   if (eventType === e.suspStart) {
     if (side === null) return null;
     const escalating = escalatingOf(view);
     const offender = typeof payload?.person === "string" ? payload.person : undefined;
-    const chips = onFieldOf(view, side).map((id) =>
-      personChip(spec, `person:${id}`, "person", id, personName(view, id, t)),
-    );
+    // The bench too: a card is given to whoever earned it, and the phone's sheet offers them all. A name that is not here would leave a finished card
+    // "Partial" for ever.
+    const chips = peopleChips(spec, view, side, [...onFieldOf(view, side), ...benchOf(view, side)], t);
     if (chips.length === 0) return null;
     // The FIH escalation hint, reusing the sentence S13 already shipped in four
     // locales (`pad.pp.escalation`) rather than minting a second one. It fires
@@ -1604,10 +1826,10 @@ export function buildDock(
   }
 
   if (eventType === e.attempt) {
-    if (side === null || view.band < 2) return null;
-    const chips: DockChip[] = onFieldOf(view, side).map((id) =>
-      personChip(spec, `person:${id}`, "person", id, personName(view, id, t)),
-    );
+    // Picked on the phone before the attempt, he leaves nothing to ask: it goes out at once. Named on the entry itself, as every wider pad does it, the
+    // goalkeeper can still be picked, and a wrong name put right.
+    if (side === null || view.band < 2 || pickedToTake(view, payload?.person)) return null;
+    const chips = peopleChips(spec, view, side, onFieldAnd(view, side, payload?.person), t);
     // R6 fix pass 4, finding 4. `void` (the shoot-out retake flag,
     // kernel.ts:2002-2006 — a defender foul during the one-on-one sends it to
     // a retake rather than a real attempt) and `goalkeeper` (the OTHER
@@ -1629,9 +1851,7 @@ export function buildDock(
 
   if (eventType === e.setPiece) {
     if (side === null || view.band < 2) return null;
-    const chips: DockChip[] = onFieldOf(view, side).map((id) =>
-      personChip(spec, `person:${id}`, "person", id, personName(view, id, t)),
-    );
+    const chips = peopleChips(spec, view, side, onFieldAnd(view, side, payload?.person), t);
     // R6 fix pass 4, finding 4 — the defending goalkeeper (kernel.ts:2032),
     // same reasoning as the shoot-out attempt's above.
     for (const id of onFieldOf(view, otherSide(side))) {
@@ -1653,21 +1873,60 @@ function join(parts: (string | undefined)[]): string | undefined {
   return kept.length > 0 ? kept.join(" · ") : undefined;
 }
 
-export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | undefined {
-  const { t, eventType, payload, personNames } = ctx;
+/** The period a whistle ended. Its time names it. One without a time was sent after a whistle was taken back, or by an older pad: the
+ *  engine lists the periods in the order they were played, and each older whistle that stands ended one of them. */
+function endedPeriod(ctx: ActivityDetailContext, advance: string): string | undefined {
+  const period = gameTimeOf(ctx.payload)?.period;
+  if (period !== undefined || ctx.history === undefined) return period;
+  return asState(ctx.state).periods?.[ctx.history.filter(({ type }) => type === advance).length]?.phase;
+}
+
+/** Whether the pad has no clock because an entry of a later phase stands (`buildClock`), as this row knows it: the newest one, whose
+ *  `history` is every other entry that stands. It counts itself, so another scorer's late card says it too.
+ *
+ *  The list can be ahead of the state: a read that crossed a write, or an entry this pad could not fold. The state then has fewer
+ *  periods than the whistles of the list have opened, and nothing is known: a right entry must not be called one to void.
+ *
+ *  Only in play. Once the match is over there is no clock to get back, though the entry of the later phase still stands. */
+function clockGone(ctx: ActivityDetailContext, advance: string): boolean {
+  if (ctx.history?.newest !== true || !isPlayPhaseToken(readPhase(ctx.state))) return false;
+  const standing = [...ctx.history, { type: ctx.eventType, payload: ctx.payload }];
+  const whistles = standing.filter(({ type }) => type === advance).length;
+  return asState(ctx.state).periods?.length === whistles + 1 && ofLaterPhase(ctx.state, standing).length > 0;
+}
+
+/** The periods with a sentence for their end. Each is written out whole: a quarter, a half and a period have not the same gender in every language. */
+const ENDS_BY_NAME: ReadonlySet<string> = new Set(["Q1", "Q2", "Q3", "Q4", "H1", "H2", "P1", "P2", "P3", "P4", "OT"]);
+
+/** The words after "Goal recorded", "Card recorded" and the rest, in the last line and in the list of entries. The end of a period has a line of its own,
+ *  which names it. While the pad has no clock, the newest entry also says how to get it back. */
+export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailContext): EntryWords | undefined {
+  const { t, eventType, payload } = ctx;
+  const { advance } = eventTypesOf(spec);
+  const gone = clockGone(ctx, advance) ? t(`pad.${spec.key}.ribbon.clockGone`) : undefined;
+  if (eventType !== advance || typeof payload.to !== "string") return join([wordsOf(spec, ctx), gone]);
+  // The period that ended, never the one that comes. The end of play, or of overtime, says that as well.
+  const ended = endedPeriod(ctx, advance);
+  const over = payload.to === FULL_TIME ? phaseLabel(spec, FULL_TIME, t) : undefined;
+  if (ended === undefined || !ENDS_BY_NAME.has(ended)) return join([ended, over, gone]);
+  const detail = join([over, gone]);
+  return { line: t(`pad.ribbon.ended.${ended}`), ...(detail === undefined ? {} : { detail }) };
+}
+
+/** What the entry itself says: the team first, a player with the shirt number. A side that cannot be resolved is left out, never a raw id. */
+function wordsOf(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | undefined {
+  const { t, eventType, payload, personNames, shirtNumbers } = ctx;
   const e = eventTypesOf(spec);
-  const state = asState(ctx.state);
+  const by = sideOfEntrant(asState(ctx.state), payload.by);
+  const team = (side: Side | null): string | undefined => (side === null ? undefined : t(SIDE_LABEL[side]));
   const named = (id: unknown): string | undefined =>
-    typeof id === "string" && id.length > 0 ? (personNames?.[id] ?? t("eventCopy.unknownPerson")) : undefined;
+    typeof id === "string" && id.length > 0 ? numberedName(personNames?.[id] ?? t("eventCopy.unknownPerson"), id, shirtNumbers) : undefined;
 
   if (eventType === e.goal) {
     const assists = Array.isArray(payload.assists) ? (payload.assists as unknown[]) : [];
-    // The side the goal COUNTS for comes first, as in football's line: an own goal counts for the other side (the engine
-    // credits `opponent(by)`). A side that cannot be resolved is left out, never a raw id.
-    const struck = sideOfEntrant(state, payload.by);
-    const scoredFor = struck !== null && payload.kind === "og" ? otherSide(struck) : struck;
     return join([
-      scoredFor === null ? undefined : t(SIDE_LABEL[scoredFor]),
+      // The side the goal COUNTS for, as in football's line.
+      team(by === null ? null : goalFor(payload, { kind: "og" }, by, otherSide(by))),
       named(payload.person),
       assists.length === 0
         ? undefined
@@ -1684,32 +1943,37 @@ export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailCon
   }
   if (eventType === e.suspStart || eventType === e.suspEnd) {
     return join([
+      team(by),
       typeof payload.class === "string" ? classLabel(spec, payload.class, t) : undefined,
       named(payload.person),
       vocabText("reason", payload.reason, t),
     ]);
   }
-  if (eventType === e.advance) {
-    return typeof payload.to === "string" ? phaseLabel(spec, payload.to, t) : undefined;
-  }
   if (eventType === e.attempt) {
-    const kickSide = sideOfEntrant(state, payload.by);
-    return join([
-      kickSide === null ? undefined : t(SIDE_LABEL[kickSide]),
-      t(payload.scored === true ? "outcome.scored" : "outcome.missed"),
-      named(payload.person),
-    ]);
+    // A retake goes out as not scored, and is no miss.
+    const how = payload.void === true ? `pad.${spec.key}.dock.retake` : payload.scored === true ? "outcome.scored" : "outcome.missed";
+    return join([team(by), t(how), named(payload.person)]);
   }
   if (eventType === e.setPiece) {
     return join([
-      typeof payload.kind === "string" ? t(`pad.${spec.key}.setPiece.${payload.kind}`) : undefined,
+      team(by),
+      typeof payload.kind === "string" && payload.kind !== spec.setPieceInLine
+        ? t(`pad.${spec.key}.setPiece.${payload.kind}`)
+        : undefined,
       vocabText("outcome", payload.outcome, t),
       named(payload.person),
     ]);
   }
   if (eventType === e.shot) {
-    return join([vocabText("outcome", payload.outcome, t), named(payload.person)]);
+    return join([team(by), vocabText("outcome", payload.outcome, t), named(payload.person)]);
   }
+  if (eventType === SWAP_TYPE) {
+    // The squads' own entry: it has `side` for the team, and who comes on is a place in the line-up.
+    const off = named(payload.off);
+    const on = named((payload.on as { personId?: unknown } | undefined)?.personId);
+    return join([team(sideOfEntrant(asState(ctx.state), payload.side)), off === undefined || on === undefined ? undefined : t("pad.ribbon.sub.pair", { on, off })]);
+  }
+  if (eventType === RETIREMENT_TYPE) return join([team(sideOfEntrant(asState(ctx.state), payload.side)), named(payload.personId)]);
   return undefined;
 }
 
@@ -1721,8 +1985,10 @@ export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailCon
  * Both R6 skins, from one spec. A FACTORY of a factory: `V3_SKINS` holds
  * `(t) => SkinDefV3` and never a resolved skin, because module-eval time has no
  * live locale.
+ *
+ * `phone`: the sport's own screen for a phone (`makePeriodPhone`, ./period-phone.ts). Without it a phone gets this pad too.
  */
-export function makePeriodSkin(spec: PeriodSkinSpec): (t: TFn) => SkinDefV3<PadHostView> {
+export function makePeriodSkin(spec: PeriodSkinSpec, phone?: PeriodPhone): (t: TFn) => SkinDefV3<PadHostView> {
   return (t: TFn) => ({
     key: spec.key,
     // "T" — every tile here is a hold-then-refine tap, and the goal dock is the
@@ -1763,5 +2029,18 @@ export function makePeriodSkin(spec: PeriodSkinSpec): (t: TFn) => SkinDefV3<PadH
     refusedEventTypes: (view) => refusedEventTypesFor(spec, view),
     activityDetail: (ctx) => buildActivityDetail(spec, ctx),
     clock: buildClock,
+    // Who goes first and who takes it are kept from attempt to attempt, and over the end: an Undo of the last one brings both back.
+    contextOverridesSurvive: (prev, next) => hasShootout(prev) && hasShootout(next),
+    ...(phone === undefined
+      ? {}
+      : {
+          phoneBoard: (view) => phone.board(view, t),
+          phoneFollowUp: (eventType, view, payload) => {
+            const asks = phone.followUp(eventType, view, payload, t);
+            return asks === "nothing" ? null : asks;
+          },
+          phoneAsksNothing: (eventType, view, payload) => phone.followUp(eventType, view, payload, t) === "nothing",
+          phoneAddsTo: phone.addsTo,
+        }),
   });
 }

@@ -175,10 +175,10 @@ describe("reseatClock — the seed is a bootstrap, not a leash", () => {
     // R6 review, gap 9, pinned rather than worked around. There is no history
     // here: a `clock()` that returned null and then non-null inside ONE period
     // would come back seeded from the fold, silently losing whatever the run
-    // had banked past the last stamped event. No shipped skin can do it —
-    // `skins/period-shared.ts`'s `buildClock` returns null only for a non-play
-    // phase, and every return to play is a DIFFERENT period, which re-seeds by
-    // design — but nothing recorded the obligation, so this test is the record.
+    // had banked past the last stamped event. This is the record of that, for a
+    // clock the pad holds alone. `skins/period-shared.ts`'s `buildClock` does do
+    // it, where a period ended by mistake is open again and an entry of the next
+    // one still stands: its clock is SHARED, so it is read off the ledger again.
     // If a later skin needs a within-period gap, it wants `clock()` to keep
     // returning its spec and the SCORER to pause, not a null.
     const banked = pauseClock(startClock(reseatClock(null, { period: "P1", seed: 0 })!, T0), T0 + 240_000);
@@ -1055,33 +1055,25 @@ describe("the correction row is a disclosure, and stays out of the way until it 
 // 4. The React shell, which nothing above can execute
 // ---------------------------------------------------------------------------
 //
-// READ THIS BEFORE TRUSTING IT. These four assertions are a SOURCE AUDIT, and
-// a source audit is a mirror: it proves the wiring is written, never that it
-// runs. They are here because the alternative is nothing at all. `PadHostV3`
-// renders seven independently-stateful nested primitives and apps/web vitest is
-// `environment: "node"` with no jsdom, so a `send` that quietly stopped calling
-// `stampFor` would leave every test above green (the exact "inert seam" shape
-// this file's header quotes). Mutation-checked like everything else: deleting
-// the `stampFor` call from `send` reds the first of these.
+// READ THIS BEFORE TRUSTING IT. These assertions are a SOURCE AUDIT, and a
+// source audit is a mirror: it proves the wiring is written, never that it
+// runs.
+//
+// The one that mattered most, that `send` stamps an entry before it goes, is
+// not here any more: clock-stamp-host.test.ts mounts the real host and reads
+// the time in what the server is sent.
 //
 // R6/task C DISCHARGED THE FIRST HALF OF THE OBLIGATION THIS USED TO CARRY.
 // `skins/hockey.tsx` and `skins/icehockey.tsx` declare `clock()`, so the bar is
 // now reachable in the running product and `__tests__/period-pair.test.ts`
 // drives the whole loop — the skin's own clock spec, `reseatClock`, `stampFor`,
 // and the real kernel folding the stamp into `state.asOf` — with no
-// hand-written fixture at either end. What these four still cannot see is the
+// hand-written fixture at either end. What these still cannot see is the
 // React shell around it, and the BROWSER e2e for that is R6/task E's.
 describe("the host's own wiring, audited at the source (a mirror — see the note above)", () => {
   const src = readFileSync(join(process.cwd(), "src/components/v2/scorepad/v3/pad-host.tsx"), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/\/\/.*$/gm, "");
-
-  it("routes THE send through stampFor with the shared floor, so there is exactly one place `at` enters an event", () => {
-    expect(src).toContain("const stamped = stampFor(props.module, type, payload, clock, Date.now(), floor);");
-    expect(src).toContain("void dispatch(type, stamped)");
-    // The old, unstamped call must be gone — not merely joined by a new one.
-    expect(src).not.toContain("void dispatch(type, payload)");
-  });
 
   it("consults the SKIN for the clock spec and reconciles it through reconcileClock", () => {
     expect(src).toContain("props.skin.clock?.(view)");
@@ -1293,6 +1285,26 @@ describe("the shared clock reaches football and nothing else (S2-5 rulings 107, 
     const hockeySpec = buildClock(viewOf(hcfg, foldPeriod(hockey, hcfg, [["core.start"]])))!;
     expect(hockeySpec).not.toBeNull();
     expect(hockeySpec.shared).toBe(true);
+  });
+
+  it("a hockey card at 0:00 with no clock entry in the match leaves the clock unknown; a clock entry in the period makes it known", () => {
+    // A scorer without a clock whose first entry is a card: the card starts at 0:00, and nobody has read a clock. Handed on as
+    // a seed, that 0:00 would be the time of every goal after it. Football keeps its own `buildClock`, and its seed at 0:00.
+    const hcfg = periodCfg(hockey);
+    const card: [string, unknown?] = ["hockey.suspension.start", { by: "H", class: "green", at: { period: "Q1", elapsed: 0 } }];
+    const specFor = (specs: [string, unknown?][]) =>
+      buildClock({
+        ...viewOf(hcfg, foldPeriod(hockey, hcfg, specs)),
+        events: specs.map(([type, payload], seq) => ({ ...ev(`e-${seq}`, seq, payload ?? {}, iso(S0), type) })) as unknown as PadHostView["events"],
+      });
+    const alone = specFor([["core.start"], card]);
+    expect(alone).toEqual({ period: "Q1", shared: true });
+    expect(stampOf(reconcileClock(null, alone, null, null), T0)).toBeUndefined();
+    const read = specFor([["core.start"], ["hockey.clock", { running: false, at: { period: "Q1", elapsed: 0 } }], card]);
+    expect(read).toEqual({ period: "Q1", seed: 0, shared: true });
+    const cfg = footballCfg();
+    const football = foldFootball(cfg, [["core.start"], ["football.goal", { by: "H", at: { period: "H1", elapsed: 0 } }]]);
+    expect(buildFootballClock(viewOf(cfg, football))!.seed).toBe(0);
   });
 
   it("stampFor with a floor stamps a football.goal at asOf when the followed reading is below it", () => {

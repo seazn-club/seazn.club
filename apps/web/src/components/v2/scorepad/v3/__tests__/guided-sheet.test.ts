@@ -45,6 +45,7 @@ import {
   initialSheetState,
   type GuidedSheetProps,
 } from "../guided-sheet";
+import { PhoneCard } from "../phone/phone-card";
 import type { Blocked, GuidedSheetSpec, TapEvent } from "../types";
 
 // This suite proves the CHASSIS renderer, sport-agnostic on purpose (see
@@ -452,6 +453,20 @@ describe("GuidedSheet rendering", () => {
       (el) => propsOf(el).className === SPORT_TONE_CLASSES.stack,
     );
     expect(propsOf(stack!)["aria-hidden"]).toBe("true");
+  });
+
+  it("an option with a shape has that card in the place of its swatch; its wash and its hook stay", () => {
+    const [step] = tonedSpec.steps;
+    const shaped = { ...tonedSpec, steps: [{ ...step, options: (step as { options: object[] }).options.map((option) => ((option as { id: string }).id === "red" ? { ...option, shape: "circle" } : option)) }] } as GuidedSheetSpec;
+    const island = renderIsland(GuidedSheet, { spec: shaped, views, personNames: names, t, onComplete: () => {} });
+    const cards = (id: string) => walk(optionButton(island.tree(), id)).filter((el) => el.type === PhoneCard).map((el) => propsOf(el));
+    const swatches = (id: string) => walk(optionButton(island.tree(), id)).filter((el) => propsOf(el).className === SPORT_TONE_CLASSES.stack);
+    expect(cards("red")).toMatchObject([{ look: "dismissal", shape: "circle" }]);
+    expect(cards("red")[0], "the label says which card").not.toHaveProperty("says");
+    expect([swatches("red").length, cards("yellow").length, swatches("yellow").length]).toEqual([0, 0, 1]);
+    const red = propsOf(optionButton(island.tree(), "red"));
+    expect(red.className).toContain(SPORT_TONE_CLASSES.wash);
+    expect(red["data-choice-option-tone"]).toBe("dismissal");
   });
 
   it("leaves an UNTONED option exactly as it rendered before B4 — no wash, no hook, no swatch", () => {

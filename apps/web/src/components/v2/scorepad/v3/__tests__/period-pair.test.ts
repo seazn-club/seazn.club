@@ -19,8 +19,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolvePositions, type AnySportModule, type PadSpec } from "@seazn/engine/sport";
 import { initSquads } from "@seazn/engine/core";
+import { makeEnvelope } from "@seazn/engine/testkit";
 import { CLOCK_NUDGE_SECONDS, adjustClock, initClock, startClock, reseatClock, elapsedOf, stampOf, latestClockAnchor, reconcileClock } from "../clock";
-import { dockFor, softCommitPlan, stampFor } from "../pad-host";
+import { interpolate } from "@/lib/i18n-runtime";
+import { buildTopRibbon, dockFor, isPartialDockAnswer, softCommitPlan, stampFor } from "../pad-host";
+import { withSideWords } from "../side-words";
 import { answerStep, backStep, currentStep, initialSheetState, resolveInitial } from "../guided-sheet";
 import type { GuidedSheetState } from "../guided-sheet";
 import type { GuidedSheetSpec, GuidedSheetStep, SheetNumberStep, PadHostView, SwapSlot, TileSpec } from "../types";
@@ -108,6 +111,12 @@ function viewFor(sport: Sport, cfg: unknown, state: PeriodStateLike, band = 3): 
     canOrganise: true,
     entrantNames: {},
   };
+}
+
+/** The same view in a match whose clock has been started, as its ledger says: the strip counts a card down only there (`boxOf`). */
+function timedViewFor(sport: Sport, cfg: unknown, state: PeriodStateLike): PadHostView {
+  const started = { type: `${sport.key}.clock`, payload: { running: true, at: { period: firstPlayPhase(sport, cfg), elapsed: 0 } } };
+  return { ...viewFor(sport, cfg, state), events: [makeEnvelope(1, started)] };
 }
 
 /** Walk the period ladder to a live phase, so every builder is exercised in the
@@ -285,7 +294,7 @@ describe("R6 headline: both skins declare clock(), which is what makes PadClockB
         // which is exactly why this was inert until a skin declared a clock.
         expect(suspensions[0]!.expiresAt).toBeDefined();
 
-        const strip = sport.factory(T).scorebug(viewFor(sport, cfg, timed)).strip;
+        const strip = sport.factory(T).scorebug(timedViewFor(sport, cfg, timed)).strip;
         const box = strip.find((item) => item.id === "box");
         expect(box, "a running suspension must reach the strip").toBeDefined();
         expect(box!.value).toMatch(/^\d+:\d{2}$/);
@@ -493,6 +502,44 @@ describe("what the pad emits is what the fold accepts", () => {
         const members = (folded.squads as { home: { members: { personId: string; onField: boolean }[] } }).home.members;
         expect(members.find((m) => m.personId === on)?.onField, "the incoming player is not on").toBe(true);
         expect(members.find((m) => m.personId === off)?.onField, "the outgoing player is still on").toBe(false);
+      });
+
+      it("a substitution carries who, and the place on the team sheet he takes: every player on the field for every one on the bench", () => {
+        const view = viewFor(sport, cfg, livePhaseState(sport, cfg));
+        const sheets = lineupsFor(sport.module, cfg);
+        const slots = sport.factory(T).swap!(view) as SwapSlot[];
+        let checked = 0;
+        for (const [side, by] of [["home", "H"], ["away", "A"]] as const) {
+          const slot = slots.find(({ id }) => id === `sub-${side}`)!;
+          const onSheet = (place: "starting" | "bench") => sheets[side].slots.filter((one) => one.slot === place);
+          for (const off of onSheet("starting")) {
+            for (const on of onSheet("bench")) {
+              expect(slot.buildEvent(off.personId, on.personId)).toEqual({
+                type: "core.lineup.substitution",
+                payload: { side: by, off: off.personId, on: { personId: on.personId, slot: "starting", orderNo: on.orderNo, positionKey: off.positionKey } },
+              });
+              checked++;
+            }
+          }
+        }
+        // Two teams, eleven or six on the field or the ice, two on the bench.
+        expect(checked).toBe(2 * (sport.key === "hockey" ? 11 : 6) * 2);
+      });
+
+      it("a substitution keeps a captain's role, and takes the player's own last position where the other one had none", () => {
+        const { home, away } = lineupsFor(sport.module, cfg);
+        const [first, second, ...rest] = home.slots;
+        const placeless = { ...second!, positionKey: undefined };
+        const captain = { ...rest.at(-1)!, roles: [CAPTAIN_ROLE] };
+        const squads = initSquads({ home: { ...home, slots: [first!, placeless, ...rest.slice(0, -1), captain] }, away });
+        const played = squads.home.members.map((member) => (member.personId === captain.personId ? { ...member, lastPositionKey: "D" } : member));
+        const view = { ...viewFor(sport, cfg, livePhaseState(sport, cfg)), squads: { ...squads, home: { ...squads.home, members: played } } };
+        const slot = (sport.factory(T).swap!(view) as SwapSlot[]).find(({ id }) => id === "sub-home")!;
+        const on = { personId: captain.personId, slot: "starting", orderNo: captain.orderNo, roles: [CAPTAIN_ROLE] };
+        expect(slot.buildEvent(first!.personId, captain.personId).payload).toEqual({ side: "H", off: first!.personId, on: { ...on, positionKey: first!.positionKey } });
+        expect(slot.buildEvent(placeless.personId, captain.personId).payload).toEqual({ side: "H", off: placeless.personId, on: { ...on, positionKey: "D" } });
+        const plain = home.slots.at(-2)!;
+        expect(slot.buildEvent(placeless.personId, plain.personId).payload).toEqual({ side: "H", off: placeless.personId, on: { personId: plain.personId, slot: "starting", orderNo: plain.orderNo } });
       });
 
       it("the shoot-out sheet folds — when the cfg has a shoot-out to reach", () => {
@@ -1331,6 +1378,109 @@ describe("what each sport's goal dock offers", () => {
   });
 });
 
+describe("who a card can be given to in its panel", () => {
+  /** The match with a coach in a starting place and staff on the bench, as the line-up editor lets them be. */
+  const withStaff = (view: PadHostView): PadHostView => {
+    const { members } = view.squads.home;
+    const like = (personId: string, role: "coach" | "staff", onField: boolean) => ({ ...members.find((one) => one.onField === onField)!, personId, role });
+    return { ...view, squads: { ...view.squads, home: { ...view.squads.home, members: [like("H-coach", "coach", true), ...members, like("H-staff", "staff", false)] } } };
+  };
+
+  it("those who play, then the bench, for every class; a coach and staff are not in it, as before", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const view = withStaff(viewFor(sport, cfg, livePhaseState(sport, cfg)));
+      const players = view.squads.home.members.filter(({ role }) => role === "player");
+      const plays = players.filter(({ onField }) => onField).map(({ personId }) => personId);
+      const bench = players.filter(({ onField }) => !onField).map(({ personId }) => personId);
+      expect([plays.length > 0, bench.length > 0], `${sport.key}: both to list`).toEqual([true, true]);
+      const type = eventTypesOf(sport.spec).suspStart;
+      for (const classKey of Object.keys((cfg as { suspensions: { classes: object } }).suspensions.classes)) {
+        const payload = { by: "H", class: classKey };
+        const { chips } = sport.factory(T).dock(type, view, payload)!;
+        expect(chips.map((chip) => (chip.mutate(payload) as { person?: string }).person), `${sport.key} ${classKey}`).toEqual([...plays, ...bench]);
+        // Once he is named the entry is complete, whoever he is.
+        for (const person of [...plays, ...bench]) {
+          expect(isPartialDockAnswer(sport.factory(T), type, { ...payload, person }, view), `${sport.key} ${classKey} ${person}`).toBe(false);
+          checked++;
+        }
+        expect(isPartialDockAnswer(sport.factory(T), type, payload, view)).toBe(true);
+      }
+    }
+    console.info(`cards given and complete: ${checked}`);
+    expect(checked).toBeGreaterThanOrEqual(80);
+  });
+
+  it("the panels of a set piece and of an attempt offer no bench player, and keep the one the phone named", () => {
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const view = viewFor(sport, cfg, livePhaseState(sport, cfg));
+      const { setPiece, attempt } = eventTypesOf(sport.spec);
+      const bench = view.squads.home.members.filter(({ onField }) => !onField).map(({ personId }) => personId);
+      for (const type of [setPiece, attempt]) {
+        const people = (payload: Record<string, unknown>) =>
+          sport.factory(T).dock(type, view, payload)!.chips.flatMap((chip) => (chip.id.startsWith("person:") ? [chip.id.slice("person:".length)] : []));
+        const offered = people({ by: "H" });
+        expect(offered.length, `${sport.key} ${type}`).toBeGreaterThan(0);
+        expect(offered.filter((id) => bench.includes(id))).toEqual([]);
+        expect(people({ by: "H", person: bench[0] })).toEqual([...offered, bench[0]]);
+      }
+    }
+  });
+
+  it("a bench player is said to be one, in both sports: in the card's panel, and where a set piece or an attempt has named him", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const view = viewFor(sport, cfg, livePhaseState(sport, cfg));
+      const { suspStart, setPiece, attempt } = eventTypesOf(sport.spec);
+      const onBench = new Set(view.squads.home.members.filter(({ onField }) => !onField).map(({ personId }) => personId));
+      for (const type of [suspStart, setPiece, attempt]) {
+        const { chips } = sport.factory(T).dock(type, view, { by: "H", class: Object.keys((cfg as { suspensions: { classes: object } }).suspensions.classes)[0], person: [...onBench][0] })!;
+        const people = chips.filter(({ id }) => id.startsWith("person:"));
+        const tagged = people.filter(({ labelText }) => labelText!.endsWith(" · pad.phone.bench")).map(({ id }) => id.slice("person:".length));
+        expect(tagged, `${sport.key} ${type}`).toEqual(type === suspStart ? [...onBench] : [[...onBench][0]]);
+        expect(people.length, "those who play have no tag").toBeGreaterThan(tagged.length);
+        checked += tagged.length;
+      }
+    }
+    expect(checked).toBe(8);
+  });
+});
+
+describe("a player in the words of an entry", () => {
+  // As football's line: "#9 Silva". The console's list and the pad's last line are given the same numbers.
+  it("the shirt number stands before the name, for every entry that names one, and a player without a number has the name alone", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const state = livePhaseState(sport, cfg);
+      const { goal, suspStart, suspEnd, setPiece, shot, attempt } = eventTypesOf(sport.spec);
+      const words = (eventType: string, payload: Record<string, unknown>) =>
+        sport.factory(T).activityDetail!({ t: T, eventType, payload: { by: "H", ...payload }, cfg, state, personNames: { a: "Reid", b: "Kask" }, shirtNumbers: { a: "7" } })!;
+      for (const type of [goal, suspStart, suspEnd, setPiece, shot, attempt]) {
+        expect(words(type, { person: "a" }), `${sport.key} ${type}`).toContain("#7 Reid");
+        expect(words(type, { person: "b" }), `${sport.key} ${type}`).toMatch(/(^|[^#\d] )Kask/);
+        expect(words(type, { person: "b" })).not.toContain("#");
+        checked++;
+      }
+      // Two in one, and the entry has its own names for them: who comes on, then who goes off.
+      const spoken = (key: string, vars?: Record<string, string | number>) => (vars === undefined ? key : `${vars.on} for ${vars.off}`);
+      for (const [on, off, reads] of [["a", "b", "#7 Reid for Kask"], ["b", "a", "Kask for #7 Reid"]] as const) {
+        const payload = { side: "H", off, on: { personId: on, slot: "starting", orderNo: 1 } };
+        const line = sport.factory(T).activityDetail!({ t: spoken, eventType: SWAP_TYPE, payload, cfg, state, personNames: { a: "Reid", b: "Kask" }, shirtNumbers: { a: "7" } });
+        expect(line, sport.key).toBe(`scorepad.attribution.home · ${reads}`);
+        checked++;
+      }
+      const injured = sport.factory(T).activityDetail!({ t: T, eventType: "core.lineup.retirement", payload: { side: "H", personId: "a" }, cfg, state, personNames: { a: "Reid" }, shirtNumbers: { a: "7" } });
+      expect(injured, sport.key).toBe("scorepad.attribution.home · #7 Reid");
+      checked++;
+    }
+    expect(checked).toBe(12 + 4 + 2);
+  });
+});
+
 describe("the FIH escalation hint — hockey's alone, and the S13 sentence reused", () => {
   const sport = SPORTS[0]!;
   const cfg = periodCfg(sport.module);
@@ -1641,7 +1791,7 @@ describe("the box's countdown says only what it can honestly say", () => {
     expect(susp.permanent, "the fixture is not a permanent card").toBe(true);
     expect(susp.expiresAt, "the fixture has no expiry to be tempted by").toBeDefined();
 
-    const view = viewFor(sport, cfg, state);
+    const view = timedViewFor(sport, cfg, state);
     expect(boxOf(view)[0]!.remaining).toBeNull();
     const item = sport.factory(T).scorebug(view).strip.find((i) => i.id === "box");
     expect(item?.value).toBe("pad.hockey.strip.permanent");
@@ -1665,13 +1815,13 @@ describe("the box's countdown says only what it can honestly say", () => {
     expect(afterWhistle.suspensions, "the whistle swept a card that had not run out").toHaveLength(1);
     // `state.asOf` still names the CLOSED period. Subtracting across the
     // whistle would print a number that is arithmetic on two different clocks.
-    expect(boxOf(viewFor(sport, cfg, afterWhistle))[0]!.remaining).toBeNull();
+    expect(boxOf(timedViewFor(sport, cfg, afterWhistle))[0]!.remaining).toBeNull();
     // CORRECTED, R6 fix pass 2 gap 3. This line used to assert the box item was
     // absent altogether, which pinned the defect rather than the rule: carrying
     // over is the NORMAL case for a card late in a period, and the pad went
     // quiet about a player who was still serving until something was stamped in
     // the new period. "No countdown" was right; "no row" was not.
-    const carriedOver = sport.factory(T).scorebug(viewFor(sport, cfg, afterWhistle)).strip.find((i) => i.id === "box");
+    const carriedOver = sport.factory(T).scorebug(timedViewFor(sport, cfg, afterWhistle)).strip.find((i) => i.id === "box");
     expect(carriedOver, "the carried-over card vanished from the band").toBeDefined();
     expect(carriedOver!.value).toBe("pad.hockey.class.green");
     expect(carriedOver!.value).not.toMatch(/\d+:\d{2}/);
@@ -1682,8 +1832,8 @@ describe("the box's countdown says only what it can honestly say", () => {
       ["hockey.period.advance", { to: next }],
       ["hockey.goal", { by: "A", at: { period: expiry.period, elapsed: expiry.elapsed - 20 } }],
     ]);
-    expect(boxOf(viewFor(sport, cfg, inNext))[0]!.remaining).toBe(20);
-    expect(sport.factory(T).scorebug(viewFor(sport, cfg, inNext)).strip.find((i) => i.id === "box")?.value).toBe("0:20");
+    expect(boxOf(timedViewFor(sport, cfg, inNext))[0]!.remaining).toBe(20);
+    expect(sport.factory(T).scorebug(timedViewFor(sport, cfg, inNext)).strip.find((i) => i.id === "box")?.value).toBe("0:20");
   });
 });
 
@@ -1706,7 +1856,7 @@ describe("the box countdown counts DOWN — against the host's live clock, not t
    *  clock a scorer started at the whistle. */
   function viewAt(state: PeriodStateLike, period: string, secondsIn: number): PadHostView {
     const running = startClock(initClock(period, 0), T0);
-    return { ...viewFor(sport, cfg, state), clockAt: stampOf(running, T0 + secondsIn * 1000) };
+    return { ...timedViewFor(sport, cfg, state), clockAt: stampOf(running, T0 + secondsIn * 1000) };
   }
 
   function boxValue(view: PadHostView): string | undefined {
@@ -1773,14 +1923,15 @@ describe("the box countdown counts DOWN — against the host's live clock, not t
   it("falls back to the fold's own stamp when the host offers no live clock", () => {
     // A pad nobody has started and whose fold left no stamp in this period is a
     // clock that has never been told the time (`PadClock.known`), and the host
-    // says nothing rather than offering its placeholder zero.
+    // says nothing rather than offering its placeholder zero. The match does use
+    // a clock: without one there is no number at all (`suspension-stamp.test.ts`).
     const phase = firstPlayPhase(sport, cfg);
     const state = foldPeriod(sport.module, cfg, [
       ["core.start"],
       ["hockey.suspension.start", { by: "H", person: "H-p2", class: "green", at: { period: phase, elapsed: 60 } }],
     ]);
     expect(stampOf(initClock(phase), T0 + 90_000), "an unknown clock spoke").toBeUndefined();
-    const view = { ...viewFor(sport, cfg, state), clockAt: stampOf(initClock(phase), T0 + 90_000) };
+    const view = { ...timedViewFor(sport, cfg, state), clockAt: stampOf(initClock(phase), T0 + 90_000) };
     const expiry = (state.suspensions as { expiresAt: { elapsed: number } }[])[0]!.expiresAt;
     // `state.asOf` is the card's own stamp, 60s in — the pre-fix reading.
     expect(boxOf(view)[0]!.remaining).toBe(expiry.elapsed - 60);
@@ -1821,7 +1972,7 @@ describe("R6 fix pass 4, finding 3 — a PAUSED clock must not out-rank a LATER 
     expect((state.asOf as { elapsed: number }).elapsed, "the fold's own stamp must be the later one").toBe(250);
     expect(state.suspensions, "the sweep released it before the assertion could run").toHaveLength(1);
 
-    const view = { ...viewFor(sport, cfg, state), clockAt: staleClockAt };
+    const view = { ...timedViewFor(sport, cfg, state), clockAt: staleClockAt };
     const expiry = (state.suspensions as { expiresAt: { elapsed: number } }[])[0]!.expiresAt;
     // Measured against the FRESHER stamp (250s), not the stale paused clock
     // (100s): the pre-fix reading would have been `expiry.elapsed - 100`,
@@ -1841,7 +1992,7 @@ describe("R6 fix pass 4, finding 3 — a PAUSED clock must not out-rank a LATER 
     const running = startClock(initClock(phase, 60), T0);
     const clockAt = stampOf(running, T0 + 40_000)!; // 100s — ahead of the fold's own 60s stamp
     expect(clockAt.elapsed).toBe(100);
-    const view = { ...viewFor(sport, cfg, state), clockAt };
+    const view = { ...timedViewFor(sport, cfg, state), clockAt };
     const expiry = (state.suspensions as { expiresAt: { elapsed: number } }[])[0]!.expiresAt;
     expect(boxOf(view)[0]!.remaining).toBe(expiry.elapsed - 100);
   });
@@ -1856,7 +2007,7 @@ describe("R6 fix pass 4, finding 3 — a PAUSED clock must not out-rank a LATER 
       ["hockey.suspension.start", { by: "H", person: "H-p2", class: "green", at: { period: phase, elapsed: 60 } }],
     ]);
     const clockAt = { period: "SOME-OTHER-PHASE", elapsed: 5 };
-    const view = { ...viewFor(sport, cfg, state), clockAt };
+    const view = { ...timedViewFor(sport, cfg, state), clockAt };
     // Neither reading names the suspension's own period, so there is no
     // countdown either way — the assertion is that this does not throw and
     // resolves to the same `null` the pre-fix code already gave it.
@@ -1891,7 +2042,7 @@ describe("nobody serving a suspension is ever missing from the strip", () => {
     const afterWhistle = foldPeriod(sport.module, cfg, [...carded, ["hockey.period.advance", { to: next }]]);
     expect(afterWhistle.suspensions, "the whistle swept a card that had not run out").toHaveLength(1);
 
-    const strip = sport.factory(T).scorebug(viewFor(sport, cfg, afterWhistle)).strip;
+    const strip = sport.factory(T).scorebug(timedViewFor(sport, cfg, afterWhistle)).strip;
     // The strength chip says a side is short…
     expect(strip.find((i) => i.id === "strength")?.value).toBe("10v11");
     // …so the box row must say who, and must not invent a countdown.
@@ -1908,7 +2059,7 @@ describe("nobody serving a suspension is ever missing from the strip", () => {
       ["hockey.suspension.start", { by: "H", person: "H-p2", class: "yellow" }],
     ]);
     expect((unstamped.suspensions as { expiresAt?: unknown }[])[0]!.expiresAt).toBeUndefined();
-    const box = sport.factory(T).scorebug(viewFor(sport, cfg, unstamped)).strip.find((i) => i.id === "box");
+    const box = sport.factory(T).scorebug(timedViewFor(sport, cfg, unstamped)).strip.find((i) => i.id === "box");
     expect(box, "an unstamped card left the band silent").toBeDefined();
     expect(box!.value).toBe("pad.hockey.class.yellow");
     expect(box!.value).not.toMatch(/\d+:\d{2}/);
@@ -1923,8 +2074,8 @@ describe("nobody serving a suspension is ever missing from the strip", () => {
       ["hockey.suspension.start", { by: "H", person: "H-p2", class: "green", at: { period: phase, elapsed: 30 } }],
       ["hockey.suspension.start", { by: "A", person: "A-p2", class: "yellow" }],
     ]);
-    expect(boxOf(viewFor(sport, cfg, state))).toHaveLength(2);
-    const box = sport.factory(T).scorebug(viewFor(sport, cfg, state)).strip.find((i) => i.id === "box");
+    expect(boxOf(timedViewFor(sport, cfg, state))).toHaveLength(2);
+    const box = sport.factory(T).scorebug(timedViewFor(sport, cfg, state)).strip.find((i) => i.id === "box");
     expect(box!.value).toMatch(/^\d+:\d{2}$/);
   });
 });
@@ -2366,5 +2517,281 @@ describe("the registry flip", () => {
 
   it("both modules still exist in the engine under those exact keys", () => {
     expect(PERIOD_MODULES.map((m) => m.module.key)).toEqual(["hockey", "icehockey"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 10. The last line and the list of entries: which team, and what was recorded
+// ---------------------------------------------------------------------------
+
+describe("the last line names the team and says what was recorded", () => {
+  const LOCALES = ["en", "es", "fr", "nl"] as const;
+  type Locale = (typeof LOCALES)[number];
+  const words = (locale: Locale) =>
+    JSON.parse(readFileSync(join(process.cwd(), `src/dictionaries/${locale}/ui.json`), "utf8")) as Record<string, string>;
+  const DICTS = Object.fromEntries(LOCALES.map((locale) => [locale, words(locale)])) as Record<Locale, Record<string, string>>;
+  /** A real dictionary, and a key it does not have is an error, never a word on the screen. */
+  const say = (locale: Locale) => (key: string, vars?: Record<string, string | number>): string => {
+    const text = DICTS[locale][key];
+    if (text === undefined) throw new Error(`${locale} has no "${key}"`);
+    return interpolate(text, vars);
+  };
+  /** The dash of today's line. */
+  const D = " \u2014 ";
+  const PEOPLE: Record<string, string> = { silva: "Silva", hughes: "Hughes", park: "Park", costa: "Costa", reid: "Reid", "H-p2": "Moss", "H-b1": "Kaya" };
+
+  /** The pad's last line for the newest of `events`, as `pad-host.tsx` builds it: the skin's own words after the chassis's, and each
+   *  side called by its team. */
+  function lastLine(sport: Sport, cfg: unknown, state: PeriodStateLike, events: readonly Spec[], locale: Locale = "en"): string {
+    const t = withSideWords(say(locale), { home: "Westbrook", away: "Eastfield" });
+    const skin = sport.factory(t as typeof T);
+    const rows = events.map(([type, payload], seq) => ({ id: `e-${seq}`, seq, type, payload: payload ?? {}, voids: null }));
+    const ribbon = buildTopRibbon(rows, (id) => PEOPLE[id] ?? id, t, (eventType, payload, history) =>
+      skin.activityDetail!({ t, eventType, payload, history, cfg, state, personNames: PEOPLE }),
+    );
+    expect(ribbon, "premise: something was recorded").not.toBeNull();
+    return ribbon!.text;
+  }
+
+  const STARTED: readonly Spec[] = [["core.start"]];
+
+  interface Line {
+    /** What stands before it. */
+    readonly after?: readonly Spec[];
+    readonly entry: Spec;
+    readonly reads: string;
+  }
+
+  /** The same for both sports: the squads' own entry, and no team's name in it but the side's. */
+  const SUBSTITUTION: Spec = [SWAP_TYPE, { side: "H", off: "H-p2", on: { personId: "H-b1", slot: "starting", orderNo: 12 } }];
+
+  /** A quarter, a half, a period and overtime, each with the right gender. */
+  const ENDED: Record<Locale, Record<string, string>> = {
+    en: { Q1: "1st quarter ended", Q2: "2nd quarter ended", Q3: "3rd quarter ended", Q4: "4th quarter ended", H1: "1st half ended", H2: "2nd half ended", P1: "1st period ended", P2: "2nd period ended", P3: "3rd period ended", OT: "Overtime ended" },
+    es: {
+      ...{ Q1: "1.er cuarto finalizado", Q2: "2.º cuarto finalizado", Q3: "3.er cuarto finalizado", Q4: "4.º cuarto finalizado", H1: "1.ª parte finalizada", H2: "2.ª parte finalizada" },
+      ...{ P1: "1.er periodo finalizado", P2: "2.º periodo finalizado", P3: "3.er periodo finalizado", OT: "Prórroga finalizada" },
+    },
+    fr: {
+      ...{ Q1: "Fin du 1er quart", Q2: "Fin du 2e quart", Q3: "Fin du 3e quart", Q4: "Fin du 4e quart", H1: "Fin de la 1re mi-temps", H2: "Fin de la 2e mi-temps" },
+      ...{ P1: "Fin de la 1re période", P2: "Fin de la 2e période", P3: "Fin de la 3e période", OT: "Fin de la prolongation" },
+    },
+    nl: {
+      ...{ Q1: "1e kwart afgelopen", Q2: "2e kwart afgelopen", Q3: "3e kwart afgelopen", Q4: "4e kwart afgelopen", H1: "1e helft afgelopen", H2: "2e helft afgelopen" },
+      ...{ P1: "1e periode afgelopen", P2: "2e periode afgelopen", P3: "3e periode afgelopen", OT: "Verlenging afgelopen" },
+    },
+  };
+
+  const upTo = (sport: Sport, ...labels: string[]): Spec[] => [["core.start"], ...labels.map((to): Spec => [`${sport.key}.period.advance`, { to }])];
+  /** By whistles alone, level, into the shoot-out. */
+  function toShootout(sport: Sport, cfg: unknown): Spec[] {
+    const specs: Spec[] = [["core.start"]];
+    for (let step = 0; step < 12; step += 1) {
+      const next = nextAdvanceOf(sport.module, foldPeriod(sport.module, cfg, specs));
+      if (next === null) break;
+      specs.push([`${sport.key}.period.advance`, { to: next }]);
+    }
+    expect(foldPeriod(sport.module, cfg, specs).phase, "premise").toBe("SHOOTOUT");
+    return specs;
+  }
+  const at = (period: string, elapsed: number) => ({ at: { period, elapsed } });
+
+  /** Every line written out from the design, section 7 and builder's calls B14, B17, B29 and B34. H is Westbrook, A is Eastfield. */
+  function linesOf(sport: Sport, cfg: unknown): Line[] {
+    const shootout = toShootout(sport, cfg);
+    if (sport.key === "hockey") {
+      return [
+        { entry: ["hockey.goal", { by: "H", person: "silva", kind: "pc" }], reads: "Goal recorded" + D + "Westbrook · Silva · Penalty corner" },
+        { entry: ["hockey.goal", { by: "H", person: "silva", kind: "fg" }], reads: "Goal recorded" + D + "Westbrook · Silva" },
+        { entry: ["hockey.goal", { by: "A", kind: "stroke" }], reads: "Goal recorded" + D + "Eastfield · Penalty stroke" },
+        // The team that HAS the goal, not the one whose player put it in.
+        { entry: ["hockey.goal", { by: "A", person: "costa", kind: "og" }], reads: "Goal recorded" + D + "Westbrook · Costa · Own goal" },
+        { entry: ["hockey.suspension.start", { by: "A", class: "green", person: "reid" }], reads: "Card recorded" + D + "Eastfield · Green card · Reid" },
+        { entry: ["hockey.suspension.start", { by: "H", class: "red" }], reads: "Card recorded" + D + "Westbrook · Red card" },
+        { entry: ["hockey.suspension.start", { by: "A", class: "yellow", person: "reid", reason: "dissent" }], reads: "Card recorded" + D + "Eastfield · Yellow card · Reid · Dissent" },
+        {
+          after: [...STARTED, ["hockey.suspension.start", { by: "A", class: "green", person: "reid" }]],
+          entry: ["hockey.suspension.end", { by: "A", class: "green", person: "reid" }],
+          reads: "Card ended" + D + "Eastfield · Green card · Reid",
+        },
+        { entry: ["hockey.set_piece", { by: "H", kind: "stroke", outcome: "scored" }], reads: "Set piece recorded" + D + "Westbrook · Penalty stroke · Scored" },
+        { entry: ["hockey.set_piece", { by: "H", kind: "pc" }], reads: "Set piece recorded" + D + "Westbrook · Penalty corner" },
+        { entry: ["hockey.shot", { by: "H", outcome: "saved", person: "park" }], reads: "Shot recorded" + D + "Westbrook · Saved · Park" },
+        { after: shootout, entry: ["hockey.shootout.attempt", { by: "H", scored: true, person: "silva" }], reads: "Attempt recorded" + D + "Westbrook · Scored · Silva" },
+        { after: shootout, entry: ["hockey.shootout.attempt", { by: "A", scored: false }], reads: "Attempt recorded" + D + "Eastfield · Missed" },
+        // A retake is no miss.
+        { after: shootout, entry: ["hockey.shootout.attempt", { by: "H", scored: false, void: true }], reads: "Attempt recorded" + D + "Westbrook · Retake" },
+        { entry: SUBSTITUTION, reads: "Substitution recorded" + D + "Westbrook · Kaya for Moss" },
+        // The period that ended, not the one that comes.
+        { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3", ...at("Q2", 900) }], reads: "2nd quarter ended" },
+        { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3" }], reads: "2nd quarter ended" },
+        { entry: ["hockey.period.advance", { to: "Q2" }], reads: "1st quarter ended" },
+        // The end of the last one, with the word of the key that ends it (B34).
+        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT", ...at("Q4", 900) }], reads: "4th quarter ended" + D + "Full time" },
+        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT" }], reads: "4th quarter ended" + D + "Full time" },
+      ];
+    }
+    return [
+      { entry: ["icehockey.goal", { by: "H", person: "silva", assists: ["hughes"], kind: "pp" }], reads: "Goal recorded" + D + "Westbrook · Silva · assists Hughes · Power play" },
+      { entry: ["icehockey.goal", { by: "A" }], reads: "Goal recorded" + D + "Eastfield" },
+      { entry: ["icehockey.goal", { by: "H", person: "silva", emptyNet: true }], reads: "Goal recorded" + D + "Westbrook · Silva · Empty net" },
+      { entry: ["icehockey.goal", { by: "A", person: "costa", kind: "og" }], reads: "Goal recorded" + D + "Westbrook · Costa · Own goal" },
+      { entry: ["icehockey.suspension.start", { by: "A", class: "minor", person: "reid" }], reads: "Penalty recorded" + D + "Eastfield · Minor · Reid" },
+      { entry: ["icehockey.suspension.start", { by: "A", class: "minor", person: "reid", reason: "hooking" }], reads: "Penalty recorded" + D + "Eastfield · Minor · Reid · Hooking" },
+      {
+        after: [...STARTED, ["icehockey.suspension.start", { by: "A", class: "minor", person: "reid" }]],
+        entry: ["icehockey.suspension.end", { by: "A", class: "minor", person: "reid" }],
+        reads: "Penalty ended" + D + "Eastfield · Minor · Reid",
+      },
+      // Its line says "Penalty shot" already.
+      { entry: ["icehockey.set_piece", { by: "H", kind: "ps", outcome: "saved", person: "park" }], reads: "Penalty shot recorded" + D + "Westbrook · Saved · Park" },
+      { entry: ["icehockey.set_piece", { by: "A", kind: "ps" }], reads: "Penalty shot recorded" + D + "Eastfield" },
+      { entry: ["icehockey.shot", { by: "H", outcome: "saved", person: "park" }], reads: "Shot recorded" + D + "Westbrook · Saved · Park" },
+      { after: shootout, entry: ["icehockey.shootout.attempt", { by: "H", scored: true, person: "silva" }], reads: "Attempt recorded" + D + "Westbrook · Scored · Silva" },
+      { after: shootout, entry: ["icehockey.shootout.attempt", { by: "A", scored: false }], reads: "Attempt recorded" + D + "Eastfield · Missed" },
+      { after: shootout, entry: ["icehockey.shootout.attempt", { by: "H", scored: false, void: true }], reads: "Attempt recorded" + D + "Westbrook · Retake" },
+      { entry: SUBSTITUTION, reads: "Substitution recorded" + D + "Westbrook · Kaya for Moss" },
+      { entry: ["icehockey.period.advance", { to: "P2", ...at("P1", 1200) }], reads: "1st period ended" },
+      { entry: ["icehockey.period.advance", { to: "P2" }], reads: "1st period ended" },
+      { after: upTo(sport, "P2"), entry: ["icehockey.period.advance", { to: "P3" }], reads: "2nd period ended" },
+      // Level: the third period and overtime end with the same key, and each line says which one it was.
+      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT", ...at("P3", 1200) }], reads: "3rd period ended" + D + "Full time" },
+      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "3rd period ended" + D + "Full time" },
+      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT", ...at("OT", 300) }], reads: "Overtime ended" + D + "Full time" },
+      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "Overtime ended" + D + "Full time" },
+    ];
+  }
+
+  it("each entry, in English, for both sports: the engine takes it, and the line reads as the design has it", () => {
+    const checked: Record<string, number> = {};
+    for (const sport of SPORTS) {
+      const { cfg } = shootoutCfgOf(sport.module);
+      const seen = new Set<string>();
+      for (const { after = STARTED, entry, reads } of linesOf(sport, cfg)) {
+        expect(appendVerdict(sport.module, cfg, after, entry), `premise: the engine takes ${JSON.stringify(entry)}`).toBe("accepted");
+        const ledger = [...after, entry];
+        expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, ledger), ledger)).toBe(reads);
+        seen.add(entry[0]);
+        checked[sport.key] = (checked[sport.key] ?? 0) + 1;
+      }
+      // Every kind of entry the sport has a level for is in the table, and the substitution; the clock's own line has nothing to add.
+      expect([...seen].sort(), sport.key).toEqual([SWAP_TYPE, ...Object.keys(bandsOf(sport.spec)).filter((type) => type !== `${sport.key}.clock`)].sort());
+    }
+    console.info(`[period-pair] last lines read: ${JSON.stringify(checked)}`);
+    expect(checked).toEqual({ hockey: 20, icehockey: 21 });
+  });
+
+  it("a period end without a time, asked without the entries before it: no period is named, and nothing breaks", () => {
+    const t = say("en");
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const { cfg } = shootoutCfgOf(sport.module);
+      const state = foldPeriod(sport.module, cfg, upTo(sport, ...(sport.key === "hockey" ? ["Q2"] : ["P2"])));
+      const read = (payload: Record<string, unknown>, history?: readonly []) =>
+        (sport.key === "hockey" ? hockeySkinV3 : icehockeySkinV3)(t).activityDetail!({ t, eventType: `${sport.key}.period.advance`, payload, cfg, state, personNames: {}, ...(history === undefined ? {} : { history }) });
+      const [first, next] = sport.key === "hockey" ? ["Q1", "Q2"] : ["P1", "P2"];
+      expect(read({ to: next }), sport.key).toBeUndefined();
+      expect(read({ to: "FT" }), sport.key).toBe("Full time");
+      // The pairs: a time names it, and so do the entries before it. Then it is a sentence, which stands in the place of "Period ended".
+      const line = sport.key === "hockey" ? "1st quarter ended" : "1st period ended";
+      expect(read({ to: next, ...at(first, 60) }), sport.key).toEqual({ line });
+      expect(read({ to: next }, []), sport.key).toEqual({ line });
+      expect(read({ to: "FT" }, []), sport.key).toEqual({ line, detail: "Full time" });
+      // One the pad has no name for.
+      expect(read({ to: next, ...at("OT2", 60) }), sport.key).toBe("OT2");
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the end of a card and the end of the match, in the four languages", () => {
+    const EXPECTED: Record<Locale, { hockey: readonly [string, string]; icehockey: readonly [string, string] }> = {
+      en: { hockey: ["Card ended", "Full time"], icehockey: ["Penalty ended", "Full time"] },
+      es: { hockey: ["Tarjeta terminada", "Final del partido"], icehockey: ["Sanción terminada", "Final del partido"] },
+      fr: { hockey: ["Carton terminé", "Fin du match"], icehockey: ["Pénalité terminée", "Fin du match"] },
+      nl: { hockey: ["Kaart beëindigd", "Einde wedstrijd"], icehockey: ["Straf beëindigd", "Einde wedstrijd"] },
+    };
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const { cfg } = shootoutCfgOf(sport.module);
+      const [last, before, card] = sport.key === "hockey" ? ["Q4", ["Q2", "Q3", "Q4"], "green"] : ["P3", ["P2", "P3"], "minor"];
+      for (const locale of LOCALES) {
+        const [cardEnded, matchEnded] = EXPECTED[locale][sport.key as "hockey" | "icehockey"];
+        const ended: Spec[] = [...STARTED, [`${sport.key}.suspension.start`, { by: "A", class: card }], [`${sport.key}.suspension.end`, { by: "A", class: card }]];
+        expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, ended), ended, locale).split(D)[0], `${locale} ${sport.key}`).toBe(cardEnded);
+        const over: Spec[] = [...upTo(sport, ...before), [`${sport.key}.period.advance`, { to: "FT" }]];
+        expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, over), over, locale), `${locale} ${sport.key}`).toBe(ENDED[locale][last] + D + matchEnded);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(8);
+  });
+
+  it("every period a match of either sport can have, in the four languages: which one ended", () => {
+    const checked: string[] = [];
+    // Halves are a setting of the organiser's, so no variant has them. They go without the rule about a match abandoned in the fourth quarter.
+    for (const [sport, periods, labels] of [[SPORTS[0]!, 4, ["Q1", "Q2", "Q3", "Q4"]], [SPORTS[0]!, 2, ["H1", "H2"]], [SPORTS[1]!, 3, ["P1", "P2", "P3", "OT"]]] as const) {
+      const { cfg: usual } = shootoutCfgOf(sport.module);
+      const cfg = periodCfg(sport.module, { ...(usual as object), periods: { ...(usual as { periods: object }).periods, count: periods }, ...(periods === 2 ? { abandonPolicy: "replay" } : {}) });
+      const ledger: Spec[] = [["core.start"]];
+      for (const label of labels) {
+        const state = foldPeriod(sport.module, cfg, ledger);
+        expect(state.phase, "premise").toBe(label);
+        ledger.push([`${sport.key}.period.advance`, { to: nextAdvanceOf(sport.module, state) }]);
+        for (const locale of LOCALES) {
+          expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, ledger), ledger, locale).split(D)[0], `${locale} ${label}`).toBe(ENDED[locale][label]);
+          checked.push(`${locale} ${label}`);
+        }
+      }
+    }
+    expect(new Set(checked).size).toBe(10 * 4);
+  });
+
+  it("a substitution, in the four languages: who comes on stands first", () => {
+    const EXPECTED: Record<Locale, string> = { en: "Kaya for Moss", es: "Kaya por Moss", fr: "Kaya pour Moss", nl: "Kaya voor Moss" };
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const { cfg } = shootoutCfgOf(sport.module);
+      const ledger = [...STARTED, SUBSTITUTION];
+      for (const locale of LOCALES) {
+        expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, ledger), ledger, locale).split(D)[1], `${locale} ${sport.key}`).toBe(`Westbrook · ${EXPECTED[locale]}`);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(8);
+  });
+
+  it("no word is missing in the four languages, and the team stands in every line that has one", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const { cfg } = shootoutCfgOf(sport.module);
+      for (const { after = STARTED, entry } of linesOf(sport, cfg)) {
+        const ledger = [...after, entry];
+        const state = foldPeriod(sport.module, cfg, ledger);
+        for (const locale of LOCALES) {
+          const line = lastLine(sport, cfg, state, ledger, locale);
+          expect(line, `${locale} ${entry[0]}`).not.toMatch(/pad\.|\{|undefined/);
+          expect(/Westbrook|Eastfield/.test(line), `${locale} ${line}`).toBe(entry[0] !== `${sport.key}.period.advance`);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBe((20 + 21) * 4);
+  });
+
+  it("the empty case: an entry whose side is not known, and one with nothing to add, name no team and no raw id", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const state = livePhaseState(sport, cfg);
+      const read = (type: string, payload: unknown) => lastLine(sport, cfg, state, [[`${sport.key}.${type}`, payload]]);
+      expect(read("shot", { by: "someone-else", outcome: "saved" }), sport.key).toBe("Shot recorded" + D + "Saved");
+      expect(read("shot", {}), sport.key).toBe("Shot recorded");
+      expect(read("goal", { by: "someone-else" }), sport.key).toBe("Goal recorded");
+      expect(read("period.advance", {}), sport.key).toBe("Period ended");
+      expect(read("clock", { running: true, ...at(firstPlayPhase(sport, cfg), 0) }), sport.key).toBe("Clock updated");
+      checked += 5;
+    }
+    expect(checked).toBe(10);
   });
 });

@@ -17,7 +17,7 @@ The pad's status line shows where the queue stands.
 - **3 waiting to send**, then **2 waiting to send**, then **1 waiting to send**. Entries are waiting, or going out one at a time. The number counts down.
 - **All saved.** Everything is in the match record.
 
-On a phone, the cricket, badminton and football pads say the same in fewer words at the top: **Offline**, **Retrying**, **3 waiting**, and a tick with **All saved**.
+On a phone, the cricket, badminton, football, field hockey and ice hockey pads say the same in fewer words at the top: **Offline**, **Retrying**, **3 waiting**, and a tick with **All saved**.
 
 > **Example**
 > Badminton, Mira against Jonas. The venue loses signal. You tap Mira, Jonas, Mira, and the pad shows 2-1 while the status line reads Offline. The match has recorded only its start. When the phone is back online the status changes to **All saved** within a moment, and the match record holds the three rallies in the order you tapped them.
@@ -28,7 +28,7 @@ On a phone, the cricket, badminton and football pads say the same in fewer words
 - **Leaving the page sends what is waiting.** An entry that is still in its few seconds' hold (the window to name a player or take it back), or that is waiting for another try, is sent as soon as you leave the match page by a link. The pad keeps trying for a moment after you leave. Without a connection at that moment, an entry that was waiting is not sent. Reloading or closing the tab makes the same attempt, but a browser can shut the page before the entry is on its way, so it is the least certain way to leave. Whenever an entry does not go out, it stays saved and is sent when you open the match again. While anything is unsent, most desktop browsers ask you to confirm before the tab closes. Switching to another app or locking the screen does not end the hold; you can still take the entry back when you return.
 - **The queue lives only on the device that made the entries.** A second phone looking at the same match still shows the score the match record has. It cannot see your queue.
 - **Order.** Entries from one device go out in the order they were made.
-- **One exception.** If the match was given other players while you were offline, the entries you made for the old ones are not recorded for the new ones. The pad [tells you](/help/scoring/device-links#if-the-players-change-while-the-link-is-open), and you enter the score again.
+- **Two exceptions.** An entry can come [too late, after another device's](#two-devices-offline-at-once). And if the match was given other players while you were offline, the entries you made for the old ones are not recorded for the new ones. The pad [tells you](/help/scoring/device-links#if-the-players-change-while-the-link-is-open), and you enter the score again.
 
 ## When the queue sends
 
@@ -46,7 +46,9 @@ If you hand the match to another phone while entries are still waiting to send o
 
 ## Two devices offline at once
 
-Nothing is lost. Each device sends its own entries when it comes back, so the match record holds them in the order the devices reconnected, not the order the taps were made. Both devices then show the same score.
+Each device sends its own entries when it comes back, so the match record holds them in the order the devices reconnected, not the order the taps were made. Both devices then show the same score.
+
+In football, field hockey and ice hockey, an entry whose match time is earlier than the other device's last one can be refused, and the pad then says "That time is earlier than the last entry. Check the clock and try again."
 
 > **Example**
 > Phone A taps Mira twice and phone B taps Jonas three times, both offline. A reconnects first, then B. The match record holds Mira, Mira, Jonas, Jonas, Jonas and both phones show 2-3. If the order matters to the rally count (the server, the court side), [void](/help/scoring/corrections) and re-enter. For two entries that land close together, see [score conflicts](/help/scoring/conflicts).

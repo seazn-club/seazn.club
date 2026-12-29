@@ -774,6 +774,7 @@ describe.skipIf(!HAS_DB)("ScorePadPage screens (scorer sheets §4.5)", () => {
     const text = JSON.stringify(tree);
     expect(text).toContain("This scoring link was revoked.");
     expect(text).not.toContain("ask the organiser");
+    expect((tree.props as { waiting: unknown }).waiting, "and it looks for what this browser still has of the link's own match").toMatchObject({ fixtureId });
   });
 
   it("the dead screen speaks the viewer's language — French in, French out", async () => {

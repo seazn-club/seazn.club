@@ -1,15 +1,19 @@
 // W7b PR 2: the pad over a match whose score a player reported. `final-score.ts` made the goals, whistles and toss up to carry it, so the pad's list, its
 // last line and the ribbon name none of them, while the score is still folded from all of them. What the organiser entered afterwards is listed. The real
-// host over the real engine, at a phone and at a wide screen. Football, whose whole report is made up, and cricket, where only the toss is.
+// host over the real engine, at a phone and at a wide screen. Football and the two hockeys, whose whole report is made up, and cricket, where only the
+// toss is.
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, type ComponentProps, type ReactElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cricket } from "@seazn/engine/sports/cricket";
+import { hockey } from "@seazn/engine/sports/hockey";
+import { icehockey } from "@seazn/engine/sports/icehockey";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import enUi from "@/dictionaries/en/ui.json";
 import { finalScoreEvents, type FinalScoreInput } from "@/lib/ladder/final-score";
 import type { Dict } from "@/lib/i18n-constants";
 import { footballCfg, lineupsFor } from "../../__tests__/_football-fold";
+import { lineupsFor as hockeyLineupsFor, shootoutCfgOf } from "../../__tests__/_period-fold";
 import type { PadHostV3Props } from "../../pad-host";
 import { resolvePad } from "../../registry";
 import { KNOCKOUT, say } from "../../skins/__tests__/_football-phone";
@@ -99,9 +103,13 @@ it("a shoot-out on a phone: its score and why there are no kicks, then the kick 
   pad.server.takeBack(`srv-${opened.length}`);
   await pad.refresh();
   expect(rows(), "it is that team's turn again").toEqual([[], ["next"]]);
-  pad.server.theirs("football.shootout.kick", { by: "A", scored: false });
+  const { id } = pad.server.theirs("football.shootout.kick", { by: "A", scored: false });
   await pad.refresh();
   expect([scores(), rows()]).toEqual([["4", "3"], [[], ["missed"]]]);
+  pad.server.takeBack(id);
+  pad.server.theirs("football.shootout.kick", { by: "A", scored: true });
+  await pad.refresh();
+  expect([scores(), rows()[1]![0]], "or one that went in").toEqual([["4", "4"], "scored"]);
 });
 
 it("football on a wide pad: a goal taken back and one put in its place are listed, the report's other goals are not", async () => {
@@ -161,4 +169,67 @@ it("football on a phone at full time: a reported match nobody timed reads no tim
   await takeDown();
   const taken = await mount(football(THREE_ONE, { from: 1, to: THREE_ONE.length, stands: false }));
   expect(digits(taken.html())).toEqual(["45:00"]);
+});
+
+const HOCKEYS = [{ sport: "hockey", module: hockey }, { sport: "icehockey", module: icehockey }] as const;
+const hockeyMatch = ({ sport, module }: (typeof HOCKEYS)[number], score: FinalScoreInput): Match & { opened: Spec[] } => {
+  const { cfg } = shootoutCfgOf(module as never);
+  const opened = reported(sport, cfg, score);
+  return { sport, skin: resolvePad(sport, say(enUi)), cfg, lineups: hockeyLineupsFor(module as never, cfg as never), names: NAMES, opened, reportedSpan: { from: 1, to: opened.length, stands: true } };
+};
+
+it.each(HOCKEYS)("$sport on a phone at full time: the score, no time, the start alone in the list, and why", async (row) => {
+  const pad = await mount(hockeyMatch(row, { kind: "totals", home: 3, away: 1 }));
+  const { activity, last } = pad.fromHost();
+  expect(listed(page(createElement("div", null, activity(() => {}))))).toEqual([1]);
+  expect(last).toBe(ONLY_THE_SCORE);
+  expect(pad.html().match(/data-role="phone-score"[^>]*>(\d+)</g)!.map((s) => s.match(/(\d+)<$/)![1])).toEqual(["3", "1"]);
+  expect(all(pad.html(), "data-role", "phone-clock-digits").map(({ text }) => text), "the word for full time stands where the time was").toEqual(["Full time"]);
+});
+
+it.each(HOCKEYS)("$sport's shoot-out on a phone: its score and no attempts, then the one the organiser put in place of the last, alone", async (row) => {
+  // 2-2, and 6-5: five each, all in, then away's miss and home's.
+  const match = hockeyMatch(row, { kind: "totals", home: 2, away: 2, shootout: { home: 6, away: 5 } });
+  const attempt = `${row.sport}.shootout.attempt`;
+  const made = match.opened.filter(([type]) => type === attempt);
+  expect(made, "premise: the report made the attempts up").toHaveLength(12);
+  expect(made.at(-1)![1]).toEqual({ by: "H", scored: true });
+  const pad = await mount(match);
+  const rows = () => all(pad.html(), "data-role", "phone-kick-marks").map(({ inside }) => [...inside.matchAll(/data-mark="(\w+)"/g)].map((m) => m[1]));
+  const scores = () => all(pad.html(), "data-role", "phone-kick-score").map(({ text }) => text);
+  const count = () => all(pad.html(), "data-role", "phone-kicks-count").map(({ text }) => text);
+  expect(scores()).toEqual(["6", "5"]);
+  expect(rows()).toEqual([[], []]);
+  expect(plain(pad.html())).toContain(ONLY_THE_SCORE);
+  expect(plain(pad.html()), "nor for somebody who hears the board").not.toContain("scored of");
+
+  pad.server.takeBack(`srv-${match.opened.length}`);
+  await pad.refresh();
+  expect([scores(), rows(), count()], "it is that team's turn again, and which attempt it is nobody knows").toEqual([["5", "5"], [["next"], []], []]);
+  pad.server.theirs(attempt, { by: "H", scored: false, void: true });
+  await pad.refresh();
+  expect([scores(), rows()], "a retake is no attempt").toEqual([["5", "5"], [["next"], []]]);
+  for (const [scored, home, mark] of [[true, "6", "scored"], [false, "5", "missed"]] as const) {
+    const { id } = pad.server.theirs(attempt, { by: "H", scored });
+    await pad.refresh();
+    expect(scores(), `${mark}: the engine's score`).toEqual([home, "5"]);
+    expect(rows()[0], `${mark}: the organiser's own attempt, as it went`).toEqual([mark]);
+    if (!scored) expect(rows()[1], "and now away has the next one").toEqual(["next"]);
+    pad.server.takeBack(id);
+    await pad.refresh();
+    expect([scores(), rows()], "that one taken back too").toEqual([["5", "5"], [["next"], []]]);
+  }
+
+  // Away's, the eleventh, too. Five each are left, and in the made-up order away had the tenth.
+  pad.server.takeBack(`srv-${match.opened.length - 1}`);
+  await pad.refresh();
+  expect(rows(), "premise: away has two in a row, for which any other shoot-out says who goes first now").toEqual([[], ["next"]]);
+  expect(plain(pad.html()), "nobody knows who went before").not.toContain("goes first now");
+
+  // The other ten as well, and the first of the organiser's own: a shoot-out like any other.
+  for (let seq = match.opened.length - 2; seq > match.opened.length - made.length; seq--) pad.server.takeBack(`srv-${seq}`);
+  pad.server.theirs(attempt, { by: "H", scored: true });
+  await pad.refresh();
+  const open = ["open", "open", "open", "open"];
+  expect([scores(), rows(), count()]).toEqual([["1", "0"], [["scored", ...open], ["next", ...open]], ["Attempt 1 of 5"]]);
 });

@@ -188,7 +188,7 @@ describe("swap strike in More", () => {
 
   it("one row between balls: it puts the non-striker on strike, and a second tap puts him back", () => {
     const view = viewOf(T20, [START, ...dots(1, H)]);
-    expect(extra(view)).toEqual([{ id: "swapStrike", label: "Swap strike", select: { slotId: "striker", personId: "H-2" } }]);
+    expect(extra(view)).toEqual([{ id: "swapStrike", label: "Swap strike", means: "swap in1-home", select: { slotId: "striker", personId: "H-2" } }]);
     const swapped = picking(view, { striker: "H-2" });
     expect(board(swapped).people.map(({ id }) => id)).toEqual(["H-2", "H-1", "A-11"]);
     expect(extra(swapped)[0]!.select).toEqual({ slotId: "striker", personId: "H-1" });

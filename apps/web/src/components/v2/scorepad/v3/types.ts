@@ -31,7 +31,7 @@ import type { ReportedMatch } from "@/lib/ladder/reported-score";
 import type { MessageKey } from "@/lib/messages";
 import type { GameTimeStamp, PadClockSpec } from "./clock";
 import type { TFn } from "./context-strip";
-import type { PhoneBoardSpec, PhoneFollowUp } from "./phone/types";
+import type { PhoneBoardSpec, PhoneCardFace, PhoneFollowUp } from "./phone/types";
 import type { SportTone } from "./sport-theme";
 
 export type TapModel = "S" | "T";
@@ -345,6 +345,9 @@ export interface TileSpec {
   /** With `disabled`: off for as long as this part of the match lasts, whatever the scorer taps. The phone pad leaves such a tile out
    *  (owner, 2026-12-23: hide what is disabled); the grid greys it like any other. */
   offForLong?: true;
+  /** What a tap on it is for, where its entry holds more than that: a ball also says when it was bowled and by whom. A list that stays open while others
+   *  record goes by this, and keeps the tile on. The same words must mean the same tap. */
+  means?: string;
 }
 
 export interface DockChip {
@@ -828,8 +831,10 @@ export interface SheetContextLine { text: string; label?: string; disc?: SheetDi
  * present, is an already-resolved string that WINS over the key — the convention `TileSpec.labelText` set for a value
  * no dictionary can hold (a person's name). W2a Task 12: the chess tie-break's winner step names the two players; the
  * key stays the canonical fallback ("Home"/"Away"), so a sweep collecting every key still sees one per option.
+ *
+ * `shape`: the card as the official holds it up, in the option's own `tone`, where the little swatch would be. Without it: the swatch.
  */
-export interface SheetChoiceOption { id: string; label: string; labelText?: string; tone?: readonly SportTone[]; disc?: SheetDisc }
+export interface SheetChoiceOption { id: string; label: string; labelText?: string; tone?: readonly SportTone[]; shape?: PhoneCardFace["shape"]; disc?: SheetDisc }
 /**
  * R2/task A5 (`_INDEX.md` R1 "owed by later waves", closed here): `side` is
  * REQUIRED, not optional-with-a-default. Cricket's wicket flow needs the
@@ -1252,6 +1257,19 @@ export interface SwapSlot {
   buildEvent(off: string, on: string): TapEvent;
 }
 
+/** `ActivityDetailContext.history`: the older entries of a row, and whether the row is the newest one. */
+export interface ActivityHistory extends ReadonlyArray<{ type: string; payload: Record<string, unknown> }> {
+  /** The first row of the list, which is also the last line above the board. For what is said once, however it came about, and not
+   *  on every row that was recorded since. It is on the array because both hosts hand that on as it is. */
+  readonly newest?: boolean;
+}
+
+/**
+ * What a skin says of one entry, beside the line its type has ("Goal recorded"). A string follows that line, after a dash. With `line` the sport has a
+ * sentence of its own for this very entry ("1st quarter ended"), which stands in that line's place.
+ */
+export type EntryWords = string | { readonly line: string; readonly detail?: string };
+
 /**
  * R2b-cricket-over review fix (item 1): the single object `SkinDefV3.
  * activityDetail` takes, replacing what had grown to seven positional
@@ -1304,7 +1322,7 @@ export interface ActivityDetailContext {
    * fact reads `history[history.length - 1]` itself (item 2 — see this
    * interface's own header).
    */
-  history?: readonly { type: string; payload: Record<string, unknown> }[];
+  history?: ActivityHistory;
   /**
    * `PadHostView.cfg` verbatim — `unknown`, same as every other view field
    * a skin re-derives its own shape from. Exists because a per-row
@@ -1490,7 +1508,7 @@ export interface SkinDefV3<View = unknown> {
    * object makes every field self-naming at the call site instead. See
    * `ActivityDetailContext`'s own doc for what each field means.
    */
-  activityDetail?(ctx: ActivityDetailContext): string | undefined;
+  activityDetail?(ctx: ActivityDetailContext): EntryWords | undefined;
   /**
    * Declares this skin's swap-sheet integration (design §2.7) — EVERY slot
    * currently offerable, each addressed by a `TileSpec.action = {swap: id}`.
@@ -1614,6 +1632,17 @@ export interface SkinDefV3<View = unknown> {
    * answer, where the dock goes with the hold. Null after an answer: nothing left to ask, and the entry goes at once. Absent: never asked.
    */
   phoneFollowUp?(eventType: string, view: View, payload: Record<string, unknown>): PhoneFollowUp | null;
+  /**
+   * Whether there is nothing to ask about this entry on a phone, and not in the dock either: the dock would ask for what nobody can answer here, or what
+   * this pad never asks. The entry then goes at once, and the list of entries does not call it unfinished. Absent, or false: as `phoneFollowUp` says.
+   */
+  phoneAsksNothing?(eventType: string, view: View, payload: Record<string, unknown>): boolean;
+  /**
+   * What this entry adds to: for a goal, the team it counts for (`sides`: the ids of the two). Null: nothing of the kind. A question that offers to record
+   * an entry (`PhoneFollowUp.adds`) goes by it: another one that adds to the same can be this one, recorded by somebody else (`../offered.ts`). Absent: the
+   * offer stands whatever is recorded.
+   */
+  phoneAddsTo?(event: TapEvent, sides: { home: string; away: string }): string | null;
   /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
   phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }
@@ -1750,13 +1779,13 @@ export interface PadHostView {
    * to be "fixed" from here. A ticking display and a lazily-swept state
    * legitimately disagree between events.
    *
-   * ONE PAYLOAD READS IT, and only one: football's substitution, whose `at`
-   * the skin owns (ruling 154, superseding R3-2; `subStampOf` in
-   * skins/football-subs.ts). A sub joins the stoppage of the sub before it
-   * when this reading is at most 120 s past it, and otherwise is stamped with
-   * this reading floored at the fold's `asOf` — the same value `send` would
-   * stamp, read at most one render (whole seconds) earlier. Every other
-   * payload is stamped by `send` alone.
+   * TWO SKINS PUT IT IN A PAYLOAD, where the skin owns the entry's `at`:
+   * football's substitution (ruling 154; `subStampOf`, skins/football-subs.ts)
+   * joins the stoppage of the sub before it when this is at most 120 s past it,
+   * else takes this floored at the fold's `asOf`; the hockeys' whistle, card and
+   * penalty take this floored at the newest stamp (`whistleAt`,
+   * `suspensionStamp`, skins/period-shared.ts). It is at most one render (whole
+   * seconds) old. Every other payload is stamped by `send` alone.
    */
   readonly clockAt?: GameTimeStamp;
   /**

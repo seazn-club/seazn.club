@@ -238,10 +238,23 @@ async function parseEnvelope<T>(res: Response): Promise<ParsedResponse<T>> {
 export async function readV1Envelope<T>(res: Response): Promise<T> {
   const { body } = await parseEnvelope<T>(res);
   if (!res.ok || body.ok === false || body.data === undefined) {
-    throw new Error(body.error?.message ?? `request failed (${res.status})`);
+    throw new ReadFailed(res.status, body.error?.message ?? `request failed (${res.status})`);
   }
   return body.data;
 }
+
+/** The server answered a read, and gave nothing. */
+class ReadFailed extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Whether the server will not answer this read, however often it is asked: this phone is not let in, or the match has gone. */
+export const isRefusedRead = (err: unknown): boolean => err instanceof ReadFailed && isPermanentRefusal(err.status);
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "network request failed";
@@ -403,14 +416,12 @@ export function terminalRefusalOf(
  * kill, reintroduced through the door marked "kinder". One tap refused
  * VISIBLY beats an hour of taps claimed silently.
  *
- * What makes that trade honest is the copy, which is load-bearing and must
- * stay so: `refusal-copy.ts` maps UNAUTHENTICATED to
- * `scorepad.refusal.signedOut` — "Not recorded — your session has ended. Sign
- * in again, then retake it." It states the write did NOT happen, why, and the
- * two things to do about it. If that key is ever softened into something that
- * does not say "not recorded" and does not say "retake it", this
- * classification stops being defensible and 401 should move to
- * RETRYABLE_CLIENT_STATUS instead.
+ * Since 2026-12-29 the pad keeps a write that met one of `ACCESS_ENDED_CODES`,
+ * and neither fault above comes back with it: it is not tried again by itself,
+ * the pad does not say "offline", and the scorer is told. After a sign-out
+ * every tap says so (`scorepad.refusal.signedOut`, whose words must go on
+ * saying that the entry is saved and must not be entered again); a link's page
+ * leaves the pad for the screen of the ended link. Any other 401 is a refusal.
  *
  * The old comment here argued that guessing "permanent" for an unrecognised
  * status "risks silently losing a scorer's action". That reasoning survives

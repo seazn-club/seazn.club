@@ -759,12 +759,12 @@ describe("usePadPipeline — lastRejection", () => {
     const pad = mountPipeline(baseParams({ transport }));
 
     await pad.current.submit("generic.score", { by: "H", points: 1 });
-    expect(pad.current.lastRejection).toEqual({ code: "INVALID_EVENT", message: "unknown entrant" });
+    expect(pad.current.lastRejection).toEqual({ code: "INVALID_EVENT", message: "unknown entrant", lost: [{ type: "generic.score", payload: { by: "H", points: 1 } }] });
     expect(pad.current.queueDepth).toBe(0); // poison removed, not retried forever
 
     // P0 (2026-12): the next tap does NOT erase the report of the lost one - the scorer dismisses it.
     await pad.current.submit("generic.score", { by: "A", points: 1 });
-    expect(pad.current.lastRejection).toEqual({ code: "INVALID_EVENT", message: "unknown entrant" });
+    expect(pad.current.lastRejection).toEqual({ code: "INVALID_EVENT", message: "unknown entrant", lost: [{ type: "generic.score", payload: { by: "H", points: 1 } }] });
     pad.current.dismissRejection();
     expect(pad.current.lastRejection).toBeNull();
   });
@@ -777,7 +777,7 @@ describe("usePadPipeline — lastRejection", () => {
     const pad = mountPipeline(baseParams({ transport }));
 
     await pad.current.submit("generic.score", { by: "H", points: 1 });
-    expect(pad.current.lastRejection).toEqual({ code: "NEXT_MATCH_STARTED", message: "started", nextMatch });
+    expect(pad.current.lastRejection).toEqual({ code: "NEXT_MATCH_STARTED", message: "started", nextMatch, lost: [{ type: "generic.score", payload: { by: "H", points: 1 } }] });
   });
 
   it("M-1: keeps a LEVEL_RESULT_IN_BRACKET refusal's reason, so the pad's copy can tell a finalize from a generic draw", async () => {
@@ -787,7 +787,7 @@ describe("usePadPipeline — lastRejection", () => {
     const pad = mountPipeline(baseParams({ transport }));
 
     await pad.current.submit("generic.score", { by: "H", points: 1 });
-    expect(pad.current.lastRejection).toEqual({ code: "LEVEL_RESULT_IN_BRACKET", message: "level", reason: "finalize_unsettled" });
+    expect(pad.current.lastRejection).toEqual({ code: "LEVEL_RESULT_IN_BRACKET", message: "level", reason: "finalize_unsettled", lost: [{ type: "generic.score", payload: { by: "H", points: 1 } }] });
   });
 });
 
@@ -1365,7 +1365,7 @@ describe("usePadPipeline — a queued tap survives a conflict or a refused tap a
       ["generic.score", 0],
       ["generic.score", 0],
     ]);
-    expect(pad.current.lastRejection?.code).toBe("VOID_TARGET_UNKNOWN");
+    expect(pad.current.lastRejection, "the scorer had taken that tap back himself: nothing is lost").toBeNull();
     expect(pad.current.queueDepth).toBe(0);
     expect(server.ownKeys()).toEqual([server.bodies[1]!.idempotency_key]);
     expect(running(pad)).toEqual({ home: 0, away: 1 });
@@ -2832,7 +2832,7 @@ describe("usePadPipeline — a throwing optimistic fold degrades instead of cras
     // event never leaves state, so every later render re-throws too).
     await expect(pad.current.submit("core.finalize", {})).resolves.toBeUndefined();
 
-    expect(pad.current.lastRejection).toEqual({ code: "WRONG_PHASE", message: "not decided" });
+    expect(pad.current.lastRejection).toEqual({ code: "WRONG_PHASE", message: "not decided", lost: [{ type: "core.finalize", payload: {} }] });
     expect((pad.current.state as { phase: string }).phase).toBe("pre"); // degraded to the last good state
     expect(pad.current.queueDepth).toBe(0); // resolved (dropped as a permanent rejection), not stuck
 
@@ -2904,18 +2904,18 @@ describe("usePadPipeline — a refusal the pad's own fold made is a guess: it go
     await vi.advanceTimersByTimeAsync(0);
 
     await pad.current.submit("generic.score", { by: "H", points: 1 });
-    expect(pad.current.lastRejection, "rig: the server's refusal is up").toEqual({ code: "INVALID_EVENT", message: "boom" });
+    expect(pad.current.lastRejection, "rig: the server's refusal is up").toEqual({ code: "INVALID_EVENT", message: "boom", lost: [{ type: "generic.score", payload: { by: "H", points: 1 } }] });
 
     // A later tap the pad's own fold refuses (different words): the server's report is evidence of a lost ball, the fold's is a guess.
     await pad.current.submit("core.finalize", {});
     expect(pad.current.queueDepth, "rig: the second tap is queued, so its fold is the one throwing").toBe(1);
-    expect(pad.current.lastRejection, "the guess did not take the server's word down").toEqual({ code: "INVALID_EVENT", message: "boom" });
+    expect(pad.current.lastRejection, "the guess did not take the server's word down").toEqual({ code: "INVALID_EVENT", message: "boom", lost: [{ type: "generic.score", payload: { by: "H", points: 1 } }] });
 
     serverLedger.push(decidedRow());
     await vi.advanceTimersByTimeAsync(POLL);
     await vi.advanceTimersByTimeAsync(0);
     expect((pad.current.state as { phase: string }).phase, "rig: the guess healed").toBe("final");
-    expect(pad.current.lastRejection, "and the lost ball is still reported").toEqual({ code: "INVALID_EVENT", message: "boom" });
+    expect(pad.current.lastRejection, "and the lost ball is still reported").toEqual({ code: "INVALID_EVENT", message: "boom", lost: [{ type: "generic.score", payload: { by: "H", points: 1 } }] });
     pad.current.dismissRejection();
     expect(pad.current.lastRejection, "until the scorer dismisses it").toBeNull();
   });
@@ -3839,10 +3839,10 @@ describe("usePadPipeline — R1 chassis soft-commit: runDrain defers a still-hel
     await vi.advanceTimersByTimeAsync(0); // let the mount-time resume/drain effect settle first
 
     // Same instance the hook itself uses — use-pad-pipeline.ts:738's default
-    // dbName is `scorepad-queue-${fixtureId}`, and baseParams()'s fixtureId
+    // dbName is `scorepad-${fixtureId}`, and baseParams()'s fixtureId
     // is "fx-1" (module header's queueStoreRegistry mock hands back the
     // SAME memoryQueueStore() for a repeated dbName).
-    const store = indexedDbQueueStore("scorepad-queue-fx-1");
+    const store = indexedDbQueueStore("scorepad-fx-1");
     await enqueueHeld(
       store,
       {
@@ -3911,7 +3911,7 @@ describe("usePadPipeline — task 4 fix round 1 (controller review findings 1 & 
     // block above and the pass-J backward-compat test: proves retryDrain
     // itself does the draining, not some side effect of how the event
     // arrived in the store.
-    const store = indexedDbQueueStore("scorepad-queue-fx-1");
+    const store = indexedDbQueueStore("scorepad-fx-1");
     await enqueue(store, {
       localId: "direct-1",
       idempotencyKey: "direct-1",
@@ -4113,7 +4113,7 @@ describe("usePadPipeline — R2 soft-commit entry point (submitHeld / dropHeldSu
     // Seeded directly against the exposed store, bypassing submit()/
     // submitHeld() entirely — proves `queueStore` is genuinely the hook's
     // own live store (same pattern the R1 fix-round-1 tests above use via
-    // `indexedDbQueueStore("scorepad-queue-fx-1")`), not a disconnected copy.
+    // `indexedDbQueueStore("scorepad-fx-1")`), not a disconnected copy.
     await enqueue(pad.current.queueStore, {
       localId: "direct-2",
       idempotencyKey: "direct-2",
@@ -5118,6 +5118,196 @@ describe("R55 — a Correct is ONE request", () => {
     expect(await pad.current.queueStore.list()).toEqual([]);
   });
 
+  // 2026-12-28: the pad said that a recorded goal was "not recorded" when the server had refused its scorer's name. Entered again, it stood twice.
+  describe("what the notice says of an entry and of a change to it", () => {
+    const entry = (payload: object) => ({ type: "generic.score", payload });
+    const TOO_EARLY = { reject: "NON_MONOTONIC_TIME" };
+
+    it("the entry is recorded and its change refused: the change is on the notice, as a change, with a newer entry and beside a lost one", async () => {
+      const server = correctServer();
+      const { pad, amend, holdRunsOut } = await scoredPad(server, "change-refused");
+      server.script.push(TOO_EARLY);
+      await amend();
+      await holdRunsOut();
+      expect([server.ledger(), pad.current.state], "the entry stands").toEqual([[["srv-1", "generic.score", null]], engineState([ORIGINAL])]);
+      expect(pad.current.lastRejection).toEqual({ code: "NON_MONOTONIC_TIME", message: "refused", lost: [{ ...entry(DETAILED), change: true }] });
+      server.script.push(TOO_EARLY);
+      await pad.current.submit("generic.score", { by: "A", points: 1 });
+      expect(pad.current.lastRejection?.lost).toEqual([{ ...entry(DETAILED), change: true }, entry({ by: "A", points: 1 })]);
+      pad.current.dismissRejection();
+      server.script.push("network-error", TOO_EARLY);
+      await amend();
+      await holdRunsOut();
+      await pad.current.submit("generic.score", { by: "A", points: 2 });
+      expect(pad.current.lastRejection).toEqual({ code: "NON_MONOTONIC_TIME", message: "refused", earlier: true, lost: [{ ...entry(DETAILED), change: true }] });
+    });
+
+    /** Both made while there is no network: an entry, and what the scorer does to it. Then the server answers with these. */
+    const waiting = async (dbName: string, then: "a change" | "the answer to its question" | "Undo" | "a change and Undo" | "the answer and Undo", answers: { reject: string }[]) => {
+      const server = correctServer();
+      const pad = mountPipeline(baseParams({ transport: server.transport, queueDbName: dbName }));
+      await vi.advanceTimersByTimeAsync(0);
+      const pause = () => vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+      const last = () => pad.current.events.filter((e) => e.type === "generic.score").at(-1)!.id;
+      const offline = { kind: "network-error", message: "offline" } as const;
+      const online = server.transport.appendEvent;
+      server.transport.appendEvent = async () => offline;
+      await pad.current.submit("generic.score", ORIGINAL);
+      await pause();
+      if (then !== "Undo") {
+        await pad.current.submitCorrection("generic.score", DETAILED, last(), HOLD_MS, () => void pad.current.retryDrain(), { answers: then.startsWith("the answer") });
+        await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+      }
+      if (then.endsWith("Undo")) await pad.current.submit("core.void", { event_id: last() });
+      await pause();
+      server.transport.appendEvent = online;
+      server.script.push(...answers);
+      await pad.current.retryDrain();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await pad.current.queueStore.list(), "nothing is left to send").toEqual([]);
+      expect(pad.current.state, "the pad shows what the server has").toEqual(engineState(server.rows.map((row) => row.payload)));
+      return { server, pad };
+    };
+
+    it("an entry refused while a change to it waits: the change goes as the entry, and the notice is about that", async () => {
+      const recorded = await waiting("change-waits-recorded", "a change", [TOO_EARLY]);
+      expect([recorded.server.rows.map((row) => row.payload), recorded.pad.current.lastRejection], "it is recorded: nothing is lost").toEqual([[DETAILED], null]);
+      const refused = await waiting("change-waits-refused", "a change", [TOO_EARLY, TOO_EARLY]);
+      expect([refused.server.rows, refused.pad.current.lastRejection], "one entry is lost, not two, and it is no change").toEqual([
+        [], { code: "NON_MONOTONIC_TIME", message: "refused", lost: [entry(DETAILED)] },
+      ]);
+    });
+
+    it("an entry refused with the answer to its question: one entry is lost", async () => {
+      const { server, pad } = await waiting("answer-waits", "the answer to its question", [TOO_EARLY]);
+      expect([server.appendCalls.length, pad.current.lastRejection]).toEqual([1, { code: "NON_MONOTONIC_TIME", message: "refused", lost: [entry(ORIGINAL)] }]);
+    });
+
+    it.each([
+      { answer: "taken", refusals: [TOO_EARLY], stands: { person: "H-p2" }, lost: undefined },
+      { answer: "refused too", refusals: [TOO_EARLY, TOO_EARLY], stands: null, lost: [{ ...entry({ ...DETAILED, person: "H-p2" }), change: true }] },
+    ])("a change refused while a newer change waits: that one goes in its place, and what comes of it is said ($answer)", async ({ answer, refusals, stands, lost }) => {
+      const server = correctServer();
+      const { pad, amend, holdRunsOut } = await scoredPad(server, `change-changed-${answer}`);
+      server.script.push("network-error", ...refusals);
+      const first = await amend();
+      await vi.advanceTimersByTimeAsync(HOLD_MS + 50);
+      await pad.current.submitCorrection("generic.score", { ...DETAILED, person: "H-p2" }, first!, HOLD_MS, () => void pad.current.retryDrain());
+      await pad.current.retryDrain();
+      expect(pad.current.lastRejection, "nothing is lost yet").toBeNull();
+      await holdRunsOut();
+      expect([pad.current.state, await pad.current.queueStore.list()]).toEqual([engineState([stands === null ? ORIGINAL : { ...DETAILED, ...stands }]), []]);
+      expect(pad.current.lastRejection?.lost).toEqual(lost);
+    });
+
+    it("a change refused while an Undo of it waits: the entry is taken back, and nothing is said", async () => {
+      const server = correctServer();
+      const { pad, amend, holdRunsOut } = await scoredPad(server, "change-undone");
+      server.script.push("network-error", "network-error", TOO_EARLY);
+      const changed = await amend();
+      await holdRunsOut();
+      await pad.current.submit("core.void", { event_id: changed });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([server.ledger().map(([, type]) => type), pad.current.state, await pad.current.queueStore.list()]).toEqual([["generic.score", "core.void"], engineState([]), []]);
+      expect(pad.current.lastRejection).toBeNull();
+    });
+
+    /** An entry that waits, or one that is recorded and whose change waits, and a change to that on hold. */
+    const underHold = async (dbName: string, first: "the entry" | "a change to it") => {
+      const server = correctServer();
+      let pad: ReturnType<typeof mountPipeline>;
+      let about: string | null;
+      if (first === "the entry") {
+        server.script.push("network-error");
+        pad = mountPipeline(baseParams({ transport: server.transport, queueDbName: dbName }));
+        await vi.advanceTimersByTimeAsync(0);
+        await pad.current.submit("generic.score", ORIGINAL);
+        await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+        about = pad.current.events.at(-1)!.id;
+      } else {
+        const scored = await scoredPad(server, dbName);
+        pad = scored.pad;
+        server.script.push("network-error");
+        about = await scored.amend();
+        await vi.advanceTimersByTimeAsync(HOLD_MS + 50);
+      }
+      const onHold = await pad.current.submitCorrection("generic.score", { ...DETAILED, person: "H-p2" }, about!, HOLD_MS, () => void pad.current.retryDrain());
+      return { server, pad, onHold: onHold!.heldId };
+    };
+    /** And the server refuses what went before. */
+    const refusedUnderHold = async (dbName: string, first: "the entry" | "a change to it", reject = "NON_MONOTONIC_TIME") => {
+      const rig = await underHold(dbName, first);
+      rig.server.script.push({ reject });
+      await rig.pad.current.retryDrain();
+      expect([rig.server.script.length, (await rig.pad.current.queueStore.list()).length > 0], "rig: refused, and the change is on hold").toEqual([0, true]);
+      return rig;
+    };
+
+    it.each([
+      { first: "the entry", stands: [], lost: entry(ORIGINAL) },
+      { first: "a change to it", stands: [ORIGINAL], lost: { ...entry(DETAILED), change: true } },
+    ] as const)("$first is refused while a change on hold is to go in its place, and the scorer drops that one: the refusal is said, once", async ({ first, stands, lost }) => {
+      const { server, pad, onHold } = await refusedUnderHold(`hold-dropped-${first}`, first);
+      expect(pad.current.lastRejection, "nothing is lost yet").toBeNull();
+      expect(await Promise.all([pad.current.dropHeldSubmission(onHold), pad.current.dropHeldSubmission(onHold)]), "a double press").toEqual([true, false]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([server.rows.map((row) => row.payload), pad.current.state, await pad.current.queueStore.list()]).toEqual([stands, engineState([...stands]), []]);
+      expect(pad.current.lastRejection).toMatchObject({ code: "NON_MONOTONIC_TIME", lost: [lost] });
+    });
+
+    it("dropped at any moment of the refusal: it is said, once", async () => {
+      const seen = { "the refusal came first": 0, "the drop came first": 0 };
+      for (let step = 0; step < 60; step += 1) {
+        const { server, pad, onHold } = await underHold(`hold-dropped-at-${step}`, "the entry");
+        server.script.push(TOO_EARLY);
+        const refused = pad.current.retryDrain();
+        for (let tick = 0; tick < step; tick += 1) await Promise.resolve();
+        expect(await pad.current.dropHeldSubmission(onHold), `after ${step} ticks`).toBe(true);
+        await refused;
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect([server.rows, await pad.current.queueStore.list()], `after ${step} ticks`).toEqual([[], []]);
+        expect(pad.current.lastRejection, `after ${step} ticks`).toMatchObject({ code: "NON_MONOTONIC_TIME", lost: [entry(ORIGINAL)] });
+        seen[pad.current.lastRejection!.earlier ? "the refusal came first" : "the drop came first"] += 1;
+        pad.unmount();
+      }
+      expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThan(5);
+    });
+
+    it("dropped when its own hold is over it is on its way: it is recorded, and nothing is said", async () => {
+      const { server, pad, onHold } = await refusedUnderHold("hold-over", "the entry");
+      await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+      expect(await pad.current.dropHeldSubmission(onHold)).toBe(false);
+      expect([server.rows.length, pad.current.lastRejection]).toEqual([1, null]);
+    });
+
+    it("a change on hold dropped with nothing refused before it: nothing is said", async () => {
+      const server = correctServer();
+      const { pad, amend } = await scoredPad(server, "hold-dropped-plain");
+      expect(await pad.current.dropHeldSubmission((await amend())!)).toBe(true);
+      expect([pad.current.state, pad.current.lastRejection]).toEqual([engineState([ORIGINAL]), null]);
+    });
+
+    it("a refusal that was said at once is not said again when the change is dropped", async () => {
+      const { pad, onHold } = await refusedUnderHold("hold-dropped-terminal", "the entry", "RESULT_CARRIED_FORWARD");
+      expect(pad.current.lastRejection?.lost).toEqual([entry(ORIGINAL)]);
+      expect(await pad.current.dropHeldSubmission(onHold)).toBe(true);
+      expect(pad.current.lastRejection?.lost).toEqual([entry(ORIGINAL)]);
+    });
+
+    it("a refusal that ends what this pad may do is said, also of an entry that was taken back", async () => {
+      const { pad } = await waiting("undone-terminal", "Undo", [{ reject: "RESULT_CARRIED_FORWARD" }]);
+      expect(pad.current.lastRejection?.code).toBe("RESULT_CARRIED_FORWARD");
+    });
+
+    it.each(["Undo", "a change and Undo", "the answer and Undo"] as const)("an entry that the scorer has taken back while it waited (%s) is not lost: nothing is said, and its Undo is not sent", async (then) => {
+      const { server, pad } = await waiting(`undone-${then}`, then, [TOO_EARLY]);
+      expect([server.appendCalls.length, server.rows, pad.current.lastRejection]).toEqual([1, [], null]);
+      server.script.push(TOO_EARLY);
+      await pad.current.submit("generic.score", ORIGINAL);
+      expect(pad.current.lastRejection?.lost, "the one he made after that is the only one lost").toEqual([entry(ORIGINAL)]);
+    });
+  });
+
   it("a Correct after an UNDO of a later tap lands at the tip the undo left", async () => {
     const server = correctServer();
     const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-after-undo");
@@ -5178,7 +5368,7 @@ describe("R55 — a Correct is ONE request", () => {
     expect(heldId).not.toBeNull();
     expect((await pad.current.queueStore.list()).map((e) => e.type)).toEqual(["generic.score", "generic.score", "core.void"]);
     await pad.current.retryDrain(); // the original's retry: refused
-    expect(pad.current.lastRejection?.code, "premise: the original's refusal is shown").toBe("INVALID_EVENT");
+    expect([server.script.length, pad.current.lastRejection], "refused, and not called lost: the correction goes in its place").toEqual([0, null]);
     await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
     await vi.advanceTimersByTimeAsync(0);
     expect(
@@ -5193,7 +5383,7 @@ describe("R55 — a Correct is ONE request", () => {
     expect(await pad.current.queueStore.list(), "nothing left queued: the void went unsent").toEqual([]);
     expect(pad.current.events.map((e) => [e.id, e.type]), "the pad's ledger is the server's").toEqual([["srv-1", "generic.score"]]);
     expect(pad.current.state).toEqual(engineState([DETAILED]));
-    expect(pad.current.lastRejection?.code, "no second refusal for a void the scorer never asked for").toBe("INVALID_EVENT");
+    expect(pad.current.lastRejection, "nor is a void that the scorer never asked for").toBeNull();
   });
 
   it("a Correct of a queued tap acked WITHOUT a server id still retires it: never both counted", async () => {
@@ -5258,7 +5448,7 @@ describe("R55 — a Correct is ONE request", () => {
     const DB = "r55-m1-probe-a";
     const { pad } = await queuedOriginalCorrected(server, DB);
     await pad.current.retryDrain(); // the original's retry: refused
-    expect(pad.current.lastRejection?.code, "premise: refused").toBe("INVALID_EVENT");
+    expect([server.script.length, pad.current.lastRejection], "premise: refused, and the correction goes in its place").toEqual([0, null]);
     expect(
       (await pad.current.queueStore.list()).map((e) => [e.type, e.replaces ?? null]),
       "settled durably at the refusal: the replacement unlinked, its void gone",
@@ -5468,6 +5658,20 @@ describe("R55 — a Correct is ONE request", () => {
     expect(await store.list()).toEqual([]);
     expect(pad.current.events.map((e) => [e.id, e.type])).toEqual([["srv-1", "generic.score"]]);
     expect(pad.current.state).toEqual(engineState([DETAILED]));
+  });
+
+  it("the backstop, and that correction is refused as well: it went as the entry, so one entry is lost, and it is no change", async () => {
+    const server = correctServer();
+    server.script.push("network-error", { reject: "INVALID_EVENT" });
+    const { pad, originalKey } = await queuedOriginalCorrected(server, "r55-m1-backstop-refused");
+    const store = pad.current.queueStore;
+    const order = (await store.list()).map((e) => e.idempotencyKey);
+    await markDropped(store, originalKey);
+    await restampBehindDropped(store, order, new Set([originalKey]));
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wire(server).at(-1)).toEqual(["generic.score", DETAILED, null, 0]);
+    expect([server.ledger(), await store.list(), pad.current.lastRejection?.lost]).toEqual([[], [], [{ type: "generic.score", payload: DETAILED }]]);
   });
 
   it("the backstop, for an ANSWER to a question about the original: it goes nowhere", async () => {
@@ -6438,10 +6642,13 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
     expect(pad.current.lastRejection).toBeNull();
   });
 
-  it("MUTATION TARGET (Fix B, refusal scope): a heal takes down ONLY the refusal its dangling void raised — a server's refusal of the scorer's own tap stays up", async () => {
+  it.each([
+    { code: "WRONG_PHASE", message: "not now" },
+    { code: "INVALID_EVENT", message: `core.void targets unknown or non-prior event "${REAL_ID}"` }, // the words of the refusal that a heal does take down
+  ])("MUTATION TARGET (Fix B, refusal scope): a heal takes down ONLY the refusal its dangling void raised — a server's refusal of the scorer's own tap stays up ($code)", async ({ code, message }) => {
     const serverLedger: LedgerSlotEvent[] = [];
     const rig = fakeTransport({
-      appendResults: [ackWithoutId(1), { kind: "rejected", code: "WRONG_PHASE", message: "not now" }],
+      appendResults: [ackWithoutId(1), { kind: "rejected", code, message }],
       serverLedger,
     });
     const pad = mountPipeline(
@@ -6450,7 +6657,7 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
     await settleSubscribe(rig);
     await pad.current.submit("generic.score", { by: "H", points: 2 });
     await pad.current.submit("generic.score", { by: "A", points: 1 });
-    expect(pad.current.lastRejection?.code, "the server refused the second tap").toBe("WRONG_PHASE");
+    expect(pad.current.lastRejection?.code, "the server refused the second tap").toBe(code);
     serverLedger.push(scoredRow(REAL_ID), voidRow(2, REAL_ID));
     await vi.advanceTimersByTimeAsync(0);
 
@@ -6458,7 +6665,7 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
 
     expect(rig.listEventsSinceCalls.map((c) => c.sinceSeq)).toEqual([1, 0]);
     expect(running(pad), "the heal itself worked").toBeUndefined();
-    expect(pad.current.lastRejection?.code, "and the scorer's own refusal is still on screen").toBe("WRONG_PHASE");
+    expect(pad.current.lastRejection?.code, "and the scorer's own refusal is still on screen").toBe(code);
   });
 
   it("MUTATION TARGET (Fix B, ordering): a batch that arrives WHILE the heal read is in flight waits for it — it never commits the dangling void on its own", async () => {
@@ -7929,8 +8136,70 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     server.says = () => ({ kind: "rejected", code: "NON_MONOTONIC_TIME", message: "raw" });
     await vi.advanceTimersByTimeAsync(SECOND);
     expect([pad.current.lastRejection?.code, pad.current.queueDepth, server.posts.length]).toEqual(["NON_MONOTONIC_TIME", 0, 3]);
+    expect(pad.current.lastRejection?.earlier, "it is the last thing the scorer did, so nobody has to be told which").toBeUndefined();
     await vi.advanceTimersByTimeAsync(10 * MINUTE);
     expect(server.posts, "nothing is sent again").toHaveLength(3);
+  });
+
+  it("a refusal that comes when the scorer has gone on is about the earlier entry, and says so; the new one is recorded", async () => {
+    const server = contended(2);
+    const { pad } = await outrun(server);
+    const next = { by: "A", points: 2 };
+    server.says = () => ((server.says = null), { kind: "rejected", code: "NON_MONOTONIC_TIME", message: "raw" });
+    await pad.current.submit("generic.score", next);
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.ours(), pad.current.queueDepth]).toEqual([[next], 0]);
+    expect(pad.current.lastRejection).toMatchObject({ code: "NON_MONOTONIC_TIME", earlier: true, lost: [{ type: "generic.score", payload: ENTRY }] });
+  });
+
+  it("what only follows the refused entry goes with it, and does not make it the earlier one", async () => {
+    const server = contended(2);
+    const { pad, dbName } = await outrun(server);
+    const [refused] = await queueStoreRegistry.get(dbName)!.list();
+    server.says = () => ({ kind: "rejected", code: "NON_MONOTONIC_TIME", message: "raw" });
+    await pad.current.submit("generic.score", { by: "A", points: 2 }, { dropWith: refused!.idempotencyKey });
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.ours(), pad.current.queueDepth, pad.current.lastRejection?.code]).toEqual([[], 0, "NON_MONOTONIC_TIME"]);
+    expect(pad.current.lastRejection?.earlier).toBeUndefined();
+  });
+
+  /** The network comes back, and the server refuses the first `many` of what waited. */
+  const refusing = async (waited: { by: string; points: number }[], many: number) => {
+    const server = contended(0);
+    const { pad } = await mount(server);
+    server.says = () => ({ kind: "network-error", message: "offline" });
+    for (const entry of waited) await pad.current.submit("generic.score", entry);
+    let refused = 0;
+    server.says = () => {
+      if (++refused === many) server.says = null;
+      return { kind: "rejected", code: "NON_MONOTONIC_TIME", message: `raw ${refused}` };
+    };
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(4 * SECOND);
+    expect([refused, pad.current.queueDepth, server.ours()], "rig").toEqual([many, 0, waited.slice(many)]);
+    return { server, pad };
+  };
+  const lostOf = (...entries: object[]) => entries.map((payload) => ({ type: "generic.score", payload }));
+  const [FIRST, SECOND_ONE, THIRD] = [{ by: "H", points: 1 }, { by: "A", points: 2 }, { by: "H", points: 3 }] as const;
+
+  it("each entry that is refused stays on the notice, in the order it was made, until the scorer closes it", async () => {
+    const { server, pad } = await refusing([FIRST, SECOND_ONE, THIRD], 2);
+    expect(pad.current.lastRejection, "the last reason, and a newer entry that is recorded").toEqual({ code: "NON_MONOTONIC_TIME", message: "raw 2", earlier: true, lost: lostOf(FIRST, SECOND_ONE) });
+    server.says = () => ((server.says = null), { kind: "rejected", code: "INVALID_EVENT", message: "raw 3" });
+    await pad.current.submit("generic.score", FIRST);
+    await vi.advanceTimersByTimeAsync(4 * SECOND);
+    expect(pad.current.lastRejection, "a later one joins them, and is the last thing he did").toEqual({ code: "INVALID_EVENT", message: "raw 3", lost: lostOf(FIRST, SECOND_ONE, FIRST) });
+    pad.current.dismissRejection();
+    expect(pad.current.lastRejection).toBeNull();
+    server.says = () => ((server.says = null), { kind: "rejected", code: "INVALID_EVENT", message: "raw 4" });
+    await pad.current.submit("generic.score", THIRD);
+    await vi.advanceTimersByTimeAsync(4 * SECOND);
+    expect(pad.current.lastRejection, "what he has closed is not said again").toEqual({ code: "INVALID_EVENT", message: "raw 4", lost: lostOf(THIRD) });
+  });
+
+  it("all that waited are refused: all are on the notice, and none is called earlier than another", async () => {
+    const { pad } = await refusing([FIRST, SECOND_ONE], 2);
+    expect(pad.current.lastRejection).toEqual({ code: "NON_MONOTONIC_TIME", message: "raw 2", lost: lostOf(FIRST, SECOND_ONE) });
   });
 
   it("after an outage it is sent again as soon as after none", async () => {
@@ -8086,7 +8355,7 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     expect([await held(), server.ours()]).toEqual([[], [ENTRY, { by: "H", points: 2 }]]);
   });
 
-  // The pad also goes from the page because its link has ended. A request with that link is a refusal, and a refused entry is not kept.
+  // The pad also goes from the page because its link has ended. A write with that link would only be refused.
   it.each([
     ["its link has ended", { kind: "rejected", code: "LINK_REVOKED", message: "raw" }],
     ["there is no network", { kind: "network-error", message: "offline" }],
@@ -8109,6 +8378,8 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
   // The 401s that `resolveDeviceLinkToken` (server/usecases/device-links.ts) and a session that is over give.
   const ENDS = ["LINK_REVOKED", "LINK_EXPIRED", "LINK_INVALID", "UNAUTHENTICATED"].map((code): AppendCallResult => ({ kind: "rejected", code, message: "raw" }));
   const queuedIn = async (dbName: string) => (await queueStoreRegistry.get(dbName)!.list()).map((entry) => entry.payload);
+  /** After a sign-out the pad says why its entries wait. A link's page has a screen for it, so there the pad says nothing. */
+  const SAID = (says: AppendCallResult) => ((says as { code: string }).code === "UNAUTHENTICATED" ? { code: "UNAUTHENTICATED", message: "" } : null);
   /** What the scorer taps after ENTRY. */
   const NEXT = { by: "H", points: 2 };
   /** An entry waits, and the link or the session ends. */
@@ -8132,7 +8403,8 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
       server.other();
       await vi.advanceTimersByTimeAsync(10 * MINUTE);
       expect([server.posts.length - posts, await queuedIn(dbName)], "tried once").toEqual([1, [ENTRY]]);
-      expect([pad.current.queueDepth, pad.current.offline, pad.current.slow, pad.current.lastRejection], "it waits: neither offline nor refused").toEqual([1, false, false, null]);
+      expect([pad.current.queueDepth, pad.current.offline, pad.current.slow], "it waits, and not for the network").toEqual([1, false, false]);
+      expect(pad.current.lastRejection, "a link's page says that it has ended; after a sign-out only the pad can").toEqual(SAID(says));
       expect(pad.current.events, "the page around the pad is told").not.toBe(shown);
       leaveFor(pad, dbName);
       await vi.advanceTimersByTimeAsync(10 * SECOND);
@@ -8148,14 +8420,24 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     expect([await queuedIn(dbName), pad.current.lastRejection?.code]).toEqual([[], "FORBIDDEN"]);
   });
 
-  // The scorer's own tap is told that the link has ended, and what waits in front of it goes with it.
-  it.each([0, 100, 350, 450, 3_000])("a tap %s ms after it ended, also while the pad's own try is on its way: refused and said, and nothing waits unseen", async (after) => {
-    const { server, pad, dbName } = await ended(ENDS[0]!, "after a lost race");
-    server.wayMs = 200;
-    await vi.advanceTimersByTimeAsync(after);
-    await Promise.all([pad.current.submit("generic.score", NEXT), vi.advanceTimersByTimeAsync(MINUTE)]);
-    expect([await queuedIn(dbName), pad.current.lastRejection?.code, pad.current.queueDepth, server.most]).toEqual([[], "LINK_REVOKED", 0, 1]);
-  });
+  it.each(ENDS.flatMap((says) => [0, 100, 350, 450, 3_000].map((after) => ({ code: (says as { code: string }).code, says, after }))))(
+    "$code, and a tap $after ms after it, also while the pad's own try is on its way: both are kept, asked at most once each, and go in order with the next pad",
+    async ({ says, after }) => {
+      const { server, pad, dbName, posts } = await ended(says, "after a lost race");
+      server.wayMs = 200;
+      await vi.advanceTimersByTimeAsync(after);
+      await Promise.all([pad.current.submit("generic.score", NEXT), vi.advanceTimersByTimeAsync(10 * MINUTE)]);
+      expect([await queuedIn(dbName), pad.current.queueDepth, server.most]).toEqual([[ENTRY, NEXT], 2, 1]);
+      expect(server.posts.length - posts, "the pad's own try and the tap's").toBeLessThanOrEqual(2);
+      expect(pad.current.lastRejection).toEqual(SAID(says));
+      leaveFor(pad, dbName);
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      server.says = null;
+      await mount(server, { dbName });
+      await vi.advanceTimersByTimeAsync(SECOND);
+      expect([server.ours(), await queuedIn(dbName)]).toEqual([[ENTRY, NEXT], []]);
+    },
+  );
 
   it.each([
     ["the page closes", () => void window.dispatchEvent(new Event("pagehide"))],
@@ -8177,15 +8459,43 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     expect(await queuedIn(dbName)).toEqual([ENTRY, NEXT]);
   });
 
-  it("a tap that was never sent is the scorer's own, also when his leaving sends it: refused, and said by the next pad", async () => {
+  // Seen in the browser on 2026-12-29: the goal was gone, and nothing said so.
+  it.each(ENDS.flatMap((says) => (["at once", "after its hold", "as he leaves"] as const).map((sent) => ({ code: (says as { code: string }).code, says, sent }))))(
+    "$code to the first send of a tap, which goes $sent: asked once, kept, and recorded once by the next pad that may",
+    async ({ says, sent }) => {
+      const server = contended(0);
+      server.says = () => says;
+      const { pad, dbName } = await mount(server);
+      if (sent === "at once") await pad.current.submit("generic.score", NEXT);
+      else await pad.current.submitHeld("generic.score", NEXT, HOLD_MS, () => void pad.current.retryDrain());
+      if (sent === "after its hold") await vi.advanceTimersByTimeAsync(HOLD_MS + SECOND);
+      if (sent !== "as he leaves") expect([server.posts.length, pad.current.lastRejection]).toEqual([1, SAID(says)]);
+      leaveFor(pad, dbName);
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      const asked = server.posts.length;
+      expect([asked, await queuedIn(dbName)]).toEqual([1, [NEXT]]);
+      server.says = null;
+      const next = await mount(server, { dbName });
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      expect([server.ours(), await queuedIn(dbName), next.pad.current.lastRejection]).toEqual([[NEXT], [], null]);
+    },
+  );
+
+  it("signed out: every tap says so, and once he has signed in the next tap sends them all, in order, and the notice goes", async () => {
     const server = contended(0);
-    server.says = () => ENDS[0]!;
+    const over = ENDS.find((says) => (says as { code: string }).code === "UNAUTHENTICATED")!;
+    server.says = () => over;
     const { pad, dbName } = await mount(server);
-    await pad.current.submitHeld("generic.score", NEXT, HOLD_MS, () => void pad.current.retryDrain());
-    leaveFor(pad, dbName);
-    await vi.advanceTimersByTimeAsync(MINUTE);
-    const next = await mount(server, { dbName });
-    expect([server.posts.length, await queuedIn(dbName), next.pad.current.lastRejection?.code]).toEqual([1, [], "LINK_REVOKED"]);
+    const taps = [3, 4, 5].map((points) => ({ by: "H", points }));
+    for (const [i, tap] of taps.entries()) {
+      await pad.current.submit("generic.score", tap);
+      expect([server.posts.length, pad.current.lastRejection, pad.current.queueDepth]).toEqual([i + 1, SAID(over), i + 1]);
+      await vi.advanceTimersByTimeAsync(SECOND);
+    }
+    server.says = null;
+    await pad.current.submit("generic.score", NEXT);
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.ours(), await queuedIn(dbName), pad.current.lastRejection]).toEqual([[...taps, NEXT], [], null]);
   });
 
   it("leaving spends no try of an entry the server will not have, which is the scorer's", async () => {

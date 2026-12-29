@@ -1,7 +1,7 @@
 // P2 #195: the match page's Activity list said "Goal recorded" without saying which team scored. The console builds its
 // own ledger rows (`activityDetail`, fixture-console.tsx) from the sport's skin, so the side's NAME (G9 #110) has to reach
 // that resolver too, not only the pad's. Driven through the real console and the real football skin, on a real fold.
-// Football only: the goal line is football's (P2 #195 names football).
+// Football's goal, and every line of the two hockeys, which the pad's own last line says the same way (period-pair.test.ts).
 import { describe, expect, it, vi } from "vitest";
 import { createElement, type ComponentProps, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -134,5 +134,62 @@ describe("the console's row and the pad's line are the same sentence", () => {
     expect(captions(pad), "the pad's own list").toEqual(SAID);
     expect(captions(inEnglish(panel)), "the console's list").toEqual(SAID);
     expect(/data-role="v3-ribbon"[\s\S]*?<span[^>]*>([^<]*)</.exec(pad)?.[1], "the pad's last line").toBe(SAID[0]);
+  });
+});
+
+describe("the console's list says a hockey entry as the pad's last line does", () => {
+  const NAMES = { h1: "Silva", h2: "Hughes", a1: "Costa", a2: "Reid" };
+  const people = (ids: readonly (keyof typeof NAMES)[]) =>
+    ids.map((id) => ({ person_id: id, full_name: NAMES[id], squad_number: null, default_position_key: null, is_captain: false, roles: [] }));
+
+  /** The console's words after the dash, on a match of `key` folded by the engine up to `ledger`. */
+  function consoleOf(key: "hockey" | "icehockey", ledger: readonly [string, Record<string, unknown>][]) {
+    const sportModule = builtinModules.find((m) => m.key === key)!;
+    const cfg = sportModule.configSchema.parse({});
+    const pair = defaultLineupPair(sportModule.positions);
+    const state = foldMatch(sportModule, cfg, pair, ledger.map(([type, payload], i) => makeEnvelope(i + 1, { type, payload })));
+    const island = renderIsland(FixtureConsole, {
+      fixture: { id: "f1", status: "in_play", scheduled_at: null, venue_name: null, court_name: null, round_no: 1 },
+      sport: { ...sport, key, config: cfg },
+      home: { ...side(pair.home.entrantId, "Westbrook"), members: people(["h1", "h2"]) },
+      away: { ...side(pair.away.entrantId, "Eastfield"), members: people(["a1", "a2"]) },
+      initialState: { status: "in_play", last_seq: ledger.length, summary: { headline: "0 — 0" }, state, outcome: null },
+      initialEvents: ledger.map(([type, payload], i) => row(i + 1, type, payload)),
+      canEdit: true,
+      canOrganise: true,
+      stageKind: null,
+      viewerPlan: "community" as const,
+    });
+    const panel = island.tree().find((e: ReactElement) => e.type === ActivityPanel);
+    expect(panel, "premise: the console renders its Activity list").toBeDefined();
+    return { read: propsOf(panel!).resolveDetail as ActivityDetailResolver, H: pair.home.entrantId, A: pair.away.entrantId };
+  }
+
+  it("the team first, then what was recorded, for both sports", () => {
+    let checked = 0;
+    const field = consoleOf("hockey", [["core.start", {}]]);
+    const ice = consoleOf("icehockey", [["core.start", {}]]);
+    for (const [{ read }, type, payload, says] of [
+      [field, "hockey.goal", { by: field.H, person: "h1", kind: "pc" }, "Westbrook · Silva · Penalty corner"],
+      [field, "hockey.goal", { by: field.A, person: "a1", kind: "og" }, "Westbrook · Costa · Own goal"],
+      [field, "hockey.suspension.start", { by: field.A, class: "green", person: "a2" }, "Eastfield · Green card · Reid"],
+      [field, "hockey.suspension.end", { by: field.A, class: "green", person: "a2" }, "Eastfield · Green card · Reid"],
+      [field, "hockey.set_piece", { by: field.H, kind: "stroke", outcome: "scored" }, "Westbrook · Penalty stroke · Scored"],
+      [field, "hockey.shot", { by: field.H, outcome: "saved", person: "h2" }, "Westbrook · Saved · Hughes"],
+      [field, "hockey.shootout.attempt", { by: field.H, scored: false, void: true }, "Westbrook · Retake"],
+      [field, "hockey.period.advance", { to: "Q3", at: { period: "Q2", elapsed: 900 } }, { line: "2nd quarter ended" }],
+      [field, "hockey.period.advance", { to: "FT", at: { period: "Q4", elapsed: 900 } }, { line: "4th quarter ended", detail: "Full time" }],
+      [ice, "icehockey.goal", { by: ice.H, person: "h1", assists: ["h2"], kind: "pp" }, "Westbrook · Silva · assists Hughes · Power play"],
+      [ice, "icehockey.suspension.start", { by: ice.A, class: "minor", person: "a2" }, "Eastfield · Minor · Reid"],
+      [ice, "icehockey.suspension.end", { by: ice.A, class: "minor", person: "a2" }, "Eastfield · Minor · Reid"],
+      [ice, "icehockey.set_piece", { by: ice.H, kind: "ps", outcome: "saved", person: "h2" }, "Westbrook · Saved · Hughes"],
+      [ice, "icehockey.shot", { by: ice.H, outcome: "saved", person: "h2" }, "Westbrook · Saved · Hughes"],
+      [ice, "icehockey.shootout.attempt", { by: ice.H, scored: true, person: "h1" }, "Westbrook · Scored · Silva"],
+      [ice, "icehockey.period.advance", { to: "FT", at: { period: "P3", elapsed: 1200 } }, { line: "3rd period ended", detail: "Full time" }],
+    ] as const) {
+      expect(read(type, payload, []), `${type} ${JSON.stringify(payload)}`).toEqual(says);
+      checked += 1;
+    }
+    expect(checked).toBe(16);
   });
 });

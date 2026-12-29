@@ -2995,7 +2995,7 @@
   "pilot.icehockey.deal.get.oncall.note": "Du premier match au dernier résultat.",
   "pilot.icehockey.steps.title": "Trois étapes avant le premier engagement",
   "pilot.icehockey.faq.scoring.q": "Comment les pénalités sont-elles gérées ?",
-  "pilot.icehockey.faq.scoring.a": "Choisissez la catégorie (mineure, mineure de banc, double mineure, majeure, inconduite, inconduite de match ou pénalité de match), le motif dans une liste de 19 et le joueur puni. Si votre format les prévoit, la prolongation puis les tirs au but départagent un match nul.",
+  "pilot.icehockey.faq.scoring.a": "Choisissez la catégorie (mineure, mineure de banc, double mineure, majeure, inconduite, inconduite de match ou pénalité de match), le joueur puni et le motif dans une liste de 19. Si votre format les prévoit, la prolongation puis les tirs au but départagent un match nul.",
   "pilot.icehockey.faq.phones.q": "Quels téléphones conviennent ?",
   "pilot.icehockey.faq.phones.a": "Le score se saisit dans le navigateur de n'importe quel téléphone, et dans la Seazn Sports Mobile App (Android 12 ou plus récent). Il faut une connexion à la patinoire. Pour diffuser depuis un téléphone, il faut Android.",
   "pilot.icehockey.faq.entries.a": "Oui. Saisissez-les ou importez un tableur, et utilisez Seazn Sports pour le calendrier, le planning, le score et les résultats.",

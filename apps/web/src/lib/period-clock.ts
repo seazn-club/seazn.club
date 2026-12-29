@@ -8,6 +8,11 @@ export interface GameTimeShape {
   elapsed: number;
 }
 
+/** The phases without a match clock, in the engine's own words. A card given in one is stamped 0:00, so that the engine can end it
+ *  (the hockey pads' `suspensionStamp`): that is no time of the match, and the phase's raw name is no word for a spectator. So no
+ *  reader shows a time for it: the pads, the stream picture and the public match page all ask here. */
+export const PHASES_WITHOUT_CLOCK: ReadonlySet<string> = new Set(["pre", "SHOOTOUT"]);
+
 /**
  * R6 fix pass 4, finding 3. The LATER of the host's live clock and the
  * fold's own stamp, WITHIN THE SAME PERIOD — never the pad clock

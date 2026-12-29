@@ -28,7 +28,7 @@ Scoring opens when you **start** the division. See [why starting locks setup](/h
 4. Enter points as they happen, or only the final score at the end. You can [credit a player](/help/scoring/attribution) as you go, or skip it.
 5. Finalize the match when it is over.
 
-On a computer, cricket, badminton and football have an **Open phone view** link beside the **Scoring** heading. It opens the same match in a small window, laid out as it is on a phone, and what you record there counts like any other entry.
+On a computer, cricket, badminton, football, field hockey and ice hockey have an **Open phone view** link beside the **Scoring** heading. It opens the same match in a small window, laid out as it is on a phone, and what you record there counts like any other entry.
 
 ## If you make a mistake
 
@@ -36,7 +36,7 @@ Each match keeps a match record that entries are only ever added to. You do not 
 
 ## If the pad says an entry was not recorded
 
-When the server refuses an entry, the pad takes it off the screen and shows a red line, for example **Not recorded — …**. The line stays until you press **Dismiss** (a cross on some phone pads). Carrying on scoring does not clear it, so an entry refused among quick ones cannot pass unseen. Check the [match record](/help/scoring/match-audit-trail), then enter the missing entry again. Two lines are different. A repeat of the same entry within a fraction of a second is ignored: the pad says so, and the next entry clears that notice. And if the pad itself judges an entry not allowed before anything is sent, because it has not yet seen an entry another scorer made, it shows a red line too but takes it down on its own once it has caught up. The server decides then, so wait for the line to go and check the match record before entering anything again.
+When the server refuses an entry, the pad takes it off the screen and shows a red line, for example **Not recorded — …**. The line stays until you press **Dismiss** (a cross on some phone pads). Carrying on scoring does not clear it, so an entry refused among quick ones cannot pass unseen. When several entries have been refused, it says how many and names them, up to three kinds (for example Goal ×2, Green card). Check the [match record](/help/scoring/match-audit-trail), then enter the missing entry again. If the line says **A change to an entry was refused**, the entry itself is recorded, and only what you added or changed in it, such as the scorer's name, is not. Do not enter the entry again, or it counts twice. Two lines are different. A repeat of the same entry within a fraction of a second is ignored: the pad says so, and the next entry clears that notice. And if the pad itself judges an entry not allowed before anything is sent, because it has not yet seen an entry another scorer made, it shows a red line too but takes it down on its own once it has caught up. The server decides then, so wait for the line to go and check the match record before entering anything again.
 
 ## If a match is abandoned
 
