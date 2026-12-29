@@ -1,0 +1,146 @@
+// "Publish blog" puts chosen blog commits on top of the commit production runs now
+// (docs/superpowers/specs/2026-12-29-publish-blog-design.md). The promise held here: nothing but those commits, and nothing
+// in them but blog files, reaches the tree that gets built. Every assemble test runs real git in a temporary repository.
+//
+// Single-sport reason: no sport is involved; this is the release path.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { assemble, liveSha, parseShas, refusedPaths } from "../publish-blog.ts";
+
+const BLOG = "apps/web/content/blog/b.md";
+
+const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
+
+function commit(dir: string, files: Record<string, string>): string {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", `change ${Object.keys(files).join(" ")}`);
+  return git(dir, "rev-parse", "HEAD");
+}
+
+/** A repository on `main` whose one commit is what production runs, and a path for the assembled tree. */
+function repo() {
+  const root = mkdtempSync(join(tmpdir(), "publish-blog-"));
+  const dir = join(root, "repo");
+  mkdirSync(dir);
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.name", "t");
+  git(dir, "config", "user.email", "t@example.invalid");
+  git(dir, "config", "commit.gpgsign", "false");
+  const base = commit(dir, { "apps/web/content/blog/a.md": "a\n" });
+  return { dir, base, tree: join(root, "site"), tree2: join(root, "site2") };
+}
+
+describe("refusedPaths", () => {
+  it("allows the four blog locations and refuses everything else", () => {
+    const ok = [
+      BLOG,
+      "apps/web/public/help/blog/b-1.webp",
+      "apps/web/src/blog/art.ts",
+      "apps/web/src/server/__tests__/blog-tree.test.ts",
+    ];
+    const bad = [
+      "apps/web/content/help/x.md",
+      "apps/web/src/server/blog-content.ts",
+      "apps/web/src/blogger/x.ts",
+      "db/migration/V1__x.sql",
+      "fly.toml",
+    ];
+    expect(refusedPaths(ok)).toEqual([]);
+    expect(refusedPaths(bad)).toEqual(bad);
+  });
+});
+
+describe("liveSha", () => {
+  const sha = "788bd9d90644466e725ff73c944b9601409ccd20";
+  it("returns the one tag every machine runs", () => {
+    expect(liveSha(JSON.stringify([{ Tag: sha }, { Tag: sha }]))).toBe(sha);
+  });
+  it.each([
+    ["no machines", "[]"],
+    ["two images", JSON.stringify([{ Tag: sha }, { Tag: sha.replace(/^7/, "8") }])],
+    ["a tag that is not a commit", JSON.stringify([{ Tag: "latest" }])],
+  ])("stops on %s", (_, json) => {
+    expect(() => liveSha(json)).toThrow();
+  });
+});
+
+describe("parseShas", () => {
+  it("splits on spaces and commas", () => {
+    expect(parseShas(" abc1234, def5678\n")).toEqual(["abc1234", "def5678"]);
+  });
+  it.each(["", "  ,", "main", "abc123"])("refuses %j", (input) => {
+    expect(() => parseShas(input)).toThrow();
+  });
+});
+
+describe("assemble", () => {
+  it("applies short SHAs oldest first onto base, leaving unnamed commits out", () => {
+    const { dir, base, tree } = repo();
+    const first = commit(dir, { [BLOG]: "one\n" });
+    commit(dir, { "apps/web/src/app.ts": "unreleased\n" });
+    const second = commit(dir, { [BLOG]: "one\ntwo\n" });
+    const out = assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [second.slice(0, 9), first.slice(0, 9)] });
+    expect(out.picked).toEqual([first, second]);
+    expect(out.head).toBe(git(tree, "rev-parse", "HEAD"));
+    expect(readFileSync(join(tree, BLOG), "utf8")).toBe("one\ntwo\n");
+    expect(existsSync(join(tree, "apps/web/src/app.ts"))).toBe(false);
+  });
+
+  it("refuses a commit that carries app code", () => {
+    const { dir, base, tree } = repo();
+    const sha = commit(dir, { [BLOG]: "x\n", "apps/web/src/app.ts": "y\n" });
+    expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [sha] })).toThrow("apps/web/src/app.ts");
+    expect(existsSync(tree)).toBe(false);
+  });
+
+  it("refuses a rename out of a blog folder", () => {
+    const { dir, base, tree } = repo();
+    mkdirSync(join(dir, "apps/web/content/help"), { recursive: true });
+    git(dir, "mv", "apps/web/content/blog/a.md", "apps/web/content/help/a.md");
+    git(dir, "commit", "-qm", "move");
+    const sha = git(dir, "rev-parse", "HEAD");
+    expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [sha] })).toThrow("apps/web/content/help/a.md");
+  });
+
+  it("refuses a commit that is not on main", () => {
+    const { dir, base, tree } = repo();
+    git(dir, "checkout", "-qb", "side");
+    const sha = commit(dir, { [BLOG]: "x\n" });
+    git(dir, "checkout", "-q", "main");
+    expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [sha] })).toThrow("is not on main");
+  });
+
+  it("refuses a merge commit", () => {
+    const { dir, base, tree } = repo();
+    git(dir, "checkout", "-qb", "side");
+    commit(dir, { [BLOG]: "x\n" });
+    git(dir, "checkout", "-q", "main");
+    git(dir, "merge", "-q", "--no-ff", "-m", "merge", "side");
+    const sha = git(dir, "rev-parse", "HEAD");
+    expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [sha] })).toThrow("is a merge commit");
+  });
+
+  it("refuses a commit already live, by ancestry and by an earlier pick", () => {
+    const { dir, base, tree, tree2 } = repo();
+    expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [base] })).toThrow("is already live");
+    commit(dir, { "apps/web/src/app.ts": "unreleased\n" });
+    const sha = commit(dir, { [BLOG]: "x\n" });
+    const out = assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [sha] });
+    expect(out.head).not.toBe(sha);
+    expect(() => assemble({ repo: dir, tree: tree2, base: out.head, mainRef: "HEAD", shas: [sha] })).toThrow("is already live");
+  });
+
+  it("stops on a conflict", () => {
+    const { dir, base, tree } = repo();
+    commit(dir, { [BLOG]: "one\n" });
+    const second = commit(dir, { [BLOG]: "two\n" });
+    expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [second] })).toThrow("conflict applying");
+  });
+});
