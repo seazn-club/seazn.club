@@ -188,6 +188,21 @@ describe("an entry outrun twice in one pass goes by itself", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect([refused, server.posts.length, await waiting()], "one question to the server").toEqual([["GET"], 2, 1]);
   });
+
+  it.each(CASES)("$sport, $layout, over $door: the link or the session ends while the pad stays open, and it is kept", async ({ sport, layout, door }) => {
+    const { server, net, refused, shown, waiting, leave } = await waits(sport, layout, door);
+    net.ended = true;
+    const { reports } = shown;
+    const posts = () => refused.filter((method) => method === "POST").length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect([posts(), await waiting()], "tried once, and kept").toEqual([1, 1]);
+    expect(shown.reports, "the page around the pad is told, which reads and shows that it has ended").toBeGreaterThan(reports);
+    for (const [target, type] of [[window, "focus"], [window, "online"], [document, "visibilitychange"]] as const) target.dispatchEvent(new Event(type));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    leave();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect([posts(), server.posts.length, await waiting()], "and never again by itself").toEqual([1, 2, 1]);
+  });
 });
 
 describe("what the other device recorded is on this pad after a lost race", () => {

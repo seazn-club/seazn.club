@@ -53,7 +53,7 @@ import { useQuickMatchExit } from "@/components/v2/quick-match-back-link";
 import { runTossThenStart } from "@/lib/start-with-toss";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
 import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
-import { rulesVersionOf, type FixtureRulesResult } from "@/components/v2/scorepad/transport";
+import { ACCESS_ENDED_CODES, rulesVersionOf, type FixtureRulesResult } from "@/components/v2/scorepad/transport";
 import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { entrantDisplayName } from "@/lib/entrant-name";
 import { OpenInAppRow } from "@/components/v2/open-in-app";
@@ -165,8 +165,6 @@ interface Props {
   stageKind?: string | null;
 }
 
-const DEAD_CODES = new Set(["LINK_EXPIRED", "LINK_REVOKED", "LINK_INVALID", "UNAUTHENTICATED"]);
-
 /** One scorebug-line separator. Below md, a fixed-width box (w-4) so the
  *  wrapping line can hang every item's separator in a clipped gutter of
  *  exactly that width (the row's `max-md:-ml-4`) — see the scorebug's comment;
@@ -217,7 +215,7 @@ export function DeviceScorePad({
   const [dead, setDead] = useState<string | null>(null);
   /** Scorer sheets §4.5 — the link is alive but this fixture is over for it:
    *  a final scoreboard, no controls. NOT `dead` (the link still resolves, so
-   *  `RESULT_CARRIED_FORWARD` is deliberately absent from `DEAD_CODES`). Two
+   *  `RESULT_CARRIED_FORWARD` is deliberately absent from `ACCESS_ENDED_CODES`). Two
    *  ways in once mounted: this chrome's own `send()` refused, or the inner
    *  pad's pipeline refused (`onTerminalRefusal`, via the registry). */
   const [viewOnly, setViewOnly] = useState<ViewOnlyReason | null>(initialViewOnly);
@@ -374,7 +372,7 @@ export function DeviceScorePad({
     return resync({ timeoutMs: OPPORTUNISTIC_RESYNC_MS })
       .catch((err: unknown) => {
         const code = err instanceof ApiV1Error ? err.code : null;
-        if (code !== null && DEAD_CODES.has(code)) setDead(code);
+        if (code !== null && ACCESS_ENDED_CODES.has(code)) setDead(code);
         // Fix round 4 (item 7): a mexicano's redraw gave the court a new match, and this link went with it.
         else if (code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: false });
         // Null: the page has moved on to a screen that says it. Reading again would not change that.
@@ -492,7 +490,7 @@ export function DeviceScorePad({
       } catch (err) {
         // Saved but not read back, or sent with no answer: the ledger may be ahead of this screen (`catchUp`, below).
         if (landed || !(err instanceof ApiV1Error)) setBehind(true);
-        if (err instanceof ApiV1Error && DEAD_CODES.has(err.code)) {
+        if (err instanceof ApiV1Error && ACCESS_ENDED_CODES.has(err.code)) {
           setDead(err.code);
         } else if (err instanceof ApiV1Error && err.code === "RESULT_CARRIED_FORWARD") {
           // Scorer sheets §4.5 — the chrome's own write (Start, "Void my last

@@ -13,7 +13,7 @@ import type { CricketBallEv, CricketCfg, CricketState } from "@seazn/engine/spor
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { foldClient, resolveModuleClient } from "../module-client";
 import type { AppendCallResult, AppendEventBody } from "../pipeline";
-import { PAD_FLUSH_CAP_MS } from "../pad-flush";
+import { PAD_FLUSH_CAP_MS, flushMountedPads } from "../pad-flush";
 import { HOLD_MS, enqueue, enqueueHeld, markDropped, releaseHeld, restampBehindDropped } from "../queue";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "../types";
 import type { FixtureStateResult, PadTransport } from "../transport";
@@ -8104,6 +8104,88 @@ describe("usePadPipeline — an entry that another device outran twice in one pa
     server.readable = true;
     await mount(server, { dbName });
     expect(server.ours()).toEqual([ENTRY]);
+  });
+
+  // The 401s that `resolveDeviceLinkToken` (server/usecases/device-links.ts) and a session that is over give.
+  const ENDS = ["LINK_REVOKED", "LINK_EXPIRED", "LINK_INVALID", "UNAUTHENTICATED"].map((code): AppendCallResult => ({ kind: "rejected", code, message: "raw" }));
+  const queuedIn = async (dbName: string) => (await queueStoreRegistry.get(dbName)!.list()).map((entry) => entry.payload);
+  /** What the scorer taps after ENTRY. */
+  const NEXT = { by: "H", points: 2 };
+  /** An entry waits, and the link or the session ends. */
+  const ended = async (says: AppendCallResult, waits: "after a lost race" | "since the network was gone") => {
+    const server = contended(waits === "after a lost race" ? 2 : 0);
+    if (waits !== "after a lost race") server.says = () => ({ kind: "network-error", message: "offline" });
+    const { pad, dbName } = await mount(server);
+    await pad.current.submit("generic.score", ENTRY);
+    expect([server.posts.length, await queuedIn(dbName)], "rig: it waits").toEqual([waits === "after a lost race" ? 2 : 1, [ENTRY]]);
+    server.says = () => says;
+    return { server, pad, dbName, posts: server.posts.length };
+  };
+
+  it.each(ENDS.flatMap((says) => (["after a lost race", "since the network was gone"] as const).map((waits) => ({ code: (says as { code: string }).code, says, waits }))))(
+    "$code to the pad's own try of an entry that waits $waits: it is kept, not tried again, and goes with the next pad that may",
+    async ({ says, waits }) => {
+      const { server, pad, dbName, posts } = await ended(says, waits);
+      const shown = pad.current.events;
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      for (const comesBack of Object.values(RETURNS)) comesBack();
+      server.other();
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      expect([server.posts.length - posts, await queuedIn(dbName)], "tried once").toEqual([1, [ENTRY]]);
+      expect([pad.current.queueDepth, pad.current.offline, pad.current.slow, pad.current.lastRejection], "it waits: neither offline nor refused").toEqual([1, false, false, null]);
+      expect(pad.current.events, "the page around the pad is told").not.toBe(shown);
+      leaveFor(pad, dbName);
+      await vi.advanceTimersByTimeAsync(10 * SECOND);
+      server.says = null;
+      await mount(server, { dbName });
+      expect([server.ours(), await queuedIn(dbName)]).toEqual([[ENTRY], []]);
+    },
+  );
+
+  it("any other refusal of the pad's own try ends the entry, and is said", async () => {
+    const { pad, dbName } = await ended({ kind: "rejected", code: "FORBIDDEN", message: "raw" }, "after a lost race");
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([await queuedIn(dbName), pad.current.lastRejection?.code]).toEqual([[], "FORBIDDEN"]);
+  });
+
+  // The scorer's own tap is told that the link has ended, and what waits in front of it goes with it.
+  it.each([0, 100, 350, 450, 3_000])("a tap %s ms after it ended, also while the pad's own try is on its way: refused and said, and nothing waits unseen", async (after) => {
+    const { server, pad, dbName } = await ended(ENDS[0]!, "after a lost race");
+    server.wayMs = 200;
+    await vi.advanceTimersByTimeAsync(after);
+    await Promise.all([pad.current.submit("generic.score", NEXT), vi.advanceTimersByTimeAsync(MINUTE)]);
+    expect([await queuedIn(dbName), pad.current.lastRejection?.code, pad.current.queueDepth, server.most]).toEqual([[], "LINK_REVOKED", 0, 1]);
+  });
+
+  it.each([
+    ["the page closes", () => void window.dispatchEvent(new Event("pagehide"))],
+    ["a way back asks the pad to send what waits", () => void flushMountedPads()],
+  ])("it ended, and %s before the pad has tried: asked once, and kept", async (_way, leaves) => {
+    const { server, dbName, posts } = await ended(ENDS[0]!, "after a lost race");
+    leaves();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([server.posts.length - posts, await queuedIn(dbName)]).toEqual([1, [ENTRY]]);
+  });
+
+  it("a tap on hold when the pad goes does not take the waiting entry with it", async () => {
+    const { server, pad, dbName, posts } = await ended(ENDS[0]!, "after a lost race");
+    await pad.current.submitHeld("generic.score", NEXT, HOLD_MS, () => void pad.current.retryDrain());
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect([server.posts.length - posts, (await queuedIn(dbName)).length], "rig: one try, and both wait").toEqual([1, 2]);
+    leaveFor(pad, dbName);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(await queuedIn(dbName)).toEqual([ENTRY, NEXT]);
+  });
+
+  it("a tap that was never sent is the scorer's own, also when his leaving sends it: refused, and said by the next pad", async () => {
+    const server = contended(0);
+    server.says = () => ENDS[0]!;
+    const { pad, dbName } = await mount(server);
+    await pad.current.submitHeld("generic.score", NEXT, HOLD_MS, () => void pad.current.retryDrain());
+    leaveFor(pad, dbName);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const next = await mount(server, { dbName });
+    expect([server.posts.length, await queuedIn(dbName), next.pad.current.lastRejection?.code]).toEqual([1, [], "LINK_REVOKED"]);
   });
 
   it("leaving spends no try of an entry the server will not have, which is the scorer's", async () => {

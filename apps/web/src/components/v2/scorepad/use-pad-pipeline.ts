@@ -353,7 +353,7 @@ import type { QueueStore } from "./queue-store";
 import { hasTime } from "./v3/clock";
 import { OUTRUN_RETRY_BASE_MS, deepEqual, nextOfflineRetryMs, nextOutrunRetryMs, nextServerRetryMs, outrunDelayMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
-import { rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
+import { ACCESS_ENDED_CODES, rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
 import type { NextMatchRef } from "@/lib/next-match-started";
 import type { SetScoreRule } from "@/lib/set-score-refusal";
 import type { ShownSides } from "@/lib/players-changed";
@@ -1530,13 +1530,15 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
    *  this stops one that begins AFTER it - the unmount's own release-and-send runs a microtask later, reads the already-bumped epoch as
    *  current, and would arm a retry for a pad that is not on the page. */
   const mountedRef = useRef(true);
-  const runDrainRef = useRef<() => Promise<void>>(async () => {});
+  const runDrainRef = useRef<(by?: "pad") => Promise<void>>(async () => {});
+  /** The link or the session had ended when the pad last tried a waiting entry by itself: it stays queued, and the next try is the scorer's or the next pad's. */
+  const endedRef = useRef(false);
   /** The one retry there is, in place of any other. */
   const armRetry = useCallback((ms: number) => {
     if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
     retryTimerRef.current = setTimeout(() => {
       retryTimerRef.current = null;
-      void runDrainRef.current(); // a cleared timer cannot fire, so no epoch check is owed here: the unmount clears it
+      void runDrainRef.current("pad"); // a cleared timer cannot fire, so no epoch check is owed here: the unmount clears it
     }, ms);
   }, []);
 
@@ -1816,7 +1818,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   const drainUnasked = useCallback(async () => {
     const queued = await peekInOrder(store).catch(() => null); // a queue that cannot be read has nothing a drain could send either
     if (queued === null || queued.some((entry) => (entry.conflictPasses ?? 0) > 0)) return;
-    await runDrainRef.current();
+    await runDrainRef.current("pad");
   }, [store]);
   /** Take new rows into the ledger with `commit`, and end a hold when one of them is not this pad's own. `merged`: the ledger with them in it.
    *  An entry that was outrun does not wait for its own pause then: the one it lost to is here. Only never directly after a try, because the other
@@ -2099,7 +2101,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [share, pad],
   );
 
-  const runDrain = useCallback(async () => {
+  // `by` the pad: a try that nobody asked for (the retry, a return to the page, the leave), and not a tap's.
+  const runDrain = useCallback(async (by?: "pad") => {
     // Wait out an already-running drain — never two loops on the store at
     // once — and, if it stopped on an EMPTY read, make a pass of our own.
     // Waiting alone was not enough there: an entry queued while that last read
@@ -2117,6 +2120,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       else if (share.running === null) break;
       else if (!(await share.running)) return;
     }
+    const own = by === "pad" || !mountedRef.current; // a hold that ends after the pad has gone has nobody to be told either
+    if (own && endedRef.current) return;
+    endedRef.current = false;
     const run = (async (): Promise<boolean> => {
       // True when this pass stopped on an entry that did not go FOR A REASON A RETRY CAN CURE (the network, a
       // throttle, an indeterminate 409, an unreadable void target, another device's entry in its place), as opposed to
@@ -2286,6 +2292,12 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         const outcome = await sendOne(
           {
             ...wire,
+            // Sent again by the pad itself, to be told that the link or the session has ended: not an answer about the entry, which is kept as without one.
+            appendEvent: async (id, body) => {
+              const answer = await wire.appendEvent(id, body);
+              endedRef.current = own && next.attempts > 0 && answer.kind === "rejected" && ACCESS_ENDED_CODES.has(answer.code);
+              return endedRef.current ? { kind: "network-error", message: "access ended" } : answer;
+            },
             // What took this entry's number is on the pad from here on, and not only a reason to send it again.
             listEventsSince: async (id, since) => {
               const rows = await wire.listEventsSince(id, since);
@@ -2502,9 +2514,13 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         } else {
           // stayed-queued: network failure, throttling, or an indeterminate
           // 409 — stop here, in order: nothing behind it may jump ahead.
-          setOffline(outcome.reason === "network");
+          setOffline(outcome.reason === "network" && !endedRef.current);
           setThrottled(outcome.reason === "throttled");
           setSlow(outcome.reason === "server");
+          if (endedRef.current) {
+            commitPendingEnvelopes(new Map(pendingEnvelopesRef.current)); // told to the page around the pad, which reads, and says that it has ended
+            return true; // a tap that waited for this pass has one of its own
+          }
           stalled = outcome.reason !== "conflict-again";
           throttledStall = outcome.reason === "throttled";
           serverStall = outcome.reason === "server";
@@ -2705,9 +2721,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           takingOver.current = null;
         });
     }
-    void seeded.then(() => (cancelled ? undefined : runDrain()));
+    void seeded.then(() => (cancelled ? undefined : runDrain("pad")));
     if (typeof window === "undefined") return;
-    const onOnline = () => void runDrain();
+    const onOnline = () => void runDrain("pad");
     window.addEventListener("online", onOnline);
     // G4 #269: coming back to the page - the window focused again, or the tab turning visible - is a DRAIN trigger like `online`: a queue
     // left stalled while the scorer was elsewhere goes out at once, not when its retry timer next fires. Only a drain: it is not a leave
@@ -2737,7 +2753,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // Quick match C12 (plan 1 Task 9 fix round 1): a control that LEAVES this pad (the quick match's back link) asks it
   // first to release what it holds and drain, through this hook's own store and `runDrain` (pad-flush.ts). Registered
   // for the life of the mount; nothing calls it unless such a control is on the page, so every other pad is unchanged.
-  useEffect(() => registerPadFlush((deadline) => drainForNavigation(store, runDrain, deadline)), [store, runDrain]);
+  useEffect(() => registerPadFlush((deadline) => drainForNavigation(store, () => runDrain("pad"), deadline)), [store, runDrain]);
 
   // P0 (2026-12): a score "looked lost" when the scorer left the match page inside the soft-commit hold. A held tap is durable
   // (IndexedDB) but its release tick is a timer in this page's memory, so a leave left it unsent until the pad was opened again. Leaving
@@ -2752,7 +2768,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // window to pick a name or take the tap back, and a notification glance must not close it. If the page is later frozen or killed, `freeze`
   // / `pagehide` commit it, and failing that the next mount re-arms the remaining window (the mount effect above).
   const leave = useCallback((): void => {
-    void drainForNavigation(store, () => runDrainRef.current(), Date.now() + PAD_FLUSH_CAP_MS, () => successorOf(share, pad) !== null).catch(() => undefined);
+    void drainForNavigation(store, () => runDrainRef.current("pad"), Date.now() + PAD_FLUSH_CAP_MS, () => successorOf(share, pad) !== null).catch(() => undefined);
   }, [store, share, pad]);
   useEffect(() => {
     if (typeof window === "undefined") return;
