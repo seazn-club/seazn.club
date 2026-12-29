@@ -59,10 +59,11 @@ test.describe("organiser Screens panel", () => {
     await expect(CARD(page, c2!.id).getByTestId("tv-create"), "the other court is untouched").toBeVisible();
     const live = await asATv(browser, code1);
     expect(live, "the address opens for a signed-out visitor").toEqual({ status: 200, unavailable: false });
-    // The address is also printed as plain text without its scheme, the code in bold (review I3): what a person types on a TV.
+    // The address without its scheme, the code in bold (review I3): what a person types on a TV. Once in the row's details.
     const host = new URL(page.url()).host;
-    await expect(card1.getByTestId("tv-link-text")).toHaveText(`${host}/tv/${code1}`);
-    await expect(card1.getByTestId("tv-link-text").locator("strong")).toHaveText(code1);
+    await expect(card1.getByTestId("tv-link-url")).toHaveText(`${host}/tv/${code1}`);
+    await expect(card1.getByTestId("tv-link-url").locator("strong")).toHaveText(code1);
+    await expect(card1.getByTestId("tv-details").getByText(code1), "it stands there once").toHaveCount(1);
     // Open is a real new-tab link to that address.
     await expect(card1.getByTestId("tv-open")).toHaveAttribute("target", "_blank");
     await expect(card1.getByTestId("tv-open")).toHaveAttribute("href", new RegExp(`/tv/${code1}$`));
@@ -94,7 +95,7 @@ test.describe("organiser Screens panel", () => {
     await expect(CARD(page, c1!.id).getByTestId("tv-scoring-qr")).toBeChecked();
     await expect(CARD(page, c1!.id).getByTestId("tv-private")).toHaveCount(1);
     await expect(CARD(page, c2!.id).getByTestId("tv-private"), "only the court whose switch is on is marked").toHaveCount(0);
-    await expect(CARD(page, c1!.id).getByTestId("tv-link-url")).toHaveValue(new RegExp(`/tv/${code1}$`));
+    await expect(CARD(page, c1!.id).getByTestId("tv-link-url")).toHaveText(new RegExp(`/tv/${code1}$`));
 
     // --- The wall: its own link, and no scoring switch at all.
     const wall = page.getByTestId("tv-wall");
@@ -120,7 +121,7 @@ test.describe("organiser Screens panel", () => {
     await card.getByTestId("tv-regenerate").click();
     await card.getByTestId("tv-confirm-yes").click();
     await expect(card.getByTestId("tv-confirm")).toHaveCount(0);
-    await expect(card.getByTestId("tv-link-url")).not.toHaveValue(new RegExp(`/tv/${code1}$`));
+    await expect(card.getByTestId("tv-link-url")).not.toHaveText(new RegExp(`/tv/${code1}$`));
     const code2 = await codeOf(card);
     expect(code2).not.toBe(code1);
     const afterRegen = (await linksOf(rig.competitionId)).filter((r) => r.kind === "court");
@@ -136,7 +137,7 @@ test.describe("organiser Screens panel", () => {
     // A second regenerate works on the new link (a sequence, not a single call).
     await card.getByTestId("tv-regenerate").click();
     await card.getByTestId("tv-confirm-yes").click();
-    await expect(card.getByTestId("tv-link-url")).not.toHaveValue(new RegExp(`/tv/${code2}$`));
+    await expect(card.getByTestId("tv-link-url")).not.toHaveText(new RegExp(`/tv/${code2}$`));
     const code3 = await codeOf(card);
     expect(new Set([code1, code2, code3]).size).toBe(3);
 

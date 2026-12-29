@@ -27,6 +27,8 @@ import { QuickMatchTv, type QuickMatchTvProps } from "../tv-sheet";
 
 const TOKEN = "qm_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcde";
 const ORIGIN = "https://play.seazn.example";
+/** As it is typed on a TV: without https://. */
+const TYPED = "play.seazn.example";
 const NAME = "Sunday doubles, court 3";
 const BASE = routes.quickMatchTv(TOKEN);
 const PROPS: QuickMatchTvProps = { base: BASE, name: NAME };
@@ -121,7 +123,9 @@ const calls = (method: string) => server.calls.filter((c) => c.method === method
 const tick = (i: Island, on: boolean) =>
   (propsOf(one(i, "qm-tv-scoring")).onChange as (e: { currentTarget: { checked: boolean } }) => unknown)({ currentTarget: { checked: on } });
 const checked = (i: Island) => propsOf(one(i, "qm-tv-scoring")).checked;
-const fieldValue = (i: Island) => String(propsOf(one(i, "qm-tv-url")).value);
+/** The box of the address as it is drawn, and its words. */
+const boxOf = (i: Island) => renderToStaticMarkup(one(i, "qm-tv-url"));
+const fieldValue = (i: Island) => boxOf(i).replace(/<[^>]+>/g, "");
 /** Tap Show on a TV and let the server answer. */
 async function open(i: Island) {
   click(one(i, "qm-tv-toggle"));
@@ -176,9 +180,13 @@ describe("the first tap makes the screen; the sheet shows what the server answer
     await open(i);
     expect(server.calls).toEqual([{ method: "POST", url: BASE, json: undefined }]);
     expect(propsOf(one(i, "qm-tv-toggle"))["aria-expanded"]).toBe(true);
-    expect(fieldValue(i), "the address, on the page's own origin").toBe(`${ORIGIN}/tv/${CODES[0]}`);
-    expect(classOf(one(i, "qm-tv-url"))).toContain("ph-no-capture");
-    expect(propsOf(one(i, "qm-tv-url")).readOnly).toBe(true);
+    expect(fieldValue(i), "the address, on the page's own origin").toBe(`${TYPED}/tv/${CODES[0]}`);
+    const box = boxOf(i);
+    expect(box).toMatch(/^<div[^>]* class="[^"]*\bph-no-capture\b/);
+    // What a read-only field gave: the keyboard comes to it, and a screen reader is told what it is, whose, and that it is not to be written in.
+    expect(box).toMatch(/^<div[^>]* role="textbox" aria-readonly="true"[^>]* tabindex="0"/);
+    const label = i.tree().filter((el) => propsOf(el).id === propsOf(one(i, "qm-tv-url")).labelledBy);
+    expect(label.map((el) => textOf(el))).toEqual([tRuntime(en, "tvScreens.linkLabel", { name: NAME })]);
     expect(checked(i), "ON by default: the box is ticked").toBe(true);
     expect(propsOf(one(i, "qm-tv-scoring")).type).toBe("checkbox");
     expect(textOf(one(i, "qm-tv-private")), "the owner's badge").toBe("Private: anyone with this screen can score");
@@ -187,15 +195,25 @@ describe("the first tap makes the screen; the sheet shows what the server answer
     const words = sheet.map((el) => (typeof propsOf(el).children === "string" ? (propsOf(el).children as string) : "")).join("|");
     expect(words).toContain("Score from a phone by scanning the QR");
     expect(words).toContain("The TV shows a QR code. Anyone who can see the screen can scan it and score this match. Untick to show the score only.");
-    // The address as it is typed on a TV, the code set apart.
-    expect(textOf(one(i, "qm-tv-text")).replace(/\s+/g, "")).toBe(`play.seazn.example/tv/${CODES[0]}`);
+    // The code set apart, and whole on one line.
+    expect(/<strong class="([^"]*)">([^<]*)</.exec(box)!.slice(1)).toEqual([expect.stringContaining("whitespace-nowrap"), CODES[0]]);
+  });
+
+  it("the address stands in the sheet once (owner: \"why duplicates?\")", async () => {
+    browser();
+    const i = mount();
+    await open(i);
+    // Open's href is where it leads to, nothing a person reads.
+    const read = renderToStaticMarkup(one(i, "qm-tv-sheet")).replaceAll(/ href="[^"]*"/g, "");
+    expect(read.split(CODES[0]!).length - 1).toBe(1);
   });
 
   it("every element that paints the address carries ph-no-capture, Open is a new tab on the SCREEN's address", async () => {
     browser();
     const i = mount();
     await open(i);
-    for (const id of ["qm-tv-url", "qm-tv-text", "qm-tv-open", "qm-tv-panel"]) expect(classOf(one(i, id)), id).toContain("ph-no-capture");
+    for (const id of ["qm-tv-open", "qm-tv-panel"]) expect(classOf(one(i, id)), id).toContain("ph-no-capture");
+    expect(boxOf(i)).toMatch(/ class="[^"]*\bph-no-capture\b/);
     const open_ = propsOf(one(i, "qm-tv-open"));
     expect(open_.href).toBe(`${ORIGIN}/tv/${CODES[0]}`);
     expect(open_.target).toBe("_blank");
@@ -208,7 +226,7 @@ describe("the first tap makes the screen; the sheet shows what the server answer
     mint(false);
     const i = mount();
     await open(i);
-    expect(fieldValue(i)).toBe(`${ORIGIN}/tv/${CODES[0]}`);
+    expect(fieldValue(i)).toBe(`${TYPED}/tv/${CODES[0]}`);
     expect(checked(i)).toBe(false);
     expect(has(i, "qm-tv-private")).toBe(false);
   });
@@ -244,7 +262,7 @@ describe("the first tap makes the screen; the sheet shows what the server answer
     await open(i); // open again: asks again
     expect(calls("POST")).toHaveLength(2);
     expect(has(i, "qm-tv-error"), "the retry worked").toBe(false);
-    expect(fieldValue(i)).toBe(`${ORIGIN}/tv/${CODES[0]}`);
+    expect(fieldValue(i)).toBe(`${TYPED}/tv/${CODES[0]}`);
   });
 
   it("an answer that is not a screen is a failure, never painted: a code of the wrong shape, a missing switch, no data", async () => {
@@ -361,7 +379,7 @@ describe("the scoring QR checkbox", () => {
     click(one(i, "qm-tv-toggle")); // close
     await open(i); // open: a new ask
     expect(calls("POST")).toHaveLength(2);
-    expect(fieldValue(i), "a new link, a new code").toBe(`${ORIGIN}/tv/${CODES[1]}`);
+    expect(fieldValue(i), "a new link, a new code").toBe(`${TYPED}/tv/${CODES[1]}`);
   });
 });
 
@@ -392,13 +410,13 @@ describe("Regenerate and Revoke", () => {
     click(one(i, "qm-tv-confirm-yes"));
     await flush();
     expect(calls("POST").at(-1)).toEqual({ method: "POST", url: routes.quickMatchTvRegenerate(TOKEN, first.id), json: undefined });
-    expect(fieldValue(i)).toBe(`${ORIGIN}/tv/${CODES[1]}`);
+    expect(fieldValue(i)).toBe(`${TYPED}/tv/${CODES[1]}`);
     expect(checked(i), "the switch the guest left is kept").toBe(false);
     click(one(i, "qm-tv-regenerate"));
     click(one(i, "qm-tv-confirm-yes"));
     await flush();
     expect(calls("POST").at(-1)!.url).toBe(routes.quickMatchTvRegenerate(TOKEN, server.links[1]!.id));
-    expect(fieldValue(i)).toBe(`${ORIGIN}/tv/${CODES[2]}`);
+    expect(fieldValue(i)).toBe(`${TYPED}/tv/${CODES[2]}`);
     expect(server.links.filter((l) => !l.revoked)).toHaveLength(1);
   });
 
@@ -417,7 +435,7 @@ describe("Regenerate and Revoke", () => {
     expect(propsOf(one(i, "qm-tv-toggle"))["aria-expanded"]).toBe(false);
     await open(i);
     expect(calls("POST").filter((c) => c.url === BASE), "the tap after Revoke asks again").toHaveLength(2);
-    expect(fieldValue(i)).toBe(`${ORIGIN}/tv/${CODES[1]}`);
+    expect(fieldValue(i)).toBe(`${TYPED}/tv/${CODES[1]}`);
     expect(checked(i), "a new link is ON").toBe(true);
   });
 });
@@ -472,7 +490,7 @@ describe("keyboard focus and the panel the toggle controls (review m2, m3)", () 
     click(one(i, "qm-tv-regenerate"));
     click(one(i, "qm-tv-confirm-yes"));
     await flush();
-    expect(fieldValue(i), "premise: the regenerate went through").toBe(`${ORIGIN}/tv/${CODES[1]}`);
+    expect(fieldValue(i), "premise: the regenerate went through").toBe(`${TYPED}/tv/${CODES[1]}`);
     expect(rec.focused()).toEqual([idOf(i, "qm-tv-regenerate"), idOf(i, "qm-tv-revoke"), idOf(i, "qm-tv-regenerate")]);
   });
 
@@ -539,7 +557,7 @@ describe("keyboard focus and the panel the toggle controls (review m2, m3)", () 
 });
 
 describe("Copy", () => {
-  it("says Link copied only when the clipboard took the address; with no clipboard it selects the field instead", async () => {
+  it("says Link copied only when the clipboard took the address; with no clipboard it selects the address instead", async () => {
     const writeText = vi.fn(async (url: string) => void url);
     browser({ clipboard: { writeText } });
     const i = mount();
@@ -549,14 +567,16 @@ describe("Copy", () => {
     expect(writeText).toHaveBeenCalledWith(`${ORIGIN}/tv/${CODES[0]}`);
     expect(textOf(one(i, "qm-tv-copy"))).toBe(en["tvScreens.copied"]);
 
-    const node = { focus: vi.fn(), select: vi.fn(), setSelectionRange: vi.fn() };
-    browser({}, { getElementById: () => node });
+    const node = { focus: vi.fn() };
+    const selectAllChildren = vi.fn();
+    browser({}, { getElementById: (id: string) => (id === propsOf(one(j, "qm-tv-url")).id ? node : null) });
+    vi.stubGlobal("window", { location: { origin: ORIGIN }, getSelection: () => ({ selectAllChildren }) });
     const j = mount();
     await open(j);
     click(one(j, "qm-tv-copy"));
     await flush();
     expect(textOf(one(j, "qm-tv-copy")), "no clipboard: not claimed").toBe(en["tvScreens.copy"]);
-    expect(node.select).toHaveBeenCalled();
+    expect([node.focus.mock.calls.length, selectAllChildren.mock.calls]).toEqual([1, [[node]]]);
   });
 });
 

@@ -8,7 +8,7 @@
 // while collapsed (the controlled id always exists, and an open QR or a half-made choice survives a collapse). Every row starts
 // collapsed except the one the organiser has just made a screen for. The details show:
 //
-//   - the screen's address, `<this origin>/tv/<code>`, in a read-only field, with Copy, a QR of the address (for a phone to carry it
+//   - the screen's address, `<this origin>/tv/<code>`, in a box (`TvAddress`), with Copy, a QR of the address (for a phone to carry it
 //     to a TV) and Open in a new tab. The address is the screen's lookup key and not a credential (opening it scores nothing), but it
 //     is still the screen's address, so every element that paints it carries `ph-no-capture` and the QR is drawn `sensitive`.
 //   - a court's scoring-QR switch (default OFF), READ BACK from the link the server returns, so a reload shows the true state. ON marks
@@ -39,6 +39,7 @@ import { routes } from "@/lib/routes";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import type { TvLink, TvScreens, TvSlideshow } from "@/server/api-v1/schemas";
 import { useOrigin } from "@/lib/use-client-snapshot";
+import { selectTvAddress, TvAddress } from "../tv-address";
 
 export interface ShowOnTvPanelProps {
   competitionId: string;
@@ -69,7 +70,7 @@ type Pending = { key: string; kind: "regenerate" | "revoke" };
 
 export function ShowOnTvPanel({ competitionId, initial, scheduleHref, competitionPrivate }: ShowOnTvPanelProps) {
   const msg = useMsg();
-  // "" on the server and through hydration (the field holds the path until then); live from the first browser render.
+  // "" on the server and through hydration (the address is its path until then); live from the first browser render.
   const origin = useOrigin();
   const uid = useId();
   const [screens, setScreens] = useState<TvScreens>(initial);
@@ -92,6 +93,7 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref, competitio
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fieldId = (key: string) => `${uid}-url-${key}`;
+  const fieldLabelId = (key: string) => `${fieldId(key)}-label`;
   const helpId = (key: string) => `${uid}-help-${key}`;
   const labelId = (key: string) => `${uid}-label-${key}`;
   const detailsId = (key: string) => `${uid}-details-${key}`;
@@ -105,14 +107,6 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref, competitio
       return next;
     });
   const addressOf = (code: string) => (origin ? new URL(routes.tv(code), origin).href : routes.tv(code));
-  /** The address as a person types it on a TV: no scheme, the code split off so it can be set in bold. Host and path are one string
-   *  (adjacent text nodes would be separated in the server's HTML). Null when the route no longer ends in the code (it cannot be split
-   *  to bold the code): the line is left out and the field above still carries the address. A render never throws for it. */
-  function addressParts(code: string): { lead: string } | null {
-    const path = routes.tv(code);
-    if (!path.endsWith(code)) return null;
-    return { lead: `${origin ? new URL(origin).host : ""}${path.slice(0, path.length - code.length)}` };
-  }
   /** What a court is called in its link's label and Open's name: its name, plus its venue when the same name is in two venues. */
   const nameCounts = new Map<string, number>();
   for (const c of screens.courts) nameCounts.set(c.court_name, (nameCounts.get(c.court_name) ?? 0) + 1);
@@ -221,10 +215,7 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref, competitio
       // A missing clipboard throws (a TypeError on `undefined`), the same as a refusal: both select the address instead.
       await navigator.clipboard.writeText(url);
     } catch {
-      const el = document.getElementById(fieldId(key)) as HTMLInputElement | null;
-      el?.focus();
-      el?.select();
-      el?.setSelectionRange(0, url.length);
+      selectTvAddress(document.getElementById(fieldId(key)));
       return;
     }
     setCopied(key);
@@ -346,7 +337,6 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref, competitio
   /** One row: a court's, the wall's or the slideshow's. `name` is what the screen is called in the link's label and Open's name. */
   function card(key: string, title: string, subtitle: string | null, name: string, link: TvLink | null, kind: CardKind) {
     const symbol = link ? qrs[link.code] : undefined;
-    const parts = link ? addressParts(link.code) : null;
     const private_ = link !== null && kind === "court" && link.scoring_qr;
     const open = link !== null && openKeys.has(key);
     const heading = (
@@ -459,31 +449,18 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref, competitio
                 </p>
               ) : null}
               <div className="min-w-0">
-                <label htmlFor={fieldId(key)} className="label">
+                <p id={fieldLabelId(key)} className="label">
                   {msg("tvScreens.linkLabel", { name })}
-                </label>
-                <input
+                </p>
+                <TvAddress
                   id={fieldId(key)}
                   data-testid="tv-link-url"
-                  type="text"
-                  readOnly
-                  value={addressOf(link.code)}
-                  onFocus={(e) => e.currentTarget.select()}
-                  className="input ph-no-capture min-h-11 w-full min-w-0 truncate font-mono text-xs"
+                  labelledBy={fieldLabelId(key)}
+                  address={addressOf(link.code)}
+                  code={link.code}
+                  className="input"
+                  codeClassName="text-slate-900"
                 />
-                {/* The field above holds the full URL for Copy and for a select-all, but it cannot wrap, so at 320 it cuts the address
-                    before the code. This line is the same address as a person reads it off the page and types on a TV's browser. It is
-                    hidden from assistive technology because the field is the same value, named and focusable. */}
-                {parts === null ? null : (
-                  <p
-                    data-testid="tv-link-text"
-                    aria-hidden="true"
-                    className="ph-no-capture mt-1.5 font-mono text-sm text-slate-700 [overflow-wrap:anywhere]"
-                  >
-                    {parts.lead}
-                    <strong className="font-bold text-slate-900">{link.code}</strong>
-                  </p>
-                )}
                 <p className="mt-1 text-xs text-slate-600">{msg("tvScreens.linkHint")}</p>
               </div>
               <div className="flex min-w-0 flex-wrap gap-2">

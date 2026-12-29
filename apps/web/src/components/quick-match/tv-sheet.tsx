@@ -5,7 +5,7 @@
 //
 //   - The link is made ON THE TAP, never at creation: the first tap asks `POST /q/<token>/tv` (idempotent: a second tap, a second phone and a
 //     reload get the same link), and the sheet shows what the SERVER answers. Later taps on the button only open and close the sheet.
-//   - The sheet: the screen's address in a read-only field (Copy, Open in a new tab), the scoring QR checkbox, Regenerate and
+//   - The sheet: the screen's address in a box (`TvAddress`: Copy, Open in a new tab), the scoring QR checkbox, Regenerate and
 //     Revoke, each behind an on-screen question, never a native dialog.
 //   - The scoring QR checkbox (owner copy, the shared `tvScoringQr.*` keys) is CHECKED for a new link, because the server made it ON; it is
 //     READ BACK from every answer, never assumed. Ticked, the TV shows a QR that lets anyone who can see the screen score the match now up, so the
@@ -21,13 +21,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ExternalLink, Lock, Tv } from "lucide-react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { routes } from "@/lib/routes";
+import { selectTvAddress, TvAddress } from "@/components/tv/tv-address";
 import { useOrigin } from "@/lib/use-client-snapshot";
 import { FOCUS, GHOST } from "./ghost-button";
 
 export interface QuickMatchTvProps {
   /** `routes.quickMatchTv(token)`: the screen doors' own path. The island puts the link id after it. */
   base: string;
-  /** The quick match's name: names the address field and Open for a screen reader. */
+  /** The quick match's name: names the address and Open for a screen reader. */
   name: string;
 }
 
@@ -84,6 +85,7 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
   const regenerateId = `${uid}-regenerate`;
   const revokeId = `${uid}-revoke`;
   const urlId = `${uid}-url`;
+  const urlLabelId = `${uid}-url-label`;
   const labelId = `${uid}-scoring-label`;
   const helpId = `${uid}-scoring-help`;
   const [screen, setScreen] = useState<Screen | null>(null);
@@ -115,13 +117,6 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
   }, [copies]);
 
   const addressOf = (code: string) => (origin ? new URL(routes.tv(code), origin).href : routes.tv(code));
-  /** The address as a person types it on a TV: no scheme, the code split off so it can be set in bold. Null when the route no longer ends in the
-   *  code (it cannot be split to bold it): the line is left out, the field still carries the address, and a render never throws for it. */
-  function addressParts(code: string): { lead: string } | null {
-    const path = routes.tv(code);
-    if (!path.endsWith(code)) return null;
-    return { lead: `${origin ? new URL(origin).host : ""}${path.slice(0, path.length - code.length)}` };
-  }
 
   /** One request at a time, whatever the tap count. A 404 forgets the link; any failure says so; a settled request clears what it showed.
    *  `settleFocus`: where keyboard focus goes once the request has settled, whatever the answer; `run` may name another place (its
@@ -187,10 +182,7 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
       // A missing clipboard throws (a TypeError on `undefined`), the same as a refusal: both select the address instead.
       await navigator.clipboard.writeText(url);
     } catch {
-      const el = document.getElementById(urlId) as HTMLInputElement | null;
-      el?.focus();
-      el?.select();
-      el?.setSelectionRange(0, url.length);
+      selectTvAddress(document.getElementById(urlId));
       return;
     }
     setCopied(true);
@@ -239,7 +231,6 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
   }
 
   function sheet(current: Screen) {
-    const parts = addressParts(current.code);
     return (
       <div data-testid="qm-tv-sheet" className="flex min-w-0 flex-col gap-3">
         {current.scoring_qr ? (
@@ -252,26 +243,18 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
           </p>
         ) : null}
         <div className="min-w-0">
-          <label htmlFor={urlId} className="block text-xs font-medium text-[#b7aede]">
+          <p id={urlLabelId} className="text-xs font-medium text-[#b7aede]">
             {msg("tvScreens.linkLabel", { name })}
-          </label>
-          <input
+          </p>
+          <TvAddress
             id={urlId}
             data-testid="qm-tv-url"
-            type="text"
-            readOnly
-            value={addressOf(current.code)}
-            onFocus={(e) => e.currentTarget.select()}
-            className={`ph-no-capture mt-1 min-h-11 w-full min-w-0 truncate rounded-lg border border-[#4a3885] bg-night px-3 font-mono text-xs text-cream ${FOCUS}`}
+            labelledBy={urlLabelId}
+            address={addressOf(current.code)}
+            code={current.code}
+            className={`mt-1 rounded-lg border border-[#4a3885] bg-night px-3 text-cream ${FOCUS}`}
+            codeClassName="text-[color:var(--mk-lime)]"
           />
-          {/* The field holds the full address for Copy and select-all but cannot wrap, so at 320 it cuts the address before the code. This line is the same address as a
-              person reads it off the page and types on a TV's browser, hidden from assistive technology because the field is the same value, named and focusable. */}
-          {parts === null ? null : (
-            <p data-testid="qm-tv-text" aria-hidden="true" className="ph-no-capture mt-1.5 font-mono text-sm text-cream [overflow-wrap:anywhere]">
-              {parts.lead}
-              <strong className="font-bold text-[color:var(--mk-lime)]">{current.code}</strong>
-            </p>
-          )}
           <p className="mt-1 text-xs text-[#b7aede]">{msg("quickMatch.tv.hint")}</p>
         </div>
         <div className="flex min-w-0 flex-wrap gap-2">

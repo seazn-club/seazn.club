@@ -46,6 +46,8 @@ const DIVISIONS = [
 ];
 const BASE = `/api/v1/competitions/${COMP}/tv-links`;
 const ORIGIN = "https://play.seazn.example";
+/** As it is typed on a TV: without https://. */
+const TYPED = "play.seazn.example";
 const SCHEDULE = "/o/club/c/spring/schedule";
 const SYMBOL = { src: "data:image/svg+xml;charset=utf-8,TV-SCREEN", modules: 49 };
 
@@ -198,7 +200,9 @@ const has = (els: ReactElement[], id: string) => byId(els, id).length > 0;
 const calls = (method: string): Call[] => server.calls.filter((c) => c.method === method);
 const toggle = (i: Island, key: string, on: boolean) =>
   (propsOf(in_(card(i, key), "tv-scoring-qr")).onChange as (e: { currentTarget: { checked: boolean } }) => unknown)({ currentTarget: { checked: on } });
-const fieldValue = (i: Island, key: string) => String(propsOf(in_(card(i, key), "tv-link-url")).value);
+/** The box of a screen's address as it is drawn, and its words. */
+const boxOf = (i: Island, key: string) => renderToStaticMarkup(in_(card(i, key), "tv-link-url"));
+const fieldValue = (i: Island, key: string) => boxOf(i, key).replace(/<[^>]+>/g, "");
 
 beforeEach(() => {
   server.calls.length = 0;
@@ -240,11 +244,11 @@ describe("first paint", () => {
     expect(count("tv-scoring-qr"), "a switch on each COURT screen and never the wall's or the slideshow's").toBe(2);
     expect(count("tv-private"), "only Court 2's switch is on").toBe(1);
     expect(html).toContain(en["tvScoringQr.private"]);
-    // Every address is in a field replay blocks, on the path (the server has no trusted origin).
-    const fields = [...html.matchAll(/<input[^>]*data-testid="tv-link-url"[^>]*>/g)].map((m) => m[0]);
+    // Every address is in a box replay blocks, on the path (the server has no trusted origin).
+    const fields = [...html.matchAll(/<div[^>]*data-testid="tv-link-url"[^>]*>.*?<\/div>/g)].map((m) => m[0]);
     expect(fields).toHaveLength(3);
     for (const f of fields) expect(f, f).toMatch(/class="[^"]*\bph-no-capture\b/);
-    expect(fields[0]).toContain('value="/tv/CODE0001"');
+    expect(fields[0]!.replace(/<[^>]+>/g, "")).toBe("/tv/CODE0001");
     // Each field is named for its screen, so a screen reader can tell them apart.
     expect(html).toContain(tRuntime(en, "tvScreens.linkLabel", { name: "Court 1" }));
     expect(html).toContain(tRuntime(en, "tvScreens.linkLabel", { name: en["tvScreens.wall.title"] }));
@@ -259,7 +263,7 @@ describe("first paint", () => {
     expect(propsOf(in_(card(i, C2), "tv-scoring-qr")).checked).toBe(true);
     expect(has(card(i, C1), "tv-private")).toBe(false);
     expect(textOf(in_(card(i, C2), "tv-private"))).toBe(en["tvScoringQr.private"]);
-    expect(fieldValue(i, C1), "the address on the page's own origin").toBe(`${ORIGIN}/tv/CODE0001`);
+    expect(fieldValue(i, C1), "the address on the page's own origin").toBe(`${TYPED}/tv/CODE0001`);
   });
 
   it("no courts: the empty-state words and the way to the schedule; the wall is still offered", () => {
@@ -283,7 +287,7 @@ describe("Show on a TV", () => {
     await flush();
     expect(calls("POST")).toEqual([{ method: "POST", url: BASE, json: { kind: "court", court_id: C3 } }]);
     expect(has(card(i, C3), "tv-create")).toBe(false);
-    expect(fieldValue(i, C3)).toBe(`${ORIGIN}/tv/CODE0004`);
+    expect(fieldValue(i, C3)).toBe(`${TYPED}/tv/CODE0004`);
     expect(propsOf(in_(card(i, C3), "tv-scoring-qr")).checked, "a new screen is OFF").toBe(false);
     expect(has(card(i, C3), "tv-private")).toBe(false);
   });
@@ -542,38 +546,44 @@ describe("a failed action", () => {
 });
 
 describe("reading the address, and naming a screen (review I3, m4, m6)", () => {
-  // I3: at 320 the 16px field shows ~24 of ~30 characters and truncates before the code, so an organiser cannot read the code to type
-  // it on a TV's browser. The same address is also printed as wrapping plain text without its scheme, the code in bold.
+  it("the address stands in a screen's details once (owner: \"why duplicates?\")", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    // Open's href is where it leads to, nothing a person reads.
+    const read = ([[C1, "CODE0001"], [C2, "CODE0002"], ["wall", "CODE0003"]] as const).map(
+      ([key, code]) => renderToStaticMarkup(in_(card(i, key), "tv-details")).replaceAll(/ href="[^"]*"/g, "").split(code).length - 1,
+    );
+    expect(read).toEqual([1, 1, 1]);
+  });
+
+  // I3: at 320 a real field shows ~24 of ~30 characters and truncates before the code, so an organiser cannot read the code to type
+  // it on a TV's browser. The box wraps, and has the address without its scheme, the code in bold.
   it("prints the address without its scheme as wrapping text with the code in bold: never truncated, never a field; Copy still copies the full URL", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
     browser({ clipboard: { writeText } });
     const i = mount(seedTwoCourtsAndWall);
     let checked = 0;
     for (const [key, code] of [[C1, "CODE0001"], [C2, "CODE0002"], ["wall", "CODE0003"]] as const) {
-      const text = in_(card(i, key), "tv-link-text");
-      // The harness joins a tree's strings with a space; the markup has none (host, path and code are adjacent), so compare without.
-      expect(textOf(text).replaceAll(" ", ""), `${key}: host and path, no scheme`).toBe(`play.seazn.example/tv/${code}`);
-      const bold = walk(text).filter((el) => el.type === "strong");
-      expect(bold.map((el) => textOf(el)), `${key}: the code, and only the code, is bold`).toEqual([code]);
-      const cls = classOf(text);
+      const box = boxOf(i, key);
+      expect(box.replace(/<[^>]+>/g, ""), `${key}: host and path, no scheme`).toBe(`${TYPED}/tv/${code}`);
+      expect([...box.matchAll(/<strong[^>]*>([^<]*)</g)].map((m) => m[1]), `${key}: the code, and only the code, is bold`).toEqual([code]);
+      const cls = /^<div[^>]* class="([^"]*)"/.exec(box)![1]!.split(" ");
       expect(cls, `${key}: it wraps rather than truncating`).not.toContain("truncate");
       expect(cls.join(" ")).toMatch(/\[overflow-wrap:anywhere\]|break-all/);
       expect(cls, `${key}: replay never records it`).toContain("ph-no-capture");
       checked++;
     }
     expect(checked, "anti-vacuity: two courts and the wall").toBe(3);
-    // Plain text only on a card that HAS a screen.
-    expect(has(card(i, C3), "tv-link-text"), "Court 3 has no screen: no address text").toBe(false);
-    // The field and Copy still carry the full URL.
-    expect(fieldValue(i, C1)).toBe(`${ORIGIN}/tv/CODE0001`);
+    // Only on a card that HAS a screen.
+    expect(has(card(i, C3), "tv-link-url"), "Court 3 has no screen: no address").toBe(false);
     click(in_(card(i, C1), "tv-copy"));
     await flush();
     expect(writeText.mock.calls).toEqual([[`${ORIGIN}/tv/CODE0001`]]);
   });
 
-  // Review (re-review 3): a route that stops ending in the code cannot be split to bold it. The render must not throw: the address line
-  // is left out and the field (and Copy) still carry the address. The pair: with the route as shipped, the line is there.
-  it("a route that no longer ends in the code leaves out the address line quietly (no throw); the field and Copy still carry the address", async () => {
+  // Review (re-review 3): a route that stops ending in the code cannot be split to bold it. The render must not throw: the whole address
+  // stands in the box as it is. The pair: with the route as shipped, the code is bold.
+  it("a route that no longer ends in the code shows the whole address, with nothing bold (no throw), and Copy still carries it", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
     browser({ clipboard: { writeText } });
     const spy = vi.spyOn(routes, "tv").mockImplementation((code: string) => `/tv/${code}/screen`);
@@ -581,30 +591,30 @@ describe("reading the address, and naming a screen (review I3, m4, m6)", () => {
       seedTwoCourtsAndWall(server);
       const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} competitionPrivate={false} />);
       expect(html.split('data-testid="tv-link-url"').length - 1, "the three screens are drawn (no throw)").toBe(3);
-      expect(html, "no address line when the code cannot be split off").not.toContain('data-testid="tv-link-text"');
+      expect(html, "the path, whole: the server has no trusted origin").toMatch(/data-testid="tv-link-url"[^>]*>\/tv\/CODE0001\/screen<\/div>/);
       server.links.length = 0;
       server.n = 0;
       const i = mount(seedTwoCourtsAndWall);
-      expect(has(card(i, C1), "tv-link-text")).toBe(false);
-      expect(fieldValue(i, C1), "the field still holds the full address").toBe(`${ORIGIN}/tv/CODE0001/screen`);
+      expect(boxOf(i, C1)).not.toContain("<strong");
+      expect(fieldValue(i, C1), "the full address").toBe(`${ORIGIN}/tv/CODE0001/screen`);
       click(in_(card(i, C1), "tv-copy"));
       await flush();
       expect(writeText.mock.calls).toEqual([[`${ORIGIN}/tv/CODE0001/screen`]]);
     } finally {
       spy.mockRestore();
     }
-    // Restored: the line is back.
+    // Restored: the code is bold again.
     server.links.length = 0;
     server.n = 0;
     seedTwoCourtsAndWall(server);
     const back = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} competitionPrivate={false} />);
-    expect(back).toContain('data-testid="tv-link-text"');
+    expect(back).toMatch(/<strong[^>]*>CODE0001<\/strong>/);
   });
 
   it("the server's HTML (no origin yet) prints the path with the bold code, and a regenerated screen prints its NEW code", async () => {
     seedTwoCourtsAndWall(server);
     const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} competitionPrivate={false} />);
-    expect(html).toMatch(/data-testid="tv-link-text"[^>]*>\/tv\/<strong[^>]*>CODE0001<\/strong>/);
+    expect(html).toMatch(/data-testid="tv-link-url"[^>]*>\/tv\/<strong[^>]*>CODE0001<\/strong>/);
     server.links.length = 0;
     server.n = 0;
     browser();
@@ -612,7 +622,7 @@ describe("reading the address, and naming a screen (review I3, m4, m6)", () => {
     click(in_(card(i, C1), "tv-regenerate"));
     click(in_(card(i, C1), "tv-confirm-yes"));
     await flush();
-    expect(textOf(in_(card(i, C1), "tv-link-text")).replaceAll(" ", ""), "the text follows the new code").toBe("play.seazn.example/tv/CODE0004");
+    expect(fieldValue(i, C1), "the text follows the new code").toBe(`${TYPED}/tv/CODE0004`);
   });
 
   // m4: the switch's accessible name is its label sentence only; the help is its description, never part of the name.
@@ -650,8 +660,8 @@ describe("reading the address, and naming a screen (review I3, m4, m6)", () => {
       });
       const labelOf = (key: string) => {
         const els = card(i, key);
-        const id = propsOf(in_(els, "tv-link-url")).id;
-        return textOf(els.filter((el) => propsOf(el).htmlFor === id));
+        const { labelledBy } = propsOf(in_(els, "tv-link-url"));
+        return textOf(els.filter((el) => propsOf(el).id === labelledBy));
       };
       expect(labelOf(C1)).toBe(tRuntime(en, "tvScreens.linkLabel", { name: "Court 1 \u00b7 Harbour Vale SC" }));
       expect(labelOf(C4)).toBe(tRuntime(en, "tvScreens.linkLabel", { name: "Court 1 \u00b7 North Hall" }));
@@ -691,27 +701,30 @@ describe("Open, Copy and the QR of the screen's address", () => {
     expect(textOf(in_(card(i, C2), "tv-copy")), "the other card's button is unchanged").toBe(en["tvScreens.copy"]);
   });
 
-  it("with no clipboard it selects the field instead and never says Link copied", async () => {
-    const node = { focus: vi.fn(), select: vi.fn(), setSelectionRange: vi.fn() };
+  it("with no clipboard it selects the address instead and never says Link copied", async () => {
+    const node = { focus: vi.fn() };
+    const selectAllChildren = vi.fn();
     const getElementById = vi.fn((id: string) => (id === propsOf(in_(card(i, C1), "tv-link-url")).id ? node : null));
     browser({}, { getElementById });
+    vi.stubGlobal("window", { location: { origin: ORIGIN }, getSelection: () => ({ selectAllChildren }) });
     const i = mount(seedTwoCourtsAndWall);
     click(in_(card(i, C1), "tv-copy"));
     await flush();
     expect(node.focus).toHaveBeenCalledTimes(1);
-    expect(node.select).toHaveBeenCalledTimes(1);
-    expect(node.setSelectionRange).toHaveBeenCalledWith(0, `${ORIGIN}/tv/CODE0001`.length);
+    expect(selectAllChildren.mock.calls, "all of the box, whatever is in it").toEqual([[node]]);
     expect(textOf(in_(card(i, C1), "tv-copy"))).toBe(en["tvScreens.copy"]);
     expect(textOf(in_(i.tree(), "tv-copy-status"))).toBe("");
   });
 
-  it("a refusing clipboard selects the field too", async () => {
-    const node = { focus: vi.fn(), select: vi.fn(), setSelectionRange: vi.fn() };
+  it("a refusing clipboard selects the address too", async () => {
+    const node = { focus: vi.fn() };
+    const selectAllChildren = vi.fn();
     browser({ clipboard: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) } }, { getElementById: () => node });
+    vi.stubGlobal("window", { location: { origin: ORIGIN }, getSelection: () => ({ selectAllChildren }) });
     const i = mount(seedTwoCourtsAndWall);
     click(in_(card(i, C1), "tv-copy"));
     await flush();
-    expect(node.select).toHaveBeenCalledTimes(1);
+    expect(selectAllChildren.mock.calls).toEqual([[node]]);
     expect(textOf(in_(card(i, C1), "tv-copy"))).toBe(en["tvScreens.copy"]);
   });
 
@@ -776,15 +789,16 @@ describe("Open, Copy and the QR of the screen's address", () => {
     expect(propsOf(in_(card(i, C1), "tv-qr-toggle"))["aria-expanded"]).toBe(false);
   });
 
-  it("each address field has its label, tied by id (a screen reader names the field for its screen)", () => {
+  it("each address has its label, tied by id (a screen reader names it for its screen), and the keyboard comes to it", () => {
     browser();
     const i = mount(seedTwoCourtsAndWall);
     let checked = 0;
     for (const k of [C1, C2, "wall"]) {
       const els = card(i, k);
-      const field = in_(els, "tv-link-url");
-      const label = els.find((el) => el.type === "label" && propsOf(el).htmlFor === propsOf(field).id);
-      expect(label, `a label for ${k}'s field`).toBeDefined();
+      const { labelledBy } = propsOf(in_(els, "tv-link-url"));
+      expect(textOf(els.filter((el) => propsOf(el).id === labelledBy)), `a label for ${k}'s address`).toMatch(/^Screen link for ./);
+      expect(boxOf(i, k)).toContain(` aria-labelledby="${String(labelledBy)}"`);
+      expect(boxOf(i, k)).toMatch(/^<div[^>]* role="textbox" aria-readonly="true"[^>]* tabindex="0"/);
       checked += 1;
     }
     expect(checked).toBe(3);
@@ -844,7 +858,7 @@ describe("the slideshow card", () => {
     click(in_(card(i, "slideshow"), "tv-create"));
     await flush();
     expect(calls("POST")).toEqual([{ method: "POST", url: BASE, json: { kind: "slideshow" } }]);
-    expect(fieldValue(i, "slideshow")).toBe(`${ORIGIN}/tv/CODE0002`);
+    expect(fieldValue(i, "slideshow")).toBe(`${TYPED}/tv/CODE0002`);
     expect(boxes(i)).toHaveLength(DIVISIONS.length);
     expect(checkedOf(i), "a new slideshow shows every division").toEqual([true, true, true]);
     expect(boxes(i).map((b) => String(propsOf(b)["data-division-id"])), "the order of `divisions`").toEqual(DIVISIONS.map((d) => d.id));
@@ -907,7 +921,7 @@ describe("the slideshow card", () => {
     expect(calls("POST")).toHaveLength(1);
     expect(checkedOf(i), "the boxes are the server's ticks").toEqual([true, true, false]);
     expect(patches(), "and nothing was written to get there").toEqual([]);
-    expect(fieldValue(i, "slideshow"), "the link is the existing one").toBe(`${ORIGIN}/tv/CODE0001`);
+    expect(fieldValue(i, "slideshow"), "the link is the existing one").toBe(`${TYPED}/tv/CODE0001`);
   });
 
   it("the help line is true of what is STORED: null says a later division is shown too; a list, even one that names every current division, says it is not until ticked", async () => {
@@ -1012,7 +1026,7 @@ describe("the slideshow card", () => {
     click(in_(card(i, "slideshow"), "tv-regenerate"));
     click(in_(card(i, "slideshow"), "tv-confirm-yes"));
     await flush();
-    expect(fieldValue(i, "slideshow"), "a new code").toBe(`${ORIGIN}/tv/CODE0003`);
+    expect(fieldValue(i, "slideshow"), "a new code").toBe(`${TYPED}/tv/CODE0003`);
     expect(checkedOf(i), "the new link carries the ticks").toEqual([true, false, true]);
     click(in_(card(i, "slideshow"), "tv-revoke"));
     click(in_(card(i, "slideshow"), "tv-confirm-yes"));
@@ -1088,8 +1102,8 @@ describe("the slideshow card", () => {
     expect(slideshow).toContain('data-testid="tv-division"');
     expect((slideshow!.match(/data-testid="tv-division"/g) ?? []).length).toBe(DIVISIONS.length);
     expect(html, "positive pair: the court's own card does carry the switch").toContain('data-testid="tv-scoring-qr"');
-    // Its address is in a field replay never records, like every screen's.
-    expect(/<input[^>]*data-testid="tv-link-url"[^>]*>/.exec(slideshow!)?.[0]).toMatch(/class="[^"]*\bph-no-capture\b/);
+    // Its address is in a box replay never records, like every screen's.
+    expect(/<div[^>]*data-testid="tv-link-url"[^>]*>/.exec(slideshow!)?.[0]).toMatch(/class="[^"]*\bph-no-capture\b/);
   });
 
   it("a competition with no division yet says so in the card and offers no box", () => {
