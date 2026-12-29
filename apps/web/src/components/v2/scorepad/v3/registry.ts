@@ -59,7 +59,7 @@ import { boardgameSkinV3 } from "./skins/boardgame";
 import { carromSkinV3 } from "./skins/carrom";
 import { cricketSkinV3 } from "./skins/cricket";
 import { footballSkinV3 } from "./skins/football";
-import { genericSkinV3 } from "./skins/generic";
+import { genericPadV3 } from "./skins/generic-phone";
 import { hockeySkinV3 } from "./skins/hockey";
 import { icehockeySkinV3 } from "./skins/icehockey";
 import { tabletennisSkinV3 } from "./skins/tabletennis";
@@ -118,8 +118,8 @@ V3_SKINS.football = footballSkinV3;
 // scoring surface for every sport this engine does not model. It is also the
 // first conversion whose VARIANT changes the pad — `padSpec` branches on
 // `cfg.resultMode` — so `skins/generic.tsx` builds two boards from one skin.
-// The FACTORY, never `genericSkinV3(t)`, same reason as every entry above.
-V3_SKINS.generic = genericSkinV3;
+// The FACTORY, never `genericPadV3(t)`, same reason as every entry above.
+V3_SKINS.generic = genericPadV3;
 // R6 — field hockey, and the FIRST skin in the programme to declare
 // `SkinDefV3.clock()`. Declaring it is the single switch that mounts
 // `PadClockBar` and turns on `at` stamping in `pad-host.tsx`'s `send` gateway,

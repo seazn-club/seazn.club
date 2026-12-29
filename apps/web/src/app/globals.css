@@ -2449,3 +2449,20 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .phone-borrowed :is(input, select) {
   border-color: var(--phone-line);
 }
+/* A final score typed in: a name and its field on one row for each side. The size is also what stops a phone from zooming in on the field. */
+.phone-borrowed [data-role="sheet-score"] {
+  font: 600 19px/1.15 var(--font-barlow, var(--font-geist-sans));
+  color: var(--phone-ink);
+}
+.phone-borrowed [data-role="sheet-score"] > input {
+  height: 52px;
+  border: 1.5px solid var(--phone-line);
+  border-radius: 12px;
+  background-color: var(--phone-ground);
+  font: 700 32px/1 var(--font-barlow, var(--font-geist-sans));
+  font-variant-numeric: tabular-nums;
+  color: var(--phone-ink);
+}
+.phone-borrowed [data-role="sheet-score"] > input:focus {
+  border-color: var(--phone-led);
+}

@@ -424,12 +424,13 @@ const PARAMS_FOR: Record<string, (ctx: ParamCtx) => Params> = {
   "core.lineup.retirement": lineupParams,
   "core.lineup.entry": lineupParams,
 
+  // The sentence has the sign: another one for points taken off (`KEY_OVERRIDE`).
   "generic.score": (c) => ({
     side: sideNameOf(c),
-    points: N(c.payload.points),
+    points: typeof c.payload.points === "number" ? Math.abs(c.payload.points) : "",
     detail: nameOf(c, "person"),
   }),
-  "generic.result": (c) => ({ side: sideNameOf(c) }),
+  "generic.result": (c) => ({ side: sideNameOf(c), home: N(c.payload.p1Score), away: N(c.payload.p2Score) }),
 };
 
 // The three set-based sports and the two period-kernel sports share their
@@ -543,6 +544,14 @@ const KEY_OVERRIDE: Readonly<
         : null,
   "hockey.goal": periodGoalOverride,
   "icehockey.goal": periodGoalOverride,
+  // Another game. Points may come off again, and most of its results name no winner: two numbers, a draw, or nothing at all when the points of the match
+  // decided it. The sentence with a winner ended in an empty place there.
+  "generic.score": (payload) => (typeof payload.points === "number" && payload.points < 0 ? "timeline.generic.score.off" : null),
+  "generic.result": (payload, sideIndex) =>
+    sideIndex !== null ? null
+    : typeof payload.p1Score === "number" && typeof payload.p2Score === "number" ? "timeline.generic.result.score"
+    : payload.isDraw !== undefined ? "timeline.generic.result.draw"
+    : "timeline.generic.result.plain",
   // Same shape for the lineup family: with no side to name, the template that
   // names one would render "Line-up change — " with a dangling dash. Five
   // types, one override, because they share one sentence.

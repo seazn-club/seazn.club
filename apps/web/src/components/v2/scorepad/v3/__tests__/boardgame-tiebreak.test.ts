@@ -809,7 +809,7 @@ describe("the tie-break sheet's design pass (W2c Task 21, S5)", () => {
       const shown = multi.steps.filter((s) => s.id !== "rung" && shownFor(s, { rung: r }));
       expect(shown.length, r).toBeGreaterThan(0);
       for (const step of shown) {
-        if (step.kind === "person" || step.kind === "number" || step.kind === "numbers") throw new Error(`${step.id}: unexpected kind`);
+        if (step.kind !== "choice" && step.kind !== "confirm") throw new Error(`${step.id}: unexpected kind`);
         // The Armageddon's result and read-back sit after Black, so a scorer on them HAS answered it (the guard that refuses to default it is pinned in the test below).
         const lines = step.context?.({ rung: r, black: "black-home" }) ?? [];
         expect(lines[0], `${r} ${step.id}: the first line is the round`).toEqual({ text: rungWord(r) });

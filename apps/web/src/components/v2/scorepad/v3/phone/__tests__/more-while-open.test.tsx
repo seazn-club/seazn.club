@@ -85,6 +85,7 @@ const TEST_MATCH = cricketModule.configSchema.parse({ inningsPerSide: 2, ballsPe
 const [BADMINTON, TENNIS] = ["badminton", "tennis"].map((sport) => builtinModules.find(({ key }) => key === sport)!) as [(typeof builtinModules)[number], (typeof builtinModules)[number]];
 const CHESS = builtinModules.find(({ key }) => key === "boardgame")!;
 const CARROM = builtinModules.find(({ key }) => key === "carrom")!;
+const GENERIC = builtinModules.find(({ key }) => key === "generic")!;
 /** Each match as More opens on it, and what another scorer records then, one entry after the other. `none`: this sport's board has a key for everything,
  *  and nothing is left for More. `fixed`: the rows are the same ones all through a match, and only which of them take a tap changes. */
 const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: true; fixed?: true }> = {
@@ -116,6 +117,11 @@ const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: tr
     match: { sport: "football", skin: resolvePad("football", en), cfg: footballCfg({ sinBinMinutes: 10 }), lineups: numbered(lineupsFor(footballCfg())), names, opened: [["core.start"], ["football.clock", { at: at("H1", 0), running: true }]] },
     theirs: [["football.sinbin.start", { by: "H", person: "H-p6", at: at("H1", 1) }], ["football.sinbin.start", { by: "A", person: "A-p4", at: at("H1", 2) }], ["football.sinbin.end", { by: "H", person: "H-p6", at: at("H1", 3) }], ["football.period", { phase: "HT", at: at("H1", 4) }]],
   },
+  generic: {
+    match: { sport: "generic", skin: resolvePad("generic", en), cfg: GENERIC.configSchema.parse(GENERIC.variants.score), lineups: defaultLineupPair(GENERIC.positions), names },
+    theirs: [["generic.score", { by: "H", points: 2 }], ["generic.score", { by: "A", points: 5 }], ["generic.score", { by: "H", points: -1 }]],
+    fixed: true,
+  },
   hockey: {
     match: { sport: "hockey", skin: resolvePad("hockey", en), cfg: HOCKEY, lineups: numbered(periodLineups(hockey as never, HOCKEY)), names, opened: [["core.start"], ["hockey.clock", { at: at("Q1", 0), running: true }]] },
     theirs: [["hockey.suspension.start", { by: "H", class: "green", at: at("Q1", 1) }], ["hockey.suspension.start", { by: "A", class: "yellow", at: at("Q1", 2) }], ["hockey.period.advance", { to: "Q2", at: at("Q1", 3) }]],
@@ -142,7 +148,7 @@ describe("another scorer records while More is open", () => {
     };
     const first = await open();
     const { all, on: atFirst } = rowsOf(pad.html());
-    expect(none === true ? all === 0 : all > 3, `${all} rows`).toBe(true);
+    expect(none === true ? all === 0 : all > 2, `${all} rows`).toBe(true);
     for (const [type, payload] of theirs) {
       pad.server.theirs(type, payload as Payload);
       await pad.refresh();

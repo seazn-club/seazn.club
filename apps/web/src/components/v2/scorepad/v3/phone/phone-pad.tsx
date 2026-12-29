@@ -13,6 +13,7 @@ import type { OpenSheetRef } from "../pad-host";
 import { tilesForPhase } from "../tile-grid";
 import { MORE_SHEET_KEY, type ContextSlot, type ContextStripSpec, type PadPhase, type TileSpec } from "../types";
 import { AnswerRow } from "./answer-row";
+import { ChoicesBoard } from "./choices-board";
 import { CLOCK_BOARD_EDGE, ClockBoard } from "./clock-board";
 import { ClockSheet } from "./clock-sheet";
 import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, type BoardFit } from "./fit-board";
@@ -114,7 +115,7 @@ const ROW_HEIGHT_CLASS: Record<PhoneRow["height"], string> = {
 };
 
 /** Outlines on the board's ground: the led for the keys that matter, caution for extras and a loss, a plain line for the rest. */
-const LOOK_CLASS: Record<PhoneKeyLook | "control" | "lit", string> = {
+const LOOK_CLASS: Record<PhoneKeyLook | "control" | "lit" | "fill", string> = {
   run: "border-[1.5px] border-phone-line font-bold leading-none",
   boundary: "border-[1.5px] border-phone-led font-bold leading-none text-phone-led",
   extra: "border-[1.5px] border-phone-line bg-phone-surface text-lg font-semibold leading-[1.05] text-phone-caution",
@@ -122,6 +123,7 @@ const LOOK_CLASS: Record<PhoneKeyLook | "control" | "lit", string> = {
   plain: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   control: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   lit: "border-[2.5px] border-phone-led text-lg font-bold leading-[1.05] text-phone-led",
+  fill: "bg-phone-led text-xl font-bold leading-[1.05] text-phone-ground active:enabled:bg-phone-led! active:enabled:opacity-80",
 };
 /** An answer in the keys' place: a key that matters, with words on it. */
 const ANSWER_CLASS = "border-[1.5px] border-phone-led font-semibold leading-[1.05]";
@@ -130,9 +132,9 @@ const WORDS_CLASS = "[@media(max-width:359px)]:text-base";
 /** The one thing to do now. It keeps its colour under a finger, where every other key takes one. */
 const FILLED_CLASS = "bg-phone-led! text-lg font-semibold leading-[1.05] text-phone-ground active:enabled:brightness-90";
 /** Where a long notice lies on a board whose keys it may not move. With a clock: under it, over the names. In a shoot-out: over its two rows. With two
- *  squares: over the names and what is above them. With two halves: over the last-tap line and the row of keys under it, as high as the two at least. Over the
- *  halves once the match is over, when they take no tap, so Undo and Back stay free; and while a question stands where the keys are, so the question, its
- *  answers and the way out of it do. */
+ *  squares: over the names and what is above them. On a question's board: over the question. With two halves: over the last-tap line and the row of keys
+ *  under it, as high as the two at least. Over the halves once the match is over, when they take no tap, so Undo and Back stay free; and while a question
+ *  stands where the keys are, so the question, its answers and the way out of it do. */
 const NOTICE_OVER = {
   framed: "inset-x-0 top-0 min-h-full",
   keys: "inset-x-1.5 top-0 min-h-[104px] [@media(max-height:500px)]:min-h-[92px]",
@@ -214,7 +216,8 @@ interface BoardFrame {
   clock: PhoneClockControls | null;
   clockFit: ClockBoardFit;
   kicksFit: KicksBoardFit;
-  /** What the board with a clock has over its names, that of a shoot-out over its rows, and that of the two squares over all that is above them. */
+  /** What the board with a clock has over its names, that of a shoot-out over its rows, that of the two squares over all that is above them, and a
+   *  question's over the question. */
   notice: ReactNode;
   off: (key: PhoneBoardKey) => boolean;
   onPress: (key: PhoneBoardKey) => void;
@@ -235,6 +238,8 @@ function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAc
       return <KicksBoard board={board} fit={kicksFit} frame={clockFit} result={result} notice={notice} covered={covered} off={off} onPress={onPress} onRest={onRest} />;
     case "squares":
       return <SquaresBoard board={board} fit={clockFit} result={result} notice={notice} covered={covered} off={off} onPress={onPress} />;
+    case "choices":
+      return <ChoicesBoard board={board} fit={clockFit} result={result} notice={notice} covered={covered} off={off} onPress={onPress} />;
     default: {
       const unknown: never = board;
       return unknown;
@@ -296,9 +301,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const undoOnLine = spec !== null && (spec.undo === "line" || !hasControl("undo"));
   const hasResult = spec !== null && spec.result !== null;
   const clockFace = spec?.board.kind === "clock" ? spec.board.clock : null;
-  /** The board with a clock, that of a shoot-out and that of the two squares: they fit themselves to the screen, on one frame. The result has its place
-   *  on them, so their sizes stay as they are when the match ends, and no notice may move a key. */
-  const framed = clockFace !== null || spec?.board.kind === "kicks" || spec?.board.kind === "squares";
+  /** The board with a clock, that of a shoot-out, that of the two squares and that of a question: they fit themselves to the screen, on one frame. The
+   *  result has its place on them, so their sizes stay as they are when the match ends, and no notice may move a key. */
+  const framed = clockFace !== null || spec?.board.kind === "kicks" || spec?.board.kind === "squares" || spec?.board.kind === "choices";
   const { height, beyond, probe, above, result, last } = useUsableHeight({ above: props.above !== null, result: hasResult && !framed, refusal: props.refusal?.text ?? null });
   const clockFit = fitClockBoard(height ?? DESIGN_HEIGHT);
   const kicksFit = fitKicksBoard(height ?? DESIGN_HEIGHT);
@@ -642,13 +647,13 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       );
     }
     if (key.kind === "board") {
-      const { id, label, says, lit, filled } = key.key;
+      const { id, label, says, lit, filled, fill } = key.key;
       const rest = key.key.rests === true && spec?.board.kind === "kicks" ? kickRest : null;
       const press = () => {
         if (rest?.tooSoon() !== true) pressKey(key.key);
       };
       return (
-        <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key) || rest?.on === true} onClick={press} className={`relative ${KEY_CLASS} ${filled === true ? FILLED_CLASS : LOOK_CLASS[lit === true ? "lit" : "plain"]} ${height}`}>
+        <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key) || rest?.on === true} onClick={press} className={`relative ${KEY_CLASS} ${filled === true ? FILLED_CLASS : LOOK_CLASS[lit === true ? "lit" : fill === true ? "fill" : "plain"]} ${height}`}>
           <span aria-hidden className="-my-1 line-clamp-2 max-w-full break-words py-1">{label}</span>
           <span className="sr-only">{says}</span>
         </button>
@@ -767,6 +772,11 @@ export function PhonePad(props: PhonePadProps): ReactNode {
                   {row.keys.map((key) => drawKey(key, `${ROW_HEIGHT_CLASS[row.height]}${row.words === true ? ` ${WORDS_CLASS}` : ""}`))}
                 </div>
               ),
+            )}
+            {spec?.note !== undefined && (
+              <p data-role="phone-keys-note" aria-live="polite" className="-mt-1 h-[17px] truncate text-[13px] leading-[17px] text-phone-ink-2">
+                {spec.note}
+              </p>
             )}
           </div>
         )}

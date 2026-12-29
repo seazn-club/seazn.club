@@ -35,6 +35,8 @@ export interface PhoneBoardKey {
   glyph?: "swap";
   /** What it ends has been played out, so it is due. In the bottom row only: another look and the same size. */
   lit?: true;
+  /** It is all there is to do on this board: filled, as the big keys are. In the bottom row only. */
+  fill?: true;
   /** Off too while the keys of a shoot-out rest (`PhoneKicksBoard.rest`): it means the other team after an attempt, as they do. In the bottom row only.
    *  A press on it starts no rest. */
   rests?: true;
@@ -262,27 +264,41 @@ export interface PhoneKicksBoard {
   taken: number;
 }
 
-/** One side of a board that is won as a whole: its score in a square, and the square is its key. */
-export interface PhoneSquare {
-  side: "home" | "away";
-  name: string;
-  /** Under the name, after a dot: that this side begins. Null: nothing is there, and its line stays, so no key moves when the other side begins. */
-  mark: string | null;
-  score: string;
-  /** Under the score, smaller: what the side has won before. */
-  won: string;
-  /** Null: the score alone, once the match is over. */
-  main: PhoneBoardKey | null;
-}
-
-/** Two squares side by side, home first, under the place the match is at. */
-export interface PhoneSquaresBoard {
-  kind: "squares";
-  /** Where the match is, large. Once it is over: a word over the result, small. `""`: nothing. */
+/** Where the match is, over the keys of a board without a clock. */
+export interface PhonePlace {
+  /** Large. Once the match is over: a word over the result, small. `""`: nothing. */
   title: string;
   /** Under the title, small: how the match is played. Not drawn once it is over. */
   line: string;
+}
+
+/** One side: its score in a square, and the square is its key. */
+export interface PhoneSquare {
+  side: "home" | "away";
+  name: string;
+  /** Under the name, after a dot: that this side begins. Null: nothing is there, and its line stays, so no key moves when the other side begins. Absent on
+   *  both: this sport has no such line. */
+  mark?: string | null;
+  score: string;
+  /** Under the score, smaller: what the side has won before. */
+  won?: string;
+  /** Null: the score alone, once the match is over or where it is not counted here. */
+  main: PhoneBoardKey | null;
+  /** Under the square, in one row: the same as the square does, by another amount. Three at most, or they are under 44 px wide on the narrowest phone. */
+  small?: readonly PhoneBoardKey[];
+}
+
+/** Two squares side by side, home first, under the place the match is at. */
+export interface PhoneSquaresBoard extends PhonePlace {
+  kind: "squares";
   columns: readonly [PhoneSquare, PhoneSquare];
+}
+
+/** One question, asked on the board itself, over its answers. They share the screen between them. */
+export interface PhoneChoicesBoard extends PhonePlace {
+  kind: "choices";
+  /** From the top. `text` is drawn. `main` null: the words alone, once the match is over. `quiet`: lower, and in outline. */
+  choices: readonly { id: string; text: string; main: PhoneBoardKey | null; quiet?: true }[];
 }
 
 /** A question answered through context slots: the pad opens it by itself (`PhoneBoardSpec.question`), or the scorer does. */
@@ -350,8 +366,11 @@ export interface PhoneFollowUp {
 export type PhoneAsks = PhoneFollowUp | "nothing" | null;
 
 export interface PhoneBoardSpec {
-  board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard | PhoneKicksBoard | PhoneSquaresBoard;
+  board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard | PhoneKicksBoard | PhoneSquaresBoard | PhoneChoicesBoard;
   rows: readonly PhoneRow[];
+  /** Under the bottom row, small: why a key of it is off. Give `""` from the start where there can be something to say later: it keeps the room, and no key
+   *  moves then. */
+  note?: string;
   /** Where Undo sits: a key in `rows`, or beside the last-tap line. */
   undo: "key" | "line";
   question: PhoneQuestion | null;

@@ -89,7 +89,7 @@ const BOARD: PhoneBoardSpec = {
 const CHIP = { id: "bonus", label: "history.undo", mutate: (p: Record<string, unknown>) => p } as const;
 function fakeSkin(over: Partial<SkinDefV3> = {}): SkinDefV3 {
   const base = resolvePad("generic", (key, vars) => en(key as MessageKey, vars));
-  return { ...base, tiles: () => [PLUS_ONE, PLUS_TWO, UNPLACED, MORE_TILE], dock: () => null, phoneBoard: () => BOARD, ...over } as SkinDefV3;
+  return { ...base, tiles: () => [PLUS_ONE, PLUS_TWO, UNPLACED, MORE_TILE], dock: () => null, phoneFollowUp: undefined, phoneAsksNothing: undefined, phoneBoard: () => BOARD, ...over } as SkinDefV3;
 }
 
 let n = 0;

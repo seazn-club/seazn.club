@@ -21,7 +21,8 @@ function opensMore(tile: TileSpec): boolean {
 export function boardKeys({ board, rows, more = [] }: PhoneBoardSpec): PhoneBoardKey[] {
   const own =
     board.kind === "clock" ? board.columns.flatMap(({ main, small }) => [main, ...small])
-    : board.kind === "squares" ? board.columns.map(({ main }) => main)
+    : board.kind === "squares" ? board.columns.flatMap(({ main, small = [] }) => [main, ...small])
+    : board.kind === "choices" ? board.choices.map(({ main }) => main)
     : board.kind === "kicks" ? [board.taker, ...(board.keys ?? [])]
     : [];
   const bottom = rows.flatMap(({ keys }) => keys.map((key) => ("board" in key ? key.board : null)));

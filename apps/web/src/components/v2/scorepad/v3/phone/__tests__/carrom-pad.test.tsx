@@ -84,7 +84,7 @@ async function open(opened: readonly Spec[] = [START], { lineups = SINGLES, cfg 
       await pad.tap("data-answer", id);
       await pass(400);
     },
-    title: () => one(pad.html(), "data-role", "phone-squares-title").text,
+    title: () => one(pad.html(), "data-role", "phone-place-title").text,
     /** Both squares as they are drawn: the score, the games, and the word that says what a tap does. */
     squares: () => [...pad.html().matchAll(/data-role="phone-square-face"[^>]*>([\s\S]*?)<\/span><\/span>/g)].map((face) => plain(face[1]!)),
     /** Whose break it is. */

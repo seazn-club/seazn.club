@@ -1031,7 +1031,12 @@ export interface SheetConfirmStep {
   id: string;
   kind: "confirm";
   title: MessageKey;
+  /** As a choice step's: it names what no dictionary holds. */
+  titleText?: string;
+  /** Empty: the title says it all, and there is no box. */
   summary(answers: Readonly<Record<string, string>>): string;
+  /** What the one key says, where it is not "Confirm". */
+  confirmLabel?: MessageKey;
   when?: StepPredicate;
   /** The same quiet context block a choice step may carry (`SheetChoiceStep.context`): the read-back sits under who is White and who is Black. */
   context?(answers: Readonly<Record<string, string>>): readonly SheetContextLine[];
@@ -1052,7 +1057,26 @@ export interface SheetNumbersStep {
   fields: readonly SheetNumberStep[];
   when?: StepPredicate;
 }
-export type GuidedSheetStep = SheetChoiceStep | SheetPersonStep | SheetNumberStep | SheetNumbersStep | SheetConfirmStep;
+/**
+ * Two numbers typed on one screen, a row for each side, and one key that saves both. Phone pad only: there a number has a keyboard of its own, and no
+ * keys beside it to go up and down.
+ *
+ * The answer is the two as they stand, home first, with a space between them ("31 27"): `answers[id].split(" ")` has them.
+ */
+export interface SheetScoresStep {
+  id: string;
+  kind: "scores";
+  title: MessageKey;
+  /** `label` is a name, already in words. `initial` is there when the sheet opens. */
+  rows: readonly { side: "home" | "away"; label: string; initial: number }[];
+  /** Neither can be more than this. The key is off while one is, or while one is empty. */
+  max: number;
+  /** Why these two cannot be saved, already in words. Null: they can. Its line is there from the start, so the key never moves. */
+  blocked(scores: readonly number[]): string | null;
+  confirmLabel?: MessageKey;
+  when?: StepPredicate;
+}
+export type GuidedSheetStep = SheetChoiceStep | SheetPersonStep | SheetNumberStep | SheetNumbersStep | SheetConfirmStep | SheetScoresStep;
 export interface GuidedSheetSpec {
   event: string;
   steps: GuidedSheetStep[];

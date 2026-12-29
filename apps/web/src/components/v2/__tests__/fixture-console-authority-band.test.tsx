@@ -89,13 +89,14 @@ const EVENTS: EventIn[] = [
   },
 ];
 
-/** A sport without the phone pad. Football has it (2026-12-25), so there the Scoring card holds the way into the pad below 768, and the server's page
- *  hides the wide parts by width (fixture-console-phone-pad.test.tsx). What fills the card at EVERY width is asked of this sport. */
+/** A sport without the phone pad, whichever it is by now. With one, the Scoring card holds the way into the pad below 768, and the server's page hides
+ *  the wide parts by width (fixture-console-phone-pad.test.tsx). What fills the card at EVERY width is asked of this sport. */
 function noPhonePad(over: { status?: string } = {}) {
-  const generic = builtinModules.find((m) => m.key === "generic")!;
-  expect(hasPhoneBoard(generic.key), "premise: no phone pad").toBe(false);
+  const bare = builtinModules.find((m) => !hasPhoneBoard(m.key));
+  expect(bare, "premise: a sport without the phone pad").toBeDefined();
+  const { key, version, configSchema, variants } = bare!;
   const state = over.status === "scheduled" ? null : {};
-  return { ...over, other: { sport: { ...sport, key: generic.key }, state, events: EVENTS.slice(0, 1), moduleVersion: generic.version, resolvedConfig: generic.configSchema.parse({ resultMode: "score", allowDraws: true }) } };
+  return { ...over, other: { sport: { ...sport, key }, state, events: EVENTS.slice(0, 1), moduleVersion: version, resolvedConfig: configSchema.parse(Object.values(variants)[0]) } };
 }
 
 type ConsoleOver = {

@@ -84,6 +84,11 @@ export const TIMELINE_OVERRIDE_KEYS: readonly string[] = [
   "timeline.football.penaltyGoal",
   // Hockey's and ice hockey's own goals (`kind: "og"`) read this one too.
   "timeline.football.ownGoal",
+  // Another game: points taken off, and a result that names no winner.
+  "timeline.generic.score.off",
+  "timeline.generic.result.score",
+  "timeline.generic.result.draw",
+  "timeline.generic.result.plain",
   // W2a (X-ST-1): a settle's method is part of its sentence ("by lot", "on
   // higher seed", "by organiser's decision"); `timeline.core.settle` is the
   // table entry and the method-free fallback.

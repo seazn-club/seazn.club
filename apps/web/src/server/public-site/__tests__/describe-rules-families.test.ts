@@ -201,7 +201,7 @@ describe("the new families print the numbers the sport's own config carries", ()
   it("generic: the result mode, and draws only where they are allowed", () => {
     const generic = mod("generic");
     expect(text(describeMatchRules("generic", generic, divisionCfg(generic, "win_loss")))).toBe("Winner entered at the end");
-    expect(text(describeMatchRules("generic", generic, divisionCfg(generic, "score")))).toBe("Score entered at the end, draws allowed");
+    expect(text(describeMatchRules("generic", generic, divisionCfg(generic, "score")))).toBe("By score, draws allowed");
     expect(text(describeMatchRules("generic", generic, { ...divisionCfg(generic, "win_loss"), allowDraws: true }))).toBe("Winner entered at the end, draws allowed");
   });
 });

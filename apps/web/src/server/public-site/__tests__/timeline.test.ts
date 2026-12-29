@@ -1045,6 +1045,19 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
     expect(cards.map(({ marker }) => marker)).toEqual([null, sportKey === "hockey" ? "2'" : `${first} 1:15`, null]);
   });
 
+  it("another game: a point taken off, and a result with no winner in it, each say what they are", () => {
+    // single-sport: only generic.score takes points off with the entry that adds them, and only generic.result has a shape with no winner's name in it.
+    const results: [Record<string, unknown>, string][] = [
+      [{}, "Result"],
+      [{ p1Score: 31, p2Score: 27 }, "Result — 31–27"],
+      [{ isDraw: true }, "Result — draw"],
+      [{ winnerId: "A" }, "Result — Avenue Athletic"],
+    ];
+    const say = (events: EventEnvelope[]) => linesOf(args({ sportKey: "generic", events })).map((l) => t(DICTS.en as Dict, l.text.key, l.text.params).trim());
+    expect(say([env(0, "generic.score", { by: "H", points: 3 }), env(1, "generic.score", { by: "H", points: -1 })]).sort()).toEqual(["+3 — Harbour Rovers", "−1 — Harbour Rovers"].sort());
+    for (const [payload, sentence] of results) expect(say([env(0, "generic.result", payload)]), JSON.stringify(payload)).toEqual([sentence]);
+  });
+
   it("every KEY_OVERRIDE branch returns a key the gates know about", () => {
     // The override map is reachable at runtime and its keys are NOT in
     // `TIMELINE_KEY_FOR`, so nothing else in the suite would notice one that no
@@ -1126,13 +1139,18 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
     // A walkover over a player who was not ready for the extra game in time.
     const notReady = linesOf(args({ sportKey: "boardgame", onlineKnockout: true, notReady: true, events: [env(0, "core.forfeit", { by: "A", reason: "walkover" })] }));
     expect(notReady.map((l) => l.text.key)).toEqual(["timeline.core.forfeit.notReady"]);
-    for (const line of [...online, ...notReady]) {
+    // Another game: a point off, and the three results that name no winner.
+    const generics = [["generic.score", { by: "H", points: -1 }], ["generic.result", {}], ["generic.result", { p1Score: 2, p2Score: 1 }], ["generic.result", { isDraw: true }]] as const;
+    const others = generics.flatMap(([type, payload]) => linesOf(args({ sportKey: "generic", events: [env(0, type, payload)] })));
+    expect(others).toHaveLength(generics.length);
+    for (const line of [...online, ...notReady, ...others]) {
       emitted.add(line.text.key);
       if (TIMELINE_OVERRIDE_KEYS.includes(line.text.key)) overridden++;
     }
     // The gate says what it saw: both no-side branches, both halves of a pairing card, both goal flags, every
-    // settle method, every forfeit kind, both plain (disqualified) lines and the two of an online knockout fired — each override key exactly once.
-    expect(overridden).toBe(6 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 2);
+    // settle method, every forfeit kind, both plain (disqualified) lines, the two of an online knockout and another game's four fired — each override key
+    // exactly once.
+    expect(overridden).toBe(6 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 2 + generics.length);
     expect(overridden).toBe(TIMELINE_OVERRIDE_KEYS.length);
     const overrides = [...emitted].filter((k) => !Object.values(TIMELINE_KEY_FOR).includes(k));
     expect(overrides.sort()).toEqual([...TIMELINE_OVERRIDE_KEYS].sort());
