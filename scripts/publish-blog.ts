@@ -64,6 +64,39 @@ function refusal(repo: string, sha: string, base: string, mainRef: string): stri
   return bad.length === 0 ? null : `${sha} touches files a blog publish may not ship: ${bad.join(", ")}`;
 }
 
+export interface LiveState {
+  /** The full release the live tree was built from. */
+  base: string;
+  /** Commits on main already published on top of it, in the order they were applied. */
+  published: string[];
+}
+
+/** What production runs, read from the tag `record` wrote; a full release has none and is its own base. */
+export function liveState(repo: string, live: string): LiveState {
+  const ref = `refs/tags/blog/${live}`;
+  if (!succeeds(repo, "rev-parse", "--verify", "--quiet", ref)) {
+    if (!succeeds(repo, "cat-file", "-e", `${live}^{commit}`)) {
+      throw new Error(`cannot tell what is live: ${live} is not a commit here and has no tag blog/${live}`);
+    }
+    return { base: live, published: [] };
+  }
+  const lines = git(repo, "for-each-ref", "--format=%(contents)", ref).split("\n");
+  const values = (key: string) => lines.filter((l) => l.startsWith(`${key} `)).map((l) => l.slice(key.length + 1));
+  const base = values("base")[0];
+  if (base === undefined) throw new Error(`cannot tell what is live: tag blog/${live} names no base`);
+  return { base, published: values("pick") };
+}
+
+/**
+ * Writes the record of a publish as a tag ON MAIN (`at`), never on the assembled commit: GitHub may refuse the workflow's
+ * token a ref on old history whose workflow files differ from main's. Returns the tag's name.
+ */
+export function record(repo: string, at: string, head: string, { base, published }: LiveState): string {
+  const tag = `blog/${head}`;
+  git(repo, "tag", "-a", tag, at, "-m", [`base ${base}`, ...published.map((s) => `pick ${s}`)].join("\n"));
+  return tag;
+}
+
 export interface AssembleOptions {
   repo: string;
   /** Where the new worktree goes; it must not exist. */
@@ -71,15 +104,18 @@ export interface AssembleOptions {
   base: string;
   shas: string[];
   mainRef: string;
+  /** Applied first, in this order: what is already live on top of `base`. */
+  published?: string[];
 }
 
-export function assemble({ repo, tree, base, shas, mainRef }: AssembleOptions): { head: string; picked: string[] } {
+export function assemble({ repo, tree, base, shas, mainRef, published = [] }: AssembleOptions): { head: string; picked: string[] } {
   const full = new Set(shas.map((s) => git(repo, "rev-parse", "--verify", `${s}^{commit}`)));
   for (const sha of full) {
-    const why = refusal(repo, sha, base, mainRef);
+    const why = published.includes(sha) ? `${sha} is already live` : refusal(repo, sha, base, mainRef);
     if (why !== null) throw new Error(why);
   }
-  const picked = git(repo, "rev-list", "--topo-order", "--reverse", mainRef).split("\n").filter((s) => full.has(s));
+  const added = git(repo, "rev-list", "--topo-order", "--reverse", mainRef).split("\n").filter((s) => full.has(s));
+  const picked = [...published, ...added];
   git(repo, "worktree", "add", "--quiet", "--detach", resolve(tree), base);
   for (const sha of picked) {
     if (!succeeds(tree, "cherry-pick", "-x", sha)) {
@@ -99,12 +135,15 @@ function arg(name: string): string {
 if (isMainModule(import.meta.url)) {
   try {
     const repo = process.cwd();
-    const base = liveSha(readFileSync(arg("image-json"), "utf8"));
-    const { head, picked } = assemble({ repo, tree: arg("tree"), base, shas: parseShas(arg("shas")), mainRef: "HEAD" });
-    console.log(`live: ${base}`);
+    const live = liveSha(readFileSync(arg("image-json"), "utf8"));
+    const state = liveState(repo, live);
+    const { head, picked } = assemble({ repo, tree: arg("tree"), ...state, shas: parseShas(arg("shas")), mainRef: "HEAD" });
+    // Local only: the workflow pushes it, and never on a dry run.
+    record(repo, "HEAD", head, { base: state.base, published: picked });
+    console.log(`live: ${live} (release ${state.base}, ${state.published.length} published since)`);
     for (const sha of picked) console.log(`+ ${git(repo, "log", "-1", "--format=%h %s", sha)}`);
     console.log(`publishing: ${head}`);
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `head=${head}\nbase=${base}\n`);
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `head=${head}\n`);
   } catch (err) {
     console.error(`::error::${(err as Error).message}`);
     process.exit(1);

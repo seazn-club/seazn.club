@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { assemble, liveSha, parseShas, refusedPaths } from "../publish-blog.ts";
+import { assemble, liveSha, liveState, parseShas, record, refusedPaths } from "../publish-blog.ts";
 
 const BLOG = "apps/web/content/blog/b.md";
 
@@ -80,7 +80,10 @@ describe("parseShas", () => {
   });
 });
 
-describe("assemble", () => {
+// Real git, one process per call: slower than vitest's 5 s default on a busy machine.
+const GIT = { timeout: 30_000 };
+
+describe("assemble", GIT, () => {
   it("applies short SHAs oldest first onto base, leaving unnamed commits out", () => {
     const { dir, base, tree } = repo();
     const first = commit(dir, { [BLOG]: "one\n" });
@@ -142,5 +145,38 @@ describe("assemble", () => {
     commit(dir, { [BLOG]: "one\n" });
     const second = commit(dir, { [BLOG]: "two\n" });
     expect(() => assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [second] })).toThrow("conflict applying");
+  });
+});
+
+// GitHub may refuse the workflow token a ref on old history whose workflow files differ from main's, so what was
+// published is recorded in an annotated tag ON MAIN and the next publish rebuilds from it.
+describe("the publish record", GIT, () => {
+  it("takes a full release, which has no record, as the base", () => {
+    const { dir, base } = repo();
+    expect(liveState(dir, base)).toEqual({ base, published: [] });
+  });
+
+  it("stops on a live commit that is neither recorded nor in the repository", () => {
+    const { dir } = repo();
+    expect(() => liveState(dir, "0".repeat(40))).toThrow("cannot tell what is live");
+  });
+
+  it("keeps earlier posts on the next publish, and refuses to publish one twice", () => {
+    const { dir, base, tree, tree2 } = repo();
+    commit(dir, { "apps/web/src/app.ts": "unreleased\n" });
+    const first = commit(dir, { "apps/web/content/blog/one.md": "1\n" });
+    const out = assemble({ repo: dir, tree, base, mainRef: "HEAD", shas: [first] });
+    const tag = record(dir, "HEAD", out.head, { base, published: out.picked });
+    expect(tag).toBe(`blog/${out.head}`);
+    expect(git(dir, "rev-parse", `${tag}^{commit}`)).toBe(git(dir, "rev-parse", "HEAD"));
+
+    const second = commit(dir, { "apps/web/content/blog/two.md": "2\n" });
+    const state = liveState(dir, out.head);
+    expect(state).toEqual({ base, published: [first] });
+    const next = assemble({ repo: dir, tree: tree2, ...state, mainRef: "HEAD", shas: [second] });
+    expect(next.picked).toEqual([first, second]);
+    expect(existsSync(join(tree2, "apps/web/content/blog/one.md"))).toBe(true);
+    expect(existsSync(join(tree2, "apps/web/content/blog/two.md"))).toBe(true);
+    expect(() => assemble({ repo: dir, tree: `${tree2}x`, ...state, mainRef: "HEAD", shas: [first] })).toThrow("is already live");
   });
 });
