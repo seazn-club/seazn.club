@@ -5,10 +5,10 @@
 // output, not a re-implemented stand-in.
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { EventEnvelope, SquadState } from "@seazn/engine/core";
-import { initSquads } from "@seazn/engine/core";
+import { foldMatch, initSquads } from "@seazn/engine/core";
 import { cricket, type CricketState } from "@seazn/engine/sports/cricket";
 import { cricketPadRules, POST_PHASES } from "@seazn/engine/pad";
-import { ballSeq, cricketEnvelopes, foldCricket, tiedWithSuperOver, type CricketEventSpec } from "../../__tests__/_cricket-fold";
+import { ballSeq, cricketEnvelopes, cricketLineups, foldCricket, tiedWithSuperOver, type CricketEventSpec } from "../../__tests__/_cricket-fold";
 import { answerStep, backStep, currentStep, initialSheetState } from "../../guided-sheet";
 import { assertDisabledTilesExplained } from "../../tile-grid";
 import { assertScorebugSpec, type GuidedSheetSpec, type PadHostView, type SkinDefV3 } from "../../types";
@@ -4316,6 +4316,40 @@ describe("refusedEventTypes (F2) — every type the fold refuses in a super over
     expect(refusedEventTypes(view({ state: state({ innings: [overEnd] }) }))).toEqual(["cricket.bowler.change"]);
     expect(refusedEventTypes(view({ state: state({ phase: "pre" }) }))).toEqual(["cricket.bowler.change"]);
     expect(refusedEventTypes(view({ state: state({ phase: "done" }) }))).toEqual(["cricket.bowler.change"]);
+  });
+
+  // The payloads are right in themselves (the same ones go in while an innings is on), so what the engine refuses here it refuses for the innings.
+  it("between two innings refuses what the engine takes only in an innings, and nothing the next innings can start with", () => {
+    const cfg = cricket.configSchema.parse({ inningsPerSide: 2, ballsPerInnings: null });
+    const over = (() => { const ball = ballSeq(); return Array.from({ length: 6 }, () => ball("cricket.ball", { striker: "H-1", nonStriker: "H-2", bowler: "A-11", bat: 1 })); })();
+    const playing: CricketEventSpec[] = [["core.start"], ...over];
+    const between: CricketEventSpec[] = [...playing, ["cricket.innings.close", { reason: "time" }]];
+    const first = ballSeq();
+    const entries: Record<string, unknown> = {
+      "cricket.review": { by: "H", kind: "player", outcome: "upheld" },
+      "cricket.retire": { person: "H-1", reason: "hurt" },
+      "cricket.innings.close": { reason: "time" },
+      "cricket.innings.declare": {},
+      "cricket.newball": {},
+      "cricket.powerplay": { kind: "mandatory", phase: "start" },
+      "cricket.bowler.change": { bowler: "A-10", reason: "incapacitated" },
+      "cricket.interruption": { kind: "rain" },
+      "cricket.innings.summary": { runs: 4, wickets: 0, legalBalls: 6, partial: true },
+      "cricket.ball": first("cricket.ball", { striker: "A-1", nonStriker: "A-2", bowler: "H-11" })[1],
+    };
+    const takes = (ledger: readonly CricketEventSpec[], entry: CricketEventSpec) => {
+      const all = [...ledger, entry];
+      try { foldMatch(cricket, cfg, cricketLineups(), cricketEnvelopes(all), { strictFromSeq: all.length - 1 }); return true; } catch { return false; }
+    };
+    const refused = refusedEventTypes(view({ cfg, state: foldCricket(cfg, between) }));
+    const checked: Record<string, boolean> = {};
+    for (const [type, payload] of Object.entries(entries)) {
+      checked[type] = takes(between, [type, payload]);
+      expect(refused.includes(type), type).toBe(!checked[type]);
+    }
+    expect(refused.every((type) => type in entries), "each type it refuses was tried").toBe(true);
+    expect(Object.keys(checked).filter((type) => checked[type]).sort()).toEqual(["cricket.ball", "cricket.innings.summary", "cricket.interruption"]);
+    for (const type of ["cricket.review", "cricket.retire", "cricket.innings.close", "cricket.innings.declare", "cricket.newball", "cricket.powerplay"]) expect(takes(playing, [type, entries[type]]), `${type} in an innings`).toBe(true);
   });
 
   it("proved against a REAL super-over fold too, not just a hand-built phase flag", () => {

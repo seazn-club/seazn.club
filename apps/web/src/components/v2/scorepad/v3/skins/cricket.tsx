@@ -1757,12 +1757,16 @@ export function buildTiles(view: PadHostView, t: TFn = (key) => key): TileSpec[]
  * gate is added anyway ... it must not silently start passing a live tap
  * through if that cfg exclusivity ever changes").
  */
+/** What the engine takes only while an innings is in progress. Four of them have a tile, which is off between two innings (`closedTile`), and More
+ *  offered the engine's own form of each beside it, New ball and Powerplay too: every tap on one was refused. */
+const NEEDS_AN_INNINGS = ["cricket.review", "cricket.retire", "cricket.innings.close", "cricket.innings.declare", "cricket.newball", "cricket.powerplay"] as const;
+
 /** S2-4 Task 8: the mid-over bowler change is refused exactly when it is not open (`bowlerChangeOpen`): one condition,
  *  two readers, so More lists it exactly when the fold would take it. */
 export function refusedEventTypes(view: PadHostView): string[] {
   const state = asState(view.state);
   const changeRefused = bowlerChangeOpen(state, asCfg(view.cfg)) ? [] : [BOWLER_CHANGE];
-  if (state.phase !== "super_over") return changeRefused;
+  if (state.phase !== "super_over") return currentInnings(state)?.closed === true ? [...NEEDS_AN_INNINGS, ...changeRefused] : changeRefused;
   // Pad wave P2 (review, trace c): every cricket.* type the fold refuses in a
   // super over, read off the engine (`superOverEventTypes`: its own balls and
   // a player line pass; every other type's handler refuses it on phase). The

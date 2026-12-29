@@ -79,7 +79,9 @@ const at = (period: string, elapsed: number) => ({ period, elapsed });
 const ball = ballSeq();
 const bowled = (bowler = "A-11"): Spec => ball("cricket.ball", { striker: "H-1", nonStriker: "H-2", bowler }) as Spec;
 const [HOCKEY, ICE] = [hockey, icehockey].map((module) => shootoutCfgOf(module as never).cfg);
-const T20 = builtinModules.find(({ key }) => key === "cricket")!.configSchema.parse({});
+const cricketModule = builtinModules.find(({ key }) => key === "cricket")!;
+const T20 = cricketModule.configSchema.parse({});
+const TEST_MATCH = cricketModule.configSchema.parse({ inningsPerSide: 2, ballsPerInnings: null });
 const BADMINTON = builtinModules.find(({ key }) => key === "badminton")!;
 /** Each match as More opens on it, and what another scorer records then, one entry after the other. `none`: this sport's board has a key for everything,
  *  and nothing is left for More. */
@@ -162,6 +164,30 @@ describe("another scorer records while More is open", () => {
   it.each(Object.keys(MATCHES).flatMap((sport) => MATCHES[sport]!.theirs.map((_, i) => ({ sport, n: i + 1 }))))("$sport, after $n of his entries: a row that is off had to be, there is no such row now", async ({ sport, n }) => {
     const { off, now } = await through(sport, MATCHES[sport]!.theirs.slice(0, n));
     expect(off.filter((row) => now.includes(row))).toEqual([]);
+  });
+
+  // Two innings a side has a tile more, "Declare".
+  const CASES: Record<string, { match: Match; theirs: readonly Spec[] }> = {
+    ...MATCHES,
+    "cricket, two innings a side": { match: { ...MATCHES.cricket!.match, cfg: TEST_MATCH }, theirs: MATCHES.cricket!.theirs },
+  };
+  it.each(Object.keys(CASES))("%s: however far the match is, the list has each row once", async (name) => {
+    const { match, theirs } = CASES[name]!;
+    const pad = await mount(match);
+    const lists: string[][] = [];
+    for (const entry of [null, ...theirs]) {
+      if (entry !== null) pad.server.theirs(entry[0], entry[1] as Payload);
+      await pad.refresh();
+      pad.fromHost().onOpenSheet(MORE_SHEET_KEY);
+      await pass(400);
+      const rows = [...bodyOf(pad.html()).matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(([, inside]) => plain(inside!));
+      expect(rows.filter((row, i) => rows.indexOf(row) !== i), `after ${entry?.[0] ?? "the start"}`).toEqual([]);
+      lists.push(rows);
+      await pad.outside();
+    }
+    expect(lists).toHaveLength(theirs.length + 1);
+    // Badminton's list is empty: a match with a list is what this is about.
+    expect(lists.every((rows) => rows.length > 3)).toBe(MATCHES[name]?.none !== true);
   });
 
   // The one case where the same words are another tap: the side that bats has changed.
