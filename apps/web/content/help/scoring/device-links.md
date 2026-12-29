@@ -18,7 +18,7 @@ The phone opens a card headed **Check the match before you start**, with both na
 
 Cricket, badminton, football, field hockey and ice hockey on a phone fill the screen instead, with both names, the match rules and **Start match**. Cricket then asks for the toss, the openers and the first bowler, one question at a time. See [cricket on a phone](/help/sports/cricket#on-a-phone), [badminton on a phone](/help/sports/badminton#on-a-phone), [football on a phone](/help/sports/football#on-a-phone), [field hockey on a phone](/help/sports/hockey#on-a-phone) and [ice hockey on a phone](/help/sports/icehockey#on-a-phone).
 
-On a computer, the page for those sports has an **Open phone view** link, in a quick match too. It opens the same match in a small window, laid out as it is on a phone.
+On a computer, the page for those sports has a **Phone view** button, in a quick match too. It opens the same match in a new tab, on a screen the size of a phone.
 
 On an Android phone the page also offers **Open in app**, which opens the same match in the Seazn Sports Mobile App. Nothing has to be installed to score in the browser. An Americano or Mexicano match has no **Open in app** button: score it in the browser.
 
