@@ -5,6 +5,7 @@ import "server-only";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { needsAWinner } from "@/lib/level-result-rule";
 import { scanScreen } from "@/lib/scan-screen";
 import type { SlotLabelLookup } from "@/lib/slot-label";
 import { getEntrant } from "./entrants";
@@ -47,6 +48,9 @@ export type DeviceLinkBootstrap = {
   cfg: unknown;
   rules_version: number;
   engine_epoch_required: number;
+  /** The match is in a bracket that needs a winner, by the server's own predicate: the phone offers no level result there,
+   *  as the web pad does not, since append-event refuses a generic one (LEVEL_RESULT_IN_BRACKET). */
+  needs_winner: boolean;
   screen: "view_only" | "division_not_started" | "waiting" | "confirm" | "pad";
   view_only_reason: string | null;
   names: { competition: string; division: string | null; round_label: string | null; ref: string | null };
@@ -102,7 +106,7 @@ export async function getDeviceLinkBootstrap(link: ResolvedDeviceLink, lookup: S
     divisionStatus: fixture.division_status,
   });
   const names = await withTenant(link.org_id, (tx) => scanMatchNames(tx, fixture.id, lookup));
-  const { cfg, rulesVersion } = await loadFixturePadCfg(read, fixture.id);
+  const { cfg, stageKind, rulesVersion } = await loadFixturePadCfg(read, fixture.id);
   const [state, home, away] = await Promise.all([
     getFixtureState(read, fixture.id),
     sideOf(read, fixture.id, fixture.home_entrant_id),
@@ -116,6 +120,7 @@ export async function getDeviceLinkBootstrap(link: ResolvedDeviceLink, lookup: S
     cfg,
     rules_version: rulesVersion,
     engine_epoch_required: requiredEngineEpoch(fixture.sport_key, fixture.module_version),
+    needs_winner: needsAWinner(stageKind),
     screen: screen.screen,
     view_only_reason: screen.screen === "view_only" ? screen.reason : null,
     names: { competition: fixture.competition_name, division: fixture.division_name, round_label: names.roundLabel, ref: names.ref },

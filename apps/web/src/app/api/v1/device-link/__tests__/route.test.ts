@@ -50,7 +50,7 @@ async function seedBadminton(
   auth: AuthCtx,
   kind: "individual" | "pair",
   sides: [Roster, Roster],
-  opts: { start?: boolean } = {},
+  opts: { start?: boolean; stage?: "league" | "knockout" } = {},
 ) {
   const suffix = randomUUID().slice(0, 6);
   const competition = await createCompetition(auth, {
@@ -75,7 +75,7 @@ async function seedBadminton(
       members: s.members.map((full_name) => ({ new_person: { full_name }, squad_number: null, is_captain: false, roles: [] })),
     })),
   );
-  const [stage] = await createStages(auth, division.id, { seq: 1, kind: "league", name: "League", config: {} });
+  const [stage] = await createStages(auth, division.id, { seq: 1, kind: opts.stage ?? "league", name: "League", config: {} });
   await generateStageFixtures(auth, stage!.id);
   if (opts.start !== false) await startDivision(auth, division.id);
   const [fixture] = await sql<{ id: string; home_entrant_id: string; away_entrant_id: string }[]>`
@@ -210,6 +210,7 @@ describe.skipIf(!HAS_DB)("GET /api/v1/device-link", () => {
     expect(typeof d.module_version).toBe("string");
     expect(d.rules_version).toBe(0);
     expect(d.engine_epoch_required).toBe(3); // badminton: engine 12.0.0 (W7a app PR B) raised its fold epoch 2 -> 3
+    expect(d.needs_winner).toBe(false);
     expect(d.screen).toBe("confirm");
     expect(d.view_only_reason).toBeNull();
     expect(d.names.competition).toMatch(/^Spring Open /);
@@ -229,6 +230,20 @@ describe.skipIf(!HAS_DB)("GET /api/v1/device-link", () => {
     expect(side.lineup).toEqual([]);
     expect(["Asha Rao", "Bo Lin"]).toContain(d.sides.away!.name);
     expect(d.sides.away!.name).not.toBe(home);
+  });
+
+  it("says a knockout match needs a winner", async () => {
+    const { auth } = await seedOrg();
+    const s = await seedBadminton(
+      auth,
+      "individual",
+      [
+        { display_name: "Asha Rao", members: ["Asha Rao"] },
+        { display_name: "Bo Lin", members: ["Bo Lin"] },
+      ],
+      { stage: "knockout" },
+    );
+    expect((await call(s.secret)).body.data!.needs_winner).toBe(true);
   });
 
   it("answers a doubles fixture with both players per side, in lineup order once one is saved", async () => {
