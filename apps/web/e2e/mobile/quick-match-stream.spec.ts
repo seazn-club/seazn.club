@@ -146,7 +146,7 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     await watchHolds("gone", { "the logo again": logo });
 
     expect(boxes, "anti-vacuity: the watch page's boxes").toBeGreaterThan(12);
-    expect(controls, "anti-vacuity: controls measured").toBe(19);
+    expect(controls, "anti-vacuity: controls measured").toBe(21);
     expect(scans, "anti-vacuity: the card eight times, the watch page three").toBe(11);
   } finally {
     try {
