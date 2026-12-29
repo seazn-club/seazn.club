@@ -1313,7 +1313,7 @@
   "product.tennis.pad.label": "Tik een punt, zoals de scheidsrechter zou doen",
   "product.tennis.pad.format": "Best of {bestOf} · set {n}",
   "product.tennis.pad.point": "Punt {team}",
-  "product.tennis.pad.undo": "Terugnemen",
+  "product.tennis.pad.undo": "Ongedaan maken",
   "product.tennis.pad.lastNone": "Tik een punt om te beginnen",
   "product.tennis.pad.last": "Laatste punt: {team}",
   "product.tennis.pad.games": "Games {a}-{b} · Sets {sa}-{sb}",

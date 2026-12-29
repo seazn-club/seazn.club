@@ -1313,7 +1313,7 @@
   "product.tennis.pad.label": "Tap a point, like the umpire would",
   "product.tennis.pad.format": "Best of {bestOf} · set {n}",
   "product.tennis.pad.point": "Point {team}",
-  "product.tennis.pad.undo": "Take back",
+  "product.tennis.pad.undo": "Undo",
   "product.tennis.pad.lastNone": "Tap a point to start",
   "product.tennis.pad.last": "Last point: {team}",
   "product.tennis.pad.games": "Games {a}-{b} · Sets {sa}-{sb}",
