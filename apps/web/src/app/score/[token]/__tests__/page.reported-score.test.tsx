@@ -14,7 +14,7 @@ import { knownEvents, type ReportedMatch } from "@/lib/ladder/reported-score";
 import type { EventOut, FixtureStateOut } from "@/server/usecases/fixtures";
 import ScorePadPage from "../page";
 
-const match = vi.hoisted(() => ({ sport: "", cfg: null as unknown, version: "", state: null as unknown, events: [] as unknown[] }));
+const match = vi.hoisted(() => ({ sport: "", cfg: null as unknown, version: "", state: null as unknown, events: [] as unknown[], readAs: [] as unknown[] }));
 vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", () => ({ usePhonePad: () => "phone" }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" as const }));
 vi.mock("@/lib/db", async (orig) => ({ ...(await orig<typeof import("@/lib/db")>()), withTenant: async (_org: string, read: (tx: unknown) => unknown) => read(null) }));
@@ -40,8 +40,8 @@ vi.mock("@/server/usecases/entrants", () => ({ getEntrant: async (_auth: unknown
 vi.mock("@/server/usecases/fixtures", async (orig) => ({
   ...(await orig<typeof import("@/server/usecases/fixtures")>()),
   loadFixturePadCfg: async () => ({ cfg: match.cfg, stageKind: "ladder", rulesVersion: 0, americanoTiming: null }),
-  getFixtureState: async () => match.state,
-  listEvents: async () => match.events,
+  getFixtureState: async (auth: unknown) => (match.readAs.push(["state", auth]), match.state),
+  listEvents: async (auth: unknown) => (match.readAs.push(["entries", auth]), match.events),
   fixtureFormatLines: async () => new Map(),
   getLineup: async () => ({ slots: [] }),
 }));
@@ -67,7 +67,7 @@ function reported(sport: string, span: "a report" | "nobody's report") {
     fixture_id: "f1", status: "decided", last_seq: events.length, summary: { headline: "3 — 1" }, state: { phase: "post" }, outcome: { kind: "win", winner: "H" },
     home_entrant_id: "H", away_entrant_id: "A", ...(span === "a report" && { reported_span: { from: 1, to: events.length, stands: true } }),
   };
-  Object.assign(match, { sport, cfg, version: found.version, state, events });
+  Object.assign(match, { sport, cfg, version: found.version, state, events, readAs: [] });
   return { state, events };
 }
 
@@ -88,6 +88,13 @@ it.each(["football", "hockey", "icehockey"])("%s: the pad is told which events t
   expect(events.length, "premise: four goals and the whistles besides the start").toBeGreaterThan(5);
   expect(knownEvents(sport, reportedSpan!, props.initialEvents).map(({ type }) => type)).toEqual(["core.start"]);
   expect(props.initialState, "all the state that was read, as this link's own later reads have it").toEqual(state);
+});
+
+it("the state and the entries are read as the link, as the link's own later reads are, and not as the organiser who made it", async () => {
+  reported("hockey", "a report");
+  await opened();
+  const asTheLink = { orgId: "org-1", via: "device_link", role: null, keyId: null, deviceLinkId: "link-1", deviceLinkFromScreen: false, userId: "user-1" };
+  expect(match.readAs).toEqual([["state", asTheLink], ["entries", asTheLink]]);
 });
 
 it("a match nobody reported: every event is somebody's", async () => {

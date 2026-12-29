@@ -606,8 +606,8 @@ function kicksSpec(pad: Pad): PeriodKicksSpec {
           ...shared,
           count,
           ask: t("pad.phone.shootout.next", { team: teamOf(pad, next) }),
-          // The teams take turns, so one with two in a row opens the next round.
-          ...(taken.at(-1)?.side === next ? { note: t("pad.phone.shootout.firstNow", { team: teamOf(pad, next) }) } : {}),
+          // The teams take turns, so one with two in a row opens the next round. In a reported shoot-out the order was made up.
+          ...(known === null && taken.at(-1)?.side === next ? { note: t("pad.phone.shootout.firstNow", { team: teamOf(pad, next) }) } : {}),
           taker: slot === null ? null : takerKey(pad, slot, teamOf(pad, next)),
           keys: [attemptKey(pad, next, slot, "scored"), attemptKey(pad, next, slot, "missed")],
           rest: true,

@@ -103,9 +103,13 @@ it("a shoot-out on a phone: its score and why there are no kicks, then the kick 
   pad.server.takeBack(`srv-${opened.length}`);
   await pad.refresh();
   expect(rows(), "it is that team's turn again").toEqual([[], ["next"]]);
-  pad.server.theirs("football.shootout.kick", { by: "A", scored: false });
+  const { id } = pad.server.theirs("football.shootout.kick", { by: "A", scored: false });
   await pad.refresh();
   expect([scores(), rows()]).toEqual([["4", "3"], [[], ["missed"]]]);
+  pad.server.takeBack(id);
+  pad.server.theirs("football.shootout.kick", { by: "A", scored: true });
+  await pad.refresh();
+  expect([scores(), rows()[1]![0]], "or one that went in").toEqual([["4", "4"], "scored"]);
 });
 
 it("football on a wide pad: a goal taken back and one put in its place are listed, the report's other goals are not", async () => {
@@ -205,15 +209,25 @@ it.each(HOCKEYS)("$sport's shoot-out on a phone: its score and no attempts, then
   pad.server.theirs(attempt, { by: "H", scored: false, void: true });
   await pad.refresh();
   expect([scores(), rows()], "a retake is no attempt").toEqual([["5", "5"], [["next"], []]]);
-  const { id } = pad.server.theirs(attempt, { by: "H", scored: false });
-  await pad.refresh();
-  expect([scores(), rows()], "and now away has the next one").toEqual([["5", "5"], [["missed"], ["next"]]]);
-  pad.server.takeBack(id);
-  await pad.refresh();
-  expect([scores(), rows()], "that one taken back too").toEqual([["5", "5"], [["next"], []]]);
+  for (const [scored, home, mark] of [[true, "6", "scored"], [false, "5", "missed"]] as const) {
+    const { id } = pad.server.theirs(attempt, { by: "H", scored });
+    await pad.refresh();
+    expect(scores(), `${mark}: the engine's score`).toEqual([home, "5"]);
+    expect(rows()[0], `${mark}: the organiser's own attempt, as it went`).toEqual([mark]);
+    if (!scored) expect(rows()[1], "and now away has the next one").toEqual(["next"]);
+    pad.server.takeBack(id);
+    await pad.refresh();
+    expect([scores(), rows()], "that one taken back too").toEqual([["5", "5"], [["next"], []]]);
+  }
 
-  // The other eleven as well, and the first of the organiser's own: a shoot-out like any other.
-  for (let seq = match.opened.length - 1; seq > match.opened.length - made.length; seq--) pad.server.takeBack(`srv-${seq}`);
+  // Away's, the eleventh, too. Five each are left, and in the made-up order away had the tenth.
+  pad.server.takeBack(`srv-${match.opened.length - 1}`);
+  await pad.refresh();
+  expect(rows(), "premise: away has two in a row, for which any other shoot-out says who goes first now").toEqual([[], ["next"]]);
+  expect(plain(pad.html()), "nobody knows who went before").not.toContain("goes first now");
+
+  // The other ten as well, and the first of the organiser's own: a shoot-out like any other.
+  for (let seq = match.opened.length - 2; seq > match.opened.length - made.length; seq--) pad.server.takeBack(`srv-${seq}`);
   pad.server.theirs(attempt, { by: "H", scored: true });
   await pad.refresh();
   const open = ["open", "open", "open", "open"];

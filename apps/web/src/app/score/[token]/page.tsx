@@ -98,7 +98,8 @@ export default async function ScorePadPage({
   }
 
   // Server-trusted read context: this page IS the device-link surface, so it
-  // loads exactly what the pad shows — fixture state, events, sides, sport.
+  // loads exactly what the pad shows: the sides, the sport, the match's rules
+  // (its state and its entries are read as the link itself, below).
   // The HTTP restrictions (fixtures.ts rejectDeviceLink) target the API
   // surface; this read runs in trusted server code, RLS-bounded to the org.
   const read: AuthCtx = {
@@ -260,8 +261,9 @@ export default async function ScorePadPage({
   // FR4 m2: a quick match's Not played match also says whether its league has finished (`/state`'s own addition), so
   // the pad's first paint already knows no Put back can come.
   const [state, events, formatLine, place] = await Promise.all([
-    getFixtureState(read, fixture.id).then((s) => withQuickMatchFinished(link.org_id, s)),
-    // As the link itself, not `read`: the ledger read marks the entries this link may void besides its own (link-void.ts).
+    // Both as the link itself, not `read`: the state goes to its holder whole, as `/state` answers this link, and the ledger read
+    // marks the entries this link may void besides its own (link-void.ts).
+    getFixtureState(deviceLinkActor(link), fixture.id).then((s) => withQuickMatchFinished(link.org_id, s)),
     listEvents(deviceLinkActor(link), fixture.id, 0),
     // The match's rules in the viewer's words, for the phone pad, which may be offline later. As on the organiser's page, a read that
     // fails costs the line and never the pad.
