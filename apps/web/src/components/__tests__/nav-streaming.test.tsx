@@ -79,6 +79,17 @@ describe("Nav › Streaming item", () => {
     expect(label?.[1]).toBe("hidden md:inline");
   });
 
+  it("carries a Beta tag exactly where the word is shown: from `md`, and from `lg` on a claimed player's bar; the link's name stays Streaming", async () => {
+    const tag = (html: string) => html.slice(html.indexOf('data-testid="nav-streaming"')).match(/<span data-testid="streaming-beta"[^>]*class="([^"]*)"[^>]*>([^<]*)<\/span>/);
+    const bar = tag(await render());
+    expect(bar?.[2]).toBe("Beta");
+    expect(bar?.[1].split(" ")).toEqual(expect.arrayContaining(["hidden", "md:inline"]));
+    m.hasClaimedProfile.mockResolvedValue(true);
+    const player = await render();
+    expect(tag(player)?.[1].split(" ")).toEqual(expect.arrayContaining(["hidden", "lg:inline"]));
+    expect(streamingLink(player)).toContain('aria-label="Streaming"');
+  });
+
   it("on a claimed player's bar the label waits for `lg`: Player | App shares the row from `md` (owner, 2026-12-22)", async () => {
     m.hasClaimedProfile.mockResolvedValue(true);
     const html = await render();

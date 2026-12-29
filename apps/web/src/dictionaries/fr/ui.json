@@ -2227,6 +2227,7 @@
   "directory.home.invites.open": "Voir les officiels",
   "streaming.eyebrow": "Destinations et chaînes",
   "streaming.title": "Diffusion",
+  "streaming.beta": "Bêta",
   "streaming.desc": "Où vos matchs sont diffusés. Chaque match choisit l’une de ces destinations.",
   "streaming.seazn.recommended": "Recommandé",
   "streaming.seazn.why.lead": "Diffusez directement sur la page du match. Le public regarde là, et le replay y reste.",
