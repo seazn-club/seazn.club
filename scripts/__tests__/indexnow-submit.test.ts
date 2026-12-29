@@ -104,6 +104,20 @@ describe("who may submit: a production deploy and nothing else", () => {
     expect(refusal(PROD_ENV)).toBeNull();
   });
 
+  it("accepts the publish-blog workflow on main, and only that manual run", () => {
+    const blog = {
+      INDEXNOW_ORIGIN: FLY_ORIGIN, GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch",
+      GITHUB_WORKFLOW_REF: "o/r/.github/workflows/publish-blog.yml@refs/heads/main",
+    };
+    expect(refusal(blog)).toBeNull();
+    for (const env of [
+      { ...blog, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/stg.yml@refs/heads/main" },
+      { ...blog, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/publish-blog.yml@refs/heads/feat/x" },
+      { ...blog, GITHUB_ACTIONS: undefined },
+      { ...blog, INDEXNOW_ORIGIN: STG_ORIGIN },
+    ]) expect(refusal(env), JSON.stringify(env)).toEqual(expect.any(String));
+  });
+
   it("the script itself, run outside a production deploy, exits non-zero and sends nothing", () => {
     // The process's fetch is replaced before the script loads, so no run of this test can reach the network.
     const dir = mkdtempSync(join(tmpdir(), "indexnow-"));
