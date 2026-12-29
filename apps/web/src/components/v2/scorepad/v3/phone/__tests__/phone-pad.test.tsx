@@ -20,6 +20,7 @@ import { SwapSheet, type SwapSheetProps } from "../../swap-sheet";
 import { TileGrid } from "../../tile-grid";
 import { MORE_SHEET_KEY, type SkinDefV3, type SwapSlot, type TileSpec } from "../../types";
 import { ownEntriesKey } from "../own-entries";
+import { AnswerRow } from "../answer-row";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
 import { PhoneSheet } from "../phone-sheet";
 import { PhoneShell, type PhoneHostProps } from "../phone-shell";
@@ -274,6 +275,28 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     expect(section(html(), "phone-last")).toMatch(/data-role="phone-result-back"[^>]*>Back</);
     expect(mountHost().html()).not.toContain("phone-result-back");
   });
+
+  it("over, with the last tap still held: Add detail in Back's place; when Back comes where it was a glass is over it, and not over Undo", async () => {
+    const { pad } = mountHost({ skin: fakeSkin({ dock: () => ({ title: "Who scored?", chips: [CHIP] }), phoneBoard: () => ({ ...BOARD, rows: [], result: "Riverside won" }) }) });
+    await settle();
+    pad().onAction(PLUS_ONE.action);
+    await settle();
+    const own = mountPad(pad());
+    const glass = () => own.island.tree().find((e) => e.type === TapGuard)!.key;
+    const buttons = () => [...section(own.html(), "phone-last").matchAll(/data-(?:role|key)="(phone-add-detail|phone-result-back|undo)"/g)].map(([, name]) => name);
+    expect(buttons()).toEqual(["phone-add-detail", "undo"]);
+    own.island.rerender({ ...pad(), refusal: { text: "Not recorded", onDismiss: () => {} } });
+    expect(buttons(), "a refusal has the line, so Add detail is not there").toEqual(["phone-result-back", "undo"]);
+    own.island.rerender(pad());
+    const before = glass();
+    own.island.rerender({ ...pad(), held: null, detail: null });
+    expect(buttons()).toEqual(["phone-result-back", "undo"]);
+    expect(glass(), "Undo is where it was, so it takes a tap at once").toBe(before);
+    expect(section(own.html(), "phone-last")).toMatch(/data-role="phone-result-back"[^>]*>Back<\/button><div[^>]*data-role="phone-tap-guard"/);
+    // One that was sent at once keeps Add detail for as long as it is the last, so Back does not wait for that to go.
+    own.island.rerender({ ...pad(), held: null, detail: null, onAsk: () => {} });
+    expect(buttons()).toEqual(["phone-add-detail", "phone-result-back", "undo"]);
+  });
 });
 
 describe("what only some boards say", () => {
@@ -309,6 +332,30 @@ describe("what only some boards say", () => {
     expect(line({ result: "Riverside won 3–2" })).toMatch(/>Riverside won 3–2<\/p>$/);
     expect(line({ result: "Riverside won 3–2", resultNote: "Shoot-out 2–1" })).toMatch(/>Riverside won 3–2<span data-role="phone-result-note" class="block [^"]*">Shoot-out 2–1<\/span><\/p>$/);
     expect(line({ resultNote: "Shoot-out 2–1" })).toBeNull();
+  });
+
+  it("the scores after a result: on its line, and no line ends inside one of them", () => {
+    const { html } = mountHost({ skin: fakeSkin({ phoneBoard: () => ({ ...BOARD, rows: [], result: "Riverside won", resultScores: ["6–4", "7–6(5)"] }) }) });
+    const said = html().match(/<p data-role="phone-result"[^>]*>(.*?)<\/p>/)![1]!;
+    expect(said.replace(/<[^>]+>/g, "")).toBe("Riverside won 6–4 7–6(5)");
+    expect([...said.matchAll(/<span class="whitespace-nowrap">([^<]*)<\/span>/g)].map(([, score]) => score)).toEqual(["6–4", "7–6(5)"]);
+  });
+
+  it("an answer in the keys' place: a long name is as large as lets it have two lines, broken where it breaks best", () => {
+    const size = (label: string) =>
+      renderToStaticMarkup(<AnswerRow spec={{ id: "who", title: "Who?", note: null, switches: [], skip: "Don't know", groups: [{ rows: [{ id: "a", label, answer: (payload) => payload }] }] }} covered={false} className="" style={undefined} keyClass="" rowRef={null} onAnswer={() => {}} />).match(/font-size:clamp\(13px, ([\d.]+)cqw, 18px\)/)![1];
+    // "Bartholomew Featherstonehaugh-" has 30 letters, of 0.42 em at most: 100 / 12.6.
+    expect(size("Bartholomew Featherstonehaugh-Cholmondeley")).toBe("7.9");
+    expect(size("Winner"), "one word is on one line: 100 / 2.52").toBe("39.6");
+  });
+
+  it("a row of words: no key is narrower than its longest word, and the letters are smaller on the narrowest phones; the row is as high as any", () => {
+    const row = (over: object) => phoneMarkup({ phoneBoard: () => ({ ...BOARD, rows: [{ height: "action", keys: [{ board: end() }, { board: end({ id: "again" }) }], ...over }] }) }).match(/<div data-role="phone-key-row"[\s\S]*?<\/div>/)![0];
+    const [words, plain] = [row({ words: true }), row({})];
+    expect([words, plain].map((html) => html.match(/grid-template-columns:([^"]*)"/)![1])).toEqual(["repeat(2, minmax(min-content, 1fr))", "repeat(2, minmax(0, 1fr))"]);
+    const classesOf = (html: string) => keyTag(html, "end").match(/class="([^"]*)"/)![1]!.split(" ");
+    expect(classesOf(words).filter((name) => !classesOf(plain).includes(name))).toEqual(["[@media(max-width:359px)]:text-base"]);
+    expect(classesOf(plain).filter((name) => !classesOf(words).includes(name))).toEqual([]);
   });
 });
 

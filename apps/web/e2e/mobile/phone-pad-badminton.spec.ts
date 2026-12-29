@@ -21,7 +21,6 @@ import {
   phoneSheet,
   phoneStart,
   phoneStartAnswers,
-  type KeyBox,
 } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
@@ -43,12 +42,13 @@ import {
   viewport,
   type Entry,
 } from "./_phone-pad-kit";
+import { board, boxes, expectFits, expectInReach as expectHalvesInReach } from "./_phone-pad-halves-kit";
 import { expectDisplayFace, expectPainted, projectTag } from "./_shared";
 
 // The phone layout of the scoring pad with badminton: two halves, each of them the button that gives its side the rally
 // (docs/superpowers/specs/2026-12-21-phone-pad-app-layout-design.md, section 7). phone-pad-cricket.spec.ts has the innings board.
 // What the board says is worked out here from the BWF laws, never read from the pad or the engine.
-// Badminton only: it is the one sport with two halves on its phone board today.
+// Badminton only: tennis, the other sport with two halves, has phone-pad-tennis.spec.ts.
 
 type Side = "home" | "away";
 const SIDES: readonly Side[] = ["home", "away"];
@@ -85,12 +85,12 @@ async function seedMatch(request: APIRequestContext, label: string, names: Recor
   };
 }
 
-const board = (page: Page): Locator => phonePad(page).locator('[data-role="phone-board"]');
 const points = (page: Page, side: Side): Locator => half(page, side).locator('[data-role="phone-points"]');
 const SANCTION: Record<Side, string> = { home: "sanction-home", away: "sanction-away" };
 const KEYS = [SANCTION.home, SANCTION.away, "setScore"];
 /** Once a game has a rally in it, it takes no Set score. */
 const KEYS_IN_A_GAME = [SANCTION.home, SANCTION.away];
+const expectInReach = (page: Page, where: string, keys = KEYS) => expectHalvesInReach(page, where, keys);
 
 /** Everything the board says about the score, from one reading of the page. */
 interface Said {
@@ -173,59 +173,6 @@ class Paper {
       serving: [this.server === "home" && !this.over ? court(a) : null, this.server === "away" && !this.over ? court(b) : null],
     };
   }
-}
-
-/** Where both halves, Undo and the row of keys are. The keys in the row share its width, so they are wider while one is away. */
-const boxes = (page: Page): Promise<KeyBox[]> =>
-  phonePad(page)
-    .locator('[data-half], [data-role="phone-last"] [data-key], [data-role="phone-key-row"]')
-    .evaluateAll((all) =>
-      all.map((el) => {
-        const { x, y, width, height } = el.getBoundingClientRect();
-        return { id: el.getAttribute("data-half") ?? el.getAttribute("data-key") ?? "row", x, y, width, height };
-      }),
-    );
-
-/** Nine taps a side, near every edge and in the middle, would all give that side the point; and every key is a finger wide and high. */
-async function expectInReach(page: Page, where: string, keys = KEYS): Promise<number> {
-  await phoneGuardGone(page);
-  const found = await phonePad(page)
-    .locator('[data-half], [data-role="phone-last"] [data-key], [data-role="phone-keys"] [data-key]')
-    .evaluateAll((all) =>
-      all.map((el) => {
-        const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
-        const xs = [left + 12, (left + right) / 2, right - 12];
-        const ys = [top + 8, (top + bottom) / 2, bottom - 8];
-        const missed = ys.flatMap((y) => xs.filter((x) => document.elementFromPoint(x, y)?.closest("button") !== el));
-        return { id: el.getAttribute("data-half") ?? el.getAttribute("data-key"), small: width < 44 || height < 44, missed: missed.length };
-      }),
-    );
-  expect(found.map(({ id }) => id), where).toEqual(["home", "away", "undo", ...keys]);
-  expect(found.filter(({ small, missed }) => small || missed > 0), where).toEqual([]);
-  return found.length * 9;
-}
-
-/** The board and the keys are all on the screen at once: nothing in the pad scrolls, and nothing is past an edge. */
-async function expectFits(page: Page, where: string): Promise<void> {
-  await expectNoScroll(page, where);
-  const at = await board(page).evaluate((el) => {
-    const pad = el.closest('[data-role="phone-pad"]')!;
-    const frame = el.parentElement!;
-    const outside = [...pad.querySelectorAll("[data-half], [data-half] *, [data-key], [data-role='phone-result']")].filter((part) => {
-      const r = part.getBoundingClientRect();
-      if (r.width === 0 || part.classList.contains("sr-only")) return false;
-      return r.left < -0.5 || r.right > window.innerWidth + 0.5 || r.top < -0.5 || r.bottom > window.innerHeight + 0.5;
-    });
-    // A half is a box with its own edges: its figures and its games may not run over them.
-    const over = [...pad.querySelectorAll<HTMLElement>("[data-half]")].flatMap((it) => {
-      const box = it.getBoundingClientRect();
-      return [...it.querySelectorAll('[data-role="phone-points"], [data-role="phone-period"], [data-role="phone-serving"]')]
-        .filter((part) => { const r = part.getBoundingClientRect(); return r.left < box.left || r.right > box.right + 0.5 || r.bottom > box.bottom + 0.5; })
-        .map((part) => part.getAttribute("data-role"));
-    });
-    return { scrolls: frame.scrollHeight - frame.clientHeight, outside: outside.map((part) => part.outerHTML.slice(0, 80)), over };
-  });
-  expect(at, where).toEqual({ scrolls: 0, outside: [], over: [] });
 }
 
 const types = (entries: readonly Entry[]): string[] => entries.map(({ type }) => type.replace("badminton.", ""));

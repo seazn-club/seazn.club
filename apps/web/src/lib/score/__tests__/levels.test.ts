@@ -5,6 +5,13 @@
 // sets, tennis's games are `detail.games` and its live line is `detail.game`.
 import { describe, expect, it } from "vitest";
 import publicEn from "@/dictionaries/en/public.json";
+import uiEn from "@/dictionaries/en/ui.json";
+import publicEs from "@/dictionaries/es/public.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import publicFr from "@/dictionaries/fr/public.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import publicNl from "@/dictionaries/nl/public.json";
+import uiNl from "@/dictionaries/nl/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { closedGames, courtSubLines, levelWords, liveLabel, scoreLevels, type LiveLevel, type ScoreLevels } from "@/lib/score/levels";
 import { CORPORA, SPORTS, courtSubLinesOracle, goldenMoments, liveSidesOf, tennisMatchTiebreak, type GoldenMoment } from "./_golden";
@@ -34,6 +41,15 @@ const MOMENTS = new Map<string, GoldenMoment[]>(SPORTS.map((key) => [key, golden
 const all = (pick: (key: string) => boolean = () => true): GoldenMoment[] =>
   [...MOMENTS].filter(([k]) => pick(k)).flatMap(([, ms]) => ms);
 const SET_SPORTS = ["badminton", "tabletennis", "volleyball", "tennis"];
+
+it.each([
+  ["en", publicEn, uiEn, "MTB"],
+  ["es", publicEs, uiEs, "STB"],
+  ["fr", publicFr, uiFr, "STB"],
+  ["nl", publicNl, uiNl, "MTB"],
+] as const)("%s: a match tie-break is written the same on the public pages and on the phone pad", (_, pub, ui, mark) => {
+  expect([levelWords(pub as Dict).matchTiebreak, ui["pad.tennis.phone.matchTiebreakShort"]]).toEqual([mark, mark]);
+});
 
 describe("scoreLevels — every registered sport, over the engine's recorded golden streams", () => {
   it("a sport with a set table reads as levels, every other sport (cricket included) reads null — at every moment of every stream", () => {

@@ -40,7 +40,7 @@ import {
   tennisSkinV3,
 } from "../tennis";
 import type { Side, TFn } from "../tennis";
-import { dedicatedEventTypes } from "../../pad-host";
+import { dedicatedEventTypes, isPartialDockAnswer } from "../../pad-host";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -1584,6 +1584,37 @@ describe("a pair in a tie-break: no partner is named or saved as server, and Ace
   });
 });
 
+// Owner, 2026-12-28: an ace is its server's point and a double fault the other side's gift, so in a pair neither is missing a name. The
+// history on the wide pad and on the phone reads *Partial* from this one answer. Singles has no second question.
+describe("Partial in the history of a pair's match", () => {
+  const lineups = doublesLineups();
+  const squads = initSquads(lineups);
+  /** The next point, tapped for this side after these entries, and the pad once the engine has it with these answers of its dock. */
+  const point = (before: ModuleEvent[], side: Side, ...chips: string[]) => {
+    const tapped = view({ cfg: PAIRS_CFG, state: foldReal(lineups, PAIRS_CFG, before), squads });
+    let payload: Record<string, unknown> = buildScorebug(tapped, t).halves.find((half) => half.side === side)!.tapEvent!.payload;
+    const after = () => view({ cfg: PAIRS_CFG, state: foldReal(lineups, PAIRS_CFG, [...before, { type: "tennis.point", payload }]), squads });
+    for (const id of chips) payload = buildDock("tennis.point", after(), t, payload)!.chips.find((chip) => chip.id === id)!.mutate(payload);
+    return { payload, partial: isPartialDockAnswer(tennisSkinV3(t), "tennis.point", payload, after()), dock: buildDock("tennis.point", after(), t, payload)! };
+  };
+
+  it.each([
+    ["in a game", [start]],
+    ["in a tie-break, where the entry names no server", [start, ...TO_SIX_ALL]],
+  ] as const)("%s: an ace and a double fault are complete, a winner and an error are not until somebody is named", (_, entries) => {
+    const before: ModuleEvent[] = [...entries];
+    // Home serves the first point of both (ITF Rules 14 and 5(b)), so its point can be an ace and the other side's a double fault.
+    expect([point(before, "home", "ace").partial, point(before, "away", "double_fault").partial]).toEqual([false, false]);
+    expect([point(before, "home").partial, point(before, "home", "winner").partial, point(before, "away", "ue").partial]).toEqual([true, true, true]);
+    expect([point(before, "home", "winner", "scorer:H-second").partial, point(before, "away", "ue", "scorer:A-first").partial]).toEqual([false, false]);
+  });
+
+  it("the wide pad still offers the two names after an ace, and the one picked is saved", () => {
+    expect(point([start], "home", "ace").dock.chips.map(({ id }) => id)).toEqual(["scorer:H-first", "scorer:H-second"]);
+    expect(point([start], "home", "ace", "scorer:H-first")).toMatchObject({ payload: { by: "H", server: "H-first", scorer: "H-first", meta: { kind: "ace" } }, partial: false });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // buildDock — R4-5's doubles scorer step (the dock's SECOND question).
 // ---------------------------------------------------------------------------
@@ -1663,10 +1694,17 @@ describe("tennisDetail", () => {
     personNames: NAMES,
   });
 
-  it("point: shot kind + server name", () => {
-    expect(tennisDetail(ctx({ eventType: "tennis.point", payload: { server: "H", meta: { kind: "ace" } } }))).toBe(
-      `${t("kind.ace")} · ${NAMES.H}`,
-    );
+  // Owner, 2026-12-28: the row is about who won the point, as the phone's last line is, and not about who served it.
+  it.each([
+    ["the player, on the other's serve", { by: "A", server: "H", scorer: "A" }, NAMES.A],
+    ["how it was won, and by whom", { by: "H", server: "H", scorer: "H", meta: { kind: "ace" } }, `${t("kind.ace")} · ${NAMES.H}`],
+    ["the one of a pair who won it", { by: "A", server: "H-first", scorer: "A-second", meta: { kind: "winner" } }, `${t("kind.winner")} · ${NAMES["A-second"]}`],
+    ["an ace of a pair without a scorer, as a computer records it: its server won it", { by: "H", server: "H-first", meta: { kind: "ace" } }, `${t("kind.ace")} · ${NAMES["H-first"]}`],
+    ["a pair of whom nobody is named: the side", { by: "A", server: "H-first" }, t("scorepad.attribution.away")],
+    // The one point that is told of who lost it: "Double fault" beside the winner's name would say that she served it.
+    ["a double fault: who served it", { by: "A", server: "H", scorer: "A", meta: { kind: "double_fault" } }, `${t("kind.double_fault")} · ${NAMES.H}`],
+  ])("point: %s", (_, payload, says) => {
+    expect(tennisDetail({ ...ctx({ eventType: "tennis.point", payload }), state: state() })).toBe(says);
   });
 
   it("point: undefined when there is nothing to add", () => {

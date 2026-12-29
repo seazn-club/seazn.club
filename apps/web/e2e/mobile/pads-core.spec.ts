@@ -514,16 +514,18 @@ test("tennis v3 pad (singles): the scoreboard half holds the 44px floor, live an
   });
 
   await page.goto(await fixturePath(page.request, fx.fixtureId));
-  const pad = page.getByTestId("score-pad");
+  // Below `md` tennis has the phone pad: the same two halves, and the same question about a point there.
+  const onPhone = isPhoneWidth(page);
+  const pad = onPhone ? phonePad(page) : page.getByTestId("score-pad");
+  if (onPhone) await openPhonePad(page);
   await expect(pad).toBeVisible({ timeout: 20_000 });
 
-  // Positional, home first (scorebug.tsx's render order) — a tappable
+  // On the wide pad positional, home first (scorebug.tsx's render order) — a tappable
   // half's accessible name is the PLAYER'S OWN name plus hint text, not a
   // fixed string this file could match on (same reasoning
   // scorepad-v3-tennis.spec.ts's own `tennisHalf` gives).
-  const halves = pad.locator('[data-role="v3-scorebug"] .grid > button');
-  const homeHalf = halves.nth(0);
-  const awayHalf = halves.nth(1);
+  const homeHalf = onPhone ? phoneHalf(page, "home") : padHalf(page, "home");
+  const awayHalf = onPhone ? phoneHalf(page, "away") : padHalf(page, "away");
 
   const assertFloor = async (locator: Locator, label: string) => {
     await expect(locator, `${label} not visible — board never reached live/band-3`).toBeVisible({
@@ -547,7 +549,8 @@ test("tennis v3 pad (singles): the scoreboard half holds the 44px floor, live an
   // The scorebug card is `overflow-hidden`, so a clipped name would not
   // necessarily show up as page-level horizontal scroll — checked here as
   // its own signal, not folded into `expectNoHorizontalScroll` below.
-  await expectScorebugNotClipped(page, "scorebug content (before tap)");
+  if (onPhone) await expectPhonePadNotClipped(page, "the board (before tap)");
+  else await expectScorebugNotClipped(page, "scorebug content (before tap)");
   await expectNoHorizontalScroll(page);
 
   // Prove the target is not just big enough but a REAL, wired control:
@@ -556,10 +559,14 @@ test("tennis v3 pad (singles): the scoreboard half holds the 44px floor, live an
   // confirm the point actually reaches the ledger. "Winner" is legal
   // regardless of which side is serving (scorepad-v3-tennis.spec.ts's own
   // dock test), so it holds whichever half a thumb lands on first.
+  await phoneGuardGone(page);
   await homeHalf.click();
-  const dock = pad.locator('[data-role="v3-dock"]');
-  await expect(dock, "tapping the half must open the point dock").toBeVisible({ timeout: 10_000 });
-  await expect(dock).toContainText("How was the point won?");
+  // The phone's board asks nothing by itself: its Add detail does.
+  if (onPhone) await phonePad(page).locator('[data-role="phone-add-detail"]').click();
+  const dock = onPhone ? phonePad(page).locator('[data-role="phone-answers"]') : pad.locator('[data-role="v3-dock"]');
+  await expect(dock, "the question about the point must open").toBeVisible({ timeout: 10_000 });
+  if (onPhone) await expect(dock).toHaveAttribute("aria-label", "How was the point won?");
+  else await expect(dock).toContainText("How was the point won?");
   await dock.getByRole("button", { name: "Winner", exact: true }).click();
   // One-way collapse (build spec §4): the alternatives must leave once a
   // kind lands — same proof T16 and the sibling functional spec both give
@@ -568,7 +575,8 @@ test("tennis v3 pad (singles): the scoreboard half holds the 44px floor, live an
     dock.getByRole("button", { name: "Ace", exact: true }),
     "once a kind lands, the dock must show ONLY that chip",
   ).toHaveCount(0);
-  await dock.getByRole("button", { name: "Send now", exact: true }).click();
+  // On the phone the last answer sends it.
+  if (!onPhone) await dock.getByRole("button", { name: "Send now", exact: true }).click();
   await expect
     .poll(
       async () => {
@@ -625,12 +633,12 @@ test("tennis v3 pad (doubles): both partners' names hold the 44px floor and fit 
   });
 
   await page.goto(await fixturePath(page.request, fx.fixtureId));
-  const pad = page.getByTestId("score-pad");
-  await expect(pad).toBeVisible({ timeout: 20_000 });
+  const onPhone = isPhoneWidth(page);
+  if (onPhone) await openPhonePad(page);
+  else await expect(page.getByTestId("score-pad")).toBeVisible({ timeout: 20_000 });
 
-  const halves = pad.locator('[data-role="v3-scorebug"] .grid > button');
-  const homeHalf = halves.nth(0);
-  const awayHalf = halves.nth(1);
+  const homeHalf = onPhone ? phoneHalf(page, "home") : padHalf(page, "home");
+  const awayHalf = onPhone ? phoneHalf(page, "away") : padHalf(page, "away");
 
   const assertFloor = async (locator: Locator, label: string) => {
     await expect(locator, `${label} not visible — board never reached live/band-3`).toBeVisible({
@@ -650,7 +658,8 @@ test("tennis v3 pad (doubles): both partners' names hold the 44px floor and fit 
   await expect(awayHalf, "away half must show BOTH partners").toContainText(away1);
   await expect(awayHalf, "away half must show BOTH partners").toContainText(away2);
 
-  await expectScorebugNotClipped(page, "doubles scoreboard content");
+  if (onPhone) await expectPhonePadNotClipped(page, "the board of a pair");
+  else await expectScorebugNotClipped(page, "doubles scoreboard content");
 
   await expectNoHorizontalScroll(page);
 });
@@ -687,6 +696,12 @@ function padHalf(page: Page, side: "home" | "away"): Locator {
     .locator('[data-role="v3-scorebug"]')
     .locator(".grid > button")
     .nth(side === "home" ? 0 : 1);
+}
+
+/** The phone pad's own words for `expectScorebugNotClipped`: nothing in it is cut at its box, but for what a name's own ellipsis hides. */
+async function expectPhonePadNotClipped(page: Page, label: string): Promise<void> {
+  const { clipped } = await overflowingIn(page, '[data-role="phone-pad"]', "button,div,span", "the phone pad was not in the DOM");
+  expect(clipped, `${label} is clipped at this width`).toEqual([]);
 }
 
 async function assertTouchFloor(locator: Locator, label: string): Promise<void> {

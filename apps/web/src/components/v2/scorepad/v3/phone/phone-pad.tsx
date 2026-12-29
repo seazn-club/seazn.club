@@ -3,7 +3,7 @@
 // The phone pad: the skin's board, the last-tap line, the keys, and one sheet at a time over them. The host (pad-host.tsx) owns
 // every value and every handler here; this file only decides where they go. What a key does is its tile's business (`placeKeys`),
 // and nothing here asks which sport it is.
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { padLabel, type MsgFn } from "@/lib/scoring-vocab";
 import type { PadActionView } from "../../view-model";
@@ -12,6 +12,7 @@ import { usePhonePadShown, type PadEvents } from "../pad-events";
 import type { OpenSheetRef } from "../pad-host";
 import { tilesForPhase } from "../tile-grid";
 import { MORE_SHEET_KEY, type ContextSlot, type ContextStripSpec, type PadPhase, type TileSpec } from "../types";
+import { AnswerRow } from "./answer-row";
 import { CLOCK_BOARD_EDGE, ClockBoard } from "./clock-board";
 import { ClockSheet } from "./clock-sheet";
 import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, type BoardFit } from "./fit-board";
@@ -26,7 +27,7 @@ import { ACTIVITY_KEY, BACK_KEY, DETAILS_KEY, PhoneShell } from "./phone-shell";
 import { boardKeys, coveredBy, placeKeys, type PlacedKey } from "./place-keys";
 import { PlayersSheet } from "./players-sheet";
 import { QuestionSheet } from "./question-sheet";
-import { TapGuard, useFreshGuard } from "./tap-guard";
+import { FreshPanel, TapGuard, useFreshGuard } from "./tap-guard";
 import type { PhoneAnswer, PhoneBoardKey, PhoneBoardSpec, PhoneClockControls, PhoneFollowUp, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
 
 /** A sheet the host has already built, with the name it is announced by. */
@@ -119,16 +120,20 @@ const LOOK_CLASS: Record<PhoneKeyLook | "control" | "lit", string> = {
   control: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   lit: "border-[2.5px] border-phone-led text-lg font-bold leading-[1.05] text-phone-led",
 };
+/** An answer in the keys' place: a key that matters, with words on it. */
+const ANSWER_CLASS = "border-[1.5px] border-phone-led font-semibold leading-[1.05]";
+/** Four keys of words side by side: in letters of 18 px the longest of them are wider than the narrowest phones. */
+const WORDS_CLASS = "[@media(max-width:359px)]:text-base";
 /** Where a long notice lies on a board whose keys it may not move. With a clock: under it, over the names. In a shoot-out: over its two rows. With two halves:
- *  over the last-tap line and the row of keys under it, as high as the two at least; once the match is over, over the halves, which take no tap then,
- *  so Undo and Back stay free. */
+ *  over the last-tap line and the row of keys under it, as high as the two at least. Over the halves once the match is over, when they take no tap, so Undo
+ *  and Back stay free; and while a question stands where the keys are, so the question, its answers and the way out of it do. */
 const NOTICE_OVER = {
   framed: "inset-x-0 top-0 min-h-full",
   keys: "inset-x-1.5 top-0 min-h-[104px] [@media(max-height:500px)]:min-h-[92px]",
   halves: "inset-x-1.5 bottom-full",
 };
 /** The row the frame adds when the skin has no More key. */
-const MORE_ROW = { height: "action" as const, keys: [{ kind: "control" as const, control: "more" as const }] };
+const MORE_ROW: ReturnType<typeof placeKeys>["rows"][number] = { height: "action", keys: [{ kind: "control", control: "more" }] };
 const KEY_CLASS = "flex min-w-0 flex-col items-center justify-center rounded-xl px-0.5 text-center font-phone transition-colors active:enabled:bg-phone-press disabled:cursor-not-allowed disabled:opacity-40";
 const ROW_CLASS = "phone-option w-full break-words text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40";
 
@@ -308,6 +313,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   };
   /** The held tap can still take its detail, from the question about it or from its dock. */
   const heldTakesDetail = held !== null && (props.detail !== null || props.onAsk !== null || props.followUp !== null);
+  /** The question that stands where the keys are (`PhoneFollowUp.place`). The board under it is as open as without it. */
+  const inKeys = props.followUp?.spec.place === "keys" ? props.followUp : null;
   /** One that was sent can too, for as long as its question can be opened (`onAsk`). */
   const canAddDetail = heldTakesDetail || props.onAsk !== null;
   /** The question the skin asks. A tap still held here can take its detail first. */
@@ -505,7 +512,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     };
     if (asked !== null) return questionSheet(asked, props.onSelect, null);
     // Whatever the board says by now: the entry it asks about can have ended the match.
-    if (props.followUp !== null) {
+    if (props.followUp !== null && inKeys === null) {
       const { spec: question, onAnswer, onStep, onAdd, onSkip, onClose } = props.followUp;
       const toMore = () => {
         onClose();
@@ -553,9 +560,20 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   /** The big keys of a shoot-out take each other's place. */
   const inPlace = spec?.board.kind === "kicks" ? (spec.board.keys ?? []).map(({ id }) => id).join(" ") : "";
   /** What is over the keys, for the guards: a new value is a new screen under the thumb. */
-  const shown = `${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""} ${sheet?.asks ?? ""} ${inPlace}`;
+  const shown = `${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""} ${sheet?.asks ?? ""} ${inKeys?.spec.id ?? ""} ${inPlace}`;
   /** The keys are new under the thumb too, once a sheet has closed over them. */
   const guard = useFreshGuard(shown);
+  /** A question in the keys' place takes the focus to its first answer, and gives it to Undo when it closes and the answer that had it is gone. */
+  const answers = useRef<HTMLDivElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const askedInKeys = useRef<string | null>(null);
+  const inKeysId = inKeys?.spec.id ?? null;
+  useEffect(() => {
+    const was = askedInKeys.current;
+    askedInKeys.current = inKeysId;
+    if (inKeysId !== null) answers.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true });
+    else if (was !== null && (document.activeElement === null || document.activeElement === document.body)) undoButton.current?.focus({ preventScroll: true });
+  }, [inKeysId]);
   const tapBar = (name: "details" | "activity") => {
     // The second tap of a double.
     if (barSheet === name) return;
@@ -577,9 +595,14 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   );
   // On those boards and on the two halves a notice may not move a key.
   const notice = (!framed && !halves) || covered ? null : props.refusal;
-  const overBoard = notice !== null && (hasResult || notice.text.length > NOTICE_ON_LINE);
-  const place = NOTICE_OVER[!halves ? "framed" : hasResult ? "halves" : "keys"];
-  const boardNotice = notice !== null && <PhoneNotice {...notice} over={overBoard ? place : null} t={t} />;
+  const overBoard = notice !== null && (hasResult || inKeys !== null || notice.text.length > NOTICE_ON_LINE);
+  const place = NOTICE_OVER[!halves ? "framed" : hasResult || inKeys !== null ? "halves" : "keys"];
+  // Beside a question the halves still take points, and one lies under the cross: the glass comes up for the second tap of a double.
+  const dismissNotice = () => {
+    if (inKeys !== null) nextStep();
+    notice?.onDismiss();
+  };
+  const boardNotice = notice !== null && <PhoneNotice text={notice.text} onDismiss={dismissNotice} over={overBoard ? place : null} t={t} />;
   const lineRefusal = covered || overBoard ? false : boardNotice || refusal(undoOnLine);
   /** On a short screen the line gives its place up, but never while it holds a refusal or something to tap. */
   const showLast = !fitted || fit.last || lineRefusal !== false || canAddDetail || undoOnLine;
@@ -588,11 +611,12 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     hasResult && (
       <p ref={result} data-role="phone-result" className={`shrink-0 whitespace-pre-line break-words ${className}`}>
         {spec.result}
+        {spec.resultScores?.map((score, index) => <Fragment key={index}>{" "}<span className="whitespace-nowrap">{score}</span></Fragment>)}
         {spec.resultNote !== undefined && <span data-role="phone-result-note" className="block text-[15px] font-semibold leading-snug">{spec.resultNote}</span>}
       </p>
     );
   const undoKey = (className: string) => (
-    <button key="undo" type="button" data-key="undo" disabled={covered || props.onUndo === null} onClick={props.onUndo ?? undefined} className={`${KEY_CLASS} ${LOOK_CLASS.control} ${className}`}>
+    <button key="undo" ref={undoButton} type="button" data-key="undo" disabled={covered || props.onUndo === null} onClick={props.onUndo ?? undefined} className={`${KEY_CLASS} ${LOOK_CLASS.control} ${className}`}>
       {t("history.undo")}
     </button>
   );
@@ -641,6 +665,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   };
 
   const edge = framed ? CLOCK_BOARD_EDGE : "px-3";
+  const keysClass = `flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] ${edge} pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1`;
+  const besideLine = (width: string) => `min-h-11 shrink-0 rounded-lg ${width} font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press`;
   const keysStyle = framed
     ? ({ "--phone-key-action": `${clockFit.bottom}px`, "--phone-key-gap": `${clockFit.gap}px`, paddingTop: clockFit.gap } as CSSProperties)
     : fitted ? keyVariables(fit) : undefined;
@@ -682,39 +708,51 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         <div
           ref={last}
           data-role="phone-last"
-          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 ${edge} text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine && !framed && !halves ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "relative mt-1.5 h-12 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:h-11" : framed ? "h-12" : ""}` : "sr-only"}
+          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 ${edge} text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine && !framed && !halves ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 && inKeys === null ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "relative mt-1.5 h-12 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:h-11" : framed ? "h-12" : ""}` : "sr-only"}
           style={framed ? { marginTop: clockFit.gap } : undefined}
         >
           {lineRefusal || (
             <>
-              {/* On the clock's frame: three lines of 16 px, as high as the Undo beside them, because the end of the sentence says when and how. */}
-              <p aria-live="polite" className={`${framed ? "line-clamp-3 leading-4 [@media(max-width:359px)]:text-[13px]" : "line-clamp-2"} min-w-0 flex-1 break-words`}>
-                {spec?.last ?? props.last}
+              {/* On the clock's frame, and for a question: three lines of 16 px, as high as the Undo beside them, because the end of the sentence says
+                  when and how, or what is asked. */}
+              <p aria-live="polite" className={`${framed || inKeys !== null ? "line-clamp-3 leading-4 [@media(max-width:359px)]:text-[13px]" : "line-clamp-2"} min-w-0 flex-1 break-words`}>
+                {inKeys?.spec.title ?? spec?.last ?? props.last}
               </p>
-              {canAddDetail && (
-                <button type="button" data-role="phone-add-detail" onClick={props.onAsk ?? (() => setDetailFor(held?.id ?? null))} className={`min-h-11 shrink-0 rounded-lg ${framed ? "min-w-min max-w-13 px-0" : "max-w-24 px-1"} font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press`}>
+              {inKeys !== null ? (
+                <button key="skip" type="button" data-role="phone-follow-up-skip" disabled={covered} onClick={inKeys.onSkip} className={besideLine("min-w-min max-w-13 px-0")}>
+                  {inKeys.spec.skip}
+                </button>
+              ) : canAddDetail && (
+                <button key="add" type="button" data-role="phone-add-detail" onClick={props.onAsk ?? (() => setDetailFor(held?.id ?? null))} className={besideLine(framed ? "min-w-min max-w-13 px-0" : "max-w-24 px-1")}>
                   {t("pad.phone.addDetail")}
                 </button>
               )}
             </>
           )}
-          {/* The match is over: the way out is said in words too, where the scorer's thumb already is. */}
-          {hasResult && (
-            <button type="button" data-role="phone-result-back" onClick={props.onBack} className={`${KEY_CLASS} ${LOOK_CLASS.control} h-11 shrink-0 px-3`}>
-              {t(BACK_KEY)}
-            </button>
+          {/* The match is over: the way out is said in words too, where the scorer's thumb already is. Not in the seconds the last tap can take its
+              detail, which leaves the words no room on a small phone; the bar's arrow is there. Then it comes where Add detail was, under a glass of
+              its own: Undo beside it has not moved. */}
+          {hasResult && (lineRefusal || !(heldTakesDetail || inKeys !== null)) && (
+            <FreshPanel shown="back">
+              <button type="button" data-role="phone-result-back" onClick={props.onBack} className={`${KEY_CLASS} ${LOOK_CLASS.control} h-11 shrink-0 px-3`}>
+                {t(BACK_KEY)}
+              </button>
+            </FreshPanel>
           )}
           {undoOnLine && undoKey(halves ? "h-12 w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : framed ? "h-12 w-21 shrink-0 [@media(max-width:359px)]:w-19" : "h-11 shrink-0 px-3")}
           {halves && overBoard && boardNotice}
         </div>
-        {rows.length > 0 && (
-          <div data-role="phone-keys" style={keysStyle} className={`flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] ${edge} pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1`}>
+        {/* After the end there is no row to take the place of: they get one for as long as it is asked. */}
+        {inKeys !== null ? (
+          <AnswerRow spec={inKeys.spec} covered={covered} rowRef={answers} className={keysClass} style={keysStyle} keyClass={`${KEY_CLASS} ${ANSWER_CLASS} ${ROW_HEIGHT_CLASS[rows[0]?.height ?? "action"]}`} onAnswer={inKeys.onAnswer} />
+        ) : rows.length > 0 && (
+          <div data-role="phone-keys" style={keysStyle} className={keysClass}>
             {rows.map((row, index) =>
               row.keys.length === 0 ? (
                 <div key={index} data-role="phone-key-row" aria-hidden className={ROW_HEIGHT_CLASS[row.height]} />
               ) : (
-                <div key={index} data-role="phone-key-row" className="grid gap-[var(--phone-key-gap,8px)]" style={{ gridTemplateColumns: `repeat(${row.keys.length}, minmax(0, 1fr))` }}>
-                  {row.keys.map((key) => drawKey(key, ROW_HEIGHT_CLASS[row.height]))}
+                <div key={index} data-role="phone-key-row" className="grid gap-[var(--phone-key-gap,8px)]" style={{ gridTemplateColumns: `repeat(${row.keys.length}, minmax(${row.words === true ? "min-content" : 0}, 1fr))` }}>
+                  {row.keys.map((key) => drawKey(key, `${ROW_HEIGHT_CLASS[row.height]}${row.words === true ? ` ${WORDS_CLASS}` : ""}`))}
                 </div>
               ),
             )}

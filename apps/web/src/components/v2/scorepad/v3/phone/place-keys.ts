@@ -37,7 +37,7 @@ export function placeKeys(
   rows: readonly PhoneRow[],
   tiles: readonly TileSpec[],
   covered: ReadonlySet<string> = new Set(),
-): { rows: (Pick<PhoneRow, "height" | "stays"> & { keys: PlacedKey[] })[]; more: TileSpec[] } {
+): { rows: (Pick<PhoneRow, "height" | "stays" | "words"> & { keys: PlacedKey[] })[]; more: TileSpec[] } {
   const offered = tiles.filter((tile) => !opensMore(tile) && tile.offForLong !== true && !covered.has(tile.id));
   const placed = new Set<TileSpec>();
 

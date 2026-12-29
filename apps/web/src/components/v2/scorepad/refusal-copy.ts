@@ -158,6 +158,7 @@ const PAD_NAME: Readonly<Record<string, MessageKey>> = {
   "icehockey.suspension.start": "pad.icehockey.action.suspensionStart",
   "icehockey.suspension.end": "pad.icehockey.ribbon.suspension.end",
   "icehockey.set_piece ps": "pad.icehockey.setPiece.ps",
+  "tennis.set_summary": "pad.tennis.action.setScore",
 };
 /** "Own goal", "Red card", "Penalty stroke". */
 function entryName({ type, payload }: LostEntry, m: MsgFn): string {

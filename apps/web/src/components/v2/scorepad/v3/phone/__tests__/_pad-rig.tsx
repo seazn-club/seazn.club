@@ -38,7 +38,7 @@ export const keyIn = (html: string, id: string) => {
 };
 export const classes = (tag: string) => tag.match(/class="([^"]*)"/)![1]!.split(" ");
 
-const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneNotice", "PhoneCard", "FollowUpSheet", "QuestionTitle", "KickRow"];
+const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneNotice", "PhoneCard", "FollowUpSheet", "AnswerRow", "QuestionTitle", "KickRow"];
 export const deep = (node: ReactNode): ReactElement[] => walk(node).flatMap((e) => (typeof e.type === "function" && DEEP.includes(e.type.name) && e.type !== ClockSheet ? [e, ...deep((e.type as (props: unknown) => ReactNode)(e.props))] : [e]));
 
 /** What a test has to take down after itself, last first (`takeDown`). */

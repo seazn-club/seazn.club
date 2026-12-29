@@ -118,7 +118,9 @@ const ACTIVE_WIDTHS = parseActiveWidths();
  *  The `e2e/mobile/phone-pad-*.spec.ts` files have the phone pad's own sheets. */
 const PHONE_PAD_SPORTS: ReadonlySet<string> = new Set(V3_SKIN_CASES.filter((skin) => skin.phonePad === true).map((skin) => skin.key));
 const PHONE_PAD_STATES: ReadonlySet<string> = new Set(["01-pre", "02-live", "03-scored", "05-devicelink", "18-clock", "20-suspensioncountdown", "23-shootout"]);
-const isAt320 = (slug: string, state: string): boolean => !PHONE_PAD_SPORTS.has(slug) || PHONE_PAD_STATES.has(state);
+/** Asked by an entry's slug: `tennis-doubles` has tennis's pad. */
+const hasPhonePad = (slug: string): boolean => PHONE_PAD_SPORTS.has(SPORTS.find((entry) => entry.slug === slug)?.sportKey ?? slug);
+const isAt320 = (slug: string, state: string): boolean => !hasPhonePad(slug) || PHONE_PAD_STATES.has(state);
 const widthsOf = (slug: string, state: string): readonly (typeof WIDTHS)[number][] =>
   ACTIVE_WIDTHS.filter((width) => width >= PHONE_PAD_BELOW || isAt320(slug, state));
 
@@ -574,7 +576,7 @@ async function captureState(
   const padRowsByWidth: Record<string, number> = {};
   const measured: Measurement320 = { state, scrollWidth: null, clientWidth: null, overflowPx: null, padRowsByWidth };
   measurements.push(measured);
-  const twoPads = PHONE_PAD_SPORTS.has(slug);
+  const twoPads = hasPhonePad(slug);
   const onPhonePad = (width: number) => twoPads && width < PHONE_PAD_BELOW;
   let wideRows = 0;
   if (twoPads) {

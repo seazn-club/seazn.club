@@ -1028,7 +1028,7 @@ describe("F4/F5 — one adapter, in the reader's words: Match Day's court scoreb
       }
     }
     expect(checked).toBe(4 * 3);
-    // French writes all three differently (JD, SJD, AV): an English word leaking through any surface is visible here.
+    // French writes all three differently (JD, STB, AV): an English word leaking through any surface is visible here.
     expect(unlikeEnglish, "cases whose words are not English").toBeGreaterThanOrEqual(3);
   });
 

@@ -1,6 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { apiJson, fixturePath, seedRosteredFixture, expectNoHorizontalScroll, TAG } from "./helpers";
-import { answerStartToss } from "./helpers/start-toss";
 import {
   PHONE_PAD_MARKER,
   PHONE_PAD_SCOPE,
@@ -10,12 +9,14 @@ import {
   openPhonePad,
   phoneBoardKey,
   phoneGuardGone,
+  phoneHalf,
   phoneKey,
   phoneOption,
   phonePad,
   phonePerson,
   phoneSheet,
   phoneStart,
+  phoneStartAnswers,
   startWithToss,
 } from "./helpers/phone-pad";
 import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
@@ -88,12 +89,10 @@ async function ledger(
  *  arriving from the chrome is a foreign write as far as the pad's own
  *  pipeline is concerned, and polling the ledger — not a fixed sleep — is
  *  what makes tapping the pad safe immediately afterward). */
-async function openLiveConsole(page: Page, fx: { fixtureId: string }, opts: { tennis?: boolean } = {}): Promise<void> {
+async function openLiveConsole(page: Page, fx: { fixtureId: string }): Promise<void> {
   await page.goto(await fixturePath(page.request, fx.fixtureId));
   await expect(pad(page)).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Start match", exact: true }).click();
-  // S2-7: a tennis Start asks "Who serves first?" first; home keeps the serve order the tennis test was written against.
-  if (opts.tennis === true) await answerStartToss(page);
   await expect
     .poll(async () => (await ledger(page.request, fx.fixtureId)).map((e) => e.type), { timeout: 20_000 })
     .toContain("core.start");
@@ -168,12 +167,14 @@ async function expectPadA11yClean(page: Page, opts: { phonePad?: boolean } = {})
 }
 
 /**
- * Football and ice hockey have the phone pad at this file's width: the page has the way to it, and the match starts there.
+ * Football, ice hockey and tennis have the phone pad at this file's width: the page has the way to it, and the match starts there. Tennis asks
+ * who serves first (S2-7); home keeps the serve order its test was written against.
  */
-async function openLivePhonePad(page: Page, fx: { fixtureId: string }): Promise<void> {
+async function openLivePhonePad(page: Page, fx: { fixtureId: string }, opts: { tennis?: boolean } = {}): Promise<void> {
   await page.goto(await fixturePath(page.request, fx.fixtureId));
   await openPhonePad(page);
   await phoneStart(page).click();
+  if (opts.tennis === true) await phoneStartAnswers(page).nth(0).click();
   await expect
     .poll(async () => (await ledger(page.request, fx.fixtureId)).map((e) => e.type), { timeout: 20_000 })
     .toContain("core.start");
@@ -298,35 +299,16 @@ test("tennis skin: play points to deuce", async ({ page, request }) => {
     home: [{ fullName: `Skins Tennis Home ${TAG}` }],
     away: [{ fullName: `Skins Tennis Away ${TAG}` }],
   });
-  await openLiveConsole(page, fx, { tennis: true });
+  await openLivePhonePad(page, fx, { tennis: true });
 
-  // R4/tennis cutover — v3 tapModel S: the scoreboard halves ARE the point
-  // buttons (v3/skins/tennis.tsx), so the v2-era one-tap "Home"/"Away" pair
-  // this test used to click no longer exists. `scorebugHalf` (this file's
-  // own football-era helper, above) already indexes the halves grid
-  // positionally, home first — a band-3 org's tappable halves render as
-  // real <button>s regardless of sport. Reaching deuce is still 6 taps: 3
+  // The two halves of the phone's board ARE the point buttons, as the scoreboard's are on the wide pad. Reaching deuce is 6 taps: 3
   // each, alternating — never two of the same side in a row, which matters
   // for `usePadPipeline`'s own double-submit guard (identical payloads
   // within its window are correctly swallowed; alternating ones never
   // collide with it).
-  //
-  // `openLiveConsole` only waits for the SERVER's ledger to carry
-  // `core.start` — the CLIENT's own re-render from "pre" (a plain, click-
-  // inert <div> at this same grid position) to "live" (a real <button>) is
-  // a separate, later event that generic wait says nothing about (found by
-  // running this file: the first tap intermittently landed on the
-  // still-present <div> and dispatched nothing). `scorebugHalf`'s `.grid >
-  // *` is shared with football's own div-only usage above, so rather than
-  // narrow that helper this waits, once, for both halves to have actually
-  // become buttons before the tap loop starts.
-  await expect(pad(page).locator('[data-role="v3-scorebug"] button'), "both halves must be live (tappable) before the first tap").toHaveCount(
-    2,
-    { timeout: 20_000 },
-  );
-  const homeHalf = scorebugHalf(page, 0);
-  const awayHalf = scorebugHalf(page, 1);
-  await expect(homeHalf).toBeVisible();
+  const homeHalf = phoneHalf(page, "home");
+  const awayHalf = phoneHalf(page, "away");
+  for (const half of [homeHalf, awayHalf]) await expect(half, "both halves must be live (tappable) before the first tap").toBeEnabled({ timeout: 20_000 });
   for (let i = 0; i < 3; i++) {
     await homeHalf.click();
     await awayHalf.click();
@@ -338,13 +320,12 @@ test("tennis skin: play points to deuce", async ({ page, request }) => {
     )
     .toBe(6);
 
-  // v3 renders each half's OWN points via `ScorebugHalf.big` (scorebug.tsx),
-  // not the v2 header's combined "Points" field this test used to read —
-  // 40–40 is deuce, one call per half.
+  // Each half has its OWN points: 40–40 is deuce, one call per half.
   await expect(homeHalf).toContainText("40");
   await expect(awayHalf).toContainText("40");
   // S13/#422 W11 cutover — tennis's own scan.
-  await expectPadA11yClean(page);
+  await phoneGuardGone(page);
+  await expectPadA11yClean(page, { phonePad: true });
   await expectNoHorizontalScroll(page);
 
   const points = await ledger(request, fx.fixtureId);

@@ -18,6 +18,8 @@ import {
   TAG,
   fixturePath,
 } from "./helpers";
+import { closePhonePad, openPhonePad, phoneGuardGone, phoneHalf, phonePad } from "./helpers/phone-pad";
+import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 
 // design/v6 (PROMPT-48..50): tennis on the nested kernel, ice/field hockey on
 // the period kernel — pads, phase machine, suspensions/strength, shootouts,
@@ -50,30 +52,6 @@ import {
  *  supposed to. Mirrors scorepad-skins.spec.ts's own `pad()` exactly. */
 function pad(page: Page) {
   return page.locator('[data-testid="score-pad"]');
-}
-
-/**
- * R4/tennis cutover — v3 tapModel S: the scoreboard halves ARE the point
- * buttons (v3/skins/tennis.tsx); there is no separate "Home"/"Away" action
- * button the way v2's plain `tennis.point` action rendered one. Indexes the
- * halves grid positionally, home first (scorebug.tsx's own render order),
- * duplicated locally rather than imported since this file keeps every
- * locator helper self-contained (its own `pad()` above is the same choice).
- *
- * Scoped to `<button>` specifically, not a wildcard — load-bearing (found by
- * running this file): a half renders a `<button>` only once LIVE at band>=3;
- * before that it is a plain, click-inert `<div>` at the same grid position.
- * `sendEvent(..., "core.start", {})` above confirms the SERVER folded it;
- * the CLIENT's own re-render is a separate, later event a wildcard locator
- * cannot see coming — it would happily click the still-present `<div>` and
- * dispatch nothing. Scoping to `button` makes this locator match NOTHING
- * until the client's re-render actually swaps the `<div>` for a `<button>`,
- * so Playwright's ordinary actionability wait closes the race — the same
- * "does not exist until ready" property a tile gets for free and a
- * wildcard half-locator does not.
- */
-function tennisHalf(page: Page, side: "home" | "away") {
-  return pad(page).locator('[data-role="v3-scorebug"] .grid > button').nth(side === "home" ? 0 : 1);
 }
 
 async function makeDivision(
@@ -167,6 +145,8 @@ test("tennis: device-width pad speaks the score, banks a tie-break set, undo res
   page,
   request,
 }) => {
+  // Three taps wait out the pad's hold before the ledger has them, on top of about 55 entries sent one by one and four loads of the page.
+  test.setTimeout(90_000 + 3 * HOLD_MS);
   const { fixtureId, entrantIds } = await makeDivision(request, {
     comp: `Tennis rally ${TAG}`,
     sport: "tennis",
@@ -181,22 +161,19 @@ test("tennis: device-width pad speaks the score, banks a tie-break set, undo res
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(await fixturePath(page.request, fixtureId));
-  const scorePad = pad(page);
-  await expect(scorePad).toBeVisible({ timeout: 20_000 });
+  await openPhonePad(page);
 
-  // R4/tennis cutover — v3 tapModel S: the scoreboard halves ARE the point
-  // buttons (v3/skins/tennis.tsx), and each half renders its OWN running
-  // score via `ScorebugHalf.big` — the v2-era one-tap "Home"/"Away" pair and
-  // the header's combined "Points" field this test used to read are both
-  // gone (scorepad-skins.spec.ts's own tennis test is the worked example
-  // this mirrors). This fixture has no real lineup (`makeDivision`'s
+  // At this width tennis has the phone pad: its two halves ARE the point
+  // buttons, and each has its OWN running score (scorepad-skins.spec.ts's
+  // own tennis test is the worked example this mirrors).
+  // This fixture has no real lineup (`makeDivision`'s
   // `addEntrantsViaApi` mints display-name-only entrants), so each half's
   // WhoLine falls back to the literal side label rather than "Rune"/"Sasha"
   // — that only affects the who-line text, not the tap target or the score.
   // One tap per point; each half speaks 15 then 30.
-  const homeHalf = tennisHalf(page, "home");
-  const awayHalf = tennisHalf(page, "away");
-  await expect(homeHalf).toBeVisible({ timeout: 20_000 });
+  const homeHalf = phoneHalf(page, "home").locator('[data-role="phone-points"]');
+  const awayHalf = phoneHalf(page, "away").locator('[data-role="phone-points"]');
+  await expect(phoneHalf(page, "home")).toBeEnabled({ timeout: 20_000 });
   await homeHalf.click();
   await expect
     .poll(
@@ -231,19 +208,17 @@ test("tennis: device-width pad speaks the score, banks a tie-break set, undo res
   for (let i = 0; i < 5; i++) await game(rune);
   await game(sasha); // 6–6 → tie-break
   await page.reload();
-  await expect(scorePad).toBeVisible({ timeout: 20_000 });
-  // R4/tennis: v3's copy is "Tie-break" — WITH the hyphen (the v2 comment
-  // this replaces noted the opposite for v1's own wording, which is no
-  // longer true of v3's `pad.tennis.context.tiebreak`), rendered on the
-  // scorebug's own context line (`buildContext`, v3/skins/tennis.tsx).
-  await expect(pad(page).locator('[data-role="v3-scorebug"]')).toContainText(/tie-break/i, { timeout: 20_000 });
+  await openPhonePad(page);
+  // The middle place of the line over the halves says what is being played.
+  await expect(phonePad(page).locator('[data-role="phone-middle"]')).toHaveText("Tie-break", { timeout: 20_000 });
   for (let i = 0; i < 7; i++) await sendEvent(request, fixtureId, "tennis.point", { by: rune });
   await page.reload();
-  await expect(scorePad).toBeVisible({ timeout: 20_000 });
-  // Set strip shows the 7–6(0) form — this headline text is the engine's own
-  // (summary().headline), rendered by the HOST rather than the skin
-  // (`data-role="v3-headline"`, pad-host.tsx), unchanged from v1/v2.
-  await expect(pad(page).locator('[data-role="v3-headline"]')).toContainText("7–6(0)", { timeout: 20_000 });
+  await openPhonePad(page);
+  // The finished set is a box on each half, and the ledger's own state has its tie-break, 7–6(0).
+  await expect(phoneHalf(page, "home").locator('[data-role="phone-period"]')).toHaveText(["7"], { timeout: 20_000 });
+  await expect(phoneHalf(page, "away").locator('[data-role="phone-period"]')).toHaveText(["6"]);
+  const banked = await apiJson<{ state: { sets: unknown[] } }>(request, `/api/v1/fixtures/${fixtureId}/state`);
+  expect(banked.data!.state.sets).toEqual([expect.objectContaining({ home: 7, away: 6, tb: { home: 7, away: 0 } })]);
 
   // Undo restores the live point: score one, undo, the tally is unchanged.
   // fixture-console.tsx's "Void last entry" reads its OWN `events` state, which
@@ -253,12 +228,15 @@ test("tennis: device-width pad speaks the score, banks a tie-break set, undo res
   // icehockey test already relies on) it needs a reload before it will
   // target the point just scored rather than a stale earlier one.
   await expect(homeHalf).toBeVisible({ timeout: 20_000 });
+  await phoneGuardGone(page);
   await homeHalf.click();
   await expect(homeHalf).toContainText("15", { timeout: 20_000 });
   await expect(awayHalf).toContainText("0", { timeout: 20_000 });
   await page.reload();
-  await expect(scorePad).toBeVisible({ timeout: 20_000 });
+  await openPhonePad(page);
   await expect(homeHalf).toContainText("15", { timeout: 20_000 });
+  // "Void last entry" is on the page behind the pad.
+  await closePhonePad(page);
   // A click straight after reload can land pre-hydration — retry until the
   // undo actually takes (same pattern as this file's own icehockey Release
   // flow, and the repo's re-fill loops generally). Checked against the real
@@ -272,8 +250,9 @@ test("tennis: device-width pad speaks the score, banks a tie-break set, undo res
       .poll(async () => (await ledger(request, fixtureId)).some((e) => e.type === "core.void"), { timeout: 3_000 })
       .toBe(true);
   }).toPass({ timeout: 20_000 });
-  await expect(homeHalf).toContainText("0", { timeout: 20_000 });
-  await expect(awayHalf).toContainText("0", { timeout: 20_000 });
+  await openPhonePad(page);
+  await expect(homeHalf).toHaveText("0", { timeout: 20_000 });
+  await expect(awayHalf).toHaveText("0", { timeout: 20_000 });
 });
 
 test("tennis: console set-totals entry needs tie-break points for a 7–6 set", async ({

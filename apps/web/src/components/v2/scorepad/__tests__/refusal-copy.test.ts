@@ -422,6 +422,7 @@ describe("the entries that were lost are named", () => {
     ["hockey.set_piece", { by: "H", kind: "stroke" }, "pad.hockey.setPiece.stroke"],
     ["hockey.set_piece", { by: "H", kind: "a new one" }, "event.hockey.set_piece"],
     ["icehockey.set_piece", { by: "H", kind: "ps" }, "pad.icehockey.setPiece.ps"],
+    ["tennis.set_summary", { home: 6, away: 4 }, "pad.tennis.action.setScore"],
   ];
 
   it("the names cover every card, penalty and set piece that a sport declares", () => {
