@@ -29,6 +29,14 @@ const ICON_BUTTON_CLASS =
 export const DETAILS_KEY = "pad.phone.details";
 export const ACTIVITY_KEY = "pad.activity.heading";
 
+/** The tally with its word beside it. On the narrowest phones the word is above, 41 of the bar's 48 px together: beside, it would take the room of the
+ *  sync state's longest words. */
+const NAMED_TALLY = {
+  box: "flex items-baseline gap-1.5 [@media(max-width:359px)]:flex-col [@media(max-width:359px)]:items-center [@media(max-width:359px)]:gap-0",
+  word: "font-sans text-xs font-semibold leading-none text-phone-ink-2 [@media(max-width:359px)]:text-[11px]",
+  figures: "[@media(max-width:359px)]:leading-[30px]",
+};
+
 /** The page behind must not scroll under the frame. On the root element: `body { overflow }` does not reach the viewport here,
  *  because globals.css gives `html` an overflow of its own. */
 function usePageScrollLock(): void {
@@ -53,8 +61,8 @@ export function PhoneShell({
   /** Null where there is nowhere to go back to. */
   onBack: (() => void) | null;
   status: ReactNode;
-  /** What a match of several periods stands at. `label` says what is counted, for a screen reader. */
-  tally?: { label: string; value: string };
+  /** What a match of several periods stands at. `label` says what is counted: on the bar when it is `named`, else for a screen reader alone. */
+  tally?: { label: string; value: string; named?: boolean };
   /** Both open a sheet, on the pad only. */
   onDetails?: () => void;
   onActivity?: () => void;
@@ -83,9 +91,9 @@ export function PhoneShell({
           )}
           {tally !== undefined && (
             // Between Back and the sync state, with the room that is free shared out around the two.
-            <span data-role="phone-tally" className="relative mx-auto shrink-0 px-1 font-phone text-[38px] font-bold leading-none text-phone-led" style={{ fontVariantNumeric: "tabular-nums" }}>
-              <span className="sr-only">{tally.label} </span>
-              {tally.value}
+            <span data-role="phone-tally" className={`relative mx-auto shrink-0 px-1 font-phone text-[38px] font-bold leading-none text-phone-led${tally.named === true ? ` ${NAMED_TALLY.box}` : ""}`} style={{ fontVariantNumeric: "tabular-nums" }}>
+              <span className={tally.named === true ? NAMED_TALLY.word : "sr-only"}>{tally.label} </span>
+              {tally.named === true ? <span className={NAMED_TALLY.figures}>{tally.value}</span> : tally.value}
             </span>
           )}
           <div className={`flex min-w-0 ${tally !== undefined ? "mr-auto" : onBack === null ? "flex-1 pl-2" : "flex-1 justify-center"}`}>{status}</div>

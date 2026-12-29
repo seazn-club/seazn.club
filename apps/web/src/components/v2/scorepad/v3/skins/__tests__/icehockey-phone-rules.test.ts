@@ -111,6 +111,8 @@ function standing(entries: readonly RuleEntry[]) {
 
 const mmss = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 const WORDS: Readonly<Record<string, string>> = { P1: "1st period", P2: "2nd period", P3: "3rd period", OT: "Overtime" };
+/** IIHF 84.1: in overtime the first goal wins. Every format here plays it so. */
+const IN_OVERTIME = "Next goal wins";
 /** In front of the shirt number: the class's own minutes, or a word. */
 const PENALTY: Readonly<Record<string, string>> = {
   ...{ minor: "2 min", bench_minor: "2 min", double_minor: "4 min", major: "5 min" },
@@ -177,7 +179,7 @@ function clockByTheBook(name: FormatName, entries: readonly RuleEntry[], clock: 
   const inBreak = stage === "break";
   return {
     shown: over ? "Full time" : null,
-    words: over ? "" : inBreak && period !== "OT" ? "Intermission" : WORDS[period]!,
+    words: over ? "" : period === "OT" ? (inBreak ? WORDS.OT! : IN_OVERTIME) : inBreak ? "Intermission" : WORDS[period]!,
     button: over ? null : [inBreak ? (period === "OT" ? "Start overtime" : `Start ${WORDS[period]}`) : clock === null ? "Start" : "Resume", "Pause"],
     face: over ? null : mmss(face),
     strength: boxed === null ? null : `${boxed.home} v ${boxed.away}`,

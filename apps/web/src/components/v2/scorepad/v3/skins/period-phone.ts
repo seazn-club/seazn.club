@@ -40,6 +40,7 @@ import {
   eventTypesOf,
   isPlayPhaseToken,
   nextAdvanceOf,
+  nextGoalWins,
   officialScoreOf,
   onFieldOf,
   orderedClassKeys,
@@ -299,7 +300,8 @@ function clockFace(pad: Pad): PhoneClockFace {
   const strength = strengthNow(view, facts.module, nowOf(view));
   return {
     ...shared,
-    ...(noClock && large === null ? { shown: line, words: "" } : { shown: large, words: line }),
+    // In overtime that a goal ends, that is what counts: the key under the teams still names the period.
+    ...(noClock && large === null ? { shown: line, words: "" } : { shown: large, words: after === null && nextGoalWins(spec, view) ? t("pad.call.nextGoal") : line }),
     started,
     button: noClock
       ? null

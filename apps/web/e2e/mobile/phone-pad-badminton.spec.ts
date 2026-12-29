@@ -99,6 +99,7 @@ interface Said {
   points: [string, string];
   games: [string[], string[]];
   serving: [string | null, string | null];
+  call: [string | null, string | null];
 }
 const said = (page: Page): Promise<Said> =>
   phonePad(page).evaluate((pad) => {
@@ -111,6 +112,7 @@ const said = (page: Page): Promise<Said> =>
       points: both((el) => text(el.querySelector('[data-role="phone-points"]')) ?? ""),
       games: both((el) => [...el.querySelectorAll('[data-role="phone-period"]')].map((box) => text(box) ?? "")),
       serving: both((el) => text(el.querySelector('[data-role="phone-serving"]'))),
+      call: both((el) => text(el.querySelector('[data-role="phone-call"] > span'))),
     };
   });
 
@@ -153,6 +155,13 @@ class Paper {
     this.server = side;
     return this;
   }
+  /** What this side would win with the next rally. */
+  private callOf(side: Side): string | null {
+    if (this.over) return null;
+    const next = this.copy().rally(side);
+    if (next.over) return "Match point";
+    return next.finished.length > this.finished.length ? "Game point" : null;
+  }
   /** What the pad has to say now. */
   get says(): Said {
     const between = this.won(this.now) && !this.over;
@@ -171,6 +180,7 @@ class Paper {
       points: [String(a), String(b)],
       games: [shown.map(([x]) => String(x)), shown.map(([, y]) => String(y))],
       serving: [this.server === "home" && !this.over ? court(a) : null, this.server === "away" && !this.over ? court(b) : null],
+      call: [this.callOf("home"), this.callOf("away")],
     };
   }
 }
@@ -429,7 +439,7 @@ test.describe("on a phone", () => {
     await agrees("another phone's rallies");
     await expect(undo(page)).toBeDisabled();
     await rally("home");
-    expect(paper.says.line, "premise: the cap is one point away").toBe("Game 2 of 3 | Golden point");
+    expect(paper.says, "premise: the cap is one point away, and with it the match for one side and a game for the other").toMatchObject({ line: "Game 2 of 3 | Golden point", call: ["Match point", "Game point"] });
     const last = paper.copy();
     await half(page, "home").click();
     paper.rally("home");
@@ -647,6 +657,7 @@ test.describe("on a phone", () => {
         games: [["15", "13"], ["14", "15"]],
         // Away won the rally that levelled it, at an even score.
         serving: [null, "Serving, right"],
+        call: [null, null],
       });
       for (const side of SIDES) await expect(half(page, side).locator('[data-role="phone-card"]')).toBeVisible();
       await expectFits(page, where);

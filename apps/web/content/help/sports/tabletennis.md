@@ -28,6 +28,8 @@ You pick a format when you create the division. A new table tennis division star
 
 The line above the scores says which game you are in, for example "Best of 5 · Game 2". It adds **Deuce** when both sides are one point short of the target and level: 10–10 in Best of 5 and Best of 7, 20–20 in Hardbat. There is no cap, so play goes on until one side leads by two.
 
+A half reads **Game point** or **Match point**, in place of **Tap to award the rally**, when that side can win it with the next rally.
+
 > **Example**
 > A Best of 5 game is 10–10 and the pad shows **Deuce**. The home side wins the next rally and leads 11–10. The game is not over. The home side wins the next one again and the game closes 12–10.
 

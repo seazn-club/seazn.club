@@ -27,6 +27,8 @@ You pick a format when you create the division. A new volleyball division starts
 
 The line above the scores says which set you are in, for example "Best of 5 · Set 2". It adds **Deuce** when both sides are one point short of the set's target and level: 24–24 indoor, 20–20 in a Beach set to 21.
 
+A half reads **Set point** or **Match point**, in place of **Tap to award the rally**, when that side can win it with the next rally.
+
 > **Example**
 > A Beach set is 20–20 and the pad shows **Deuce**. The home side wins two rallies in a row and the set closes 22–20. At 21–20 it is not over yet.
 

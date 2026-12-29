@@ -131,6 +131,8 @@ export interface PhoneHalvesBoard {
   tally: string;
   /** What the tally and the finished periods count. */
   periodsLabel: string;
+  /** That word is on the bar beside the tally. Without it a screen reader alone has it. */
+  tallyNamed?: true;
   left: string;
   /** Between the two. Null keeps its place. Absent: `right` may be as long as the line, as for a name. */
   middle?: string | null;

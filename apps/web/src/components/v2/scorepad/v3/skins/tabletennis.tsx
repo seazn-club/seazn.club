@@ -89,6 +89,7 @@ import {
   type WhoLine,
 } from "../types";
 import type { SportTone } from "../sport-theme";
+import { rallyCall } from "./next-point";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export type Side = "home" | "away";
@@ -498,6 +499,7 @@ function buildHalf(
   // Band 3 gate: `tabletennis.rally` IS a band-3 event, so below it a
   // tappable half would be a dead-end tap.
   const tappable = resolvePhase(view) === "live" && withinBand(RALLY_TYPE, view.band);
+  const call = rallyCall(tabletennisModule, view, RALLY_TYPE, entrantOf(state, side), "game");
   // R5-2 — SINGLES AUTO-SET, badminton's own precedent: a length-1 side has
   // nothing to choose, so its sole member IS whoever won the rally, stamped
   // INTO the tap. A pair is left for the dock's own question (`buildDock`).
@@ -512,6 +514,7 @@ function buildHalf(
     who,
     side,
     big: String(pointsOf(state, side)),
+    ...(call === null ? {} : { call: t(`pad.call.${call}`) }),
     tappable,
     ...(tappable
       ? {

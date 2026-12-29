@@ -99,6 +99,7 @@ import {
 } from "../types";
 import type { SportTone } from "../sport-theme";
 import { badmintonPhoneBoard } from "./badminton-phone";
+import { rallyCall } from "./next-point";
 import { SANCTION_LEVEL_STEP_ID, endsMatchStep } from "./sanction-ending";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
@@ -594,6 +595,7 @@ function buildHalf(
   // the entitled one — the same `filterTilesByBand`-vs-`buildPadView`
   // distinction football's `EVENT_BAND` states.
   const tappable = resolvePhase(view) === "live" && withinBand(RALLY_TYPE, view.band);
+  const call = rallyCall(badmintonModule, view, RALLY_TYPE, entrantOf(state, side), "game");
   // R5-2 — SINGLES AUTO-SET. `players` is this side's whole on-field roster,
   // so a length-1 side has nothing to choose: its sole member IS whoever won
   // the rally, and that is stamped INTO THE TAP rather than left for the
@@ -610,6 +612,7 @@ function buildHalf(
     who,
     side,
     big: String(pointsOf(state, side)),
+    ...(call === null ? {} : { call: t(`pad.call.${call}`) }),
     tappable,
     ...(tappable
       ? {

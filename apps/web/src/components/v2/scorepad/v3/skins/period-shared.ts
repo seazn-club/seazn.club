@@ -36,12 +36,13 @@
 
 import { AttemptOutcome, gameTimeOf, onFieldPersons, playingSquad, type EventEnvelope } from "@seazn/engine/core";
 import { POST_PHASES, type PeriodPadRules } from "@seazn/engine/pad";
-import type { FidelityBand } from "@seazn/engine/sport";
+import type { AnySportModule, FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
 import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import { laterAsOf, type GameTimeShape } from "@/lib/period-clock";
 import type { SportTone } from "../sport-theme";
 import type { PadClockSpec } from "../clock";
+import { playNext } from "./next-point";
 import { goalFor, ownGoalPayload } from "./own-goal";
 import type { PeriodPhone } from "./period-phone";
 import { RETIREMENT_TYPE, retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
@@ -176,6 +177,8 @@ export interface PeriodSkinSpec {
    *  string cast that would defeat the point of typing `TileSpec.label`/
    *  `SheetChoiceStep.title` at all. */
   readonly key: "hockey" | "icehockey";
+  /** The sport's engine module, which is asked what the next goal would do. */
+  readonly module: AnySportModule;
   /**
    * Every suspension class this federation words, mapped to the sport tones
    * that colour it. An EMPTY array means DECLARED BUT UNCOLOURED — the class
@@ -852,6 +855,10 @@ export function officialScoreOf(view: PadHostView, side: Side): string {
   return leading === null ? String(state.goals?.[side] ?? 0) : leading[0];
 }
 
+/** Overtime that the first goal ends: one for either team would win the match. The engine is asked, by playing one for each. */
+export const nextGoalWins = (spec: PeriodSkinSpec, view: PadHostView): boolean =>
+  SIDES.every((side) => playNext(spec.module, view, eventTypesOf(spec).goal, { by: entrantOf(asState(view.state), side) })?.wins === true);
+
 export function buildScorebug(spec: PeriodSkinSpec, view: PadHostView, t: TFn): ScorebugSpec {
   const state = asState(view.state);
   const cfg = asCfg(view.cfg);
@@ -878,6 +885,7 @@ export function buildScorebug(spec: PeriodSkinSpec, view: PadHostView, t: TFn): 
       value: phaseLabel(spec, phase, t),
       tone: "led",
     },
+    ...(nextGoalWins(spec, view) ? [{ id: "nextGoal", value: t("pad.call.nextGoal"), accent: true }] : []),
   ];
 
   // THE SIGNATURE. A card in these two sports does not just go in the book, it

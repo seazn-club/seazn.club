@@ -63,7 +63,7 @@ Between the periods the clock stands at the full time of the next period, with *
 
 ### Overtime and the shoot-out on a phone
 
-When the match goes to overtime, the clock stands at the length of the overtime with **Overtime** under it. Press **Start overtime**. The first goal ends the match, and **Who scored?** stays open over the result so that you can still name the scorer. If nobody scores, press **End overtime**.
+When the match goes to overtime, the clock stands at the length of the overtime with **Overtime** under it. Press **Start overtime**. In sudden-death overtime the pad then says **Next goal wins** in its place. That goal ends the match, and **Who scored?** stays open over the result so that you can still name the scorer. If nobody scores, press **End overtime**.
 
 1. The shoot-out asks **Which team goes first?** Tap the team. **Other team first** changes it until the first attempt.
 2. The pad says which team is next, for example "Next: Hawks", and which attempt it is, for example "Attempt 2 of 5".
@@ -103,7 +103,7 @@ To undo a goal, press **Take back** on the ribbon. See [fixing a mistake](/help/
 
 ## Periods, overtime and the shoot-out
 
-**Advance period** moves play on and names the next marker on the tile, for example **P2**. After **P3**, a match that is still level moves to **OT**, then to the shoot-out, when the stage has them on. That is IIHF in a league or group stage, and both formats in a knockout stage, where overtime is 10 minutes. A Recreational league match that is level stays a draw. When the shoot-out starts the band reads "Game-winning shots" and **GWS attempt** tiles appear, one for each side.
+**Advance period** moves play on and names the next marker on the tile, for example **P2**. After **P3**, a match that is still level moves to **OT**, then to the shoot-out, when the stage has them on. That is IIHF in a league or group stage, and both formats in a knockout stage, where overtime is 10 minutes. A Recreational league match that is level stays a draw. While overtime is sudden death, the strip under the scores says **Next goal wins**. When the shoot-out starts the band reads "Game-winning shots" and **GWS attempt** tiles appear, one for each side.
 
 > **Example**
 > An IIHF league match is 2–2 at the end of P3. You press **Advance period** and the pad moves to **OT**, a sudden-death period of 5 minutes with 3 skaters a side. The home side scores in overtime. In the league table the home side gets 2 points and the away side 1.

@@ -72,7 +72,9 @@ describe("the breaks", () => {
 
   it("end when the clock starts, or with a goal where nobody uses it", () => {
     expect(new Phone([...FIRST_PERIOD, clock(true, at("P2", 0))]).face).toEqual({ digits: "20:00", words: "2nd period", key: "Pause" });
-    expect(new Phone([...TO_OVERTIME, clock(true, at("OT", 0))]).wait(30).face).toEqual({ digits: "4:30", words: "Overtime", key: "Pause" });
+    expect(new Phone([...TO_OVERTIME, clock(true, at("OT", 0))]).wait(30).face, "sudden death").toEqual({ digits: "4:30", words: "Next goal wins", key: "Pause" });
+    const playedOut = periodCfg(MODULE, { overtime: { kind: "periods", count: 1, minutes: 5 } });
+    expect(new Phone([...TO_OVERTIME, clock(true, at("OT", 0))], { cfg: playedOut }).wait(30).face, "a goal does not end it").toEqual({ digits: "4:30", words: "Overtime", key: "Pause" });
     const noClock = [START, whistle("P2")];
     expect(new Phone(noClock).face).toEqual({ digits: "20:00", words: "Intermission", key: "Start 2nd period" });
     expect(new Phone([...noClock, goal("H")]).face).toEqual({ digits: "20:00", words: "2nd period", key: "Start" });

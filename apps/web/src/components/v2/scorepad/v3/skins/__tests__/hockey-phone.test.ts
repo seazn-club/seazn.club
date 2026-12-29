@@ -972,7 +972,9 @@ describe("the builder names no sport", () => {
     // The match ends with it, as with the last period: the key still says what it ends.
     expect(endKeyOf(ice(toOvertime))).toMatchObject({ label: "End overtime", press: { sheet: "period-end:OT" } });
     const asked: string[] = [];
-    const playing = viewOf([...toOvertime, ["icehockey.clock", { running: true, at: at("OT", 0) }]], { cfg, sport: ICE });
+    // Played to its end: in sudden death the board says that the next goal wins, and not its name.
+    const playedOut = periodCfg(ICE.module, { overtime: { kind: "periods", count: 1, minutes: 5 } });
+    const playing = viewOf([...toOvertime, ["icehockey.clock", { running: true, at: at("OT", 0) }]], { cfg: playedOut, sport: ICE });
     const spec = makePeriodPhone(ICE.spec, ICE.facts).board(playing, (key, vars) => (asked.push(key), t(key, vars))) as PeriodBoardSpec;
     expect(spec.board.clock.words).toBe("OT");
     expect(asked.length).toBeGreaterThan(10);

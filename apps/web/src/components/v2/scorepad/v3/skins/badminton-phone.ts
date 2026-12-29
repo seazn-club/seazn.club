@@ -70,6 +70,7 @@ export function badmintonPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec |
       lit: serving === side,
       periods: periods.map((set) => ({ value: String(set[side] ?? 0), won: (set[side] ?? 0) > (set[other] ?? 0) })),
       card: worstCard(state, side, t),
+      ...(live ? { call: drawn.call ?? null } : {}),
       tap,
       hint: tap === null ? null : { text: t("pad.badminton.phone.tap"), says: t("pad.badminton.scorebug.rally.hint") },
     };
@@ -81,6 +82,7 @@ export function badmintonPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec |
       kind: "halves",
       tally: `${state.setsWon?.home ?? 0}:${state.setsWon?.away ?? 0}`,
       periodsLabel: t("pad.badminton.scorebug.strip.games"),
+      tallyNamed: true,
       left: t("pad.badminton.phone.game", { game: shownGame(state, cfg), bestOf: badmintonPadRules.bestOf(cfg) }),
       right: interval === null ? endgameNote(state, cfg, t) : [interval.label, interval.value].filter((word) => word !== undefined).join(" "),
       halves: [half("home"), half("away")],

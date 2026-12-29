@@ -20,7 +20,8 @@ The screen has two halves, one for each side. Tap the half of the side that won 
 
 - Each half shows the side's points in this game and, under them, its points in the games before.
 - The half that serves next says **Serving, right** or **Serving, left**, which is the service court.
-- The top of the screen shows the games won by each side. The line under it says which game it is, for example "Game 2 of 3", with **Setting**, **Golden point** and the interval beside it.
+- A half says **Game point** or **Match point** when that side can win it with the next rally. At a golden point both halves say it.
+- The top of the screen shows **Games** with the games won by each side. The line under it says which game it is, for example "Game 2 of 3", with **Setting**, **Golden point** and the interval beside it.
 - **Undo** takes back your latest entry. Press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone. [Fixing a mistake](/help/scoring/corrections) says what to press then.
 - In doubles the pad does not stop to ask who won the rally. Press **Add detail**, beside **Undo**, to say it. The button is there for a few seconds after the tap, or until your next one.
 - **Sanction** has a key for each side. The strongest sanction a side has been given stays on its half.
@@ -56,6 +57,8 @@ Above the scores the pad says which game you are in, for example "Best of 3 · G
 
 > **Example**
 > A BWF 3×21 game is 29–29. The pad shows **Golden point**. Mira wins the next rally and the game closes at 30–29 in her favour, a lead of one point.
+
+A half reads **Game point** or **Match point**, in place of **Tap to award the rally**, when that side can win it with the next rally. At a golden point both halves read it.
 
 ## What the strip tells you
 
