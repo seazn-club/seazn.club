@@ -129,6 +129,7 @@
 import type * as Sentry from "@sentry/nextjs";
 import type { CaptureResult, CapturedNetworkRequest, PostHog } from "posthog-js";
 import { LOCALES } from "./i18n-constants";
+import { withoutPadNames } from "./pad-clicks";
 import { OVERLAY_KEY_PARAM } from "./realtime-purpose";
 import { isEmailLike, maskEmailTags } from "./utm";
 
@@ -544,13 +545,14 @@ export function isAdminPath(pathname: string): boolean {
  *  2. It scrubs device-link tokens, and an email address in a campaign
  *     link (`POSTHOG` above), from the properties plus `$set` / `$set_once`,
  *     where the `$initial_*` URLs live.
+ *  3. A click on a scoring pad goes out without anybody's name (`withoutPadNames`).
  * A dropped event (null) stays dropped.
  */
 export function posthogBeforeSend(event: CaptureResult | null): CaptureResult | null {
   if (event === null) return null;
   const pathname: unknown = event.properties?.$pathname;
   if (typeof pathname === "string" && isAdminPath(pathname)) return null;
-  return cleanForPosthog(event);
+  return cleanForPosthog(withoutPadNames(event));
 }
 
 /**
