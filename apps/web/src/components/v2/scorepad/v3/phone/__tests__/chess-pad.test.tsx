@@ -177,6 +177,19 @@ describe("colours and the board number, during the game", () => {
     expect(pad.server.standing()).toEqual([{ type: "boardgame.pairing", payload: { board: 3, homePerson: "H1", awayPerson: "A1" } }]);
     expect(pad.line()).toBe("Board 3");
   });
+
+  it("another scorer's board number is in the field when it arrives, so Save does not put 1 over it", async () => {
+    const pad = await open();
+    await pad.press("board");
+    expect(pad.off("data-role", "sheet-confirm"), "nothing in it yet").toBe(true);
+    pad.server.theirs("boardgame.pairing", { board: 5 });
+    await pad.refresh();
+    await pass(400);
+    expect([pad.sheet(), pad.off("data-role", "sheet-confirm")]).toEqual(["More", false]);
+    await pad.confirm();
+    await pass(400);
+    expect(pad.server.standing().map(({ payload }) => (payload as { board: number }).board)).toEqual([5, 5]);
+  });
 });
 
 describe("a drawn knockout game", () => {
@@ -205,5 +218,18 @@ describe("a drawn knockout game", () => {
     await pass(400);
     expect(pad.server.standing()).toEqual([{ type: "boardgame.tiebreak", payload: { rung: "armageddon", black: "H", result: "draw" } }]);
     expect(pad.result()).toBe("Anna Kovacs advances · Armageddon");
+  });
+
+  it.each<[string, (pad: Awaited<ReturnType<typeof open>>) => void]>([
+    ["records it", ({ server }) => server.theirs("boardgame.tiebreak", { rung: "blitz", winner: "A" })],
+    ["takes the draw back", ({ server }) => server.takeBack(server.rows.at(-1)!.id)],
+  ])("the question closes when another scorer %s", async (_, theirs) => {
+    const pad = await open({ tiebreak: true }, [START, DRAWN]);
+    await pad.press("tiebreak");
+    expect(pad.sheet()).toBe("Tie-break");
+    theirs(pad);
+    await pad.refresh();
+    await pass(400);
+    expect([pad.sheet(), pad.server.posts.length]).toEqual([null, 0]);
   });
 });

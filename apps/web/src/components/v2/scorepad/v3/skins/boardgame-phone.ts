@@ -47,6 +47,8 @@ import {
 
 /** Not `more`: that is the pad's own key, whose sheet lists what has no key. Chess has nothing to list. */
 export const BOARD_SHEET = "board";
+/** Not the wide pad's `TIEBREAK_TILE_ID`: its sheet is always there, and would stay open over a match that is decided. */
+export const TIEBREAK_SHEET = "tiebreak-phone";
 export const winSheet = (side: Side): string => `win-${side}`;
 
 const RECORD: MessageKey = "pad.boardgame.phone.record";
@@ -195,7 +197,7 @@ export function boardgamePhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec |
 
   const keys: PhoneBoardKey[] = [
     ...(owed && withinBand(TIEBREAK_TYPE, view.band)
-      ? [{ id: "tiebreak", label: t("pad.boardgame.action.tiebreak"), says: t("pad.boardgame.action.tiebreak"), press: { sheet: TIEBREAK_TILE_ID }, covers: [TIEBREAK_TILE_ID], filled: true as const }]
+      ? [{ id: "tiebreak", label: t("pad.boardgame.action.tiebreak"), says: t("pad.boardgame.action.tiebreak"), press: { sheet: TIEBREAK_SHEET }, covers: [TIEBREAK_TILE_ID], filled: true as const }]
       : []),
     ...(draw === undefined ? [] : [{ id: "draw", label: t("pad.boardgame.phone.draw"), says: t("pad.boardgame.phone.draw"), press: { sheet: DRAW_TILE_ID }, covers: [DRAW_TILE_ID] }]),
     ...(pairs && white !== null && colorsOn(cfgOf(view))
@@ -230,7 +232,7 @@ export function boardgamePhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec |
       ...(away.tapEvent === undefined ? {} : { [winSheet("away")]: resultSheet(t("pad.boardgame.phone.howWon", { name: sideNameOf(view, "away", t) }), DECISIVE_METHODS, away.tapEvent.payload) }),
       ...(draw !== undefined && "event" in draw.action ? { [DRAW_TILE_ID]: resultSheet(t("pad.boardgame.phone.howDrawn"), DRAWN_METHODS, draw.action.event.payload) } : {}),
       ...(pairs ? { [BOARD_SHEET]: boardSheet(view, t) } : {}),
-      ...(owed ? { [TIEBREAK_TILE_ID]: tiebreakSheet(view, t) } : {}),
+      ...(owed ? { [TIEBREAK_SHEET]: tiebreakSheet(view, t) } : {}),
     }),
   };
 }

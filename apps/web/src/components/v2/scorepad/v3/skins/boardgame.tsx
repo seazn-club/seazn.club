@@ -886,8 +886,7 @@ export function boardgameSkinV3(t: TFn): SkinDefV3<PadHostView> {
     sheets: (view) => buildSheets(view, t),
     activityDetail: boardgameDetail,
     phoneBoard: boardgamePhoneBoard,
-    // The phone asks how a game ended before it records it, so nothing opens after it and the entry does not wait.
-    phoneFollowUp: () => null,
+    // The phone asks how a game ended before it records it, so the entry does not wait.
     phoneAsksNothing: (eventType) => eventType === RESULT_TYPE,
     phoneStartPlates: (match) => boardgameStartPlates(match, t),
     // No swap()/context()/contextSelect()/refusedEventTypes() — see this

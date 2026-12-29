@@ -887,7 +887,8 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
   const emptyText = t("scorepad.attribution.noRoster");
   const submitStep = () => {
     if (step.kind === "person" || step.submit === undefined) return null;
-    const start = numberEditValue;
+    // Read now, not when the sheet opened: until the scorer touches it, a number is the match's own, which another scorer may have set since.
+    const start = step.kind === "number" ? clampNumberStep(resolveInitial(step, state.answers), step) : 0;
     return renderSubmitStep({
       step: { ...step, submit: step.submit },
       value: draft ?? state.answers[step.id] ?? (step.kind === "number" && step.blank !== true ? String(start) : ""),
