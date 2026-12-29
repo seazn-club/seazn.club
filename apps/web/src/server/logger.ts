@@ -20,6 +20,7 @@
 // server/request-context.ts) into every log line with no call-site changes.
 import pino from "pino";
 import { stripDbEcho } from "@/lib/strip-db-echo";
+import { posthogLogStream } from "./posthog-logs";
 import { getRequestContext } from "./request-context";
 
 // A caught error is logged as `{ err }` in ~60 places. pino's standard `err` serializer copies every enumerable field of it,
@@ -54,4 +55,11 @@ export const LOGGER_OPTIONS = {
   ],
 } satisfies pino.LoggerOptions;
 
-export const log = pino(LOGGER_OPTIONS, pino.destination({ sync: false }));
+// With PostHog logs on (server/posthog-logs.ts) each line goes to stdout and PostHog. The logger's own level filters first;
+// debug and trace stay on stdout only.
+const stdout = pino.destination({ sync: false });
+const posthog = posthogLogStream();
+export const log = pino(
+  LOGGER_OPTIONS,
+  posthog ? pino.multistream([{ level: "trace", stream: stdout }, { level: "info", stream: posthog }]) : stdout,
+);

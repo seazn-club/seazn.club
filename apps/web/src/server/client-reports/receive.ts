@@ -87,6 +87,16 @@ async function withinLimit(key: string, cfg: RateLimitConfig): Promise<boolean> 
 
 type PinoInternals = Record<symbol, unknown>;
 
+/** The stream a logger writes stdout with. With PostHog logs on it is a multistream (server/logger.ts), whose first entry is
+ *  stdout: writing to the multistream itself would send the line to PostHog, past the budget that bounds these. */
+export function stdoutStream(logger: unknown): { write: (chunk: string) => unknown } {
+  const stream = (logger as PinoInternals)[pino.symbols.streamSym] as {
+    write: (chunk: string) => unknown;
+    streams?: { stream: { write: (chunk: string) => unknown } }[];
+  };
+  return stream.streams?.[0]?.stream ?? stream;
+}
+
 /** A warn line Sentry never sees, in the app logger's own line shape (its level and time, its base `pid`/`hostname`/`name` bindings,
  *  the request context), written into the logger's OWN destination stream: one writer on fd 1, one buffer, one order (review N2).
  *  Not through pino's serialiser: Sentry.pinoIntegration() listens on that serialiser's tracing channel (`pino_asJson`) and forwards
@@ -96,7 +106,7 @@ type PinoInternals = Record<symbol, unknown>;
 function unforwardedLine(fields: Record<string, unknown>, message: string): void {
   if (!log.isLevelEnabled("warn")) return;
   const internals = log as unknown as PinoInternals;
-  const destination = internals[pino.symbols.streamSym] as { write: (chunk: string) => unknown };
+  const destination = stdoutStream(log);
   const bindings = (internals[pino.symbols.chindingsSym] as string | undefined) ?? "";
   const rest = JSON.stringify({ ...getRequestContext(), ...fields, msg: message }).slice(1);
   destination.write(`{"level":${log.levels.values.warn},"time":${Date.now()}${bindings},${rest}\n`);
