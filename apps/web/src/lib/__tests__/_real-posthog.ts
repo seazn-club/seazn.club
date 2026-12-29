@@ -89,10 +89,13 @@ export function choose(choice: "accepted" | "rejected", version: string = COOKIE
   local.set(CONSENT_KEY, choice);
   local.set(CONSENT_VERSION_KEY, version);
 }
+/** The clients of this test. They share one browser with the next test's. */
+const clients: PostHog[] = [];
 /** The page boots: a new SDK instance under the real client file. */
 export async function boot(): Promise<PostHog> {
   const { PostHog } = await vi.importActual<typeof import("posthog-js")>("posthog-js");
   const client = new PostHog();
+  clients.push(client);
   client.on("eventCaptured", (event) => void events.push(event as CaptureResult));
   vi.doMock("posthog-js", () => ({ default: client }));
   await import("../../instrumentation-client");
@@ -120,6 +123,8 @@ export function installRealPosthog(): void {
     for (const [name, value] of Object.entries(browser)) vi.stubGlobal(name, value);
   });
   afterEach(() => {
+    // An answer that is still on its way is saved when it comes, and that would be in the next test's browser: a client saves nothing from here on.
+    for (const client of clients.splice(0)) for (const store of [client.persistence, client.sessionPersistence]) store?.set_disabled(true);
     vi.doUnmock("posthog-js");
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
