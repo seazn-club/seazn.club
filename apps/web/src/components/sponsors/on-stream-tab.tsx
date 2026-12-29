@@ -17,7 +17,7 @@
 // each sport (a real ledger, folded by the real engine) and `previewForSport` runs the overlay's own planner over them, live, at
 // the dial position on screen (ruling R11). A sport with no finished match shows which breaks it has (the engine's declaration),
 // and a sport with none (generic) says sponsors appear on scene screens.
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
@@ -123,7 +123,11 @@ export function OnStreamTab(props: OnStreamTabProps) {
     setDial(null);
     setEnabled(null);
   }
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // Locked until the refresh has landed, not only until the save has: it brings what was true when it was asked for, and would draw back
+  // a click made meanwhile.
+  const [refreshing, startRefresh] = useTransition();
+  const busy = saving || refreshing;
   const [error, setError] = useState<string | null>(null);
 
   const withTicks = useMemo(() => sponsors.map((s) => ({ ...s, on_stream: ticks[s.id] ?? s.on_stream })), [sponsors, ticks]);
@@ -136,16 +140,16 @@ export function OnStreamTab(props: OnStreamTabProps) {
   /** One write through the v1 envelope: a refusal throws `ApiV1Error` with the envelope's code (shown via save-error.ts).
    *  Each caller passes its `apiV1` path as a LITERAL, so the call-path scan (api-v1-call-paths.test.ts) reads the prefix. */
   async function write(fn: () => Promise<void>, undo: () => void) {
-    setBusy(true);
+    setSaving(true);
     setError(null);
     try {
       await fn();
-      router.refresh();
+      startRefresh(() => router.refresh());
     } catch (err) {
       undo();
       setError(msg(sponsorSaveErrorKey(err)));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   }
 

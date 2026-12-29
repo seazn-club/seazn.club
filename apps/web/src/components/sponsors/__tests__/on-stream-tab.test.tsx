@@ -395,6 +395,17 @@ describe("the tick list", () => {
     expect(lastRequest()).toEqual({ url: `/api/v1/orgs/${ORG}/sponsors/s1`, method: "PATCH", body: { on_stream: false } });
   });
 
+  // A refresh that was asked for by an earlier click carries what was true then: a click made before it lands was drawn back by it, and lost.
+  it("every control stays locked until the page has caught up with the last click", () => {
+    const locked = (transitionPending: boolean) => {
+      const island = renderIsland(OnStreamTab, base(), undefined, { transitionPending });
+      const ids = ["on-stream-switch", "on-stream-dial-light", "on-stream-tick-s1", "on-stream-tick-s2"];
+      return ids.map((id) => propsOf(island.tree().find((el) => propsOf(el)["data-testid"] === id)!).disabled);
+    };
+    expect(locked(true)).toEqual([true, true, true, true]);
+    expect(locked(false)).toEqual([false, false, false, false]);
+  });
+
   it("a refused tick is put back and reported in the dictionary's words; a code the map does not know reads the fallback (count reported)", async () => {
     // `headers`: apiV1 reads a refusal's Retry-After (G4 T3), so a fixture without them throws a TypeError, not an ApiV1Error.
     const answers: Array<[unknown, MessageKey]> = [
