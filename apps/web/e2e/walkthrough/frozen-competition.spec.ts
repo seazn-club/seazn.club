@@ -16,6 +16,7 @@ import {
   withDb,
 } from "../helpers";
 import { dismissConsent, freshOrg } from "../directory-kit";
+import { closePhonePad, onPhonePad, openPhonePad, phoneBoardKey, phonePad, phoneSheet } from "../helpers/phone-pad";
 import { middayZoneFor, withinToday } from "../midday-zone";
 
 /**
@@ -181,6 +182,19 @@ async function openMatchDayByTapping(page: Page, compPath: string): Promise<void
 /** The pad's big figure on one half: the tabular-nums display under the side's label (scorebug.tsx `HalfContent`). */
 const halfFigure = (half: Locator): Locator => half.locator('div[style*="tabular-nums"]').first();
 
+/** The home side of the pad on the fixture page: what a tap adds a point with, and the score on it. A phone opens its own pad first. */
+async function homeOnPad(page: Page): Promise<{ add: Locator; reads: (points: number, why: string) => Promise<void> }> {
+  if (onPhonePad(page, "generic")) {
+    await openPhonePad(page);
+    const face = phonePad(page).locator('[data-role="phone-column"][data-side="home"] [data-role="phone-square-face"]');
+    // The score, then "+1", which is what a tap does.
+    return { add: phoneBoardKey(page, "add1-home"), reads: (points, why) => expect(face, why).toHaveText(new RegExp(`^${points}\\s*\\+1$`)) };
+  }
+  const half = page.locator('[data-role="v3-scorebug"] [data-role="v3-scorebug-half"]').nth(0);
+  await expect(half).toBeVisible({ timeout: 30_000 });
+  return { add: half, reads: (points, why) => expect(halfFigure(half), why).toHaveText(String(points)) };
+}
+
 /** A view-only member of the organisation, signed in on a page of their own (match-day.spec.ts's `viewerPage`). */
 async function viewerPage(browser: Browser, orgId: string, viewport: { width: number; height: number }) {
   const tag = Math.random().toString(36).slice(2, 8);
@@ -286,12 +300,11 @@ for (const vp of WIDTHS) {
       // 3. Open pad → the fixture page's pad; one tap on the home half, and the point lands.
       await playing.getByTestId("md-open-pad").click();
       await expect(page).toHaveURL(/\/f\/\d+$/);
-      const home = page.locator('[data-role="v3-scorebug"] [data-role="v3-scorebug-half"]').nth(0);
-      await expect(home).toBeVisible({ timeout: 30_000 });
-      await expect(home, "the pad can be tapped on a frozen competition").not.toHaveAttribute("aria-disabled", "true");
+      const home = await homeOnPad(page);
+      await expect(home.add, "the pad can be tapped on a frozen competition").toBeEnabled();
       await expectNoHorizontalScroll(page);
-      await home.click();
-      await expect(halfFigure(home), "the tap shows on the pad").toHaveText("1");
+      await home.add.click();
+      await home.reads(1, "the tap shows on the pad");
       await expect.poll(ledgerPoints, { timeout: 30_000, message: "the tapped point reaches the ledger" }).toBe(1);
 
       // ...on Match Day: Court 1's row and its scoreboard read the point (a fresh read of the board) — and the competition is
@@ -308,21 +321,24 @@ for (const vp of WIDTHS) {
 
       // ...and on the fixture page, opened again from Match Day: the pad loads with the point already on it.
       await playing.getByTestId("md-open-pad").click();
-      const homeAgain = page.locator('[data-role="v3-scorebug"] [data-role="v3-scorebug-half"]').nth(0);
-      await expect(homeAgain).toBeVisible({ timeout: 30_000 });
-      await expect(halfFigure(homeAgain), "the fixture page reloads the point from the record").toHaveText("1");
+      await expect(page).toHaveURL(/\/f\/\d+$/);
+      await (await homeOnPad(page)).reads(1, "the fixture page reloads the point from the record");
       expect(await ledgerPoints(), "one tap, one point").toBe(1);
 
-      // 4. The terminal state, by tapping: "Finish from tally" records the 1–0 on the board as the result, then "Finalize result".
+      // 4. The terminal state, by tapping: "Finish from tally" (a phone's "End match", which asks once more) records the 1–0 on the board as
+      // the result, then "Finalize result".
       const fixtureStatus = () =>
         withDb(async (sql) => (await sql<{ status: string }[]>`select status from fixtures where id = ${seed.playingFixture}`)[0]!.status);
       expect(await fixtureStatus(), "premise: still in play before the finish").toBe("in_play");
-      const settle = page.locator('[data-tile-id="settle"]');
+      const onPhone = onPhonePad(page, "generic");
+      if (onPhone) await phoneBoardKey(page, "end").click();
+      const settle = onPhone ? phoneSheet(page) : page.locator('[data-tile-id="settle"]');
       await expect(settle, "the pad offers the tally's own finish").toBeVisible();
       await expect(settle, "the finish names the score it records").toContainText(/1\D+0/);
       await expectNoHorizontalScroll(page);
-      await settle.click();
-      await expect.poll(fixtureStatus, { timeout: 30_000, message: "Finish from tally decides the frozen match" }).toBe("decided");
+      await (onPhone ? settle.getByTestId("pad-sheet-confirm") : settle).click();
+      await expect.poll(fixtureStatus, { timeout: 30_000, message: "the finish decides the frozen match" }).toBe("decided");
+      if (onPhone) await closePhonePad(page);
       const finalize = page.getByTestId("score-finalize");
       await expect(finalize).toHaveText(UI_EN["score.finalize"]!);
       await expectNoHorizontalScroll(page);
