@@ -20,6 +20,7 @@ import { QuickMatchBackLink, QuickMatchExit, leaveForHome, useQuickMatchExit } f
 import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { drainForNavigation, flushMountedPads, PAD_FLUSH_CAP_MS, registerPadFlush } from "@/components/v2/scorepad/pad-flush";
 import type { AppendCallResult, AppendEventBody } from "@/components/v2/scorepad/pipeline";
+import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link";
 import { enqueueHeld, HOLD_MS } from "@/components/v2/scorepad/queue";
 import { memoryQueueStore } from "@/components/v2/scorepad/queue-store";
 import type { FixtureStateResult, PadTransport } from "@/components/v2/scorepad/transport";
@@ -281,6 +282,34 @@ describe("the quick match back link sends the held point before it leaves (spec 
     expect(queued[0]!.conflictPasses, "one pass spent, below the ceiling of 2").toBe(1);
     expect(appendCalls, "one pass: the send and its one renegotiated resend").toHaveLength(2);
     expect(pad.current.lastRejection, "nothing was dead-lettered (QUEUE_STALLED)").toBeNull();
+  });
+});
+
+describe("Open phone view, which leaves this pad open and shows the match in a second window", () => {
+  it("an entry in its wait is sent on the click, so the phone window never holds a copy of its own; the window does not wait for it", async () => {
+    const { transport, appendCalls } = fakeTransport([success(1)]);
+    const pad = mountPipeline(params(transport));
+    await settle();
+    await pad.current.submitHeld("generic.score", { by: "H", points: 1 }, HOLD_MS, () => void pad.current.retryDrain());
+    expect(appendCalls, "precondition: a held tap has not been sent").toHaveLength(0);
+    const opened: number[] = [];
+    vi.stubGlobal("window", {
+      open: () => {
+        opened.push(appendCalls.length);
+        return { location: { pathname: "blank", replace: () => {} }, focus: () => {} };
+      },
+    });
+    const link = PhoneViewLink({ fixtureId: "fx-qm", place: "pad", label: "Open phone view" }) as ReactElement<{ onClick: (e: unknown) => void }>;
+    const start = Date.now();
+    link.props.onClick({ ...click(), currentTarget: { href: "https://club.test/score/x?pad=open", pathname: "/score/x" } });
+    expect(opened, "in the click itself, or the browser blocks it").toEqual([0]);
+
+    await vi.waitFor(() => expect(appendCalls).toHaveLength(1), { timeout: 1_500 });
+    expect(Date.now() - start, "the click sent it, not the end of the wait").toBeLessThan(HOLD_MS);
+    expect(appendCalls[0]!.body.payload).toEqual({ by: "H", points: 1 });
+    await vi.waitFor(async () => expect(await pad.current.queueStore.list(), "nothing left for a second window to pick up").toEqual([]));
+    vi.unstubAllGlobals();
+    pad.unmount();
   });
 });
 

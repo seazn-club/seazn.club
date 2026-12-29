@@ -44,6 +44,7 @@ import { StartTossQuestion, useStartWithToss, type CatchUp } from "@/components/
 import { isVoidableEventType } from "@/components/v2/scorepad/v3/activity";
 import { ownEntriesKey, useRememberedEntries } from "@/components/v2/scorepad/v3/phone/own-entries";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
+import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link";
 import { matchFacts, matchPlace, useRulesLine } from "@/components/v2/scorepad/v3/phone/match-facts";
 import { useEnterOnStart, usePadPlace } from "@/components/v2/scorepad/v3/phone/use-pad-place";
 import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
@@ -1083,6 +1084,13 @@ export function DeviceScorePad({
       </header>}
 
       {!inFrame && openInApp}
+
+      {/* This same link at its phone pad, in a small window. The row hides where the link in it does, or its gap would stay. */}
+      {framed && !inFrame && (
+        <div className="flex justify-end max-md:hidden pointer-coarse:hidden">
+          <PhoneViewLink fixtureId={fixture.id} place={started ? "pad" : "start"} label={msg("console.phone.openView")} ink="text-court-muted hover:text-court-ink" />
+        </div>
+      )}
 
       {shownViewOnly !== null && (
         <p

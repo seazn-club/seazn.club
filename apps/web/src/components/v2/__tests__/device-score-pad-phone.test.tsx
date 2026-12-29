@@ -15,6 +15,7 @@ import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
 import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
 import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/phone/phone-start";
+import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link";
 import { StartTossQuestion, tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import en from "@/dictionaries/en/ui.json";
@@ -450,6 +451,40 @@ describe("the way back", () => {
       checked += 1;
     }
     expect(checked).toBe(2);
+  });
+});
+
+describe("Open phone view, on a wide page", () => {
+  const link = (page: ReturnType<typeof open>) => page.island.tree().find((el) => el.type === PhoneViewLink)?.props as Record<string, unknown> | undefined;
+
+  it("a scoring link and a quick match have it: the start screen before the match starts, the pad after; the link's secret is in none of it", () => {
+    let checked = 0;
+    for (const quickMatch of [false, true]) {
+      server.ledger = [];
+      view.mode = "wide";
+      expect(link(open({ quickMatch }))).toMatchObject({ fixtureId: "f1", place: "start", label: en["console.phone.openView"] });
+      accept("core.start");
+      const wide = open({ quickMatch });
+      expect(link(wide)).toMatchObject({ fixtureId: "f1", place: "pad" });
+      const drawn = JSON.stringify(propsOf(renderIsland(PhoneViewLink, link(wide) as unknown as Parameters<typeof PhoneViewLink>[0]).tree()[0]!));
+      expect(drawn, "premise: the anchor is what was read").toContain("seazn-phone-f1");
+      expect(drawn).not.toContain(props().token);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("is only there where a phone would get the pad", () => {
+    view.mode = "wide";
+    accept("core.start");
+    expect(link(open({ tvScan: true })), "premise: a court screen's scan has it while the match is on").toBeDefined();
+    expect(link(open({ sport: tabletennis })), "no phone pad").toBeUndefined();
+    expect(link(open({ initialViewOnly: "carried_forward" })), "nothing to score").toBeUndefined();
+    view.mode = "phone";
+    expect(link(open()), "on a phone").toBeUndefined();
+    view.mode = "wide";
+    server.outcome = { kind: "win", winner: "H" };
+    expect(link(open({ tvScan: true })), "that scan died with the result").toBeUndefined();
   });
 });
 
