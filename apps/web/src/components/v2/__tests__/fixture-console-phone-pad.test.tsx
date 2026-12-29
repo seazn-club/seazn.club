@@ -2,14 +2,18 @@
 // and the pad is full screen while the address says it is open. The fake server keeps a ledger and refuses a stale seq, and a toss
 // after the Start, as the engine does, so the order of the writes is read from what it accepted.
 // Sport: cricket, the first with a phone board and the one that asks before the start. Both hockeys ask nothing. Table tennis stands for every
-// sport without a board.
+// sport without a board. Chess has the one match that waits for a tie-break.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
+import { foldMatchWithStoppage } from "@seazn/engine/core";
+import { boardgame } from "@seazn/engine/sports/boardgame";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { hockey } from "@seazn/engine/sports/hockey";
 import { icehockey } from "@seazn/engine/sports/icehockey";
 import { badminton, tabletennis } from "@seazn/engine/sports/setbased";
+import { defaultLineupPair, makeEnvelope } from "@seazn/engine/testkit";
 import { FixtureConsole, OPPORTUNISTIC_RESYNC_MS, READBACK_RETRY_MS, type SideInfo } from "@/components/v2/fixture-console";
+import { NeedsDecisionBlock } from "@/components/v2/needs-decision";
 import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
 import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
@@ -112,7 +116,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 });
 
 type ConsoleProps = Parameters<typeof FixtureConsole>[0];
-type Module = typeof cricket | typeof hockey | typeof icehockey | typeof badminton | typeof tabletennis;
+type Module = typeof cricket | typeof hockey | typeof icehockey | typeof badminton | typeof tabletennis | typeof boardgame;
 const side = (id: string, name: string): SideInfo => ({ id, name, members: [], lineup: [] });
 function props(over: Partial<ConsoleProps> = {}, module: Module = cricket): ConsoleProps {
   const config = module.configSchema.parse(Object.values(module.variants)[0]);
@@ -251,6 +255,31 @@ describe("closed, on a phone", () => {
     view.place = "pad";
     page.again();
     expect(page.phone()).toMatchObject({ open: true });
+  });
+
+  it("a drawn knockout game: Record the tie-break opens the pad, where its key is; from 768 up it presses the tile on the page", () => {
+    const cfg = boardgame.configSchema.parse({ tiebreak: true });
+    const drawn = [{ type: "core.start", payload: {} }, { type: "boardgame.result", payload: { winner: null, method: "agreement" } }];
+    const { state } = foldMatchWithStoppage(boardgame, cfg, defaultLineupPair(boardgame.positions), drawn.map((entry, i) => makeEnvelope(i + 1, entry)), {});
+    const press = () => {
+      const base = props({}, boardgame);
+      const page = open({ stageKind: "knockout", initialState: { ...stateNow(), status: "in_play", last_seq: 2, state }, scorePadV2: { ...base.scorePadV2!, resolvedConfig: cfg, stageKind: "knockout" } }, boardgame);
+      const box = renderIsland(NeedsDecisionBlock, page.island.tree().find((el) => el.type === NeedsDecisionBlock)!.props as Parameters<typeof NeedsDecisionBlock>[0]);
+      (propsOf(box.tree().find((el) => propsOf(el)["data-testid"] === "tiebreak-open")!).onClick as () => void)();
+      box.unmount();
+      page.island.unmount();
+    };
+    const tile = { scrollIntoView: vi.fn(), click: vi.fn() };
+    vi.stubGlobal("document", { querySelector: () => ({ scrollIntoView: vi.fn(), querySelector: () => tile }) });
+    try {
+      press();
+      expect([view.toPad.mock.calls.length, tile.click.mock.calls.length]).toEqual([1, 0]);
+      view.mode = "wide";
+      press();
+      expect([view.toPad.mock.calls.length, tile.click.mock.calls.length]).toEqual([1, 1]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -850,7 +879,7 @@ function openWindow(width: number, href = `${PAGE}#start-match`) {
   });
   return { refreshed, urls: () => entries.map((entry) => entry.href), here: () => entries[at]!.href, back: () => travel(-1), forward: () => travel(1) };
 }
-async function arrive(module: typeof cricket | typeof badminton | typeof tabletennis, how: Parameters<typeof renderIsland>[3], over: Partial<ConsoleProps> = {}) {
+async function arrive(module: typeof cricket | typeof badminton | typeof tabletennis | typeof boardgame, how: Parameters<typeof renderIsland>[3], over: Partial<ConsoleProps> = {}) {
   const page = open(over, module, how);
   leave.push(() => page.island.unmount());
   await settle();

@@ -2150,6 +2150,7 @@ export function FixtureConsole({
           feedsNextMatch={fixture.feeds_next_match}
           busy={busy || padSyncing}
           settle={settle}
+          openPad={onPhone ? pad.toPad : undefined}
           // Pick 4A: the declaration sits BESIDE Settle on a held final.
           extra={
             jointOffer ? (
