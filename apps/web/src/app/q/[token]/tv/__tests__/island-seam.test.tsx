@@ -6,6 +6,7 @@
 // is read against the table: the island's request shape is what the doors accept, and what the doors answer is what the island paints.
 // Real Postgres required (CI runs it). Sport: not applicable (the island and the doors know no sport; the usecase suite sweeps the sports).
 import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }),
@@ -76,7 +77,7 @@ describe.skipIf(!HAS_DB)("the Show on a TV island against the real doors", () =>
         expect(hits, `exactly one [data-testid=${id}]`).toHaveLength(1);
         return hits[0]!;
       };
-      const shown = () => String(propsOf(one("qm-tv-url")).value);
+      const shown = () => renderToStaticMarkup(one("qm-tv-url")).replace(/<[^>]+>/g, "");
       expect(await rows(), "premise: nothing until the tap").toHaveLength(0);
 
       // The first tap: the island's POST reaches the real tap door; the sheet shows the row's own code, ticked, because the table says ON.
@@ -85,7 +86,7 @@ describe.skipIf(!HAS_DB)("the Show on a TV island against the real doors", () =>
       let held = await rows();
       expect(held).toHaveLength(1);
       expect(held[0]!.scoring_qr, "the door made it ON").toBe(true);
-      expect(shown()).toBe(`${ORIGIN}/tv/${held[0]!.code}`);
+      expect(shown()).toBe(`${new URL(ORIGIN).host}/tv/${held[0]!.code}`);
       expect(propsOf(one("qm-tv-scoring")).checked).toBe(true);
       expect(byId(island.tree(), "qm-tv-private")).toHaveLength(1);
       const first = held[0]!;
@@ -104,7 +105,7 @@ describe.skipIf(!HAS_DB)("the Show on a TV island against the real doors", () =>
       await flush();
       held = await rows();
       expect(held.map((r) => [r.id === first.id, r.revoked, r.scoring_qr])).toEqual([[true, true, false], [false, false, false]]);
-      expect(shown()).toBe(`${ORIGIN}/tv/${held[1]!.code}`);
+      expect(shown()).toBe(`${new URL(ORIGIN).host}/tv/${held[1]!.code}`);
       expect(held[1]!.code).not.toBe(first.code);
       expect(propsOf(one("qm-tv-scoring")).checked).toBe(false);
 
@@ -123,7 +124,7 @@ describe.skipIf(!HAS_DB)("the Show on a TV island against the real doors", () =>
       expect(held).toHaveLength(3);
       expect(held[2]).toMatchObject({ revoked: false, scoring_qr: true });
       expect([first.code, held[1]!.code]).not.toContain(held[2]!.code);
-      expect(shown()).toBe(`${ORIGIN}/tv/${held[2]!.code}`);
+      expect(shown()).toBe(`${new URL(ORIGIN).host}/tv/${held[2]!.code}`);
       expect(propsOf(one("qm-tv-scoring")).checked).toBe(true);
 
       // Anti-vacuity: every door of the island was reached, in the order driven (five requests, four doors' shapes).

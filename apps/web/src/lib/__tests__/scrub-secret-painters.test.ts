@@ -572,13 +572,15 @@ const PAINTERS: Record<string, { verdict: true | string; handoff?: string | stri
   "components/quick-match/copy-link.tsx": { verdict: true },
   // The home's Share (plan 2 Task 7): the home link, copied; the field that shows it is copy-link.tsx's.
   "components/quick-match/share.tsx": { verdict: true, handoff: "components/quick-match/copy-link.tsx" },
-  // The home's "Show on a TV" (hall TV court screens, plan Task 10): the quick match's `/tv/<code>` address in its read-only field and behind
+  // The home's "Show on a TV" (hall TV court screens, plan Task 10): the quick match's `/tv/<code>` address in tv-address.tsx's box and behind
   // Open's href; its QR is drawn `sensitive` inside a `ph-no-capture` frame. The code is the screen's address, not a credential. The
   // doors it calls are built by the page (`routes.quickMatchTv(token)`, the home token) and handed to the Share island's `tv` prop.
   "components/quick-match/tv-sheet.tsx": { verdict: true },
-  // The organiser's Screens panel (hall TV court screens, plan Task 9): each screen's `/tv/<code>` address in its read-only field and
+  // The organiser's Screens panel (hall TV court screens, plan Task 9): each screen's `/tv/<code>` address in tv-address.tsx's box and
   // behind Open's href; its QR is drawn `sensitive` inside a `ph-no-capture` frame. The code is the screen's address, not a credential.
   "components/tv/organiser/show-on-tv-panel.tsx": { verdict: true },
+  // The box both show a screen's address in.
+  "components/tv/tv-address.tsx": { verdict: true },
   // The home's "Add a match" (plan 2 Task 8): its form's action is `/q/<home token>/add-match`.
   "components/quick-match/add-match.tsx": { verdict: true },
   // The home's row menu (plan 4 Task 4): each item's form posts `/q/<home token>/score|skip|put-back/<fixture>`, and the

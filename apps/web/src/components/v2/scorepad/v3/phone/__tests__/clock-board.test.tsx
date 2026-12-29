@@ -801,6 +801,9 @@ describe("the clock on the pad: a whole match", () => {
       ["football.sinbin.end", { by: "A", person: "A-p6", at: { period: "H1", elapsed: 87 } }],
     ]);
     expect(sent[2]).toMatchObject(["core.lineup.retirement", { side: "H", personId: "H-p9" }]);
+    await pad.key("undo");
+    await pass(20_000);
+    expect(pad.server.standing().slice(1).map(({ type }) => type), "the injured player taken back").toEqual(sent.slice(0, 2).map(([type]) => type));
     await pad.key("sub-away");
     expect(pad.sheet()).toBe(`Substitution, ${NAMES.away}`);
     expect(pad.people(), "6 is back from the bin, and the engine has him last").toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => `A-p${n}`));

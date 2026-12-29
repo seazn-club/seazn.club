@@ -188,6 +188,15 @@ describe("posthogBeforeSend", () => {
     expect(out.properties.$screen_height).toBe(800);
   });
 
+  it("a phone view is one page view: the page in the frame's, not the tab's around it", () => {
+    const at = (search: string, event: string): CaptureResult => ({ uuid: "u", event, properties: { $pathname: `/score/${TOKEN}`, $current_url: PAGE + search } });
+    for (const event of ["$pageview", "$pageleave"]) {
+      expect(posthogBeforeSend(at("?pad=open&view=phone", event)), `${event} of the tab`).toBeNull();
+      expect(posthogBeforeSend(at("?pad=open", event)), `${event} of the frame`).not.toBeNull();
+    }
+    expect(posthogBeforeSend(at("?pad=open&view=phone", "$autocapture")), "what else the tab says is kept").not.toBeNull();
+  });
+
   it("passes a dropped event (null) through as dropped", () => {
     expect(posthogBeforeSend(null)).toBeNull();
   });

@@ -38,6 +38,7 @@ import {
   type BrowserOptions,
 } from "@sentry/nextjs";
 import { analyticsConsented } from "@/lib/consent";
+import { stepWithoutPadNames } from "@/lib/pad-clicks";
 import { scrubScoreTokens, scrubScoreTokensIntegration, scrubSentryEvent } from "@/lib/scrub-score-url";
 
 /** What the facade forwards to once this module has loaded. */
@@ -95,8 +96,8 @@ export function browserSentryOptions(dsn: string): BrowserOptions {
     beforeSend: scrubSentryEvent,
     beforeSendTransaction: scrubSentryEvent,
     // While consent is withdrawn nothing is collected either (clicks, console, fetch URLs, history): a crumb kept then would
-    // ride the first error after a re-accept.
-    beforeBreadcrumb: (breadcrumb) => (analyticsConsented() ? scrubScoreTokens(breadcrumb) : null),
+    // ride the first error after a re-accept. A press on a scoring pad is kept without anybody's name.
+    beforeBreadcrumb: (breadcrumb, hint) => (analyticsConsented() ? scrubScoreTokens(stepWithoutPadNames(breadcrumb, hint)) : null),
 
     beforeSendLog(log) {
       // Runs at capture, before the SDK buffers the log for up to 5 s: a warning logged while consent is withdrawn must not

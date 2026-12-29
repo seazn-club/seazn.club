@@ -194,6 +194,8 @@ export interface PeriodPhoneFacts {
     /** A row of More that ends a card before its time. `named`: `who` is in it, the player or the class of a card without one. Else the line beside it
      *  has him. */
     endEarly: { named: boolean; label: (who: string, t: TFn) => string };
+    /** Over the shoot-out, and after it. In a language of its own each sport has its own word for one. */
+    shootoutScore: (score: string, t: TFn) => string;
     /** In the shoot-out, once each team has had the attempts of its first series: in place of the attempt's number. */
     extraAttempts: (t: TFn) => string;
     /** Beside a player who has taken one in this series. */
@@ -593,7 +595,7 @@ function kicksSpec(pad: Pad): PeriodKicksSpec {
   const slot = next === null ? null : takerSlotOf(pad, next);
   const shared = {
     kind: "kicks",
-    title: t("pad.phone.shootout.matchScore", { score: `${officialScoreOf(view, "home")}–${officialScoreOf(view, "away")}` }),
+    title: facts.words.shootoutScore(`${officialScoreOf(view, "home")}–${officialScoreOf(view, "away")}`, t),
     rows: [row("home"), row("away")],
     taken: taken.length,
   } as const;

@@ -493,7 +493,7 @@ describe("the way back", () => {
   });
 });
 
-describe("Open phone view, on a wide page", () => {
+describe("Phone View, on a wide page", () => {
   const link = (page: ReturnType<typeof open>) => page.island.tree().find((el) => el.type === PhoneViewLink)?.props as Record<string, unknown> | undefined;
 
   it("a scoring link and a quick match have it: the start screen before the match starts, the pad after; the link's secret is in none of it", () => {
@@ -501,12 +501,12 @@ describe("Open phone view, on a wide page", () => {
     for (const quickMatch of [false, true]) {
       server.ledger = [];
       view.mode = "wide";
-      expect(link(open({ quickMatch }))).toMatchObject({ fixtureId: "f1", place: "start", label: en["console.phone.openView"] });
+      expect(link(open({ quickMatch }))).toEqual({ place: "start", onDark: true });
       accept("core.start");
       const wide = open({ quickMatch });
-      expect(link(wide)).toMatchObject({ fixtureId: "f1", place: "pad" });
+      expect(link(wide)).toEqual({ place: "pad", onDark: true });
       const drawn = JSON.stringify(propsOf(renderIsland(PhoneViewLink, link(wide) as unknown as Parameters<typeof PhoneViewLink>[0]).tree()[0]!));
-      expect(drawn, "premise: the anchor is what was read").toContain("seazn-phone-f1");
+      expect(drawn, "premise: the anchor is what was read").toContain("?pad=open&view=phone");
       expect(drawn).not.toContain(props().token);
       checked += 1;
     }
@@ -515,9 +515,9 @@ describe("Open phone view, on a wide page", () => {
 
   it.each([["field hockey", HOCKEY], ["ice hockey", ICE_HOCKEY]])("%s has it as well, before the start and after", (_name, sport) => {
     view.mode = "wide";
-    expect(link(open({ sport }))).toMatchObject({ fixtureId: "f1", place: "start" });
+    expect(link(open({ sport }))).toMatchObject({ place: "start" });
     accept("core.start");
-    expect(link(open({ sport }))).toMatchObject({ fixtureId: "f1", place: "pad" });
+    expect(link(open({ sport }))).toMatchObject({ place: "pad" });
   });
 
   it("is only there where a phone would get the pad", () => {

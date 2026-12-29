@@ -15,13 +15,18 @@ import { hockeyPadRules } from "@seazn/engine/pad";
 import type { AnySportModule, FidelityBand } from "@seazn/engine/sport";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import { minContentWidth, openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
+import publicEn from "@/dictionaries/en/public.json";
 import uiEn from "@/dictionaries/en/ui.json";
+import publicEs from "@/dictionaries/es/public.json";
 import uiEs from "@/dictionaries/es/ui.json";
+import publicFr from "@/dictionaries/fr/public.json";
 import uiFr from "@/dictionaries/fr/ui.json";
+import publicNl from "@/dictionaries/nl/public.json";
 import uiNl from "@/dictionaries/nl/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { interpolate, lookup } from "@/lib/i18n-runtime";
 import type { GameTimeShape } from "@/lib/period-clock";
+import { formatLineOf } from "@/server/engine-db/rules-version";
 import { latestClockAnchor, reconcileClock, stampOf, type PadClock } from "../../clock";
 import { claimPadClockDedicated, dedicatedEventTypes, filterTilesByBand, moreActions } from "../../pad-host";
 import { ClockBoard } from "../../phone/clock-board";
@@ -872,6 +877,31 @@ it("the period that starts or ends is said in each language's own grammar", () =
     checked++;
   }
   expect(checked).toBe(4);
+});
+
+// The scorer goes from the start screen, with its line about the format, to the pad. The FIH's own word, in every language; ice hockey has others
+// (icehockey-phone.test.ts).
+it("the shoot-out has one word: in the start screen's line, before it and over its board", () => {
+  const LANGUAGES = {
+    en: [publicEn, uiEn, "shoot-out (5 each)"],
+    es: [publicEs, uiEs, "shoot-out (5 por equipo)"],
+    fr: [publicFr, uiFr, "shoot-out (5 chacun)"],
+    nl: [publicNl, uiNl, "shoot-out (5 per team)"],
+  } as const;
+  const level = playOn(SHOOTOUT, [START], reaches("SHOOTOUT"));
+  let checked = 0;
+  for (const [language, [startScreen, pad, clause]] of Object.entries(LANGUAGES)) {
+    const words: TFn = (key, vars) => interpolate(lookup(pad as Dict, key) as string, vars);
+    const spec = (entries: readonly Entry[]) => makePeriodPhone(hockeySpec, hockeyPhoneFacts).board(viewOf(entries, { cfg: SHOOTOUT }), words)!;
+    expect(formatLineOf("hockey", FIELD.module, SHOOTOUT, { kind: "league", config: {} }, SHOOTOUT, startScreen as unknown as Dict)?.split(", ").at(-1), language).toBe(clause);
+    const [question] = spec(level.slice(0, -1)).sheets!(undefined)["period-end:Q4"]!.steps as readonly { context?: (answers: object) => readonly { text: string }[] }[];
+    const { board } = spec(level);
+    for (const said of [question!.context!({}).at(-1)!.text, String("title" in board && board.title)]) {
+      expect(said.toLowerCase(), language).toContain("shoot-out");
+      checked++;
+    }
+  }
+  expect(checked).toBe(8);
 });
 
 // ---------------------------------------------------------------------------

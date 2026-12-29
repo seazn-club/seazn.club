@@ -68,7 +68,7 @@ async function linksOf(name: string): Promise<LinkRow[]> {
   );
 }
 const codeOf = async (page: Page): Promise<string> => {
-  const value = await page.getByTestId("qm-tv-url").inputValue();
+  const value = await page.getByTestId("qm-tv-url").innerText();
   const m = CODE.exec(value);
   if (!m) throw new Error(`the screen address is not /tv/<code>: ${value}`);
   return m[1]!;
@@ -141,7 +141,16 @@ test.describe("quick match: Show on a TV", () => {
       await expect(page.getByTestId("qm-tv-open")).toHaveAttribute("target", "_blank");
       await expect(page.getByTestId("qm-tv-open")).toHaveAttribute("href", new RegExp(`/tv/${code}$`));
       const host = new URL(page.url()).host;
-      await expect(page.getByTestId("qm-tv-text")).toHaveText(`${host}/tv/${code}`);
+      const address = page.getByTestId("qm-tv-url");
+      await expect(address).toHaveText(`${host}/tv/${code}`);
+      await expect(address.locator("strong")).toHaveText(code);
+      await expect(page.getByTestId("qm-tv-sheet").getByText(code), "it stands there once").toHaveCount(1);
+      // A read-only field to a screen reader, and a click selects all of it: the next click on it does too.
+      await expect(page.getByRole("textbox", { name: /^Screen link for / })).toHaveAttribute("aria-readonly", "true");
+      for (const click of [1, 2]) {
+        await address.click();
+        expect(await page.evaluate(() => getSelection()!.toString().trim()), `click ${click} takes the whole address`).toBe(`${host}/tv/${code}`);
+      }
 
       // --- A second tap closes the sheet; a third opens it on the SAME link (no second link is made).
       await page.getByTestId("qm-tv-toggle").click();

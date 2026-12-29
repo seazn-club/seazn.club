@@ -15,6 +15,12 @@ import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
 import uiFr from "@/dictionaries/fr/ui.json";
 import uiNl from "@/dictionaries/nl/ui.json";
+import publicEn from "@/dictionaries/en/public.json";
+import publicEs from "@/dictionaries/es/public.json";
+import publicFr from "@/dictionaries/fr/public.json";
+import publicNl from "@/dictionaries/nl/public.json";
+import type { Dict } from "@/lib/i18n-constants";
+import { formatLineOf } from "@/server/engine-db/rules-version";
 import { claimPadClockDedicated, dedicatedEventTypes, filterTilesByBand, moreActions } from "../../pad-host";
 import { ClockBoard } from "../../phone/clock-board";
 import { fitClockBoard } from "../../phone/fit-clock-board";
@@ -207,8 +213,8 @@ describe("the key that ends the period", () => {
     });
     expect(Object.fromEntries(said)).toEqual({
       en: ["End the 1st period?", "19:00 is left on the clock.", "The intermission comes next.", "The score is level, 1–1. Overtime comes next.", "End overtime?", "No goal in overtime. The shoot-out comes next."],
-      es: ["¿Terminar el 1.er periodo?", "Quedan 19:00 en el reloj.", "Ahora viene el descanso.", "El marcador está igualado, 1–1. Ahora viene la prórroga.", "¿Terminar la prórroga?", "Sin goles en la prórroga. Ahora viene el shoot-out."],
-      fr: ["Terminer la 1re période ?", "Il reste 19:00 au chronomètre.", "Place à l'entracte.", "Le score est à égalité, 1–1. Place à la prolongation.", "Terminer la prolongation ?", "Aucun but en prolongation. Place au shoot-out."],
+      es: ["¿Terminar el 1.er periodo?", "Quedan 19:00 en el reloj.", "Ahora viene el descanso.", "El marcador está igualado, 1–1. Ahora viene la prórroga.", "¿Terminar la prórroga?", "Sin goles en la prórroga. Ahora viene la tanda de penaltis."],
+      fr: ["Terminer la 1re période ?", "Il reste 19:00 au chronomètre.", "Place à l'entracte.", "Le score est à égalité, 1–1. Place à la prolongation.", "Terminer la prolongation ?", "Aucun but en prolongation. Place aux tirs au but."],
       nl: ["Wil je de 1e periode beëindigen?", "Er staat nog 19:00 op de klok.", "Nu volgt de pauze.", "De stand is gelijk, 1–1. Nu volgt de verlenging.", "Wil je de verlenging beëindigen?", "Geen doelpunt in de verlenging. Nu volgt de shoot-out."],
     });
   });
@@ -406,11 +412,40 @@ describe("the result", () => {
     });
     expect(Object.fromEntries(said)).toEqual({
       en: ["Westbrook won 3–2 in overtime", "Eastfield won 3–2 after the shoot-out", "Shoot-out 3–0", "Extra attempts", "Has shot"],
-      es: ["Westbrook ganó 3–2 en la prórroga", "Eastfield ganó 3–2 tras el shoot-out", "Shoot-out 3–0", "Intentos extra", "Ya ha lanzado"],
-      fr: ["Westbrook a gagné 3–2 en prolongation", "Eastfield a gagné 3–2 après le shoot-out", "Shoot-out 3–0", "Tirs en plus", "A déjà tiré"],
+      es: ["Westbrook ganó 3–2 en la prórroga", "Eastfield ganó 3–2 tras la tanda de penaltis", "Tanda de penaltis 3–0", "Intentos extra", "Ya ha lanzado"],
+      fr: ["Westbrook a gagné 3–2 en prolongation", "Eastfield a gagné 3–2 aux tirs au but", "Tirs au but 3–0", "Tirs en plus", "A déjà tiré"],
       nl: ["Westbrook won 3–2 in de verlenging", "Eastfield won 3–2 na de shoot-out", "Shoot-out 3–0", "Extra pogingen", "Is al geweest"],
     });
   });
+});
+
+// The start screen's line about the format is the public one, in the words of the reader's language. The scorer goes from there to the pad.
+it("the shoot-out has one word per language: in the start screen's line, before it, over its board and in its result", () => {
+  const WORD = { en: "shoot-out", es: "tanda de penaltis", fr: "tirs au but", nl: "shoot-out" } as const;
+  const startScreens = { en: publicEn, es: publicEs, fr: publicFr, nl: publicNl };
+  const attempts = ["H", "A", "H", "A", "H", "A"].map((by): Entry => ["icehockey.shootout.attempt", { by, scored: by === "A" }]);
+  const checked: string[] = [];
+  for (const [language, dictionary] of Object.entries(LANGUAGES) as [keyof typeof WORD, unknown][]) {
+    const words = withSideWords(spokenIn(dictionary), { home: "Westbrook", away: "Eastfield" });
+    const boardOf = (phone: Phone) => skinOf(words).phoneBoard!(phone.view, words)!;
+    const noOvertime = periodCfg(MODULE, { overtime: null });
+    const begun = new Phone([...TO_OVERTIME, whistle("FT")]);
+    const over = boardOf(begun.theirs(...attempts));
+    expect(begun.view.state, "premise: the shoot-out is won").toMatchObject({ outcome: { kind: "win", method: "shootout" } });
+    const texts = {
+      "the start screen": formatLineOf("icehockey", MODULE, IIHF, { kind: "league", config: {} }, IIHF, startScreens[language] as unknown as Dict),
+      "the question after the third period": new Phone([START, whistle("P2"), whistle("P3")], { cfg: noOvertime, t: words }).press("period-end").says.at(-1),
+      "the question after overtime": new Phone(TO_OVERTIME, { t: words }).press("period-end").says.at(-1),
+      "over the board": (over.board as { title?: string }).title,
+      "the result": over.result,
+      "its score": over.resultNote,
+    };
+    for (const [where, text] of Object.entries(texts)) {
+      expect(text?.toLowerCase(), `${language}, ${where}`).toContain(WORD[language]);
+      checked.push(`${language} ${where}`);
+    }
+  }
+  expect(checked).toHaveLength(4 * 6);
 });
 
 // ---------------------------------------------------------------------------

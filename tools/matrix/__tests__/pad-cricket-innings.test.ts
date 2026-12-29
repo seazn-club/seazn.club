@@ -246,8 +246,10 @@ describe("cricket two innings a side — the over route (W1d item 16)", () => {
     const m = /if \(twoInnings\) \{[\s\S]{0,1800}?tiles\.push\(superOverTile\(closedTile\(\{\s*id: "([^"]+)",[\s\S]{0,200}?action: \{ event: \{ type: "([^"]+)", payload: \{\} \} \},/.exec(skin)!;
     expect(CRICKET_DECLARE_TILE).toBe(m[1]);
     expect(CRICKET_DECLARE).toBe(m[2]);
-    // closedTile disables it on a closed innings — the reason a declared innings the sheets close themselves is refused.
-    expect(skin).toContain("const closedTile = (spec: TileSpec): TileSpec => (inningsClosed ? { ...spec, disabled: true } : spec);");
+    // closedTile disables it whenever no innings is open: on a closed one (the reason a declared innings the sheets close themselves is refused), and
+    // before the first ball.
+    expect(skin).toContain("const closedTile = (spec: TileSpec): TileSpec => (inningsIsOpen(state) ? spec : { ...spec, disabled: true });");
+    expect(skin).toContain("return innings !== null && innings.closed !== true;");
   });
 });
 

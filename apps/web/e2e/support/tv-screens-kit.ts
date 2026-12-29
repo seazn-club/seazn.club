@@ -86,9 +86,9 @@ export async function openRow(card: Locator): Promise<void> {
 }
 
 const CODE = /\/tv\/([A-Z2-7]{8})$/;
-/** The 8-character code in a card's address field. */
+/** The 8-character code in a card's address. */
 export async function codeOf(card: Locator): Promise<string> {
-  const value = await card.getByTestId("tv-link-url").inputValue();
+  const value = await card.getByTestId("tv-link-url").innerText();
   const m = CODE.exec(value);
   expect(m, `an 8-character screen address, got ${value}`).not.toBeNull();
   return m![1]!;

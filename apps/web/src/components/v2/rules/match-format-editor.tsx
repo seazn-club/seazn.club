@@ -360,7 +360,7 @@ export interface StageFormatProps {
 
 export type FixtureFormatProps =
   | { scope: "fixture"; mode: "edit"; block: MatchRulesBlockProps }
-  /** The format the match plays, in the public line's words (`effectiveLine`, `formatLineOf`). */
+  /** The format the match plays, in the pad's words (`effectiveLine`, `formatLineOf`). */
   | { scope: "fixture"; mode: "locked"; line: string };
 
 export type MatchFormatEditorProps = DivisionFormatProps | StageFormatProps | FixtureFormatProps;

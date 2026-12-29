@@ -48,7 +48,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ClientTime } from "@/components/client-time";
 import { isWicketBehindLaterBall, voidBackIds } from "@/lib/cricket-wicket-void";
 import { describeEvent, type EventDescription } from "@/lib/event-copy";
+import { FreshPanel } from "./phone/tap-guard";
 import { buildRibbon, type MsgFn } from "./ribbon";
+import { PHONE_QUERY } from "./scorebug";
 import type { ActivityHistory, EntryWords } from "./types";
 
 /** The subset of the pipeline's event envelope this panel reads. Deliberately
@@ -143,15 +145,15 @@ export function isVoidableEventType(type: string): boolean {
 }
 
 /**
- * A substitution may be taken back too, but only as the newest entry that stands: with nothing after it, the match folds to what it was
- * before it (`substitution-take-back.test.ts`, every sport that takes one). An older one stays: a later entry may name the player who came
- * on. The other `core.*` types keep the rule above.
+ * A substitution may be taken back too, and an injury with no substitute, but only as the newest entry that stands: with nothing after it, the
+ * match folds to what it was before it (`substitution-take-back.test.ts`, every sport that takes one). An older one stays: a later entry may name
+ * the player who came on. The other `core.*` types keep the rule above.
  *
  * That is the pad. The page of a device link has a button of its own, "Void my last entry" (`device-score-pad.tsx`), and that one offers the
  * link's newest entry whatever it is: also a substitution with another scorer's entries after it. That is wanted (ruled for field hockey's
  * phone pad), not something this rule missed.
  */
-const VOIDABLE_WHEN_NEWEST: ReadonlySet<string> = new Set(["core.lineup.substitution"]);
+const VOIDABLE_WHEN_NEWEST: ReadonlySet<string> = new Set(["core.lineup.substitution", "core.lineup.retirement"]);
 
 /** The type half of the pad's void rule, for one entry of this ledger. */
 export function isVoidableEntry(event: ActivityEvent, all: readonly ActivityEvent[]): boolean {
@@ -514,6 +516,8 @@ export interface ActivityPanelProps {
    *  Omitted by a surface with no pad behind it (the console), where nothing is
    *  ever held. */
   heldEventId?: string | null;
+  /** The id a row has now, by one it had before (the pipeline's `idNow`). Without it, for a list whose rows keep theirs: the match page's. */
+  idNow?: (id: string) => string | null;
   /** The row whose amendment is in flight — its badge is inert until the void
    *  and the re-append are both enqueued. `voidingId`'s twin, and separate
    *  from it on purpose: the two controls can never be busy for the same
@@ -624,6 +628,26 @@ export function latestRowDetail(
 /** How long an armed Void waits for its confirming tap before lapsing. */
 const VOID_ARM_MS = 4000;
 
+/** An armed row's keys have come up in the place of Void, and the focus that Void had goes to their line: the next Tab is Cancel, and then Confirm. Left to the
+ *  browser it is lost, and a phone's sheet starts again at its top. On a phone they are a line of their own under the row, which for a row at the lower edge
+ *  is behind the sheet's Close. On a wider page they are where Void was, and there nothing may move from under the pointer. */
+function keysAreUp(keys: HTMLElement | null): void {
+  if (keys === null) return;
+  keys.focus({ preventScroll: true });
+  if (window.matchMedia(PHONE_QUERY).matches) keys.scrollIntoView({ block: "nearest" });
+}
+
+/** An armed row's keys. The confirm key can come up right where Void was, so the second half of a double tap does not press it. */
+function ArmedKeys({ children, eventId, className }: { children: ReactNode; eventId: string; className: string }): ReactNode {
+  return (
+    <div ref={keysAreUp} tabIndex={-1} className="shrink-0 outline-none max-md:w-full max-md:scroll-mb-8">
+      <FreshPanel shown={eventId}>
+        <div className={`flex gap-2 ${className}`}>{children}</div>
+      </FreshPanel>
+    </div>
+  );
+}
+
 export function ActivityPanel({
   events,
   ownEventIds,
@@ -639,6 +663,7 @@ export function ActivityPanel({
   onAmend,
   amendingId = null,
   heldEventId = null,
+  idNow,
   authority = false,
   footer,
   collapsible = false,
@@ -657,6 +682,8 @@ export function ActivityPanel({
     const timer = setTimeout(() => setArmedId(null), VOID_ARM_MS);
     return () => clearTimeout(timer);
   }, [armedId]);
+  /** The armed row as the list has it now: the answer to an entry gives its row another id. */
+  const armedRow = armedId === null ? null : (idNow?.(armedId) ?? armedId);
   // `rows` is `orderedActivity`'s NEWEST-FIRST output (this file's own doc,
   // above `latestRowDetail`) — a bare reverse of the chronological `events`
   // list, not a seq sort — so the newest row is simply `rows[0]`. No reduce
@@ -724,7 +751,7 @@ export function ActivityPanel({
               <li
                 key={event.id}
                 className={`flex items-start gap-3 border-l-[3px] px-4 py-2 ${stripe}${
-                  armedId === event.id ? " flex-wrap" : ""
+                  armedRow === event.id ? " flex-wrap" : ""
                 }${
                   collapsed && event.id !== latestId ? " max-md:hidden" : ""
                 }`}
@@ -866,8 +893,8 @@ export function ActivityPanel({
                   )}
                 </span>
                 {wicketBehindBall && onVoidBack && ownedByMe && !!onVoid ? (
-                  armedId === event.id && voidingId !== event.id ? (
-                    <span className="flex shrink-0 flex-col gap-2 max-md:w-full">
+                  armedRow === event.id && voidingId !== event.id ? (
+                    <ArmedKeys eventId={event.id} className="flex-col">
                       <span data-role="v3-activity-void-back-hint" className="text-xs text-slate-600">
                         {t("pad.activity.voidBackHint", { count: voidBackIds(event, events).length })}
                       </span>
@@ -893,7 +920,7 @@ export function ActivityPanel({
                           {t("pad.activity.voidConfirm")}
                         </button>
                       </span>
-                    </span>
+                    </ArmedKeys>
                   ) : (
                     <button
                       type="button"
@@ -906,8 +933,8 @@ export function ActivityPanel({
                     </button>
                   )
                 ) : canVoid ? (
-                  armedId === event.id && voidingId !== event.id ? (
-                    <span className="flex shrink-0 gap-2 max-md:w-full max-md:justify-end">
+                  armedRow === event.id && voidingId !== event.id ? (
+                    <ArmedKeys eventId={event.id} className="max-md:justify-end">
                       <button
                         type="button"
                         onClick={() => setArmedId(null)}
@@ -928,7 +955,7 @@ export function ActivityPanel({
                       >
                         {t("pad.activity.voidConfirm")}
                       </button>
-                    </span>
+                    </ArmedKeys>
                   ) : (
                     <button
                       type="button"

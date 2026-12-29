@@ -70,6 +70,7 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
     cardRecorded: (t) => t("pad.phone.note.cardRecorded"),
     noGoalAdded: (t) => t("pad.hockey.phone.noGoalAdded"),
     endEarly: { named: false, label: (_who, t) => t("pad.hockey.phone.endEarly") },
+    shootoutScore: (score, t) => t("pad.phone.shootout.matchScore", { score }),
     extraAttempts: (t) => t("pad.phone.shootout.suddenDeath"),
     hasTaken: (t) => t("pad.phone.shootout.hasTaken"),
     outOfShootout: (t) => t("pad.hockey.phone.hasYellow"),

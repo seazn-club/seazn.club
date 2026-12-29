@@ -39,7 +39,7 @@ import { NIGHT_TILE_CLASSES, SCORE_TEXT_SIZE_CLASS } from "./tokens";
  *  all and (min-width: 48rem)` — verified against this repo's own build
  *  output, `.next/static/chunks/*.css`), so this stays in sync with the class
  *  the meta strip's `overflow-x` itself is gated on below. */
-const PHONE_QUERY = "not all and (min-width: 48rem)";
+export const PHONE_QUERY = "not all and (min-width: 48rem)";
 
 /** `ScorebugSpec.stripLines: 2`: two `text-xs` lines (16 px each), the row's `gap-y-1` (4 px) and its `py-1.5` (12 px),
  *  48 px. A row of one line is centred in it, `items-center` over a stretched line. Only from `md`: below it the row

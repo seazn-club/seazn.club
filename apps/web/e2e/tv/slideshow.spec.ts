@@ -373,7 +373,7 @@ test.describe("hall TV slideshow", () => {
     await expect(card.getByTestId("tv-scoring-qr"), "a slideshow has no scoring switch").toHaveCount(0);
     await card.getByTestId("tv-create").click();
     await expect(card.getByTestId("tv-link-url")).toBeVisible();
-    const code = /\/tv\/([A-Z2-7]{8})$/.exec(await card.getByTestId("tv-link-url").inputValue())![1]!;
+    const code = /\/tv\/([A-Z2-7]{8})$/.exec(await card.getByTestId("tv-link-url").innerText())![1]!;
     const boxes = card.getByTestId("tv-division");
     await expect(boxes).toHaveCount(2);
     for (const box of await boxes.all()) await expect(box, "every division starts ticked").toBeChecked();

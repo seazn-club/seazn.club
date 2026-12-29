@@ -1898,6 +1898,15 @@ function clockGone(ctx: ActivityDetailContext, advance: string): boolean {
 /** The periods with a sentence for their end. Each is written out whole: a quarter, a half and a period have not the same gender in every language. */
 const ENDS_BY_NAME: ReadonlySet<string> = new Set(["Q1", "Q2", "Q3", "Q4", "H1", "H2", "P1", "P2", "P3", "P4", "OT"]);
 
+/** What the end of play led to. The same whistle ends the last period and overtime, level or not, so only the match knows what came: overtime, the
+ *  shoot-out, or its end. Nothing while the match does not have that whistle, because it was taken back or is not there yet. */
+function afterPlay(spec: PeriodSkinSpec, state: unknown, ended: string, t: TFn): string | undefined {
+  const { periods = [], shootout } = asState(state);
+  if (periods.slice(0, -1).some(({ phase }) => phase === ended)) return t(`pad.${spec.key}.context.overtime`);
+  if (shootout != null) return phaseLabel(spec, SHOOTOUT_PHASE, t);
+  return POST_PHASES.has(readPhase(state)) ? phaseLabel(spec, FULL_TIME, t) : undefined;
+}
+
 /** The words after "Goal recorded", "Card recorded" and the rest, in the last line and in the list of entries. The end of a period has a line of its own,
  *  which names it. While the pad has no clock, the newest entry also says how to get it back. */
 export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailContext): EntryWords | undefined {
@@ -1905,11 +1914,11 @@ export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailCon
   const { advance } = eventTypesOf(spec);
   const gone = clockGone(ctx, advance) ? t(`pad.${spec.key}.ribbon.clockGone`) : undefined;
   if (eventType !== advance || typeof payload.to !== "string") return join([wordsOf(spec, ctx), gone]);
-  // The period that ended, never the one that comes. The end of play, or of overtime, says that as well.
+  // The period that ended. The one that comes is named only after the last one and after overtime, where it is not always the same.
   const ended = endedPeriod(ctx, advance);
-  const over = payload.to === FULL_TIME ? phaseLabel(spec, FULL_TIME, t) : undefined;
-  if (ended === undefined || !ENDS_BY_NAME.has(ended)) return join([ended, over, gone]);
-  const detail = join([over, gone]);
+  const next = payload.to === FULL_TIME && ended !== undefined ? afterPlay(spec, ctx.state, ended, t) : undefined;
+  if (ended === undefined || !ENDS_BY_NAME.has(ended)) return join([ended, next, gone]);
+  const detail = join([next, gone]);
   return { line: t(`pad.ribbon.ended.${ended}`), ...(detail === undefined ? {} : { detail }) };
 }
 

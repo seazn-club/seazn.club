@@ -297,7 +297,7 @@ function parsedCfg(m: AnySportModule, cfg: unknown): Record<string, unknown> {
 }
 
 /**
- * Match Day C2: the format each of `fixtureIds` plays, in the public line's words — the SAME `effectiveLine` the fixture page's
+ * Match Day C2: the format each of `fixtureIds` plays, in the pad's words (`formatLineOf`) — the SAME `effectiveLine` the fixture page's
  * Match format says (`loadFixtureMatchRules` below: the match's own rules over its stage's over its division's, parsed), for the
  * Match Day court's read-only Match format. One query for all of them; a match whose line says nothing is absent. Tenant-scoped
  * by `withTenant`, so another org's id reads nothing.

@@ -734,14 +734,14 @@ describe("the way back", () => {
   });
 });
 
-describe("Open phone view, beside the Scoring heading of a wide page", () => {
+describe("Phone View, beside the Scoring heading of a wide page", () => {
   const link = (page: ReturnType<typeof open>) => page.island.tree().find((el) => el.type === PhoneViewLink)?.props;
 
   it("leads where the phone's own button does: the start screen before the match starts, the pad after", () => {
     view.mode = "wide";
-    expect(link(open())).toEqual({ fixtureId: "f1", place: "start", label: "Open phone view" });
+    expect(link(open())).toEqual({ place: "start" });
     accept("core.start");
-    expect(link(open())).toEqual({ fixtureId: "f1", place: "pad", label: "Open phone view" });
+    expect(link(open())).toEqual({ place: "pad" });
   });
 
   it("is only there where a phone would get the pad: not on the phone itself, not for a sport without one, not for a viewer", () => {

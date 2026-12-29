@@ -526,11 +526,11 @@ interface Props {
   /** W2c Task 19 (S2) - the match rules block's facts (`loadFixtureMatchRules`, minus its function-valued `fields`), decided
    *  by the page: organisers only. Absent => no block. */
   matchRules?: MatchRulesBlockProps;
-  /** Match Day C2: the format this match plays, in the public line's words (`effectiveLine`), for a reader who may not change
+  /** Match Day C2: the format this match plays, in the pad's words (`effectiveLine`), for a reader who may not change
    *  it (a scorer, a viewer, a billing-frozen competition): the same Match format component, read-only. Ignored while
    *  `matchRules` is present (the organiser's block says it). */
   matchFormatLine?: string;
-  /** The format this match plays, in the public line's words, whoever is reading: the phone pad says it before the Start and in its
+  /** The format this match plays, in the pad's words, whoever is reading: the phone pad says it before the Start and in its
    *  match details. Absent, null or "": the server has no words for it, and there is no row. */
   rulesLine?: string | null;
   viewerPlan: ViewerPlan;
@@ -2401,7 +2401,7 @@ export function FixtureConsole({
           {!onPhone && <div className={`mb-3 flex flex-wrap items-center justify-between gap-2${started || sizing ? " max-md:hidden" : ""}`}>
             <h2 className="text-sm font-semibold text-slate-700 max-md:hidden">{msg("score.scoring")}</h2>
             <div className="flex flex-wrap items-center gap-2">
-              {framed && <PhoneViewLink fixtureId={fixture.id} place={started ? "pad" : "start"} label={msg("console.phone.openView")} />}
+              {framed && <PhoneViewLink place={started ? "pad" : "start"} />}
               {!started && !start.asking && (
                 <button
                   type="button"

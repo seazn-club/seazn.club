@@ -92,7 +92,9 @@ export function PhoneSheet({
       const stopsIn = (at: Element) => Array.from(at.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
       const over = Array.from(document.querySelectorAll(`[${OVER_PAD}]`)).flatMap(stopsIn);
       const inside = stopsIn(sheet);
-      const target = over.length + inside.length === 0 ? sheet : sheetTabTarget(over, inside, document.activeElement as HTMLElement | null, event.shiftKey);
+      const active = document.activeElement as HTMLElement | null;
+      const within = active !== sheet && sheet.contains(active);
+      const target = over.length + inside.length === 0 ? sheet : sheetTabTarget(over, inside, active, event.shiftKey, within);
       if (target === null) return;
       event.preventDefault();
       target.focus();

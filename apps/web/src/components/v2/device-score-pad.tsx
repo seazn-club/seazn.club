@@ -1102,10 +1102,10 @@ export function DeviceScorePad({
 
       {!inFrame && openInApp}
 
-      {/* This same link at its phone pad, in a small window. The row hides where the link in it does, or its gap would stay. */}
+      {/* This same link at its phone pad, in a new tab. The row hides where the link in it does, or its gap would stay. */}
       {framed && !inFrame && (
         <div className="flex justify-end max-md:hidden pointer-coarse:hidden">
-          <PhoneViewLink fixtureId={fixture.id} place={started ? "pad" : "start"} label={msg("console.phone.openView")} ink="text-court-muted hover:text-court-ink" />
+          <PhoneViewLink place={started ? "pad" : "start"} onDark />
         </div>
       )}
 

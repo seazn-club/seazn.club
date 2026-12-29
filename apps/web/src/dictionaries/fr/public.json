@@ -475,6 +475,7 @@
   "format.rules.decider.penalties": "tirs au but ({n} chacun)",
   "format.rules.decider.overtime": "prolongation ({n} min)",
   "format.rules.decider.shootout": "tirs au but ({n} chacun)",
+  "format.rules.decider.shootoutHockey": "shoot-out ({n} chacun)",
   "format.rules.decider.superOver": "super over",
   "format.rules.decider.rapid": "départage en rapide",
   "format.rules.decider.blitz": "départage en blitz",

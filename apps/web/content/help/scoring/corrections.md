@@ -9,7 +9,7 @@ A wrong entry is not erased. You **void** it, and the match recalculates as if t
 
 ## Void an entry
 
-Every entry in the pad's **Activity** feed has a **Void** button. A substitution or a line change has one only while it is the newest entry. On the match page, **Void** in the **Activity** feed takes back an older substitution too.
+Every entry in the pad's **Activity** feed has a **Void** button. A substitution, a line change or **Injured, no sub** has one only while it is the newest entry. On the match page, **Void** in the **Activity** feed takes back an older substitution too.
 
 1. Press **Void** on the entry.
 2. Press **Confirm void**, or **Cancel**.

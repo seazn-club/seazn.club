@@ -35,11 +35,11 @@ export function coverPage(frame: Element): () => void {
 }
 
 /** Where Tab goes from `active` while a sheet is open: round the sheet and whatever stands over the pad, and nowhere else. Null where
- *  the browser's own order already goes to the right place. */
-export function sheetTabTarget<T>(over: readonly T[], inside: readonly T[], active: T | null, back: boolean): T | null {
+ *  the browser's own order already goes to the right place. `within`: `active` is something in the sheet, which need not be a stop itself. */
+export function sheetTabTarget<T>(over: readonly T[], inside: readonly T[], active: T | null, back: boolean, within = false): T | null {
   const stops = [...over, ...inside];
   const at = active === null ? -1 : stops.indexOf(active);
-  if (at === -1) return (back ? stops.at(-1) : stops[0]) ?? null;
+  if (at === -1) return within ? null : (back ? stops.at(-1) : stops[0]) ?? null;
   const next = at + (back ? -1 : 1);
   const leaves = next < 0 || next >= stops.length || at < over.length !== next < over.length;
   return leaves ? stops[(next + stops.length) % stops.length]! : null;

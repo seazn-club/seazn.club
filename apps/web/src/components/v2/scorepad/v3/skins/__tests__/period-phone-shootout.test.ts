@@ -1103,8 +1103,8 @@ it("the line over the rows holds the match score and which attempt it is, whole,
       const text = lookup(dictionary as Dict, key);
       return typeof text === "string" ? interpolate(text, vars) : key;
     };
-    const title = words("pad.phone.shootout.matchScore", { score: "9–9" });
     for (const [name, { facts }] of BOTH) {
+      const title = facts.words.shootoutScore("9–9", words);
       for (const count of [facts.words.extraAttempts(words), words("pad.phone.shootout.attemptOf", { n: 5, total: 5 })]) {
         // As football's is measured (phone/__tests__/kicks-board.test.tsx): 13 px on 320 less 8 at each side, 14 px on 360 less 12, and 8 between the two.
         for (const [size, room] of [[13, 320 - 2 * 8 - 8], [14, 360 - 2 * 12 - 8]] as const) {

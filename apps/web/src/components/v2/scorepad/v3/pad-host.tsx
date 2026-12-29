@@ -3862,6 +3862,7 @@ export function PadHostV3(props: PadHostV3Props) {
       // hold window is still open already has its dock on screen, and its
       // id is client-fabricated. See `canAmendRow`'s own note.
       heldEventId={held?.id ?? null}
+      idNow={pipeline.idNow}
     />
   );
 

@@ -2626,9 +2626,9 @@ describe("the last line names the team and says what was recorded", () => {
         { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3", ...at("Q2", 900) }], reads: "2nd quarter ended" },
         { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3" }], reads: "2nd quarter ended" },
         { entry: ["hockey.period.advance", { to: "Q2" }], reads: "1st quarter ended" },
-        // The end of the last one, with the word of the key that ends it (B34).
-        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT", ...at("Q4", 900) }], reads: "4th quarter ended" + D + "Full time" },
-        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT" }], reads: "4th quarter ended" + D + "Full time" },
+        // The end of the last one, with what comes next: the score is level, and this format goes to the shoot-out.
+        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT", ...at("Q4", 900) }], reads: "4th quarter ended" + D + "Shoot-out" },
+        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT" }], reads: "4th quarter ended" + D + "Shoot-out" },
       ];
     }
     return [
@@ -2654,11 +2654,11 @@ describe("the last line names the team and says what was recorded", () => {
       { entry: ["icehockey.period.advance", { to: "P2", ...at("P1", 1200) }], reads: "1st period ended" },
       { entry: ["icehockey.period.advance", { to: "P2" }], reads: "1st period ended" },
       { after: upTo(sport, "P2"), entry: ["icehockey.period.advance", { to: "P3" }], reads: "2nd period ended" },
-      // Level: the third period and overtime end with the same key, and each line says which one it was.
-      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT", ...at("P3", 1200) }], reads: "3rd period ended" + D + "Full time" },
-      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "3rd period ended" + D + "Full time" },
-      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT", ...at("OT", 300) }], reads: "Overtime ended" + D + "Full time" },
-      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "Overtime ended" + D + "Full time" },
+      // Level: the third period and overtime end with the same key, and each line says which one it was and what comes next.
+      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT", ...at("P3", 1200) }], reads: "3rd period ended" + D + "Overtime" },
+      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "3rd period ended" + D + "Overtime" },
+      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT", ...at("OT", 300) }], reads: "Overtime ended" + D + "Game-winning shots" },
+      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "Overtime ended" + D + "Game-winning shots" },
     ];
   }
 
@@ -2681,6 +2681,72 @@ describe("the last line names the team and says what was recorded", () => {
     expect(checked).toEqual({ hockey: 20, icehockey: 21 });
   });
 
+  // What follows the end of play is the format's: a level score goes to overtime if there is one, then to the shoot-out if there is one, and else
+  // it is a draw. A team ahead has won, and overtime played to its end is won the same way.
+  const TIMED = { kind: "periods", count: 1, minutes: 10 };
+  const FIVE = { attempts: 5 };
+  const LEVEL = "level";
+  const AHEAD = "ahead";
+  /** `rules`: what the format has after the last period. `ends`: the score at each whistle that ends play, and what its line says. */
+  const AFTER_PLAY: readonly { readonly rules: Record<string, unknown>; readonly ends: readonly (readonly [score: string, next: "extra" | "shootout" | "over"])[] }[] = [
+    { rules: { overtime: TIMED, shootout: FIVE }, ends: [[LEVEL, "extra"], [LEVEL, "shootout"]] },
+    { rules: { overtime: TIMED, shootout: FIVE }, ends: [[LEVEL, "extra"], [AHEAD, "over"]] },
+    { rules: { overtime: TIMED, shootout: FIVE }, ends: [[AHEAD, "over"]] },
+    { rules: { overtime: TIMED, shootout: null }, ends: [[LEVEL, "extra"], [LEVEL, "over"]] },
+    { rules: { overtime: null, shootout: FIVE }, ends: [[LEVEL, "shootout"]] },
+    { rules: { overtime: null, shootout: FIVE }, ends: [[AHEAD, "over"]] },
+    { rules: { overtime: null, shootout: null }, ends: [[LEVEL, "over"]] },
+    { rules: { overtime: null, shootout: null }, ends: [[AHEAD, "over"]] },
+  ];
+  const NEXT: Record<Locale, Record<"hockey" | "icehockey", Record<"extra" | "shootout" | "over", string>>> = {
+    en: { hockey: { extra: "Extra time", shootout: "Shoot-out", over: "Full time" }, icehockey: { extra: "Overtime", shootout: "Game-winning shots", over: "Full time" } },
+    es: { hockey: { extra: "Prórroga", shootout: "Shoot-out", over: "Final del partido" }, icehockey: { extra: "Prórroga", shootout: "Tanda de penaltis", over: "Final del partido" } },
+    fr: { hockey: { extra: "Prolongation", shootout: "Shoot-out", over: "Fin du match" }, icehockey: { extra: "Prolongation", shootout: "Tirs au but", over: "Fin du match" } },
+    nl: { hockey: { extra: "Verlenging", shootout: "Shoot-out", over: "Einde wedstrijd" }, icehockey: { extra: "Verlenging", shootout: "Beslissende shots", over: "Einde wedstrijd" } },
+  };
+
+  it("the end of play names what comes next, and says full time only when the match is over, for every format of both sports in the four languages", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const key = sport.key as "hockey" | "icehockey";
+      const before = key === "hockey" ? ["Q2", "Q3", "Q4"] : ["P2", "P3"];
+      for (const { rules, ends } of AFTER_PLAY) {
+        const cfg = periodCfg(sport.module, rules);
+        const ledger: Spec[] = upTo(sport, ...before);
+        const lines: { readonly upTo: number; readonly ended: string; readonly next: "extra" | "shootout" | "over" }[] = [];
+        ends.forEach(([score, next], i) => {
+          if (score === AHEAD) ledger.push([`${key}.goal`, { by: "H", ...(key === "hockey" ? { kind: "fg" } : {}) }]);
+          ledger.push([`${key}.period.advance`, { to: "FT" }]);
+          lines.push({ upTo: ledger.length, ended: i === 0 ? before.at(-1)! : "OT", next });
+          // The newest entry, and those before it in the list of entries: play has moved on, and they still read right.
+          const state = foldPeriod(sport.module, cfg, ledger);
+          for (const line of lines) {
+            for (const locale of LOCALES) {
+              const says = lastLine(sport, cfg, state, ledger.slice(0, line.upTo), locale);
+              expect(says, `${locale} ${key} ${JSON.stringify(rules)} ${JSON.stringify(ends)}`).toBe(ENDED[locale][line.ended] + D + NEXT[locale][key][line.next]);
+              checked += 1;
+            }
+          }
+        });
+      }
+    }
+    // Eight formats: five of one whistle (one line each), three of two (one line, then two).
+    expect(checked).toBe(2 * (5 + 3 * 3) * 4);
+  });
+
+  it("the end of play while it is not in the match: taken back, or not there yet, nothing is said to come", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const [before, line] = sport.key === "hockey" ? [["Q2", "Q3", "Q4"], "4th quarter ended"] : [["P2", "P3"], "3rd period ended"];
+      const cfg = periodCfg(sport.module, { overtime: TIMED, shootout: FIVE });
+      const played = upTo(sport, ...before);
+      const inPlay = foldPeriod(sport.module, cfg, played);
+      expect(lastLine(sport, cfg, inPlay, [...played, [`${sport.key}.period.advance`, { to: "FT" }]]), sport.key).toBe(line);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
   it("a period end without a time, asked without the entries before it: no period is named, and nothing breaks", () => {
     const t = say("en");
     let checked = 0;
@@ -2691,12 +2757,11 @@ describe("the last line names the team and says what was recorded", () => {
         (sport.key === "hockey" ? hockeySkinV3 : icehockeySkinV3)(t).activityDetail!({ t, eventType: `${sport.key}.period.advance`, payload, cfg, state, personNames: {}, ...(history === undefined ? {} : { history }) });
       const [first, next] = sport.key === "hockey" ? ["Q1", "Q2"] : ["P1", "P2"];
       expect(read({ to: next }), sport.key).toBeUndefined();
-      expect(read({ to: "FT" }), sport.key).toBe("Full time");
+      expect(read({ to: "FT" }), sport.key).toBeUndefined();
       // The pairs: a time names it, and so do the entries before it. Then it is a sentence, which stands in the place of "Period ended".
       const line = sport.key === "hockey" ? "1st quarter ended" : "1st period ended";
       expect(read({ to: next, ...at(first, 60) }), sport.key).toEqual({ line });
       expect(read({ to: next }, []), sport.key).toEqual({ line });
-      expect(read({ to: "FT" }, []), sport.key).toEqual({ line, detail: "Full time" });
       // One the pad has no name for.
       expect(read({ to: next, ...at("OT2", 60) }), sport.key).toBe("OT2");
       checked += 1;
@@ -2719,7 +2784,8 @@ describe("the last line names the team and says what was recorded", () => {
         const [cardEnded, matchEnded] = EXPECTED[locale][sport.key as "hockey" | "icehockey"];
         const ended: Spec[] = [...STARTED, [`${sport.key}.suspension.start`, { by: "A", class: card }], [`${sport.key}.suspension.end`, { by: "A", class: card }]];
         expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, ended), ended, locale).split(D)[0], `${locale} ${sport.key}`).toBe(cardEnded);
-        const over: Spec[] = [...upTo(sport, ...before), [`${sport.key}.period.advance`, { to: "FT" }]];
+        const won: Spec = [`${sport.key}.goal`, { by: "H", ...(sport.key === "hockey" ? { kind: "fg" } : {}) }];
+        const over: Spec[] = [...upTo(sport, ...before), won, [`${sport.key}.period.advance`, { to: "FT" }]];
         expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, over), over, locale), `${locale} ${sport.key}`).toBe(ENDED[locale][last] + D + matchEnded);
         checked += 1;
       }

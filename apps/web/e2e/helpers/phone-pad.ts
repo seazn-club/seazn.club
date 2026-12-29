@@ -12,7 +12,9 @@ export const PHONE_PAD_BELOW = 768;
 export const PHONE_PAD_SCOPE = '[data-role="phone-pad"]';
 export const PHONE_PAD_MARKER = '[data-role="phone-board"]';
 
-export const phonePad = (page: Page): Locator => page.locator('[data-role="phone-pad"]');
+/** A page, or the frame that a page draws the pad in ("Phone View", open-phone-view.spec.ts). */
+export type Screen = Pick<Page, "locator">;
+export const phonePad = (page: Screen): Locator => page.locator('[data-role="phone-pad"]');
 /** The button of the organiser's fixture page that opens the pad. A courtside link has none: there the pad is the page. */
 export const phoneDoor = (page: Page): Locator => page.getByTestId("phone-pad-open");
 export const phoneKeys = (page: Page): Locator => phonePad(page).locator('[data-role="phone-keys"]');
@@ -20,12 +22,12 @@ export const phoneKeys = (page: Page): Locator => phonePad(page).locator('[data-
 export const phoneKey = (page: Page, id: string): Locator => phoneKeys(page).locator(`[data-key="${id}"]`);
 /** A key wherever it is on the pad. A board with a clock and two columns (football) has most of its keys on the board, by these ids:
  *  `goal-home`, `yellow-home`, `red-home`, `sub-home`, `clock`. */
-export const phoneBoardKey = (page: Page, id: string): Locator => phonePad(page).locator(`[data-key="${id}"]`);
+export const phoneBoardKey = (page: Screen, id: string): Locator => phonePad(page).locator(`[data-key="${id}"]`);
 /** A board of two halves (badminton): a half is the button that gives its side the point. */
 export const phoneHalf = (page: Page, side: "home" | "away"): Locator => phonePad(page).locator(`${PHONE_PAD_MARKER} [data-half="${side}"]`);
 /** That board's Undo: beside the words that say what was last recorded, not among the keys. */
 export const phoneLineUndo = (page: Page): Locator => phonePad(page).locator('[data-role="phone-last"] [data-key="undo"]');
-export const phoneSheet = (page: Page): Locator => phonePad(page).locator('[data-role="phone-sheet"]');
+export const phoneSheet = (page: Screen): Locator => phonePad(page).locator('[data-role="phone-sheet"]');
 export const phoneQuestion = (page: Page): Locator => phonePad(page).locator('[data-role="phone-question"]');
 /** The tiles listed in More, once it is open. A tile the pad gives no key to is here. */
 export const phoneMoreIds = (page: Page): Promise<string[]> =>
@@ -33,14 +35,14 @@ export const phoneMoreIds = (page: Page): Promise<string[]> =>
     .locator("[data-more]")
     .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-more")!));
 /** An answer of a guided sheet (an extra's runs, how a batter was out). */
-export const phoneOption = (page: Page, id: string): Locator => phoneSheet(page).locator(`[data-choice-option-id="${id}"]`);
+export const phoneOption = (page: Screen, id: string): Locator => phoneSheet(page).locator(`[data-choice-option-id="${id}"]`);
 /** A person offered by a question or by a step of a sheet. */
 export const phonePerson = (page: Page, personId: string): Locator => phoneSheet(page).locator(`[data-candidate-id="${personId}"]`);
 /** Back, on the bar: from the pad to the match's start screen, and from there to where the scorer came from, if anywhere. */
-export const phoneBack = (page: Page): Locator => phonePad(page).locator('[data-role="phone-back"]');
+export const phoneBack = (page: Screen): Locator => phonePad(page).locator('[data-role="phone-back"]');
 /** The start screen's way to the pad, once the match has started: "Continue scoring", or "View match" after the result. */
-export const phoneEnter = (page: Page): Locator => phonePad(page).locator('[data-role="phone-enter"]');
-export const phoneStart = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-match"]');
+export const phoneEnter = (page: Screen): Locator => phonePad(page).locator('[data-role="phone-enter"]');
+export const phoneStart = (page: Screen): Locator => phonePad(page).locator('[data-role="phone-start-match"]');
 /** The rules the match is played to, in words: before the Start, and among the match details. */
 export const phoneRules = (page: Page): Locator => phonePad(page).locator('[data-role="phone-rules"]');
 export const phoneStartAnswers = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-answer"]');
@@ -57,7 +59,7 @@ export const onPhonePad = (page: Page, sportKey: string): boolean => isPhoneWidt
 
 /** Taps by coordinate, and hit tests, land on whatever is there, and just after a sheet or a panel comes up that is the guard. Locator taps wait for
  *  it by themselves. Of the whole page: the panels of the wider pad and the toss at Start have one too. */
-export async function phoneGuardGone(page: Page): Promise<void> {
+export async function phoneGuardGone(page: Screen): Promise<void> {
   await expect(page.locator('[data-role="phone-tap-guard"]')).toHaveCount(0);
 }
 /** The same on a page whose clock is stopped, where the guard never goes and no press on the panel counts. Runs the clock on just far enough, leaves it
@@ -82,12 +84,12 @@ export async function openPhonePad(page: Page): Promise<void> {
 }
 
 /** From the pad of a match that has started, one Back: its start screen. */
-export async function phoneBackToStart(page: Page): Promise<void> {
+export async function phoneBackToStart(page: Screen): Promise<void> {
   await phoneBack(page).click();
   await expect(phoneEnter(page)).toBeVisible();
 }
 /** All the way out of such a match, from its pad or its start screen. */
-export async function phoneBackOut(page: Page): Promise<void> {
+export async function phoneBackOut(page: Screen): Promise<void> {
   if ((await phoneEnter(page).count()) === 0) await phoneBackToStart(page);
   await phoneBack(page).click();
 }
