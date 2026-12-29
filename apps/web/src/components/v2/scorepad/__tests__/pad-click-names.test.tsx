@@ -11,27 +11,30 @@ import { ELSEWHERE, MATCH_PAGE, NAMELESS_AT_THE_START, naming, ORIGIN, pageOf, p
 vi.mock("posthog-js", () => ({ default: {} }));
 installRealPosthog();
 
-/** Every button of this markup is pressed on that page. `raw`: what the SDK made of each press; `sent`: what left. */
-async function pressAll(markup: string, page: string) {
+/** Every button of this markup is pressed on that page. `raw`: what the SDK made of each press; `sent`: what left. `copied`: words are selected there, and
+ *  copied from each button instead, with the SDK's own option to take them along switched on. */
+async function pressAll(markup: string, page: string, copied?: string) {
+  const [does, called] = copied === undefined ? ["click", "$autocapture"] : ["copy", "$copy_autocapture"];
   visit(page);
   choose("accepted");
   vi.stubGlobal("MouseEvent", class {});
-  Object.assign(window, { getComputedStyle: () => ({ getPropertyValue: () => "" }) });
+  Object.assign(window, { getComputedStyle: () => ({ getPropertyValue: () => "" }), getSelection: () => copied ?? "" });
   const listeners: ((e: unknown) => void)[] = [];
-  vi.spyOn(documentStub, "addEventListener").mockImplementation(((type: string, listener: (e: unknown) => void) => type === "click" && listeners.push(listener)) as never);
+  vi.spyOn(documentStub, "addEventListener").mockImplementation(((type: string, listener: (e: unknown) => void) => type === does && listeners.push(listener)) as never);
   const client = await boot();
   const raw: string[] = [];
   const before = client.config.before_send as (e: unknown) => unknown;
   client.config.before_send = ((e: unknown) => (raw.push(JSON.stringify(e)), before(e))) as never;
+  if (copied !== undefined) client.set_config({ autocapture: { capture_copied_text: true } });
   // The project's own setting, which the shared rig holds back: PostHog records clicks.
   client.autocapture!.onRemoteConfig({ autocapture_opt_out: false } as never);
-  expect(client.autocapture!.isEnabled && listeners.length, "premise: the SDK listens for clicks").toBe(1);
+  expect(client.autocapture!.isEnabled && listeners.length, `premise: the SDK listens for a ${does}`).toBe(1);
   raw.length = events.length = 0;
   const buttons = pageOf(markup).filter((el) => el.tagName === "BUTTON");
-  for (const target of buttons) for (const listener of listeners) listener({ type: "click", target });
-  const clicks = events.filter((e) => e.event === "$autocapture");
+  for (const target of buttons) for (const listener of listeners) listener({ type: does, target });
+  const clicks = events.filter((e) => e.event === called);
   expect(clicks.length, "each press is still an event").toBe(buttons.length);
-  return { raw: raw.filter((e) => e.includes("$autocapture")), sent: clicks };
+  return { raw: raw.filter((e) => e.includes(`"${called}"`)), sent: clicks };
 }
 
 describe("a press on a pad", () => {
@@ -63,6 +66,13 @@ describe("a press on a pad", () => {
     const { raw, sent } = await pressAll(LINEUP, page);
     expect(naming(raw)).toHaveLength(1);
     expect(naming(sent.map((e) => JSON.stringify(e)))).toEqual([]);
+  });
+
+  it("nor in the words that somebody copies from a pad", async () => {
+    const { raw, sent } = await pressAll('<div data-role="pad-v3"><button data-tile-id="goal-home">Goal</button></div>', MATCH_PAGE, "Zuleika Quint");
+    expect(naming(raw), "anti-vacuity: the SDK takes the copied words along").toHaveLength(1);
+    expect(naming(sent.map((e) => JSON.stringify(e)))).toEqual([]);
+    expect(sent[0]!.properties, "the rest of the event is there").toMatchObject({ $copy_type: "copy" });
   });
 
   it("what stays: the elements, their places, and an own name of the pad's that has the shape of one", async () => {
