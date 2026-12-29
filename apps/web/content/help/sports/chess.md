@@ -8,7 +8,34 @@ related: scoring/basics, scoring/fidelity, scoring/corrections, scoring/knockout
 
 You score chess by tapping the winner and, if you want, saying how the game ended. A draw has its own tile.
 
-![The chess pad before a result, in a Blitz match, as it looks on a phone. The header reads Colours tracked. Meena A, with a coloured dot beside the name to mark who plays White, and Ravi A each show a dash and the words Tap to record the winner. Under the board are a Draw or no result tile, then the notice Match started with Take back, then the Recording chip set to Key moments.](/help/sports/chess-pad.webp "The chess pad before a result, in a Blitz match")
+![The chess pad of a tablet or a computer before a result, in a Blitz match. The header reads Colours tracked. Meena A, with a coloured dot beside the name to mark who plays White, and Ravi A each show a dash and the words Tap to record the winner. Under the board are a Draw or no result tile, then the notice Match started with Take back, then the Recording chip set to Key moments.](/help/sports/chess-pad.webp "The chess pad before a result, in a Blitz match")
+
+## On a phone
+
+On a phone, chess has a pad of its own that fills the screen. A [scoring link](/help/scoring/device-links) opens on it. On the match page, press **Start match**, or **Score** once the match is under way, to open it. When the match is over the button is **View score**.
+
+The arrow at the top left goes back one step at a time, during the match and after it: from the pad to the match's start screen, and from there to the match page. **Continue scoring** on the start screen returns to the pad.
+
+When the division tracks colours, the start screen and the pad say **White** or **Black** beside each name.
+
+1. Press **Start match**.
+2. When the game ends, tap the half of the player who won. The half says what a tap records, for example **White won · Meena A**.
+3. The pad asks **How did Meena A win?** with **Checkmate**, **Resignation**, **Time**, **Adjudication** and **Illegal move**. Pick one, or none.
+4. Press **Record**. Nothing is recorded before that. After a wrong tap, press **Cancel**.
+
+The keys under the board:
+
+- **Draw** asks **How was it drawn?** with **Agreement**, **Stalemate**, **Insufficient material**, **Adjudication**, **Repetition**, **Fifty-move rule** and **Dead position**. Pick one, or none, and press **Record**.
+- **Swap colours** gives White to the other player. Use it when the two sat down the other way round.
+- **More** sets the **Board number**. Press **Save**.
+- **Undo**, above the keys, takes back your latest entry, the result included. Press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone. [Fixing a mistake](/help/scoring/corrections) says what to press then.
+- Two buttons are at the top right. The clock opens **Activity**, where each entry that you can take back has a **Void** button. The **i** opens **Match details**, with the court, the time, the match rules and the recording level.
+
+A drawn knockout game played over the board has one key, **Tie-break**. It asks which tie-break game decided it, then who won and the score. For an **Armageddon** it asks who had Black and what happened, and says who goes through before you press **Record**.
+
+A forfeit is the organiser's to record, from **Match actions** on the match page.
+
+On a tablet, a computer or a phone turned on its side you get the pad described in the rest of this page. It records the winner at the first tap and asks how the game ended afterwards. The entries are the same on both.
 
 ## Choose the time control
 
