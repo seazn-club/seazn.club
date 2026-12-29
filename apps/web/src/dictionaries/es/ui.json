@@ -4697,6 +4697,8 @@
   "device.dead.revoked": "Este enlace de puntuación se ha revocado.",
   "device.dead.expired": "Este enlace de puntuación ha caducado.",
   "device.dead.gone": "Este partido ya no existe.",
+  "device.dead.waiting.one": "1 entrada sigue guardada en este dispositivo. Se enviará cuando vuelvas a abrir aquí este partido para puntuar, así que nadie debe anotarla otra vez.",
+  "device.dead.waiting.other": "{count} entradas siguen guardadas en este dispositivo. Se enviarán cuando vuelvas a abrir aquí este partido para puntuar, así que nadie debe anotarlas otra vez.",
   "board.filterAria": "Filtrar por división",
   "board.roundLegend.aria": "Códigos de ronda",
   "board.showAll": "Mostrar todo",

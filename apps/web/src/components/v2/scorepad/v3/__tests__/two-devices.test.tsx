@@ -6,12 +6,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { foldMatch, type EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
-import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import { resolveModuleClient } from "../../module-client";
-import { indexedDbQueueStore, type QueueStore } from "../../queue-store";
+import { EntriesStillHere } from "../../entries-still-here";
+import { indexedDbQueueStore, padQueueName, type QueueStore } from "../../queue-store";
 import { lineupPairFrom, personNamesFrom } from "../../registry";
 import { deviceLinkTransport, sessionTransport } from "../../transport";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
@@ -84,7 +85,8 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
     // `ended`: the link, or the scorer's session.
     const net = { offline: false, ended: false, asked: [] as string[] };
     const refused: string[] = [];
-    const queue = `two-devices-${++n}`;
+    // Its queue is the one every pad of this match has in this browser. Two devices do not share one, so here each has a match id of its own.
+    const fixtureId = `fx-${++n}`;
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
       if (net.offline) throw new TypeError("offline");
       if (init?.method !== "POST") net.asked.push(String(input).split("/").at(-1)!);
@@ -94,8 +96,8 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
     // What the pad tells the page around it is what it shows: its list of entries, and the score of its board.
     const shown = { events: server.rows.map(envelopeOf) as readonly EventEnvelope[], state: null as unknown, reports: 0 };
     const props: PadHostV3Props = {
-      module: engine, cfg, stageKind: null, canOrganise: door === "a session", entrantNames: { home: "Riverside", away: "Summit" }, sideWords: {}, fixtureId: "fx-1", lineups,
-      identity, transport: over(fetchFn), entitlements: {}, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[], queueDbName: queue,
+      module: engine, cfg, stageKind: null, canOrganise: door === "a session", entrantNames: { home: "Riverside", away: "Summit" }, sideWords: {}, fixtureId, lineups,
+      identity, transport: over(fetchFn), entitlements: {}, initialEvents: server.rows.map(envelopeOf) as EventEnvelope[],
       skin: resolvePad(sport, en), auth, personNames: personNamesFrom(...SIDES), phone: { open: true, onBack: () => {} },
       onEvents: (events) => ((shown.events = events), (shown.reports += 1)), onStateChange: (state) => (shown.state = state),
     };
@@ -112,7 +114,7 @@ function mount(sport: string, layout: "wide" | "phone", door: Door, { opened = [
       const line = host.tree().find((e) => (propsOf(e) as Record<string, unknown>)["data-role"] === "v3-rejection");
       return line === undefined ? null : String((propsOf(line) as { children: unknown }).children);
     };
-    return { net, refused, shown, pad, amend, undo, said, waiting: async () => (await indexedDbQueueStore(queue).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
+    return { fixtureId, net, refused, shown, pad, amend, undo, said, waiting: async () => (await indexedDbQueueStore(padQueueName(fixtureId)).list()).length, leave: () => host.unmount(), tap: ([type, payload]: Entry) => pad().onAction({ event: { type, payload } }) };
   };
   const devices = Array.from({ length: pads }, device);
   /** The score of these entries, by the engine. */
@@ -201,7 +203,7 @@ describe("an entry outrun twice in one pass goes by itself", () => {
   });
 
   it.each(CASES)("$sport, $layout, over $door: the link or the session ends while the pad stays open, and it is kept", async ({ sport, layout, door }) => {
-    const { server, net, refused, shown, waiting, leave } = await waits(sport, layout, door);
+    const { fixtureId, server, net, refused, shown, waiting, leave } = await waits(sport, layout, door);
     net.ended = true;
     const { reports } = shown;
     const posts = () => refused.filter((method) => method === "POST").length;
@@ -213,6 +215,10 @@ describe("an entry outrun twice in one pass goes by itself", () => {
     leave();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect([posts(), server.posts.length, await waiting()], "and never again by itself").toEqual([1, 2, 1]);
+    const line = renderIsland(EntriesStillHere, { fixtureId, one: "one waits", other: "{count} wait" });
+    mounted.push(() => line.unmount());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(textOf(line.tree()[0]), "and the screen that takes the pad's place says so").toBe("one waits");
   });
 });
 

@@ -55,6 +55,7 @@ import { useQuickMatchExit } from "@/components/v2/quick-match-back-link";
 import { runTossThenStart } from "@/lib/start-with-toss";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
 import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
+import { EntriesStillHere } from "@/components/v2/scorepad/entries-still-here";
 import { ACCESS_ENDED_CODES, rulesVersionOf, type FixtureRulesResult } from "@/components/v2/scorepad/transport";
 import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { entrantDisplayName } from "@/lib/entrant-name";
@@ -706,6 +707,7 @@ export function DeviceScorePad({
         <p className="text-4xl">⏱️</p>
         <h1 className="mt-3 text-lg font-semibold text-slate-100">{msg(deadLinkKey(dead))}</h1>
         <p className="mt-2 text-sm text-slate-400">{msg(askFreshLinkKey(quickMatch, tvScan))}</p>
+        <EntriesStillHere fixtureId={fixture.id} one={msg("device.dead.waiting.one")} other={msg("device.dead.waiting.other")} />
       </div>
     );
   }

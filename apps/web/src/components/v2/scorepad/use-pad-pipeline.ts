@@ -325,7 +325,7 @@ import { EngineError, summaryOf, type EventEnvelope, type FoldedOutcomeFacts, ty
 import { foldedFactsOf, storedTimeCall } from "../../../lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { foldClient, foldClientFacts } from "./module-client";
-import { indexedDbQueueStore } from "./queue-store";
+import { indexedDbQueueStore, padQueueName } from "./queue-store";
 import {
   aimAtRecorded,
   allAbout,
@@ -1336,7 +1336,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     (): ShownSides | undefined => (shownHome === undefined || shownAway === undefined ? undefined : { home: shownHome, away: shownAway }),
     [shownHome, shownAway],
   );
-  const dbName = params.queueDbName ?? `scorepad-queue-${fixtureId}`;
+  const dbName = params.queueDbName ?? padQueueName(fixtureId);
 
   const store = useMemo(() => indexedDbQueueStore(dbName), [dbName]);
   // What `pagehide` asked for itself, for the drain to take if the page lives (leave-send.ts).

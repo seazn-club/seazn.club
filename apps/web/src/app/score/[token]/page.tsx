@@ -32,6 +32,7 @@ import {
 import { hasFeature } from "@/lib/entitlements";
 import { resolveScorePadBootstrap } from "@/server/usecases/fidelity";
 import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
+import { EntriesStillHere, type EntriesStillHereProps } from "@/components/v2/scorepad/entries-still-here";
 import { ScanWaiting } from "@/components/v2/scan-waiting";
 import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { askFreshLinkKey, deadLinkKey, fixtureTimeLabel, scanScreen } from "@/lib/scan-screen";
@@ -78,11 +79,14 @@ export default async function ScorePadPage({
     let quickMatch = false;
     // A screen's scan is sent back to the screen, in any org (task 10 re-review (d)).
     let tvScan = false;
+    /** The link's match: what waits for it may still be in this browser. */
+    let fixtureId: string | null = null;
     if (code !== null) {
       try {
         const facts = await deviceLinkCopyFacts(token);
         quickMatch = facts?.orgId === QUICK_MATCH_SYSTEM_ORG_ID;
         tvScan = facts?.fromScreen === true;
+        fixtureId = facts?.fixtureId ?? null;
       } catch {
         // The lookup only refines the hint: its failure (the database, after the resolver answered) never costs the dead
         // screen, which keeps its code's message and the ordinary hint (final review A m-1). No error object is logged: a
@@ -90,7 +94,7 @@ export default async function ScorePadPage({
         log.warn({ code }, "dead link: the org lookup for its hint failed; the ordinary hint is shown");
       }
     }
-    return <DeadLink message={t(deadLinkKey(code))} hint={t(askFreshLinkKey(quickMatch, tvScan))} />;
+    return <DeadLink message={t(deadLinkKey(code))} hint={t(askFreshLinkKey(quickMatch, tvScan))} waiting={fixtureId === null ? null : { fixtureId, one: t("device.dead.waiting.one"), other: t("device.dead.waiting.other") }} />;
   }
 
   // Server-trusted read context: this page IS the device-link surface, so it
@@ -108,7 +112,7 @@ export default async function ScorePadPage({
   const fixture = await readScanFixture(link.org_id, link.fixture_id);
   if (!fixture) {
     return (
-      <DeadLink message={t("device.dead.gone")} hint={t(askFreshLinkKey(link.org_id === QUICK_MATCH_SYSTEM_ORG_ID, link.tv_link_id !== null))} />
+      <DeadLink message={t("device.dead.gone")} hint={t(askFreshLinkKey(link.org_id === QUICK_MATCH_SYSTEM_ORG_ID, link.tv_link_id !== null))} waiting={null} />
     );
   }
 
@@ -473,9 +477,9 @@ function firstWarning(key: string): boolean {
   return true;
 }
 
-/** Doc 13 §7's dead end. Both lines arrive localised: no English literal is
+/** Doc 13 §7's dead end. Every line arrives localised: no English literal is
  *  left in this file. */
-function DeadLink({ message, hint }: { message: string; hint: string }) {
+function DeadLink({ message, hint, waiting }: { message: string; hint: string; waiting: EntriesStillHereProps | null }) {
   return (
     <main
       data-testid="scan-dead-link"
@@ -484,6 +488,7 @@ function DeadLink({ message, hint }: { message: string; hint: string }) {
       <p className="text-4xl">⏱️</p>
       <h1 className="mt-3 text-lg font-semibold text-slate-100">{message}</h1>
       <p className="mt-2 text-sm text-slate-400">{hint}</p>
+      {waiting !== null && <EntriesStillHere {...waiting} />}
     </main>
   );
 }

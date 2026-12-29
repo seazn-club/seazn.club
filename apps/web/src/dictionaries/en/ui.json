@@ -4751,6 +4751,8 @@
   "device.dead.revoked": "This scoring link was revoked.",
   "device.dead.expired": "This scoring link has expired.",
   "device.dead.gone": "This match no longer exists.",
+  "device.dead.waiting.one": "1 entry is still saved on this device. It will be sent when you open this match here again to score it, so nobody should enter it again.",
+  "device.dead.waiting.other": "{count} entries are still saved on this device. They will be sent when you open this match here again to score it, so nobody should enter them again.",
   "board.filterAria": "Filter by division",
   "board.roundLegend.aria": "Round codes",
   "board.showAll": "Show all",

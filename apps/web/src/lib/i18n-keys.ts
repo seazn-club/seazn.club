@@ -2910,6 +2910,8 @@ export type DictionaryKey =
   | "device.dead.gone"
   | "device.dead.invalid"
   | "device.dead.revoked"
+  | "device.dead.waiting.one"
+  | "device.dead.waiting.other"
   | "device.failed"
   | "device.live"
   | "device.quickMatch.askFreshLink"

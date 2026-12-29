@@ -4697,6 +4697,8 @@
   "device.dead.revoked": "Deze scorelink is ingetrokken.",
   "device.dead.expired": "Deze scorelink is verlopen.",
   "device.dead.gone": "Deze wedstrijd bestaat niet meer.",
+  "device.dead.waiting.one": "1 invoer staat nog op dit apparaat. Die wordt verstuurd zodra je deze wedstrijd hier weer opent om te scoren, dus laat niemand die opnieuw invoeren.",
+  "device.dead.waiting.other": "{count} invoeren staan nog op dit apparaat. Die worden verstuurd zodra je deze wedstrijd hier weer opent om te scoren, dus laat niemand die opnieuw invoeren.",
   "board.filterAria": "Filter op divisie",
   "board.roundLegend.aria": "Rondecodes",
   "board.showAll": "Alles tonen",

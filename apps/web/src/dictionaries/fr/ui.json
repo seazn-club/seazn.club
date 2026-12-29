@@ -4751,6 +4751,8 @@
   "device.dead.revoked": "Ce lien de score a été révoqué.",
   "device.dead.expired": "Ce lien de score a expiré.",
   "device.dead.gone": "Ce match n'existe plus.",
+  "device.dead.waiting.one": "1 saisie est encore en attente sur cet appareil. Elle sera envoyée quand vous rouvrirez ce match ici pour marquer, donc personne ne doit la saisir à nouveau.",
+  "device.dead.waiting.other": "{count} saisies sont encore en attente sur cet appareil. Elles seront envoyées quand vous rouvrirez ce match ici pour marquer, donc personne ne doit les saisir à nouveau.",
   "board.filterAria": "Filtrer par division",
   "board.roundLegend.aria": "Codes des tours",
   "board.showAll": "Tout afficher",
