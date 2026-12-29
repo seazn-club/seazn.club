@@ -16,7 +16,7 @@
 import { test, expect, type Locator } from "@playwright/test";
 import { expectNoHorizontalScroll } from "../helpers";
 import { disposeFakePhones, fakeCapturePhone, newPhoneRequest } from "../helpers/fake-capture-phone";
-import { anonymousBrowser, askForCode, makeQuickMatch, sharedVideo, streamCard, ui, uiCount } from "../helpers/quick-match-guest";
+import { anonymousBrowser, askForCode, makeQuickMatch, openStreamCard, sharedVideo, streamCard, ui, uiCount } from "../helpers/quick-match-guest";
 import { CARD_CASE_MS, WATCH_MS } from "../helpers/quick-match-stream-clock";
 import { NAV_MS } from "../helpers/seazn-hosted-clock";
 import { QUICK_MATCH_STREAM_MAX } from "../../src/lib/quick-match-constants";
@@ -54,11 +54,15 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     };
 
     const offer = { "Live Stream": page.getByTestId("qm-stream-open"), "the close button": page.getByTestId("qm-stream-collapse") };
+    // It starts closed: one row, with Beta and what is left on it.
+    const row = page.getByTestId("qm-stream-expand");
+    await holds("idle", { "the closed card": row });
+    await expect(row).toContainText(ui("quickMatch.stream.beta"));
+    await openStreamCard(page);
     await holds("idle", offer);
 
-    // Folded away: one row, with what is left on it; the page remembers it, and the row opens the card again.
+    // Folded away again: the page remembers it, and the row opens the card, which then stays open.
     await page.getByTestId("qm-stream-collapse").click();
-    const row = page.getByTestId("qm-stream-expand");
     await expect(row, "the row takes the focus of the button that is gone").toBeFocused();
     await expect(row).toContainText(ui("quickMatch.stream.idle.title"));
     await expect(row).toContainText(uiCount("quickMatch.stream.left", QUICK_MATCH_STREAM_MAX));
@@ -66,8 +70,10 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     await expect(page.getByTestId("qm-stream-open"), "the rest of the card is folded away").toHaveCount(0);
     await page.reload();
     await expect(row, "still folded on the next visit").toBeVisible({ timeout: NAV_MS });
-    await row.click();
+    await openStreamCard(page);
     await expect(page.getByTestId("qm-stream-collapse")).toBeFocused();
+    await page.reload();
+    await expect(page.getByTestId("qm-stream-collapse"), "still open on the next visit").toBeVisible({ timeout: NAV_MS });
     await holds("idle", offer);
 
     const qrText = await askForCode(page);
@@ -146,8 +152,8 @@ test("the camera card (the offer, folded away and remembered, the set-up, Go liv
     await watchHolds("gone", { "the logo again": logo });
 
     expect(boxes, "anti-vacuity: the watch page's boxes").toBeGreaterThan(12);
-    expect(controls, "anti-vacuity: controls measured").toBe(21);
-    expect(scans, "anti-vacuity: the card eight times, the watch page three").toBe(11);
+    expect(controls, "anti-vacuity: controls measured").toBe(22);
+    expect(scans, "anti-vacuity: the card nine times, the watch page three").toBe(12);
   } finally {
     try {
       await disposeFakePhones();

@@ -19,6 +19,7 @@ import { LOCALES, type Dict } from "@/lib/i18n-constants";
 import { renderSeaznQr } from "@/lib/seazn-qr";
 import { SEAZN_RECORDING_SHOWN_BY_MS } from "@/components/public-site/match-centre/seazn-video-hold";
 import { seaznVideoLabels } from "@/components/public-site/match-centre/seazn-video-labels";
+import { CARD_OPENED } from "@/lib/quick-match-stream-view";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
 
 // The player loads only when there is something to play. Its stand-in records what it was handed.
@@ -88,6 +89,7 @@ let page: EventTarget & { hidden: boolean; activeElement: object | null };
 let kept: Map<string, string>;
 /** What this device keeps (`localStorage`). */
 let device: Map<string, string>;
+const FOLD_KEY = `seazn.quick-match.stream.folded.${QM}`;
 let win: EventTarget & { location: { origin: string } };
 
 const envelope = (data: unknown, status = 200) => new Response(JSON.stringify({ ok: true, data }), { status });
@@ -108,7 +110,8 @@ beforeEach(() => {
   player.props.length = 0;
   kept = new Map();
   vi.stubGlobal("sessionStorage", storage());
-  device = new Map();
+  // This person has opened the card, except where a test clears it: a card with nothing to play starts closed.
+  device = new Map([[FOLD_KEY, CARD_OPENED]]);
   vi.stubGlobal("localStorage", storage(device));
   sent = [];
   server = { state: stream(), code: QR_TEXT, start: "ok", stop: "ok" };
@@ -1409,7 +1412,7 @@ describe("folding the card away", () => {
   const inRow = (c: Card) => row(c)!.replace(/<svg[\s\S]*?<\/svg>/g, "").split(/<[^>]+>/).map((t) => t.trim()).filter((t) => t !== "");
   /** Everything the card draws, but the row. */
   const FOLDABLE: [string, Partial<QuickMatchStreamCardProps>, string[], boolean][] = [
-    ["the offer", {}, ["Stream it live", "3 free streams left"], false],
+    ["the offer", {}, ["Stream it live", "Beta", "3 free streams left"], false],
     ["a replay", { initial: stream({ left: 2, videoFixtureId: M2 }) }, ["Match 3 replay", "2 free streams left"], true],
     ["a replay after the last match", { initial: stream({ left: 2, videoFixtureId: M2 }), upNext: null }, ["Match 3 replay"], true],
     ["used, with a replay", { initial: stream({ left: 0, videoFixtureId: M2 }) }, ["Match 3 replay"], true],
@@ -1418,7 +1421,7 @@ describe("folding the card away", () => {
 
   it("the close button leaves one row, with the step's title and what it says at its right; the row opens the card again (counted)", async () => {
     for (const [why, over, words, plays] of FOLDABLE) {
-      device.clear();
+      device.set(FOLD_KEY, CARD_OPENED);
       const c = mount(over);
       expect([row(c), has(c, "the-player")], why).toEqual([null, plays]);
       const close = propsOf(find(c, "qm-stream-collapse")!);
@@ -1523,33 +1526,44 @@ describe("folding the card away", () => {
     c.unmount();
   });
 
-  it("is remembered on this device, for this quick match, and forgotten when the card is opened again; the token is not kept", async () => {
+  it("is remembered on this device, for this quick match, and so is opening it again; the token is not kept", async () => {
     const c = mount();
     await tap(c, "qm-stream-collapse");
     c.unmount();
     expect(row(mount()), "the next visit").not.toBeNull();
-    expect(row(mount({ quickMatchId: "00000000-0000-4000-a000-000000000002" })), "another quick match").toBeNull();
+    const REPLAY = { initial: stream({ left: 2, videoFixtureId: M2 }) };
+    const replay = mount(REPLAY);
+    await tap(replay, "qm-stream-collapse");
+    replay.unmount();
+    expect(row(mount(REPLAY)), "a replay closed too").not.toBeNull();
+    expect(row(mount({ ...REPLAY, quickMatchId: "00000000-0000-4000-a000-000000000002" })), "another quick match's").toBeNull();
     expect(JSON.stringify([...device])).toContain(QM);
     expect(JSON.stringify([...device])).not.toMatch(/qm_|TTTT/);
     const again = mount();
     await tap(again, "qm-stream-expand");
     again.unmount();
-    expect(row(mount())).toBeNull();
-    expect(device.size).toBe(0);
+    expect(row(mount()), "opened, and open on the next visit").toBeNull();
   });
 
-  it("the first paint is the server's own, open: what this device keeps is read after it, and once", async () => {
-    const c = mount();
+  it("starts closed when there is nothing to play, with Beta on the row, and open with a replay", () => {
+    device.clear();
+    expect(inRow(mount())).toEqual(["Stream it live", "Beta", "3 free streams left"]);
+    expect(row(mount({ initial: stream({ left: 2, videoFixtureId: M2 }) }))).toBeNull();
+  });
+
+  it("the first paint is the server's own: what this device keeps is read after it, and once", async () => {
+    const over = { initial: stream({ left: 2, videoFixtureId: M2 }) };
+    const c = mount(over);
     await tap(c, "qm-stream-collapse");
     c.unmount();
-    const first = renderToStaticMarkup(<QuickMatchStreamCard {...props()} />);
+    const first = renderToStaticMarkup(<QuickMatchStreamCard {...props(over)} />);
     expect(first).toContain("qm-stream-collapse");
     expect(first).not.toContain("qm-stream-expand");
-    const other = mount();
+    const other = mount(over);
     expect(row(other), "PREMISE: it is folded after that").not.toBeNull();
     // Opened in another tab meanwhile: this page does not change under the person looking at it.
     device.clear();
-    other.rerender(props());
+    other.rerender(props(over));
     expect(row(other)).not.toBeNull();
     other.unmount();
   });
@@ -1609,7 +1623,7 @@ describe("folding the card away", () => {
   it("the card that folds again by itself puts the focus on its row when the focus was in the card, and leaves it on Score", async () => {
     let checked = 0;
     for (const onScore of [false, true]) {
-      device.clear();
+      device.set(FOLD_KEY, CARD_OPENED);
       kept.clear();
       page.activeElement = null;
       server.state = stream({ phone: READY });
@@ -1641,6 +1655,7 @@ describe("folding the card away", () => {
   });
 
   it("a browser that keeps nothing, or throws when asked: folding works on the page, and is only forgotten (counted)", async () => {
+    const REPLAY = { initial: stream({ left: 2, videoFixtureId: M2 }) };
     const no = () => { throw new DOMException("denied", "SecurityError"); };
     const refusals: [string, () => void][] = [
       ["reading and writing throw", () => vi.stubGlobal("localStorage", { getItem: no, setItem: no, removeItem: no })],
@@ -1648,14 +1663,14 @@ describe("folding the card away", () => {
     ];
     for (const [why, refuseStorage] of refusals) {
       refuseStorage();
-      const c = mount();
+      const c = mount(REPLAY);
       await tap(c, "qm-stream-collapse");
       expect(row(c), why).not.toBeNull();
       await tap(c, "qm-stream-expand");
       expect(row(c), why).toBeNull();
       await tap(c, "qm-stream-collapse");
       c.unmount();
-      expect(row(mount()), why).toBeNull();
+      expect(row(mount(REPLAY)), why).toBeNull();
     }
     expect(refusals).toHaveLength(2);
   });
@@ -1694,7 +1709,7 @@ describe("what is drawn", () => {
       for (const [why, over] of SHOWN) {
         const out = renderToStaticMarkup(<DictProvider dict={dict} locale={locale}><QuickMatchStreamCard {...props(over)} /></DictProvider>);
         expect(out, `${locale} ${why}`).not.toMatch(/quickMatch\.|\{\w+\}/);
-        const title = /data-testid="qm-stream-title"[^>]*>([^<]+)</.exec(out)?.[1];
+        const title = /data-testid="qm-stream-title"[^>]*>([^<]+)</.exec(out)?.[1] ?? /data-testid="qm-stream-expand"[\s\S]*?<span id=[^>]*>([^<]+)</.exec(out)?.[1];
         expect(title, `${locale} ${why} has a title`).toEqual(expect.stringMatching(/\S/));
         if (!seen.has(why)) seen.set(why, new Set());
         seen.get(why)!.add(title!);

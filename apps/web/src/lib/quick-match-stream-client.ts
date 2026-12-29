@@ -172,14 +172,13 @@ export function startedHere(active: GuestStream["active"]): boolean {
 
 const foldKey = (quickMatchId: string) => `seazn.quick-match.stream.folded.${quickMatchId}`;
 
-/** This device keeps that the card of this quick match was folded away, with what there was to play then (`foldMark`); null, that it was
- *  opened again. By the quick match's id, never its token. */
-export function keepFold(quickMatchId: string, mark: string | null): void {
+/** This device keeps that the card of this quick match was folded away, with what there was to play then (`foldMark`), or that it was
+ *  opened (`CARD_OPENED`). By the quick match's id, never its token. */
+export function keepFold(quickMatchId: string, mark: string): void {
   try {
-    if (mark === null) localStorage.removeItem(foldKey(quickMatchId));
-    else localStorage.setItem(foldKey(quickMatchId), mark);
+    localStorage.setItem(foldKey(quickMatchId), mark);
   } catch {
-    // A browser that keeps nothing shows the card open again on the next visit.
+    // A browser that keeps nothing shows the card as it starts on the next visit.
   }
 }
 

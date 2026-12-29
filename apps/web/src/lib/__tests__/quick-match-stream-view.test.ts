@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import type { StreamSessionState } from "@/server/api-v1/schemas";
 import type { GuestStream } from "@/server/usecases/quick-match-stream";
-import { type StreamCardState, type StreamCardStep, foldMark, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal } from "../quick-match-stream-view";
+import { CARD_OPENED, type StreamCardState, type StreamCardStep, foldMark, streamCardFolded, streamCardFolds, streamCardReducer, streamCardView, streamRefusal } from "../quick-match-stream-view";
 
 const M1 = "00000000-0000-4000-8000-000000000001";
 const M2 = "00000000-0000-4000-8000-000000000002";
@@ -119,9 +119,22 @@ describe("the card folded away", () => {
       expect(streamCardFolds(step), step).toBe(want);
       const now = step === "preparing" ? stream({ left: 2, replayComingFixtureId: M1 }) : stream();
       expect(streamCardFolded(step, now, foldMark(now)), `${step}, folded before`).toBe(want);
-      expect(streamCardFolded(step, stream(), null), `${step}, never folded`).toBe(false);
+      expect(streamCardFolded(step, now, CARD_OPENED), `${step}, opened`).toBe(false);
     }
     expect(Object.keys(rows)).toHaveLength(8);
+  });
+
+  it("before this person has closed or opened it, it is closed when there is nothing to play, and open otherwise (counted)", () => {
+    const rows: [why: string, now: Partial<GuestStream>, want: boolean][] = [
+      ["the offer", {}, true],
+      ["none left and nothing to play", { left: 0 }, true],
+      ["a stream", { left: 2, active: on(M1) }, false],
+      ["the wait for its replay", { left: 2, replayComingFixtureId: M1 }, false],
+      ["a replay", { left: 2, videoFixtureId: M1 }, false],
+      ["none left, with a replay", { left: 0, videoFixtureId: M1 }, false],
+    ];
+    for (const [why, now, want] of rows) expect(folded(null, now), why).toBe(want);
+    expect(rows).toHaveLength(6);
   });
 
   it("a replay that was not there when it was folded opens it; the one that was there does not (counted)", () => {

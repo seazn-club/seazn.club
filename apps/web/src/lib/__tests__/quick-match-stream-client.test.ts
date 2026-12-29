@@ -255,7 +255,7 @@ describe("the fold this device remembers", () => {
   const QM = "00000000-0000-4000-a000-000000000001";
   const OTHER = "00000000-0000-4000-a000-000000000002";
 
-  it("is one quick match's own, by its id, until the card is opened again", () => {
+  it("is one quick match's own, by its id, and the last choice stands", () => {
     const kept = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
     expect(keptFold(QM), "the empty case").toBeNull();
@@ -263,8 +263,8 @@ describe("the fold this device remembers", () => {
     expect([keptFold(QM), keptFold(OTHER)]).toEqual(["mark", null]);
     expect([...kept.keys()]).toEqual([expect.stringContaining(QM)]);
     keepFold(OTHER, "other");
-    keepFold(QM, null);
-    expect([keptFold(QM), keptFold(OTHER), kept.size]).toEqual([null, "other", 1]);
+    keepFold(QM, "opened");
+    expect([keptFold(QM), keptFold(OTHER), kept.size]).toEqual(["opened", "other", 2]);
     vi.unstubAllGlobals();
   });
 
@@ -277,7 +277,7 @@ describe("the fold this device remembers", () => {
     ];
     for (const [why, refuse] of refusals) {
       refuse();
-      expect(() => { keepFold(QM, "mark"); keepFold(QM, null); }, why).not.toThrow();
+      expect(() => { keepFold(QM, "mark"); }, why).not.toThrow();
       expect(keptFold(QM), why).toBeNull();
     }
     expect(refusals).toHaveLength(3);

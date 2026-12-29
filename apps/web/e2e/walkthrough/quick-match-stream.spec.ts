@@ -32,7 +32,7 @@ import { expectNoHorizontalScroll, withDb } from "../helpers";
 import { signInStaff } from "../overlay-kit";
 import { type FakeCapturePhone, disposeFakePhones, fakeCapturePhone, newPhoneRequest } from "../helpers/fake-capture-phone";
 import { phoneBack, phoneBackToStart, phoneHalf, phoneStart } from "../helpers/phone-pad";
-import { type GuestQuickMatch, anonymousBrowser, askForCode, makeQuickMatch, sharedVideo, streamCard, ui, uiCount } from "../helpers/quick-match-guest";
+import { type GuestQuickMatch, anonymousBrowser, askForCode, makeQuickMatch, openStreamCard, sharedVideo, streamCard, ui, uiCount } from "../helpers/quick-match-guest";
 import { quickMatchStreamClock } from "../helpers/quick-match-stream-clock";
 import { NAV_MS } from "../helpers/seazn-hosted-clock";
 import { EMPTY_JAR } from "../helpers/sponsor-relay-standin";
@@ -129,6 +129,7 @@ async function setUp(browser: Browser, sides: readonly string[]): Promise<{ page
   matches.push(match);
   await expect(streamCard(page), "streaming is on here: the card offers it").toHaveAttribute("data-step", "idle", { timeout: NAV_MS });
   await expect(streamCard(page)).toContainText(uiCount("quickMatch.stream.left", FREE_STREAMS));
+  await openStreamCard(page);
   const qrText = await askForCode(page);
   await expect(streamCard(page)).toHaveAttribute("data-step", "setup");
   const phone = await fakeCapturePhone(page, await newPhoneRequest(new URL(page.url()).origin), { qrText });
