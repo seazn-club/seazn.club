@@ -4,7 +4,7 @@ import { phoneBack, phoneBackOut, phoneBoardKey, phoneEnter, phoneGuardGone, pho
 import { anonymousBrowser, makeQuickMatch } from "./helpers/quick-match-guest";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
 
-// "Phone view" on a wide page with a pad (the desktop Scoring card, a scoring link's page): the same match at its phone pad, in a new tab. The tab is as
+// "Phone View" on a wide page with a pad (the desktop Scoring card, a scoring link's page): the same match at its phone pad, in a new tab. The tab is as
 // wide as any, and draws the pad in a frame of a phone's size. That the pad takes its phone layout in there, and that the tab around it has no pad of
 // its own, only a browser can say. Field hockey: any sport with a phone pad would do.
 
@@ -32,7 +32,7 @@ async function openPhoneView(wide: Page, fixtureId: string, place: "start" | "op
   wide.context().on("request", (request) => {
     if (!request.isNavigationRequest() && request.url().includes(fixtureId)) asked.push({ url: request.url(), by: request.frame() });
   });
-  const link = wide.getByRole("link", { name: "Phone view (opens in a new tab)", exact: true });
+  const link = wide.getByRole("link", { name: "Phone View (opens in a new tab)", exact: true });
   await expect(link).toBeVisible({ timeout: LOAD_MS });
   const [tab] = await Promise.all([wide.context().waitForEvent("page"), link.click()]);
   // Null until it has gone somewhere: a new frame has no address yet, or an empty page's.
@@ -89,7 +89,7 @@ async function goalReachesTheFirstPage(wide: Page, phone: Frame, organiser: Page
 
 const BUDGET_MS = 60_000 + 6 * LOAD_MS + 2 * HEARD_MS;
 
-test("console: Phone view opens the match's phone pad in a new tab, at a phone's size; a goal there counts here, and only the match page stays in the frame", async ({ page }) => {
+test("console: Phone View opens the match's phone pad in a new tab, at a phone's size; a goal there counts here, and only the match page stays in the frame", async ({ page }) => {
   test.setTimeout(BUDGET_MS);
   const fx = await hockeyMatch(page, "Phone View", false);
   const path = await fixturePath(page.request, fx.fixtureId);
@@ -114,7 +114,7 @@ test("console: Phone view opens the match's phone pad in a new tab, at a phone's
 });
 
 // A quick match's guest scores on this same page. Signed out: the link is all that opens the match, in the new tab too.
-test("scoring link: Phone view opens the same link's phone pad in a new tab, with no sign-in; a goal there counts here, and the browser's Back works in the frame", async ({ page, browser }) => {
+test("scoring link: Phone View opens the same link's phone pad in a new tab, with no sign-in; a goal there counts here, and the browser's Back works in the frame", async ({ page, browser }) => {
   test.setTimeout(BUDGET_MS);
   const fx = await hockeyMatch(page, "Phone View Link", true);
   const minted = await apiJson<{ secret: string }>(page.request, `/api/v1/fixtures/${fx.fixtureId}/device-links`, "POST", { label: "Court 1" });

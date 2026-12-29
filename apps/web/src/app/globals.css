@@ -192,7 +192,7 @@ body {
   animation: news-digit-settle 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* The phone in the "Phone view" button (phone-view-link.tsx) rings when the page has loaded: two short bursts, then still. */
+/* The phone in the "Phone View" button (phone-view-link.tsx) rings when the page has loaded: two short bursts, then still. */
 @keyframes phone-ring {
   0%,
   34%,

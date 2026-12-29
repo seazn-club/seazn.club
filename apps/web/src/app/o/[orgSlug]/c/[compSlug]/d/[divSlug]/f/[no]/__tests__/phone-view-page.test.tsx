@@ -1,4 +1,4 @@
-// The tab "Phone view" opens on the organiser's match page: the frame, and none of what the match page reads or draws. Who may see the match is asked
+// The tab "Phone View" opens on the organiser's match page: the frame, and none of what the match page reads or draws. Who may see the match is asked
 // all the same, so a signed-out reader is sent to sign in by the tab and not by the frame.
 import { isValidElement, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";

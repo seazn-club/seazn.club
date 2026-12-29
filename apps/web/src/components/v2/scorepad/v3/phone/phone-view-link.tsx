@@ -1,6 +1,6 @@
 "use client";
 
-// "Phone view", on a wide page with a pad (the match page's Scoring card, a scoring link's page): the match at its phone pad, in a new tab
+// "Phone View", on a wide page with a pad (the match page's Scoring card, a scoring link's page): the match at its phone pad, in a new tab
 // (`phone-view-tab.tsx`).
 import type { ReactNode } from "react";
 import { ArrowUpRight, Smartphone } from "lucide-react";

@@ -1,4 +1,4 @@
-// "Phone view": the link on a wide page that opens the match at its phone pad in a new tab. What that tab shows is phone-view-tab.test.tsx, and that a
+// "Phone View": the link on a wide page that opens the match at its phone pad in a new tab. What that tab shows is phone-view-tab.test.tsx, and that a
 // real browser gives the pad a phone's width there is `e2e/open-phone-view.spec.ts`.
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -60,8 +60,8 @@ describe("PhoneViewLink", () => {
     const icons = walk(anchor).filter((el) => el.type === Smartphone || el.type === ArrowUpRight);
     expect(icons.map((el) => el.type)).toEqual([Smartphone, ArrowUpRight]);
     for (const icon of icons) expect(propsOf(icon)["aria-hidden"]).toBe(true);
-    expect(textOf(anchor)).toBe("Phone view");
-    expect(props["aria-label"]).toBe("Phone view (opens in a new tab)");
+    expect(textOf(anchor)).toBe("Phone View");
+    expect(props["aria-label"]).toBe("Phone View (opens in a new tab)");
     let checked = 0;
     for (const words of [en, es, fr, nl]) {
       // What is read out starts with what is seen, for somebody who says the button's words (WCAG 2.5.3).

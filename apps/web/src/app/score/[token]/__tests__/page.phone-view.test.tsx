@@ -1,4 +1,4 @@
-// The tab "Phone view" opens on a scoring link: the page draws the frame and nothing else. It has no pad of its own, and it does not even look the link up
+// The tab "Phone View" opens on a scoring link: the page draws the frame and nothing else. It has no pad of its own, and it does not even look the link up
 // (that is the frame's page to do, and it says so when the link has ended). No database: what would read it is a spy here.
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";

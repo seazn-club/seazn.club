@@ -1,4 +1,4 @@
-// The tab that "Phone view" opens. The browser is a fake: the tab's own address, and a frame with an address of its own that says where it is about to go,
+// The tab that "Phone View" opens. The browser is a fake: the tab's own address, and a frame with an address of its own that says where it is about to go,
 // as a real one does. That the pad takes its phone layout in the frame is `e2e/open-phone-view.spec.ts`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";

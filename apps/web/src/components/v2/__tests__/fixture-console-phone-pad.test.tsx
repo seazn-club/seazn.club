@@ -734,7 +734,7 @@ describe("the way back", () => {
   });
 });
 
-describe("Phone view, beside the Scoring heading of a wide page", () => {
+describe("Phone View, beside the Scoring heading of a wide page", () => {
   const link = (page: ReturnType<typeof open>) => page.island.tree().find((el) => el.type === PhoneViewLink)?.props;
 
   it("leads where the phone's own button does: the start screen before the match starts, the pad after", () => {

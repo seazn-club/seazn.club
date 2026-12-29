@@ -1,6 +1,6 @@
 "use client";
 
-// The tab that "Phone view" opens: the same page once more, at its phone pad, in a frame the size of a phone's screen. The pad takes its phone layout
+// The tab that "Phone View" opens: the same page once more, at its phone pad, in a frame the size of a phone's screen. The pad takes its phone layout
 // from the width of the window it is in, and in a frame that is the frame's, however wide the tab is (a browser in full screen opens no small window).
 // This page has no pad of its own. The frame is this site's, so by a browser's defaults it may do all that the page itself may (keep the screen on, copy).
 import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";

@@ -12,7 +12,7 @@ export const PHONE_PAD_BELOW = 768;
 export const PHONE_PAD_SCOPE = '[data-role="phone-pad"]';
 export const PHONE_PAD_MARKER = '[data-role="phone-board"]';
 
-/** A page, or the frame that a page draws the pad in ("Phone view", open-phone-view.spec.ts). */
+/** A page, or the frame that a page draws the pad in ("Phone View", open-phone-view.spec.ts). */
 export type Screen = Pick<Page, "locator">;
 export const phonePad = (page: Screen): Locator => page.locator('[data-role="phone-pad"]');
 /** The button of the organiser's fixture page that opens the pad. A courtside link has none: there the pad is the page. */

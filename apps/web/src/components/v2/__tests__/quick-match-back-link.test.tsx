@@ -297,7 +297,7 @@ describe("the quick match back link sends the held point before it leaves (spec 
   });
 });
 
-describe("Phone view, which leaves this pad open and shows the match in a second tab", () => {
+describe("Phone View, which leaves this pad open and shows the match in a second tab", () => {
   it("an entry in its wait is sent on the click, so the pad in that tab never holds a copy of its own; the tab does not wait for it", async () => {
     const { transport, appendCalls } = fakeTransport([success(1)]);
     const pad = mountPipeline(params(transport));

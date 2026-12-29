@@ -493,7 +493,7 @@ describe("the way back", () => {
   });
 });
 
-describe("Phone view, on a wide page", () => {
+describe("Phone View, on a wide page", () => {
   const link = (page: ReturnType<typeof open>) => page.island.tree().find((el) => el.type === PhoneViewLink)?.props as Record<string, unknown> | undefined;
 
   it("a scoring link and a quick match have it: the start screen before the match starts, the pad after; the link's secret is in none of it", () => {
