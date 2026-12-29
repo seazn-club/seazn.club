@@ -169,6 +169,10 @@ describe("the console's list says a hockey entry as the pad's last line does", (
     let checked = 0;
     const field = consoleOf("hockey", [["core.start", {}]]);
     const ice = consoleOf("icehockey", [["core.start", {}]]);
+    // Two matches after the end of play: this one is won, and that one is level, so overtime has begun.
+    const whistles = (key: string, ...to: readonly string[]) => to.map((label): [string, Record<string, unknown>] => [`${key}.period.advance`, { to: label }]);
+    const won = consoleOf("hockey", [["core.start", {}], ["hockey.goal", { by: field.H, kind: "fg" }], ...whistles("hockey", "Q2", "Q3", "Q4", "FT")]);
+    const level = consoleOf("icehockey", [["core.start", {}], ...whistles("icehockey", "P2", "P3", "FT")]);
     for (const [{ read }, type, payload, says] of [
       [field, "hockey.goal", { by: field.H, person: "h1", kind: "pc" }, "Westbrook · Silva · Penalty corner"],
       [field, "hockey.goal", { by: field.A, person: "a1", kind: "og" }, "Westbrook · Costa · Own goal"],
@@ -178,14 +182,14 @@ describe("the console's list says a hockey entry as the pad's last line does", (
       [field, "hockey.shot", { by: field.H, outcome: "saved", person: "h2" }, "Westbrook · Saved · Hughes"],
       [field, "hockey.shootout.attempt", { by: field.H, scored: false, void: true }, "Westbrook · Retake"],
       [field, "hockey.period.advance", { to: "Q3", at: { period: "Q2", elapsed: 900 } }, { line: "2nd quarter ended" }],
-      [field, "hockey.period.advance", { to: "FT", at: { period: "Q4", elapsed: 900 } }, { line: "4th quarter ended", detail: "Full time" }],
+      [won, "hockey.period.advance", { to: "FT", at: { period: "Q4", elapsed: 900 } }, { line: "4th quarter ended", detail: "Full time" }],
       [ice, "icehockey.goal", { by: ice.H, person: "h1", assists: ["h2"], kind: "pp" }, "Westbrook · Silva · assists Hughes · Power play"],
       [ice, "icehockey.suspension.start", { by: ice.A, class: "minor", person: "a2" }, "Eastfield · Minor · Reid"],
       [ice, "icehockey.suspension.end", { by: ice.A, class: "minor", person: "a2" }, "Eastfield · Minor · Reid"],
       [ice, "icehockey.set_piece", { by: ice.H, kind: "ps", outcome: "saved", person: "h2" }, "Westbrook · Saved · Hughes"],
       [ice, "icehockey.shot", { by: ice.H, outcome: "saved", person: "h2" }, "Westbrook · Saved · Hughes"],
       [ice, "icehockey.shootout.attempt", { by: ice.H, scored: true, person: "h1" }, "Westbrook · Scored · Silva"],
-      [ice, "icehockey.period.advance", { to: "FT", at: { period: "P3", elapsed: 1200 } }, { line: "3rd period ended", detail: "Full time" }],
+      [level, "icehockey.period.advance", { to: "FT", at: { period: "P3", elapsed: 1200 } }, { line: "3rd period ended", detail: "Overtime" }],
     ] as const) {
       expect(read(type, payload, []), `${type} ${JSON.stringify(payload)}`).toEqual(says);
       checked += 1;
