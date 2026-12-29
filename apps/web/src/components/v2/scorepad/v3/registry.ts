@@ -51,6 +51,7 @@
 // the first time `PadHostV3` calls `skin.scorebug(view)` on something
 // that turns out not to be a function. `__tests__/registry-totality.test.ts`
 // pins this with a `@ts-expect-error` case.
+import type { MessageKey } from "@/lib/messages";
 import type { TFn } from "./context-strip";
 import type { SkinDefV3 } from "./types";
 import { badmintonSkinV3 } from "./skins/badminton";
@@ -166,4 +167,13 @@ export function resolvePad(key: string, t: TFn): SkinDefV3 {
  *  only, so the words it would use do not matter. */
 export function hasPhoneBoard(key: string): boolean {
   return V3_SKINS[key]?.((word) => word).phoneBoard !== undefined;
+}
+
+/** What the phone's start screen says opposite each name (`SkinDefV3.phoneStartPlates`). Null for a sport with nothing to say. */
+export function phoneStartPlates(
+  key: string,
+  match: { state: unknown; cfg: unknown },
+  msg: (key: MessageKey, vars?: Record<string, string | number>) => string,
+): Readonly<Record<"home" | "away", string>> | null {
+  return V3_SKINS[key]?.((word, vars) => msg(word as MessageKey, vars)).phoneStartPlates?.(match) ?? null;
 }

@@ -56,12 +56,15 @@ const KERNEL_DISPATCHABLE: ReadonlySet<string> = new Set(Object.keys(LINEUP_EVEN
  * front of it declares. Not defence against a typo alone: it is the structural
  * answer to "a skin bypassing chassis dispatch", because a skin has no other
  * way to send -- PadRenderer never hands a skin `submit` itself.
+ *
+ * `also`: what the phone's board records besides (`PhoneBoardSpec.records`).
  */
 export function createSkinDispatch(
   view: PadView,
   submit: (type: string, payload: unknown) => Promise<void>,
+  also: readonly string[] = [],
 ): SkinDispatch {
-  const declared = new Set(view.panels.flatMap((panel) => panel.actions.map((action) => action.type)));
+  const declared = new Set([...view.panels.flatMap((panel) => panel.actions.map((action) => action.type)), ...also]);
   return async (type, payload) => {
     if (!declared.has(type) && !KERNEL_DISPATCHABLE.has(type)) {
       throw new Error(

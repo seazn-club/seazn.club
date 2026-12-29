@@ -64,6 +64,14 @@ describe("once the match has started", () => {
   });
 });
 
+// single-sport: chess alone has something to say about each side before the match.
+it("what each side has stands opposite its name until the match starts", () => {
+  const plates = { home: "White", away: "Black" };
+  const shown = (over: Partial<PhoneStartProps>) => draw({ sportKey: "boardgame", ...over }).by("phone-start-plate").map(textOf);
+  expect([shown({ plates }), shown({ plates, stage: "live" }), shown({ plates: null })]).toEqual([["White", "Black"], [], []]);
+  expect(textOf(draw({ plates }).island.tree().find((el) => el.type === "h1")!)).toContain(LONG);
+});
+
 describe("a double tap on Start, or on the first answer", () => {
   it("answers nothing on the question that comes up, also when a busy page gets round to it late", () => {
     vi.useFakeTimers();

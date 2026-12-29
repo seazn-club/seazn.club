@@ -36,6 +36,8 @@ export interface PhoneBoardKey {
   /** Off too while the keys of a shoot-out rest (`PhoneKicksBoard.rest`): it means the other team after an attempt, as they do. In the bottom row only.
    *  A press on it starts no rest. */
   rests?: true;
+  /** The one thing to do now: a filled key. In the bottom row only. */
+  filled?: true;
 }
 
 /** `tile` is a TileSpec id. A tile the skin withholds is no key, and the others in its row take its room. `board` is a key of the
@@ -123,11 +125,15 @@ export interface PhoneHalf {
     boxes: readonly { label: string; value: string; note?: string; won: boolean }[];
     total: { label: string; value: string; won: boolean };
   };
+  /** In an outline opposite the names: the colour the side plays. */
+  plate?: string;
+  /** The sheet a tap opens, by its key in `PhoneBoardSpec.sheets`. In place of `tap`, which is null then: the tap records nothing. */
+  opens?: string;
 }
 
 export interface PhoneHalvesBoard {
   kind: "halves";
-  /** Periods won, for the bar at the top. */
+  /** Periods won, for the bar at the top. `""`: nothing to say yet, and nothing there. */
   tally: string;
   /** What the tally and the finished periods count. */
   periodsLabel: string;
@@ -355,4 +361,7 @@ export interface PhoneBoardSpec {
    * Never put these in the skin's `sheets()`: a sheet there takes its entry out of the desktop's More (`dedicatedEventTypes`).
    */
   sheets?: (at: GameTimeStamp | undefined) => Readonly<Record<string, GuidedSheetSpec>>;
+  /** Engine event types this board records now although the engine's pad spec offers them in another part of the match only. The engine has to take them
+   *  now: the skin's test records one of each. */
+  records?: readonly string[];
 }

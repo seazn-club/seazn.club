@@ -50,7 +50,7 @@ import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link
 import { matchFacts, matchPlace, useRulesLine } from "@/components/v2/scorepad/v3/phone/match-facts";
 import { useEnterOnStart, usePadPlace } from "@/components/v2/scorepad/v3/phone/use-pad-place";
 import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
-import { hasPhoneBoard } from "@/components/v2/scorepad/v3/registry";
+import { hasPhoneBoard, phoneStartPlates } from "@/components/v2/scorepad/v3/registry";
 import { useQuickMatchExit } from "@/components/v2/quick-match-back-link";
 import { runTossThenStart } from "@/lib/start-with-toss";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
@@ -950,6 +950,7 @@ export function DeviceScorePad({
       notice={phoneNotice}
       home={{ id: home!.id, name: entrantDisplayName(home!) }}
       away={{ id: away!.id, name: entrantDisplayName(away!) }}
+      plates={phoneStartPlates(sport.key, { state: live.state, cfg: chromeRules?.cfg ?? scorePadV2?.resolvedConfig ?? sport.config }, msg)}
       start={start}
       busy={busy || padSyncing}
       msg={msg}

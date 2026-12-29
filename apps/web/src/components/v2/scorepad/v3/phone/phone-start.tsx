@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { MessageKey } from "@/lib/messages";
 import { sportThemeAttr, sportThemeStyle } from "../sport-theme";
 import { tossQuestion, type StartWithToss, type TossSide } from "../start-match-control";
+import { PLATE_CLASS } from "./halves-board";
 import { matchPlace } from "./match-facts";
 import { PhoneShell } from "./phone-shell";
 import { TapGuard, useFreshGuard } from "./tap-guard";
@@ -32,6 +33,8 @@ export interface PhoneStartProps {
   unsent?: string | null;
   home: TossSide;
   away: TossSide;
+  /** What each side has before the match starts, opposite its name: White or Black (`phoneStartPlates`). */
+  plates?: Readonly<Record<"home" | "away", string>> | null;
   start: StartWithToss;
   busy: boolean;
   msg: (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -43,7 +46,7 @@ const IN_CLASS =
 const FOOT_BUTTON_CLASS =
   "min-h-12 min-w-0 flex-1 break-words rounded-xl border-[1.5px] border-phone-line px-2 font-phone text-lg font-semibold leading-tight transition-colors active:enabled:bg-phone-press disabled:opacity-40";
 
-export function PhoneStart({ onBack, stage, result, onEnter, sportKey, place, card, notice, unsent = null, home, away, start, busy, msg }: PhoneStartProps): ReactNode {
+export function PhoneStart({ onBack, stage, result, onEnter, sportKey, place, card, notice, unsent = null, home, away, plates = null, start, busy, msg }: PhoneStartProps): ReactNode {
   const t = (key: string, vars?: Record<string, string | number>) => msg(key as MessageKey, vars);
   const question = stage === "before" && start.asking ? tossQuestion(start, home, away, t) : null;
   const step = question?.step ?? "match";
@@ -78,6 +81,19 @@ export function PhoneStart({ onBack, stage, result, onEnter, sportKey, place, ca
     }
   }, [step, sending, waiting]);
 
+  const name = (side: "home" | "away") => {
+    const text = <span className="wrap-anywhere">{(side === "home" ? home : away).name}</span>;
+    if (stage !== "before" || plates === null) return text;
+    return (
+      <span className="flex min-w-0 items-center justify-between gap-3">
+        {text}
+        <span data-role="phone-start-plate" className={PLATE_CLASS}>
+          {plates[side]}
+        </span>
+      </span>
+    );
+  };
+
   return (
     <div className="contents" style={sportThemeStyle(sportKey)} data-sport-theme={sportThemeAttr(sportKey)}>
       <PhoneShell onBack={onBack} status={null}>
@@ -89,9 +105,9 @@ export function PhoneStart({ onBack, stage, result, onEnter, sportKey, place, ca
                 <div className="my-auto flex min-w-0 flex-col gap-5 [@media(max-height:600px)]:gap-4">
                   {matchPlace(place)}
                   <h1 className="flex min-w-0 flex-col gap-1 font-phone text-[clamp(28px,9vw,36px)] font-bold leading-[1.2]">
-                    <span className="wrap-anywhere">{home.name}</span>
+                    {name("home")}
                     <span className="font-sans text-base font-normal text-phone-line">{msg("schedule.vs")}</span>
-                    <span className="wrap-anywhere">{away.name}</span>
+                    {name("away")}
                   </h1>
                   {stage === "over" && result !== null && (
                     <p data-role="phone-start-result" className="break-words rounded-xl bg-phone-led px-3.5 py-2.5 font-phone text-[21px] font-bold leading-[1.15] text-phone-ground">

@@ -26,6 +26,9 @@ function nameSize(names: readonly string[]): CSSProperties {
   return { fontSize: fitLetters(letters, 15, 19) };
 }
 
+/** A side's colour, opposite its name: on the board, and before the match on its start screen. */
+export const PLATE_CLASS = "shrink-0 border-[1.5px] border-phone-line px-2 py-0.5 font-phone text-[15px] font-semibold leading-[17px] text-phone-ink";
+
 /** One name may take the two lines. Of two, each has a line of its own unless both fit on one, so neither pushes the other out. */
 function Names({ names, shrink }: { names: readonly string[]; shrink: boolean }): ReactNode {
   const size = shrink ? nameSize(names) : undefined;
@@ -81,8 +84,9 @@ const BESIDE = {
   call: "[@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-4",
 };
 
-function Half({ half, periodsLabel, covered, onTap }: { half: PhoneHalf; periodsLabel: string; covered: boolean; onTap: (tap: TapEvent) => void }): ReactNode {
-  const { won, tap, card, hint, periods, server, periodsWord, count, call, final } = half;
+function Half({ half, periodsLabel, covered, onTap, onOpen }: { half: PhoneHalf; periodsLabel: string; covered: boolean; onTap: (tap: TapEvent) => void; onOpen?: (sheet: string) => void }): ReactNode {
+  const { won, tap, card, hint, periods, server, periodsWord, count, call, final, plate, opens } = half;
+  const press = opens !== undefined ? () => onOpen?.(opens) : tap === null ? undefined : () => onTap(tap);
   const beside = (part: keyof typeof BESIDE) => (call === undefined || final !== undefined ? "" : ` ${BESIDE[part]}`);
   // One period before `MANY`, the points beside the row take that room on a phone that is short and narrow.
   const word = periods.length >= MANY ? "sr-only" : call !== undefined && periods.length === MANY - 1 ? `${WORD} [@media(max-width:359px)_and_(max-height:500px)]:sr-only` : WORD;
@@ -98,8 +102,8 @@ function Half({ half, periodsLabel, covered, onTap }: { half: PhoneHalf; periods
     <button
       type="button"
       data-half={half.side}
-      disabled={covered || tap === null}
-      onClick={tap === null ? undefined : () => onTap(tap)}
+      disabled={covered || press === undefined}
+      onClick={press}
       className={`relative isolate flex min-w-0 flex-1 basis-0 flex-col rounded-xl border-l-[6px] bg-phone-surface px-3.5 py-3 text-left font-phone transition-colors active:enabled:bg-phone-raised [@media(max-height:600px)]:px-3 [@media(max-height:600px)]:py-2 [@media(max-height:500px)]:py-1 ${half.lit ? "border-phone-led" : "border-phone-line"}${beside("half")}`}
     >
       {/* Under the words and over the half's own colour. A layer of its own: a new half would lose a finger that is down on it. */}
@@ -109,6 +113,11 @@ function Half({ half, periodsLabel, covered, onTap }: { half: PhoneHalf; periods
         {half.serving !== null && (
           <span data-role="phone-serving" className={PLATE}>
             {half.serving}
+          </span>
+        )}
+        {plate !== undefined && (
+          <span data-role="phone-plate" className={PLATE_CLASS}>
+            {plate}
           </span>
         )}
         {card !== null && <PhoneCard look={card.tone} says={card.label} className="mt-[3px] h-[17px] w-3" />}
@@ -140,8 +149,9 @@ function Half({ half, periodsLabel, covered, onTap }: { half: PhoneHalf; periods
               </span>
             )}
             {hint !== null && (
-              <span className="ml-auto font-sans text-[13px] text-phone-ink-2">
-                <span aria-hidden className={call === undefined ? undefined : "[@media(max-height:500px)]:hidden"}>{hint.text}</span>
+              // With a sheet to open, the hint has a name in it, which may be longer than the half is wide.
+              <span className={`ml-auto font-sans text-[13px] text-phone-ink-2${opens === undefined ? "" : " min-w-0"}`}>
+                <span aria-hidden className={opens !== undefined ? "block truncate" : call === undefined ? undefined : "[@media(max-height:500px)]:hidden"}>{hint.text}</span>
                 <span className="sr-only">{hint.says}</span>
               </span>
             )}
@@ -162,6 +172,7 @@ export function HalvesBoard({
   result,
   covered,
   onTap,
+  onOpen,
 }: {
   board: PhoneHalvesBoard;
   /** The line that says how the match ended, once it has. */
@@ -169,6 +180,8 @@ export function HalvesBoard({
   /** A sheet is open, so nothing here may act. */
   covered: boolean;
   onTap: (tap: TapEvent) => void;
+  /** For a half that `opens` a sheet. */
+  onOpen?: (sheet: string) => void;
 }): ReactNode {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2 px-3 [@media(max-height:600px)]:gap-1.5">
@@ -187,7 +200,7 @@ export function HalvesBoard({
       )}
       {result}
       {board.halves.map((half) => (
-        <Half key={half.side} half={half} periodsLabel={board.periodsLabel} covered={covered} onTap={onTap} />
+        <Half key={half.side} half={half} periodsLabel={board.periodsLabel} covered={covered} onTap={onTap} onOpen={onOpen} />
       ))}
     </div>
   );

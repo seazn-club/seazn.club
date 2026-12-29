@@ -90,7 +90,7 @@ import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { ActivityPanel, type ActivityDetailResolver, type ActivityEvent } from "@/components/v2/scorepad/v3/activity";
 import { activeTimeCallEventId, disqualifiedForfeiters, timeCallDetailResolver } from "@/components/v2/scorepad/v3/ribbon";
 import { squadStateOf } from "@/components/v2/scorepad/v3/pad-host";
-import { hasPhoneBoard, resolvePad } from "@/components/v2/scorepad/v3/registry";
+import { hasPhoneBoard, phoneStartPlates, resolvePad } from "@/components/v2/scorepad/v3/registry";
 import { shirtNumbersOf } from "@/components/v2/scorepad/v3/shirt-numbers";
 import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { ClosedPadGuard } from "@/components/v2/scorepad/v3/phone/tap-guard";
@@ -1771,6 +1771,7 @@ export function FixtureConsole({
       }
       home={{ id: home!.id, name: entrantDisplayName(home!) }}
       away={{ id: away!.id, name: entrantDisplayName(away!) }}
+      plates={phoneStartPlates(sport.key, { state: live.state, cfg: scorePadV2?.resolvedConfig ?? sport.config }, msg)}
       start={{ ...start, press: pressStart, sending: start.sending || divisionRun.busy }}
       busy={busy || padSyncing || divisionRun.redrawing}
       msg={msg}

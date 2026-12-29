@@ -819,6 +819,9 @@ export interface SheetChoiceStep {
   blocked?(answers: Readonly<Record<string, string>>): Blocked;
   layout?: "rows";
   context?(answers: Readonly<Record<string, string>>): readonly SheetContextLine[];
+  /** The word on a button that sends the answer. A tap on an option then only marks it, a second tap takes the mark off, and the button sends the
+   *  marked option's id, or "" with none marked. Absent: the tap is the answer. */
+  submit?: MessageKey;
 }
 /**
  * A colour disc: the chess piece colour a result or a line is ABOUT. `white` and `black` are the two sides' pieces; `split` is
@@ -996,6 +999,12 @@ export interface SheetNumberStep {
    * A literal `initial` needs none of this and should not declare it.
    */
   resetOn?: readonly string[];
+  /** The word on the button, in place of Confirm. The number then stands on one line with `label`, and can be emptied, which turns the button off. */
+  submit?: MessageKey;
+  /** With `submit`: what the number is. `title` is the sheet's then. */
+  label?: MessageKey;
+  /** With `submit`: there is no number yet, so the field is empty when it opens. `initial` is what the first + or − gives. */
+  blank?: true;
 }
 /**
  * W2c Task 21 (S5, BG-KO-2): a READ-BACK step — the closing step of a sheet that records FACTS and lets the engine
@@ -1022,6 +1031,8 @@ export interface SheetConfirmStep {
   when?: StepPredicate;
   /** The same quiet context block a choice step may carry (`SheetChoiceStep.context`): the read-back sits under who is White and who is Black. */
   context?(answers: Readonly<Record<string, string>>): readonly SheetContextLine[];
+  /** The word on the button, in place of Confirm. */
+  submit?: MessageKey;
 }
 /**
  * Several numbers on one step, over one Confirm: a set's games for both sides. Each field is a number step as it would stand alone, and its answer is kept
@@ -1042,6 +1053,9 @@ export interface GuidedSheetSpec {
   event: string;
   steps: GuidedSheetStep[];
   buildPayload: (answers: Record<string, string>) => Record<string, unknown>;
+  /** Phone pad only: every step's title is the sheet's own title, and this is what a screen reader calls the sheet. Absent: the sheet is called after
+   *  the key that opened it, and a step's title is a small line under that. */
+  asks?: string;
   /**
    * W2e Task 31 (D12, VB-SE-1) - an ending the scorer's ANSWERS call for that the payload does not carry. Volleyball's
    * sanction sheet asks "Can <team> still field six players?" before the write; the sanction's payload is the same for yes and
@@ -1659,6 +1673,9 @@ export interface SkinDefV3<View = unknown> {
    * offer stands whatever is recorded.
    */
   phoneAddsTo?(event: TapEvent, sides: { home: string; away: string }): string | null;
+  /** What each side has before the match starts, for the phone's start screen: White or Black. `state` is the match's own, or null when nothing has
+   *  folded it yet. Null: nothing to say. */
+  phoneStartPlates?(match: { state: unknown; cfg: unknown }): Readonly<Record<"home" | "away", string>> | null;
   /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
   phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }

@@ -2820,7 +2820,7 @@ export function PadHostV3(props: PadHostV3Props) {
   );
   // Adapted rather than passed raw: `SkinDispatch` promises `Promise<void>`, and
   // a skin has no business seeing a held id.
-  const dispatchAs = useCallback((added?: AddedEntry) => createSkinDispatch(padView, (type, payload) => record(type, payload, added)), [padView, record]);
+  const dispatchAs = useCallback((added?: AddedEntry) => createSkinDispatch(padView, (type, payload) => record(type, payload, added), phoneSpec?.records), [padView, record, phoneSpec]);
   const dispatch = useMemo(() => dispatchAs(), [dispatchAs]);
 
   // The activity panel reads four fields; `voids` is what makes a row show
@@ -3924,6 +3924,7 @@ export function PadHostV3(props: PadHostV3Props) {
           openSheet={openSheet}
           hasSheet={(key) => resolveSheet(key, { ...sheets, ...phoneSheets }).kind !== "none"}
           guided={openSpec === null ? null : guidedBody}
+          guidedAsks={openSpec?.asks}
           onCloseSheet={() => setOpenSheet(null)}
           moreActions={listedActions}
           moreList={moreList}

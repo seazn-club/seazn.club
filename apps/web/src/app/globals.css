@@ -2234,6 +2234,11 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   --phone-caution: color-mix(in srgb, var(--sport-caution) 80%, var(--sport-ink));
   --color-slate-500: color-mix(in srgb, var(--sport-ink) 78%, var(--sport-board));
 }
+/* Chess's lime is a coral and its board is no darker than most, so what went wrong is paler here, and a row under a finger takes less of it. */
+[data-sport-theme="boardgame"] .phone-night {
+  --phone-caution: color-mix(in srgb, var(--sport-caution) 55%, var(--sport-ink));
+  --color-violet-50: color-mix(in srgb, var(--sport-led) 3%, var(--phone-raised));
+}
 
 /* One look for every answer on a dark sheet. `.phone-borrowed` holds a part of the desktop pad (its guided sheets, the lineup
    change, the action forms, the context strip, the docks), whose own classes draw it as a card of small pills. Its parts are found
@@ -2317,6 +2322,15 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 }
 .phone-borrowed .mk-eyebrow::before {
   content: none;
+}
+/* A sheet whose steps have titles of their own: the step's is the sheet's, and what it is about is the small line under it. */
+.phone-asks .mk-eyebrow {
+  font: 700 24px/1.1 var(--font-barlow, var(--font-geist-sans));
+  color: var(--phone-ink);
+}
+.phone-asks [data-testid="pad-sheet-context-line"] > span {
+  font: 400 15px/1.3 var(--font-geist-sans);
+  color: var(--phone-ink-2);
 }
 /* Back, or who goes off, beside the question: not an answer to it, so not in an answer's lime. */
 .phone-borrowed [data-role="sheet-head"] > button {

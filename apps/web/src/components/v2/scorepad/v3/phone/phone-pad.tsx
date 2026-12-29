@@ -78,6 +78,8 @@ export interface PhonePadProps {
   hasSheet: (sheetKey: string) => boolean;
   /** The open guided sheet, which calls `onStep` when it goes to another step. `null` while `openSheet` is set means it is More. */
   guided: ((onStep: () => void) => ReactNode) | null;
+  /** What to call it, when its steps have titles of their own (`GuidedSheetSpec.asks`). */
+  guidedAsks?: string;
   onCloseSheet: () => void;
   moreActions: readonly PadActionView[];
   /** Calls `onStep` when a form takes a row's place. `opened`: the actions the list opened with, and which of them cannot be recorded any more. Without it,
@@ -124,6 +126,8 @@ const LOOK_CLASS: Record<PhoneKeyLook | "control" | "lit", string> = {
 const ANSWER_CLASS = "border-[1.5px] border-phone-led font-semibold leading-[1.05]";
 /** Four keys of words side by side: in letters of 18 px the longest of them are wider than the narrowest phones. */
 const WORDS_CLASS = "[@media(max-width:359px)]:text-base";
+/** The one thing to do now. It keeps its colour under a finger, where every other key takes one. */
+const FILLED_CLASS = "bg-phone-led! text-lg font-semibold leading-[1.05] text-phone-ground active:enabled:brightness-90";
 /** Where a long notice lies on a board whose keys it may not move. With a clock: under it, over the names. In a shoot-out: over its two rows. With two halves:
  *  over the last-tap line and the row of keys under it, as high as the two at least. Over the halves once the match is over, when they take no tap, so Undo
  *  and Back stay free; and while a question stands where the keys are, so the question, its answers and the way out of it do. */
@@ -168,7 +172,7 @@ function asOpened(was: MoreRow, now: MoreRow | undefined): MoreRow & { room?: st
 /** The same row in the two sheets of the bar, which keep the house's light theme. */
 const DAY_CLOSE_CLASS = "min-h-11 w-full rounded-xl border-2 border-dashed border-slate-300 bg-white px-4 text-center text-sm font-medium text-slate-600 transition-colors active:bg-slate-100";
 /** Parts of the desktop pad, dressed for the phone by globals.css. */
-const borrowed = (part: ReactNode): ReactNode => <div className="phone-borrowed">{part}</div>;
+const borrowed = (part: ReactNode, asks = false): ReactNode => <div className={asks ? "phone-borrowed phone-asks" : "phone-borrowed"}>{part}</div>;
 
 function tileLabel(tile: TileSpec, t: TFn): string {
   return tile.labelText ?? t(tile.label);
@@ -202,6 +206,7 @@ interface BoardFrame {
   fit: BoardFit;
   players: { label: string; open: () => void } | null;
   onAction: PhonePadProps["onAction"];
+  onOpenSheet: PhonePadProps["onOpenSheet"];
   /** How the match ended, for a board that says so itself. */
   result: ReactNode;
   clock: PhoneClockControls | null;
@@ -216,12 +221,12 @@ interface BoardFrame {
 }
 
 /** The seam for the boards. */
-function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAction, result, clock, clockFit, kicksFit, notice, off, onPress, onRest, t }: BoardFrame): ReactNode {
+function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAction, onOpenSheet, result, clock, clockFit, kicksFit, notice, off, onPress, onRest, t }: BoardFrame): ReactNode {
   switch (board.kind) {
     case "innings":
       return <InningsBoard board={board} fit={fit} players={players} covered={covered} />;
     case "halves":
-      return <HalvesBoard board={board} result={result} covered={covered} onTap={(event) => onAction({ event })} />;
+      return <HalvesBoard board={board} result={result} covered={covered} onTap={(event) => onAction({ event })} onOpen={onOpenSheet} />;
     case "clock":
       return <ClockBoard board={board} fit={clockFit} clock={clock} result={result} notice={notice} covered={covered} off={off} onPress={onPress} t={t} />;
     case "kicks":
@@ -497,6 +502,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     if (props.choice !== null) return { title: props.choice.title, body: borrowed(props.choice.body), onDismiss: null };
     if (props.swap !== null) return { ...sheetName, body: borrowed(props.swap(nextStep)), onDismiss: props.onCloseSwap };
     if (props.openSheet !== null) {
+      // Its steps draw the title, each its own, and are one sheet: `asks` stays the same from one to the next.
+      if (props.guided !== null && props.guidedAsks !== undefined) return { title: props.guidedAsks, asks: "guided", body: borrowed(props.guided(nextStep), true), onDismiss: props.onCloseSheet };
       return props.guided !== null
         ? { ...sheetName, body: borrowed(props.guided(nextStep)), onDismiss: props.onCloseSheet }
         : { title: t("pad.host.moreTitle"), body: more(), onDismiss: props.onCloseSheet };
@@ -631,13 +638,13 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       );
     }
     if (key.kind === "board") {
-      const { id, label, says, lit } = key.key;
+      const { id, label, says, lit, filled } = key.key;
       const rest = key.key.rests === true && spec?.board.kind === "kicks" ? kickRest : null;
       const press = () => {
         if (rest?.tooSoon() !== true) pressKey(key.key);
       };
       return (
-        <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key) || rest?.on === true} onClick={press} className={`relative ${KEY_CLASS} ${LOOK_CLASS[lit === true ? "lit" : "plain"]} ${height}`}>
+        <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key) || rest?.on === true} onClick={press} className={`relative ${KEY_CLASS} ${filled === true ? FILLED_CLASS : LOOK_CLASS[lit === true ? "lit" : "plain"]} ${height}`}>
           <span aria-hidden className="-my-1 line-clamp-2 max-w-full break-words py-1">{label}</span>
           <span className="sr-only">{says}</span>
         </button>
@@ -675,7 +682,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     <PhoneShell
       onBack={props.onBack}
       status={<SyncState {...props.sync} />}
-      {...(spec?.board.kind === "halves" ? { tally: { label: spec.board.periodsLabel, value: spec.board.tally, named: spec.board.tallyNamed === true } } : {})}
+      {...(spec?.board.kind === "halves" && spec.board.tally !== "" ? { tally: { label: spec.board.periodsLabel, value: spec.board.tally, named: spec.board.tallyNamed === true } } : {})}
       onDetails={() => tapBar("details")}
       onActivity={() => tapBar("activity")}
     >
@@ -690,6 +697,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
                 covered,
                 fit,
                 onAction: props.onAction,
+                onOpenSheet: props.onOpenSheet,
                 players: players === null ? null : { label: t("persons.tableLabel"), open: openPlayers },
                 result: resultLine("rounded-xl bg-phone-led px-3.5 py-2.5 font-phone text-[21px] font-bold leading-[1.15] text-phone-ground [@media(max-height:500px)]:px-3 [@media(max-height:500px)]:py-1.5 [@media(max-height:500px)]:text-[17px]"),
                 clock: props.clock,
