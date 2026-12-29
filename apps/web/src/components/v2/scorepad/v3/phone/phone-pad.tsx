@@ -125,8 +125,8 @@ const ANSWER_CLASS = "border-[1.5px] border-phone-led font-semibold leading-[1.0
 /** Four keys of words side by side: in letters of 18 px the longest of them are wider than the narrowest phones. */
 const WORDS_CLASS = "[@media(max-width:359px)]:text-base";
 /** Where a long notice lies on a board whose keys it may not move. With a clock: under it, over the names. In a shoot-out: over its two rows. With two halves:
- *  over the last-tap line and the row of keys under it, as high as the two at least; once the match is over, over the halves, which take no tap then,
- *  so Undo and Back stay free. */
+ *  over the last-tap line and the row of keys under it, as high as the two at least. Over the halves once the match is over, when they take no tap, so Undo
+ *  and Back stay free; and while a question stands where the keys are, so the question, its answers and the way out of it do. */
 const NOTICE_OVER = {
   framed: "inset-x-0 top-0 min-h-full",
   keys: "inset-x-1.5 top-0 min-h-[104px] [@media(max-height:500px)]:min-h-[92px]",
@@ -595,9 +595,14 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   );
   // On those boards and on the two halves a notice may not move a key.
   const notice = (!framed && !halves) || covered ? null : props.refusal;
-  const overBoard = notice !== null && (hasResult || notice.text.length > NOTICE_ON_LINE);
-  const place = NOTICE_OVER[!halves ? "framed" : hasResult ? "halves" : "keys"];
-  const boardNotice = notice !== null && <PhoneNotice {...notice} over={overBoard ? place : null} t={t} />;
+  const overBoard = notice !== null && (hasResult || inKeys !== null || notice.text.length > NOTICE_ON_LINE);
+  const place = NOTICE_OVER[!halves ? "framed" : hasResult || inKeys !== null ? "halves" : "keys"];
+  // Beside a question the halves still take points, and one lies under the cross: the glass comes up for the second tap of a double.
+  const dismissNotice = () => {
+    if (inKeys !== null) nextStep();
+    notice?.onDismiss();
+  };
+  const boardNotice = notice !== null && <PhoneNotice text={notice.text} onDismiss={dismissNotice} over={overBoard ? place : null} t={t} />;
   const lineRefusal = covered || overBoard ? false : boardNotice || refusal(undoOnLine);
   /** On a short screen the line gives its place up, but never while it holds a refusal or something to tap. */
   const showLast = !fitted || fit.last || lineRefusal !== false || canAddDetail || undoOnLine;

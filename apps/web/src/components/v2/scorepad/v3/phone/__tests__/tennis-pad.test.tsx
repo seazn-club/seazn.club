@@ -1,5 +1,6 @@
 // Tennis's phone pad through the REAL host, folded by the real engine on the pad and again on the server below (`_ledger.ts`): what a scorer's answers
 // record, once, and what opens. What the board says is in ../../skins/__tests__/tennis-phone.test.ts.
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LineupPair } from "@seazn/engine/core";
 import { tennis } from "@seazn/engine/sports/tennis";
@@ -12,10 +13,11 @@ import { resolvePad } from "../../registry";
 import { say } from "../../skins/__tests__/_football-phone";
 import { tennisFollowUp } from "../../skins/tennis-phone";
 import type { PadHostView } from "../../types";
+import { PhonePad } from "../phone-pad";
 import type { PhoneHalvesBoard } from "../types";
 import { seenOf } from "./_last-line";
 import type { Spec } from "./_ledger";
-import { keyIn, mount, one, pass, takeDown } from "./_pad-rig";
+import { classes, keyIn, mount, one, pass, takeDown } from "./_pad-rig";
 
 vi.mock("../use-phone-pad", () => ({ usePhonePad: () => "phone" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
@@ -184,6 +186,37 @@ describe("how a point was won", () => {
       }
     }
     expect(checked).toBe(8);
+  });
+});
+
+describe("a refusal while the question stands where the keys are", () => {
+  it("lies over the halves, short or long: the question, its way out and its answers stay, and a double tap on its cross is no point", async () => {
+    const pad = await open();
+    pad.server.refusing = ({ payload }) => payload.by === "H";
+    pad.server.answerMs = 1_000;
+    await pad.point("home");
+    await pad.point("away");
+    await pad.choose("data-role", "phone-add-detail");
+    const asked = () => [pad.line(), pad.has("data-role", "phone-follow-up-skip"), pad.has("data-answer", "winner"), pad.has("data-key", "undo")];
+    expect(asked()).toEqual(["How was the point won?", true, true, true]);
+    await pass(2_000);
+    const refused = pad.fromHost().refusal!;
+    expect(refused.text, "the first point").toBe("An earlier entry was not recorded (Point). That action isn't valid here.");
+    for (const text of [refused.text, enUi["scorepad.refusal.invalid"]]) {
+      const html = renderToStaticMarkup(<PhonePad {...pad.fromHost()} refusal={{ ...refused, text }} />);
+      expect(classes(one(html, "data-role", "phone-last").tag), text).not.toContain("bg-phone-warn");
+      expect([one(html, "aria-live", "polite").text, html.includes('data-role="phone-follow-up-skip"')], text).toEqual(["How was the point won?", true]);
+      expect(classes(html.match(/<div data-role="phone-notice"[^>]*>/)![0]), text).toContain("bottom-full");
+    }
+    expect(asked()).toEqual(["How was the point won?", true, true, true]);
+    await pad.tap("data-testid", "pad-rejection-dismiss");
+    expect(pad.fromHost().refusal).toBeNull();
+    // Under the cross is a half, which takes a point. The glass has the second tap: the rig's finger goes through it first.
+    await pad.tap("data-answer", "winner");
+    expect(asked()).toEqual(["How was the point won?", true, true, true]);
+    await pass(400);
+    await pad.choose("data-answer", "winner");
+    expect(pad.line()).toBe("Winner: Ines Carvalho");
   });
 });
 
