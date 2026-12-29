@@ -205,7 +205,17 @@ it.each(HOCKEYS)("$sport's shoot-out on a phone: its score and no attempts, then
   pad.server.theirs(attempt, { by: "H", scored: false, void: true });
   await pad.refresh();
   expect([scores(), rows()], "a retake is no attempt").toEqual([["5", "5"], [["next"], []]]);
-  pad.server.theirs(attempt, { by: "H", scored: false });
+  const { id } = pad.server.theirs(attempt, { by: "H", scored: false });
   await pad.refresh();
   expect([scores(), rows()], "and now away has the next one").toEqual([["5", "5"], [["missed"], ["next"]]]);
+  pad.server.takeBack(id);
+  await pad.refresh();
+  expect([scores(), rows()], "that one taken back too").toEqual([["5", "5"], [["next"], []]]);
+
+  // The other eleven as well, and the first of the organiser's own: a shoot-out like any other.
+  for (let seq = match.opened.length - 1; seq > match.opened.length - made.length; seq--) pad.server.takeBack(`srv-${seq}`);
+  pad.server.theirs(attempt, { by: "H", scored: true });
+  await pad.refresh();
+  const open = ["open", "open", "open", "open"];
+  expect([scores(), rows(), count()]).toEqual([["1", "0"], [["scored", ...open], ["next", ...open]], ["Attempt 1 of 5"]]);
 });
