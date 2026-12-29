@@ -81,13 +81,14 @@ export const icehockeyPhoneFacts: PeriodPhoneFacts = {
     breakNext: (t) => t("pad.icehockey.phone.end.intermission"),
     levelNext(view, next, t) {
       if (next !== SHOOTOUT_PHASE) return t("pad.icehockey.phone.end.overtime", { score: scoreOf(view).join("–") });
-      return t(isSuddenDeath(view) ? "pad.icehockey.phone.end.noGoal" : "pad.phone.end.shootoutNext");
+      return t(isSuddenDeath(view) ? "pad.icehockey.phone.end.noGoal" : "pad.icehockey.phone.end.shootoutNext");
     },
     playing: (t) => t("pad.icehockey.phone.onTheIce"),
     thePeriod: inSentence,
     cardRecorded: (t) => t("pad.icehockey.phone.penaltyRecorded"),
     whoServes: (t) => t("pad.icehockey.phone.serves"),
     endEarly: { named: true, label: (who, t) => t("pad.icehockey.phone.endEarly", { player: who }) },
+    shootoutScore: (score, t) => t("pad.icehockey.phone.shootout.matchScore", { score }),
     extraAttempts: (t) => t("pad.icehockey.phone.shootout.extra"),
     hasTaken: (t) => t("pad.icehockey.phone.shootout.hasShot"),
     outOfShootout: (t) => t("pad.icehockey.phone.shootout.mayNotShoot"),

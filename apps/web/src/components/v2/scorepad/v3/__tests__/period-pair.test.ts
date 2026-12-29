@@ -2700,8 +2700,8 @@ describe("the last line names the team and says what was recorded", () => {
   ];
   const NEXT: Record<Locale, Record<"hockey" | "icehockey", Record<"extra" | "shootout" | "over", string>>> = {
     en: { hockey: { extra: "Extra time", shootout: "Shoot-out", over: "Full time" }, icehockey: { extra: "Overtime", shootout: "Game-winning shots", over: "Full time" } },
-    es: { hockey: { extra: "Prórroga", shootout: "Shoot-out", over: "Final del partido" }, icehockey: { extra: "Prórroga", shootout: "Tiros de desempate", over: "Final del partido" } },
-    fr: { hockey: { extra: "Prolongation", shootout: "Shoot-out", over: "Fin du match" }, icehockey: { extra: "Prolongation", shootout: "Tirs de fusillade", over: "Fin du match" } },
+    es: { hockey: { extra: "Prórroga", shootout: "Shoot-out", over: "Final del partido" }, icehockey: { extra: "Prórroga", shootout: "Tanda de penaltis", over: "Final del partido" } },
+    fr: { hockey: { extra: "Prolongation", shootout: "Shoot-out", over: "Fin du match" }, icehockey: { extra: "Prolongation", shootout: "Tirs au but", over: "Fin du match" } },
     nl: { hockey: { extra: "Verlenging", shootout: "Shoot-out", over: "Einde wedstrijd" }, icehockey: { extra: "Verlenging", shootout: "Beslissende shots", over: "Einde wedstrijd" } },
   };
 
