@@ -38,6 +38,7 @@ import {
   key,
   keysThatStay,
   LANDS_MS,
+  ledger,
   lies,
   marksOf,
   MEDIUM_SHORT,
@@ -937,7 +938,35 @@ test.describe("on a phone", () => {
     expect((await looks()).on, "and Close is next").toBe("close");
     await phoneSheet(page).locator('[role="group"]').press("End");
     await expect.poll(sheet, { message: "at its end" }).toEqual({ ...whole, rows: 12, more: false, fades: false, lastAboveClose: true });
-    console.log(`[phone-pad icehockey activity] ${all} keys, each whole above Close`);
+
+    // Void opens its second key on a line of its own under the row. That is never behind Close either, wherever in the list the row is, and the second
+    // half of a double tap on Void does not press it.
+    const list = phoneSheet(page).locator('[role="group"]');
+    const confirm = phoneSheet(page).locator('[data-role="v3-activity-void-confirm"]');
+    const tops = [0, 25, 50, 75, 10_000];
+    for (const top of tops) {
+      await list.evaluate((el, to) => void (el.scrollTop = to), top);
+      // The lowest Void that is whole above the row of Close.
+      const [x, y] = await list.evaluate((el): [number, number] => {
+        const foot = el.querySelector(".phone-foot")!.getBoundingClientRect().top;
+        const { left, right, top: from, bottom } = [...el.querySelectorAll('[data-role="v3-activity-void"]')].map((key) => key.getBoundingClientRect()).filter((key) => key.bottom <= foot).at(-1)!;
+        return [(left + right) / 2, (from + bottom) / 2];
+      });
+      // The organiser's page of this project has no touch screen. A double click is the same two presses.
+      await page.mouse.click(x, y);
+      await page.mouse.click(x, y);
+      await expect(confirm, `from ${top}`).toHaveCount(1);
+      await phoneGuardGone(page);
+      const free = await confirm.evaluate((key) => {
+        const { left, right, top: from, bottom } = key.getBoundingClientRect();
+        return [[left + 4, from + 4], [(left + right) / 2, (from + bottom) / 2], [right - 4, bottom - 4]].filter(([px, py]) => key.contains(document.elementFromPoint(px!, py!))).length;
+      });
+      expect(free, `the confirm key from ${top} is whole above Close`).toBe(3);
+      await phoneSheet(page).locator('[data-role="v3-activity-void-cancel"]').click();
+      await expect(confirm).toHaveCount(0);
+    }
+    expect(ofType(await ledger(request, match.fixtureId), "core.void"), "and nothing was voided").toEqual([]);
+    console.log(`[phone-pad icehockey activity] ${all} keys, each whole above Close, and a confirm key at ${tops.length} places`);
   });
 
   test("on a scoring link: Back is the start screen and no further, the clock runs down meanwhile, the match in words, and a penalty taken back on another phone", async ({ browser, request }) => {

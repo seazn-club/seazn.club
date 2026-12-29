@@ -48,6 +48,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ClientTime } from "@/components/client-time";
 import { isWicketBehindLaterBall, voidBackIds } from "@/lib/cricket-wicket-void";
 import { describeEvent, type EventDescription } from "@/lib/event-copy";
+import { FreshPanel } from "./phone/tap-guard";
 import { buildRibbon, type MsgFn } from "./ribbon";
 import type { ActivityHistory, EntryWords } from "./types";
 
@@ -624,6 +625,22 @@ export function latestRowDetail(
 /** How long an armed Void waits for its confirming tap before lapsing. */
 const VOID_ARM_MS = 4000;
 
+/** On a phone the confirm key opens on a line of its own under the row, and for a row at the lower edge that is behind the sheet's Close. */
+function bringIntoView(key: HTMLElement | null): void {
+  key?.scrollIntoView({ block: "nearest" });
+}
+
+/** An armed row's keys. The confirm key can come up right where Void was, so the second half of a double tap does not press it. */
+function ArmedKeys({ children, eventId, className }: { children: ReactNode; eventId: string; className: string }): ReactNode {
+  return (
+    <div className="shrink-0 max-md:w-full">
+      <FreshPanel shown={eventId}>
+        <div className={`flex gap-2 ${className}`}>{children}</div>
+      </FreshPanel>
+    </div>
+  );
+}
+
 export function ActivityPanel({
   events,
   ownEventIds,
@@ -867,7 +884,7 @@ export function ActivityPanel({
                 </span>
                 {wicketBehindBall && onVoidBack && ownedByMe && !!onVoid ? (
                   armedId === event.id && voidingId !== event.id ? (
-                    <span className="flex shrink-0 flex-col gap-2 max-md:w-full">
+                    <ArmedKeys eventId={event.id} className="flex-col">
                       <span data-role="v3-activity-void-back-hint" className="text-xs text-slate-600">
                         {t("pad.activity.voidBackHint", { count: voidBackIds(event, events).length })}
                       </span>
@@ -887,13 +904,14 @@ export function ActivityPanel({
                             onVoidBack(voidBackIds(event, events));
                           }}
                           disabled={voidDisabled}
+                          ref={bringIntoView}
                           data-role="v3-activity-void-back-confirm"
-                          className="min-h-11 min-w-11 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
+                          className="scroll-mb-8 min-h-11 min-w-11 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
                         >
                           {t("pad.activity.voidConfirm")}
                         </button>
                       </span>
-                    </span>
+                    </ArmedKeys>
                   ) : (
                     <button
                       type="button"
@@ -907,7 +925,7 @@ export function ActivityPanel({
                   )
                 ) : canVoid ? (
                   armedId === event.id && voidingId !== event.id ? (
-                    <span className="flex shrink-0 gap-2 max-md:w-full max-md:justify-end">
+                    <ArmedKeys eventId={event.id} className="max-md:justify-end">
                       <button
                         type="button"
                         onClick={() => setArmedId(null)}
@@ -923,12 +941,13 @@ export function ActivityPanel({
                           onVoid?.(event.id);
                         }}
                         disabled={voidDisabled}
+                        ref={bringIntoView}
                         data-role="v3-activity-void-confirm"
-                        className="min-h-11 min-w-11 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
+                        className="scroll-mb-8 min-h-11 min-w-11 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
                       >
                         {t("pad.activity.voidConfirm")}
                       </button>
-                    </span>
+                    </ArmedKeys>
                   ) : (
                     <button
                       type="button"
