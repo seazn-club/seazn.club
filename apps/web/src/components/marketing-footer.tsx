@@ -106,7 +106,7 @@ export async function MarketingFooter({ lang = "en" }: { lang?: string }) {
         {/* PeerPush directory badge. Their check looks for this link on the home page on launch day, and it must stay
             a followed link to their own image. */}
         <div className="mt-6 flex justify-center">
-          <a href="https://peerpush.com/p/seazn-sports" target="_blank" rel="noopener" data-testid="footer-peerpush">
+          <a href="https://peerpush.com/p/seazn-sports" target="_blank" rel="noopener noreferrer" data-testid="footer-peerpush">
             {/* eslint-disable-next-line @next/next/no-img-element -- remote badge, served by PeerPush */}
             <img src="https://peerpush.com/p/seazn-sports/badge.png" alt="Seazn Sports on PeerPush" width={230} height={65} loading="lazy" className="h-auto w-[230px]" />
           </a>

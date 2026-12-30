@@ -188,7 +188,7 @@ describe("the PeerPush badge", () => {
     const html = renderToStaticMarkup(await MarketingFooter({}));
     const a = /<a [^>]*data-testid="footer-peerpush"[^>]*>/.exec(html)?.[0] ?? "";
     expect(attr(a, "href")).toBe("https://peerpush.com/p/seazn-sports");
-    expect(attr(a, "rel")).toBe("noopener");
+    expect(attr(a, "rel")).toBe("noopener noreferrer");
     expect(html).toContain('src="https://peerpush.com/p/seazn-sports/badge.png"');
   });
 });
