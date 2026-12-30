@@ -870,12 +870,17 @@ export function decideUndo(eventId: string, heldId: string | null): UndoDecision
  * either is the pad promising what the engine will reject, which is the
  * defect class this programme exists to remove.
  *
- * A HELD tap short-circuits both rules and is ALWAYS offered. Inside the
+ * A HELD tap short-circuits both rules while it is the newest entry. Inside the
  * soft-commit window take-back does not void at all — `decideUndo` returns
  * `{kind:"drop"}` and the submission never reaches the server (spec 2.3) —
  * so no ledger rule can apply to it, and gating it on one would delete the
  * cancel-before-send path for any skin whose held event happens to be a
  * `core.*` type.
+ *
+ * With a newer entry behind it the ledger rules are back, for THAT entry: the
+ * line beside the button names it. "Interruption recorded — Take back" took
+ * back the point before it, and the interruption stayed. The one exception is
+ * a forfeit: it came with the sanction on hold (`runEnding`) and goes with it.
  *
  * Deliberately the SAME rule the panel beside it applies, not a second one:
  * two controls that both write `core.void` must agree on what is voidable.
@@ -900,8 +905,9 @@ export function ribbonUndoTarget(
   ownEventIds: ReadonlySet<string>,
   deviceLinkId: string | null,
 ): string | null {
-  if (heldId !== null) return heldId;
-  const latest = events.length > 0 ? events[events.length - 1]! : null;
+  const latest = events.at(-1) ?? null;
+  const newer = latest !== null && latest.id !== heldId && latest.type !== "core.forfeit" && events.some(({ id }) => id === heldId);
+  if (heldId !== null && !newer) return heldId;
   if (latest === null) return null;
   const { canVoid } = activityRowState(
     latest,
@@ -1818,7 +1824,7 @@ export interface CorrectSubmitter {
  *
  *  - ROUND 1, the void as an ordinary SIBLING enqueued beside the replacement.
  *    Durable — it survived a reload — but nothing could cancel it. Take-back
- *    (`ribbonUndoTarget` always offers it on a held tap; the row's Void routes
+ *    (`ribbonUndoTarget` offers it on a held tap; the row's Void routes
  *    the same way) dropped the replacement and STRANDED the void, which drained
  *    alone and DELETED a scored event.
  *  - ROUND 2, the void fired from the held entry's release CLOSURE. Cancellable

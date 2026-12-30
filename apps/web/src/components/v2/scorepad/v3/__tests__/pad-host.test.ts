@@ -1574,6 +1574,34 @@ describe("ribbonUndoTarget", () => {
     it("offers a held tap on an empty ledger", () => {
       expect(ribbonUndoTarget([], "held-1", NOBODY, "link-1")).toBe("held-1");
     });
+
+    // The line beside the button is about the newest entry. A point on hold for its question stood first here, so "Interruption recorded — Take back"
+    // took the point back and left the interruption.
+    describe("with a newer entry behind it", () => {
+      const HELD = ev("held-1", 3, "tennis.point");
+      const LATER = ev("ev-4", 4, "tennis.interruption");
+      const OWN = new Set(["held-1", "ev-4"]);
+
+      it("takes back the newer entry, which is what the line says, on both surfaces", () => {
+        expect(ribbonUndoTarget([START, HELD, LATER], "held-1", OWN, "link-1")).toBe("ev-4");
+        expect(ribbonUndoTarget([START, HELD, LATER], "held-1", NOBODY, null)).toBe("ev-4");
+      });
+
+      it("is withdrawn where that entry cannot be taken back: a void, or another scorer's", () => {
+        expect(ribbonUndoTarget([START, HELD, LATER, ev("ev-5", 5, "core.void", LATER.id)], "held-1", OWN, null)).toBeNull();
+        expect(ribbonUndoTarget([START, HELD, LATER], "held-1", new Set(["held-1"]), "link-1")).toBeNull();
+      });
+
+      it("a forfeit that came with the sanction on hold goes with it, so the sanction is what is dropped", () => {
+        const events = [START, ev("held-1", 2, "badminton.sanction"), ev("ev-3", 3, "core.forfeit")];
+        expect(ribbonUndoTarget(events, "held-1", OWN, null)).toBe("held-1");
+        expect(ribbonUndoTarget(events, "held-1", OWN, "link-1")).toBe("held-1");
+      });
+
+      it("the tap on hold is the newest entry itself: it is dropped", () => {
+        expect(ribbonUndoTarget([START, GOAL, HELD], "held-1", NOBODY, "link-1")).toBe("held-1");
+      });
+    });
   });
 });
 
