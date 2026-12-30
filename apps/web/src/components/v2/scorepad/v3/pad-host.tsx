@@ -122,7 +122,6 @@ import { PhonePad, type PhonePadProps } from "./phone/phone-pad";
 import type { PhoneHostProps } from "./phone/phone-shell";
 import { coveredBy } from "./phone/place-keys";
 import { FreshPanel } from "./phone/tap-guard";
-import { DockPlace, keptClear } from "./dock-place";
 import type { PhoneAnswer, PhoneAsks, PhoneFollowUp } from "./phone/types";
 import { phoneUndoTarget } from "./phone/undo-target";
 import { useLeaving } from "./phone/use-leaving";
@@ -2398,8 +2397,6 @@ export function PadHostV3(props: PadHostV3Props) {
   const [unasked, setUnasked] = useState<Tap | null>(null);
   /** The entry last taken back with a void of its own. */
   const undoneRef = useRef<string | null>(null);
-  /** What the scorer last pressed on the wide pad, so the question it brings up is not put on it (`DockPlace`). */
-  const pressedRef = useRef<Element | null>(null);
   const [choosing, setChoosing] = useState<PendingChoice | null>(null);
   // R3 chassis sub-wave (defect 2): the id of the OPEN swap slot, or null.
   // Was a bare `swapOpen` boolean, which could only ever mean "the swap sheet
@@ -3992,9 +3989,6 @@ export function PadHostV3(props: PadHostV3Props) {
        * is what globals.css scopes such a rule to. `undefined` for a sport
        * with no palette, so its markup is unchanged. */
       data-sport-theme={sportThemeAttr(props.skin.key)}
-      onClickCapture={({ target }) => {
-        if (target instanceof Element && target.closest('[data-role="v3-dock"]') === null) pressedRef.current = keptClear(target);
-      }}
     >
       {/* The durable queue's own status — offline/resyncing/pending(count)/
        *  synced, ported verbatim from the legacy renderer's header pill
@@ -4193,9 +4187,15 @@ export function PadHostV3(props: PadHostV3Props) {
       {/* W2d T18 — an open REQUIRED question outranks the held dock: it is the scorer's latest tap, and the held one
        *  (an earlier tap) drains on its own timer whether or not its dock is on screen. */}
       {endingPrompt !== null ? null : choiceSpec !== null && choosing !== null ? (
-        <DockPlace shown={`choice ${choosing.key}`} pressed={pressedRef}>{choiceBody}</DockPlace>
+        <div data-role="v3-dock">
+          <FreshPanel shown={`choice ${choosing.key}`}>{choiceBody}</FreshPanel>
+        </div>
       ) : (
-        held && <DockPlace shown={held.id} pressed={pressedRef}>{detailBody}</DockPlace>
+        held && (
+          <div data-role="v3-dock">
+            <FreshPanel shown={held.id}>{detailBody}</FreshPanel>
+          </div>
+        )
       )}
 
       {/* Defect fix (walkthrough 2026-08-17): this mount used to omit
