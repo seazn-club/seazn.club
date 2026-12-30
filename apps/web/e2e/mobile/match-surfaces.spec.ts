@@ -30,7 +30,7 @@ import { finishSeaznMatch, goLive, seedSeaznSession, signedAddressPattern, stubF
 import { ARMAGEDDON_RESULTS } from "@seazn/engine/sports/boardgame";
 import { HIT_TARGET_FLOOR_PX, consentedAnonymousState, dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openMatchActions } from "../helpers/match-actions";
-import { isPhoneWidth, phoneHalf, phonePad } from "../helpers/phone-pad";
+import { isPhoneWidth, openPhonePad, phoneHalf, phoneKey, phonePad, phoneSheet } from "../helpers/phone-pad";
 import { v3Sheet, assertTapFloor, padTile, dlDict, projectViewport, projectTag } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
@@ -52,6 +52,9 @@ test.afterEach(async () => {
 // wrap, and the read-back sentence is where a long one lands. Options are read by their chassis data hook
 // (`data-choice-option-id`, preflight C24), never by a testid or a translated label; the sentence and the labels are
 // read from the dictionary, never typed.
+//
+// Below 768 chess has the phone pad: the same steps in its own sheet, over its board. There the score is marked and sent by Record, and
+// the names stand in the answers of the Armageddon, so no legend is needed above them. That sheet is not the one at 1280.
 test("chess tie-break (W2a): every step of the knockout tie-break sheet is reachable and holds at this width; the Armageddon's three screens match 1280", async ({
   page,
   request,
@@ -97,42 +100,46 @@ test("chess tie-break (W2a): every step of the knockout tie-break sheet is reach
     expect(res.status, `${type}: ${JSON.stringify(res.error)}`).toBeLessThan(300);
   }
 
-  const option = (id: string) => v3Sheet(page).locator(`[data-choice-option-id="${id}"]`);
-  const optionIds = () => v3Sheet(page).locator("[data-choice-option-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-choice-option-id")));
-  const backButton = () => v3Sheet(page).getByRole("button", { name: "Back", exact: true });
+  const onPhone = isPhoneWidth(page);
+  const sheet = () => (onPhone ? phoneSheet(page) : v3Sheet(page));
+  const option = (id: string) => sheet().locator(`[data-choice-option-id="${id}"]`);
+  const optionIds = () => sheet().locator("[data-choice-option-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-choice-option-id")));
+  const backButton = () => sheet().getByRole("button", { name: "Back", exact: true });
   const projectWidth = page.viewportSize()!.width;
   /** Only for a per-screen visual verdict: an element crop of the open sheet into W2A_SHOTS_DIR (the switch bracket-finish.spec.ts
    *  uses). Unset in CI, where it does nothing. */
   const shotSheet = async (name: string) => {
     const dir = process.env.W2A_SHOTS_DIR;
-    if (dir) await v3Sheet(page).screenshot({ path: `${dir}/${name}-${projectWidth}.png` });
+    if (dir) await sheet().screenshot({ path: `${dir}/${name}-${projectWidth}.png` });
   };
   /** Nothing in the open sheet is wider than the box that clips it (a scrollable region would be reachable; clipped content is not),
    *  and the page does not scroll sideways. The names are 43 characters: this is the check a short name cannot fail. */
   const expectSheetNotClipped = async (screen: string) => {
-    const o = await overflowingIn(page, '[data-role="v3-sheet"]', "*", "the tie-break sheet is missing");
+    const o = await overflowingIn(page, onPhone ? '[data-role="phone-sheet"]' : '[data-role="v3-sheet"]', "*", "the tie-break sheet is missing");
     expect(o.clipped, `${screen}: nothing in the sheet is clipped at ${projectWidth}`).toEqual([]);
     await expectNoHorizontalScroll(page);
   };
   /** W2c Task 21 design pass: the deciding steps are ROWS — each option spans the card (less its 16px gutters), a long name wraps
    *  inside it — never a pill hugging its label. */
   const expectRows = async (ids: readonly string[], screen: string) => {
-    const sheet = (await v3Sheet(page).boundingBox())!;
+    const around = (await sheet().boundingBox())!;
     for (const id of ids) {
       const box = (await option(id).boundingBox())!;
-      expect(box.width, `${screen} ${id}: a full-width row at ${projectWidth} (${box.width}px in a ${sheet.width}px sheet)`).toBeGreaterThanOrEqual(sheet.width - 40);
+      expect(box.width, `${screen} ${id}: a full-width row at ${projectWidth} (${box.width}px in a ${around.width}px sheet)`).toBeGreaterThanOrEqual(around.width - 40);
     }
   };
   /** The sheet's context lines as the scorer reads them (whitespace collapsed). */
   const contextLines = () =>
-    v3Sheet(page).getByTestId("pad-sheet-context-line").evaluateAll((els) => els.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()));
+    sheet().getByTestId("pad-sheet-context-line").evaluateAll((els) => els.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()));
 
   await page.goto(await fixturePath(page.request, fixtureId!), { waitUntil: "load" });
   await dismissCookieBanner(page);
-  await assertTapFloor(padTile(page, "tiebreak"), "chess: tie-break tile");
-  await expect(padTile(page, "draw"), "the game is drawn: no second Draw").toHaveCount(0);
-  await padTile(page, "tiebreak").click();
-  await expect(v3Sheet(page), "the tie-break sheet must open").toBeVisible({ timeout: 20_000 });
+  if (onPhone) await openPhonePad(page);
+  const tile = (id: string) => (onPhone ? phoneKey(page, id) : padTile(page, id));
+  await assertTapFloor(tile("tiebreak"), "chess: tie-break tile");
+  await expect(tile("draw"), "the game is drawn: no second Draw").toHaveCount(0);
+  await tile("tiebreak").click();
+  await expect(sheet(), "the tie-break sheet must open").toBeVisible({ timeout: 20_000 });
 
   // Step 1 — the rung. Exactly the engine's three, no lots.
   expect(await optionIds()).toEqual(["rapid", "blitz", "armageddon"]);
@@ -152,23 +159,29 @@ test("chess tie-break (W2a): every step of the knockout tie-break sheet is reach
   await option("away").click();
   expect(await optionIds()).toEqual(["none", "2–0", "1½–½"]);
   await assertTapFloor(option("none"), "score none");
+  if (onPhone) {
+    await assertTapFloor(sheet().getByTestId("pad-sheet-confirm"), "Record on the score step");
+    expect(await contextLines(), "the score step says who won what").toEqual([`${dlDict("en")["pad.boardgame.tiebreak.rung.rapid"]!} · ${nameOf.get(awayEntrantId)!}`]);
+  }
   await expectSheetNotClipped("Score step");
   // Back twice to the rung, then the Armageddon: three screens, each here and at 1280.
   await backButton().click();
   await backButton().click();
   await option("armageddon").click();
   const dict = dlDict("en");
-  const hint = v3Sheet(page).getByText(dict["pad.boardgame.tiebreak.armageddonHint"]!);
+  const hint = sheet().getByText(dict["pad.boardgame.tiebreak.armageddonHint"]!);
   const phoneViewport = page.viewportSize()!;
   /** Every control the sheet shows, in DOM order: the choice options by their option id, the rest by testid or label. */
   const controls = () =>
-    v3Sheet(page)
+    sheet()
       .locator("button, [data-choice-option-id]")
       .evaluateAll((els) => els.map((e) => e.getAttribute("data-choice-option-id") ?? e.getAttribute("data-testid") ?? (e.textContent ?? "").trim()));
-  /** The control set at this width, then at 1280 — the same screen, the same state — then back to the project's width. */
+  /** The control set at this width, then at 1280 — the same screen, the same state — then back to the project's width. On the phone pad only the first:
+   *  its sheet is its own. */
   const sameControlsAt1280 = async (screen: string): Promise<string[]> => {
     const here = await controls();
     expect(here.length, `${screen}: the sheet shows controls`).toBeGreaterThan(0);
+    if (onPhone) return here;
     await page.setViewportSize({ width: 1280, height: 900 });
     await expect(v3Sheet(page)).toBeVisible();
     const desktop = await controls();
@@ -181,7 +194,7 @@ test("chess tie-break (W2a): every step of the knockout tie-break sheet is reach
   // Screen 1 — Who had Black? Exactly the two entrants, named in full; no hint (it is the result step's).
   const blackIds = await sameControlsAt1280("Black step");
   expect(blackIds.filter((id) => id.startsWith("black-")), "Black step: the two entrants").toEqual(["black-home", "black-away"]);
-  await expect(v3Sheet(page).getByText(dict["pad.boardgame.tiebreak.black.title"]!)).toBeVisible();
+  await expect(sheet().getByText(dict["pad.boardgame.tiebreak.black.title"]!)).toBeVisible();
   await expect(hint, "the Black step carries no hint").toHaveCount(0);
   await expect(option("black-away")).toHaveText(nameOf.get(awayEntrantId)!);
   for (const id of ["black-home", "black-away"]) await assertTapFloor(option(id), `Black ${id}`);
@@ -195,25 +208,28 @@ test("chess tie-break (W2a): every step of the knockout tie-break sheet is reach
   await expect(hint).toBeVisible();
   const resultIds = await sameControlsAt1280("Result step");
   expect(resultIds.filter((id) => id.startsWith("result-")), "Result step: the engine's results, in its order").toEqual(ARMAGEDDON_RESULTS.map((r) => `result-${r}`));
+  // Black is the away entrant, so White is the home entrant.
+  const about = { white: ` · ${nameOf.get(homeEntrantId)!}`, black: ` · ${nameOf.get(awayEntrantId)!}`, draw: "" };
   for (const r of ARMAGEDDON_RESULTS) {
-    await expect(option(`result-${r}`)).toHaveText(dict[`pad.boardgame.armageddon.result.${r}`]!);
+    await expect(option(`result-${r}`)).toHaveText(dict[`pad.boardgame.armageddon.result.${r}`]! + (onPhone ? about[r] : ""));
     await assertTapFloor(option(`result-${r}`), `result ${r}`);
   }
   await expectRows(ARMAGEDDON_RESULTS.map((r) => `result-${r}`), "Result step");
   // Black is the away entrant, so the home entrant is White. Both names are 43 characters: the legend wraps them, it never clips.
-  const legend = [dict["pad.boardgame.tiebreak.rung.armageddon"]!, `${dict["pad.boardgame.tiebreak.who.white"]!} ${nameOf.get(homeEntrantId)!}`, `${dict["pad.boardgame.tiebreak.who.black"]!} ${nameOf.get(awayEntrantId)!}`];
+  const legend = onPhone ? [] : [dict["pad.boardgame.tiebreak.rung.armageddon"]!, `${dict["pad.boardgame.tiebreak.who.white"]!} ${nameOf.get(homeEntrantId)!}`, `${dict["pad.boardgame.tiebreak.who.black"]!} ${nameOf.get(awayEntrantId)!}`];
   expect(await contextLines(), "the result step says who is White and who is Black").toEqual(legend);
   await expectSheetNotClipped("Result step");
   await shotSheet("s5-22-long-name-result");
   await option("result-draw").click();
 
   // Screen 3 — the read-back: the sentence in full, then one Confirm that is a real tap target.
-  const sentence = dict["pad.boardgame.tiebreak.confirm.drawn"]!.replace("{name}", nameOf.get(awayEntrantId)!);
-  await expect(v3Sheet(page).getByTestId("pad-sheet-summary")).toHaveText(sentence);
+  const advances = (key: string) => dict[key]!.replace("{name}", nameOf.get(awayEntrantId)!);
+  const sentence = onPhone ? `${advances("eventCopy.settled")} · ${dict["pad.boardgame.tiebreak.rung.armageddon"]!}` : advances("pad.boardgame.tiebreak.confirm.drawn");
+  await expect(sheet().getByTestId("pad-sheet-summary")).toHaveText(sentence);
   const readBackIds = await sameControlsAt1280("Read-back step");
   expect(readBackIds.filter((id) => id === "pad-sheet-confirm"), "the read-back offers exactly one Confirm").toHaveLength(1);
   expect(readBackIds.some((id) => id.startsWith("black-") || id.startsWith("result-")), "the read-back offers no choice to re-tap").toBe(false);
-  await assertTapFloor(v3Sheet(page).getByTestId("pad-sheet-confirm"), "Confirm");
+  await assertTapFloor(sheet().getByTestId("pad-sheet-confirm"), "Confirm");
   await assertTapFloor(backButton(), "Back on the read-back");
   expect(await contextLines(), "the read-back keeps the same legend above it").toEqual(legend);
   await expectSheetNotClipped("Read-back step");

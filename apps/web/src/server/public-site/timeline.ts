@@ -397,7 +397,11 @@ const PARAMS_FOR: Record<string, (ctx: ParamCtx) => Params> = {
   }),
   "carrom.game.adjust": (c) => ({ side: sideNameOf(c), delta: N(c.payload.delta) }),
 
-  "boardgame.pairing": (c) => ({ side: sideNameOf(c), board: N(c.payload.board) }),
+  // The phone pad sends one fact at a time (KEY_OVERRIDE picks the sentence); a param with nothing in it is left out.
+  "boardgame.pairing": (c) => ({
+    ...(c.sideIndex === null ? {} : { side: sideNameOf(c) }),
+    ...(typeof c.payload.board === "number" ? { board: c.payload.board } : {}),
+  }),
   // A DRAW carries no winner, and the `timeline.boardgame.draw` template
   // KEY_OVERRIDE swaps in names no `{side}` — so `side` is omitted rather than
   // supplied empty. An unused empty param is harmless today and is exactly the
@@ -420,12 +424,13 @@ const PARAMS_FOR: Record<string, (ctx: ParamCtx) => Params> = {
   "core.lineup.retirement": lineupParams,
   "core.lineup.entry": lineupParams,
 
+  // The sentence has the sign: another one for points taken off (`KEY_OVERRIDE`).
   "generic.score": (c) => ({
     side: sideNameOf(c),
-    points: N(c.payload.points),
+    points: typeof c.payload.points === "number" ? Math.abs(c.payload.points) : "",
     detail: nameOf(c, "person"),
   }),
-  "generic.result": (c) => ({ side: sideNameOf(c) }),
+  "generic.result": (c) => ({ side: sideNameOf(c), home: N(c.payload.p1Score), away: N(c.payload.p2Score) }),
 };
 
 // The three set-based sports and the two period-kernel sports share their
@@ -522,6 +527,12 @@ const KEY_OVERRIDE: Readonly<
   // name a winner" and "there is no winner" take the same, safe branch.
   "boardgame.result": (_payload, sideIndex) =>
     sideIndex === null ? "timeline.boardgame.draw" : null,
+  // A pairing card says who has White, the board number, or both. The phone pad's Swap colours and More send one each.
+  "boardgame.pairing": (payload, sideIndex) => {
+    const board = typeof payload.board === "number";
+    if (sideIndex !== null) return board ? null : "timeline.boardgame.pairing.white";
+    return board ? "timeline.boardgame.pairing.board" : TIMELINE_NEUTRAL_KEY;
+  },
   // Task 16: the goal's own flags choose its sentence. An own goal wins over a
   // penalty if a ledger ever carries both — the scorer did not score for his
   // side, whatever the kick was.
@@ -533,6 +544,14 @@ const KEY_OVERRIDE: Readonly<
         : null,
   "hockey.goal": periodGoalOverride,
   "icehockey.goal": periodGoalOverride,
+  // Another game. Points may come off again, and most of its results name no winner: two numbers, a draw, or nothing at all when the points of the match
+  // decided it. The sentence with a winner ended in an empty place there.
+  "generic.score": (payload) => (typeof payload.points === "number" && payload.points < 0 ? "timeline.generic.score.off" : null),
+  "generic.result": (payload, sideIndex) =>
+    sideIndex !== null ? null
+    : typeof payload.p1Score === "number" && typeof payload.p2Score === "number" ? "timeline.generic.result.score"
+    : payload.isDraw !== undefined ? "timeline.generic.result.draw"
+    : "timeline.generic.result.plain",
   // Same shape for the lineup family: with no side to name, the template that
   // names one would render "Line-up change — " with a dangling dash. Five
   // types, one override, because they share one sentence.

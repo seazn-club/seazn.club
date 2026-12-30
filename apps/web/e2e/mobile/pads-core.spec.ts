@@ -2,6 +2,7 @@
 // Runs ONLY in the seven width projects (mobile-320/360/se/14/430, tablet-768/834 — MOBILE_SPECS in playwright.config.ts).
 
 import { test, expect, type APIRequestContext, type Page, type Locator } from "@playwright/test";
+import { carromPadRules } from "@seazn/engine/pad";
 import {
   TAG,
   apiJson,
@@ -16,8 +17,8 @@ import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { V3_SKIN_CASES, type V3SkinRosterSlot } from "../v3-skin-catalog";
 import { WIDTH_MATRIX_CLOCK_SPORTS } from "../v3-width-matrix-coverage";
 import { consolePanel, openConsolePanel } from "../helpers/console-panels";
-import { answerBowler, answerOpeners, closePhonePad, dismissPhoneSheet, isPhoneWidth, onPhonePad, openPhoneMore, openPhonePad, phoneBoardKey, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phonePad, phoneSheet, startWithToss } from "../helpers/phone-pad";
-import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, v3Sheet } from "./_shared";
+import { answerBowler, answerOpeners, closePhonePad, dismissPhoneSheet, isPhoneWidth, onPhonePad, openPhoneMore, openPhonePad, phoneBoardKey, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phoneOption, phonePad, phoneSheet, phoneStart, startWithToss } from "../helpers/phone-pad";
+import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, dlDict, v3Sheet } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
 
@@ -86,23 +87,26 @@ async function expectPhoneComposition(page: Page, model: "S" | "T"): Promise<voi
       model === "S"
         ? page.locator('button[data-role="v3-scorebug-half"]').first()
         : phoneDoor(page);
-    const box = await target.boundingBox();
-    expect(box, "primary tap target must render").not.toBeNull();
+    // Both boxes in one read: the refresh the phone pad held back comes a moment after it closes and takes "Check-in QR" off the page, so
+    // everything below moves up 42px. Read one after the other, the bar stood above the button.
+    await expect(target, "primary tap target must render").toBeVisible();
+    const { box, barTop } = await target.evaluate((el) => {
+      const { y, height } = el.getBoundingClientRect();
+      return { box: { y, height }, barTop: document.querySelector('[data-role="console-panel-bar"]')?.getBoundingClientRect().y ?? null };
+    });
     // Claim 3 evidence: printed regardless of pass/fail, since Playwright
     // only echoes the assertion message on FAILURE and this task's report
     // needs the real measured numbers even from a passing run.
     console.log(
-      `[phone-composition ${vp.width}x${vp.height}] primary tap target ("${model}"): y=${Math.round(box!.y)} height=${Math.round(box!.height)} bottom=${Math.round(box!.y + box!.height)} (first screen is ${vp.height}px)`,
+      `[phone-composition ${vp.width}x${vp.height}] primary tap target ("${model}"): y=${Math.round(box.y)} height=${Math.round(box.height)} bottom=${Math.round(box.y + box.height)} (first screen is ${vp.height}px)`,
     );
     expect(
-      box!.y + box!.height,
-      `primary tap target bottom edge (${Math.round(box!.y + box!.height)}px) must sit inside the ${vp.height}px first screen`,
+      box.y + box.height,
+      `primary tap target bottom edge (${Math.round(box.y + box.height)}px) must sit inside the ${vp.height}px first screen`,
     ).toBeLessThanOrEqual(vp.height);
     // Chrome down (design 2026-09-02): the panel bar sits BELOW the pad on a phone, so it never pushes the pad off the first screen.
-    if ((await bar.count()) > 0) {
-      const barTop = (await bar.boundingBox())!.y;
-      expect(barTop, `the panel bar (top ${Math.round(barTop)}px) sits below the pad's primary tap (bottom ${Math.round(box!.y + box!.height)}px)`).toBeGreaterThanOrEqual(box!.y + box!.height);
-    }
+    expect(barTop, "the panel bar is on the page").not.toBeNull();
+    expect(barTop!, `the panel bar (top ${Math.round(barTop!)}px) sits below the pad's primary tap (bottom ${Math.round(box.y + box.height)}px)`).toBeGreaterThanOrEqual(box.y + box.height);
     // Nothing overlays it at its centre — a 44px box under a sheet is still a miss.
     expect(
       await target.evaluate((el) => {
@@ -1200,7 +1204,7 @@ for (const [sportKey, short] of WIDTH_MATRIX_CLOCK_SPORTS) {
   });
 }
 
-test("carrom v3 pad: the two board tiles and the board sheet's winner/coins steps hold the 44px floor, no horizontal scroll", async ({
+test("carrom v3 pad: the board's keys and each step of its sheet hold the 44px floor, no horizontal scroll; on a phone the third tap records the board", async ({
   page,
   request,
 }) => {
@@ -1212,6 +1216,10 @@ test("carrom v3 pad: the two board tiles and the board sheet's winner/coins step
 
   await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
   await dismissCookieBanner(page);
+  if (onPhonePad(page, "carrom")) {
+    await carromOnThePhone(page, fx);
+    return;
+  }
   await assertV3PadHoldsAtThisWidth(page, "carrom pad at rest", 4);
 
   // Carrom's tap model is T: the halves are NOT buttons (unlike the R5 racquet
@@ -1242,7 +1250,110 @@ test("carrom v3 pad: the two board tiles and the board sheet's winner/coins step
   await assertV3PadHoldsAtThisWidth(page, "carrom board sheet, coins number step", 4);
 });
 
-test("boardgame v3 pad: the pairing card (pre) and the halves + Draw tile (live) hold the 44px floor, no horizontal scroll", async ({
+/** Below `md` carrom has the phone pad: a square for each side, which is its key, and two questions about the board. */
+async function carromOnThePhone(page: Page, fx: { fixtureId: string; homeEntrantId: string; awayEntrantId: string }): Promise<void> {
+  await openPhonePad(page);
+  for (const side of ["home", "away"] as const) await assertTapFloor(phoneBoardKey(page, `board-${side}`), `carrom: ${side} square on the phone`);
+  // The six: the three of the bar, the two squares and More. Undo has nothing to take back yet.
+  await assertV3PadHoldsAtThisWidth(page, "carrom phone pad, live", 6, phonePad(page));
+
+  const sheetHolds = async (step: string, options: number) => {
+    await expect(phoneSheet(page).locator("[data-choice-option-id]"), `${step}: its answers`).toHaveCount(options, { timeout: 20_000 });
+    await phoneGuardGone(page);
+    await assertV3PadHoldsAtThisWidth(page, `carrom phone pad, ${step}`, options, phoneSheet(page));
+    const { clipped } = await overflowingIn(page, '[data-role="phone-sheet"]', "*", `the sheet of ${step} is not there`);
+    expect(clipped, `${step}: nothing in the sheet is clipped`).toEqual([]);
+  };
+  // The umpire's points, looked at and left alone: neither side has a point to lose yet.
+  await openPhoneMore(page);
+  await expect(phoneSheet(page).locator('[data-more="deduct-home"]')).toBeDisabled();
+  await assertTapFloor(phoneSheet(page).locator('[data-more="add-away"]'), "carrom: Add points on the phone");
+  await dismissPhoneSheet(page);
+  await expect(phoneSheet(page)).toHaveCount(0);
+
+  await phoneBoardKey(page, "board-away").click();
+  await sheetHolds("the coins", carromPadRules.opponentCoinsMax + 1);
+  await phoneOption(page, "4").click();
+  await sheetHolds("the queen", 3);
+  await phoneOption(page, "home").click();
+  await expect
+    .poll(async () => (await apiJson<{ type: string; payload: Record<string, unknown> }[]>(page.request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`)).data!.at(-1), { timeout: 20_000 })
+    .toMatchObject({ type: "carrom.board.summary", payload: { winner: fx.awayEntrantId, opponentCoinsLeft: 4, queenTo: fx.homeEntrantId } });
+  await expect(phonePad(page).locator('[data-role="phone-column"][data-side="away"] [data-role="phone-square-face"]'), "four coins, and no points for a queen the loser covered").toContainText("4");
+  await expectNoHorizontalScroll(page);
+}
+
+test("generic v3 pad: the halves, the final-score tile and its sheet hold the 44px floor, no horizontal scroll; on a phone the points, More and End match do", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const fx = await seedRosteredFixture(request, {
+    ...v3SkinSeed("generic", "GN"),
+    emitCoreStart: true,
+  });
+
+  await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
+  await dismissCookieBanner(page);
+  if (onPhonePad(page, "generic")) {
+    await genericOnThePhone(page, fx);
+    return;
+  }
+  // A half adds a point, and the tile takes a final score. "Settle" comes with the first point.
+  await assertV3PadHoldsAtThisWidth(page, "generic pad at rest", 3);
+  for (const side of ["home", "away"] as const) {
+    await assertTapFloor(page.getByTestId("score-pad").locator(`button[data-role="v3-scorebug-half"][data-side="${side}"]`), `generic: ${side} half`);
+  }
+  await assertTapFloor(padTile(page, "scoreEntry"), "generic: Enter final score tile");
+  await padTile(page, "scoreEntry").click();
+  await expect(v3Sheet(page).getByRole("spinbutton"), "the sheet asks for the first side's points").toBeVisible({ timeout: 20_000 });
+  await assertV3PadHoldsAtThisWidth(page, "generic final score, first side", 3);
+});
+
+/** Below `md` a match of any other game has the phone pad: a square for each side, which adds a point, with the larger steps under it. */
+async function genericOnThePhone(page: Page, fx: { fixtureId: string; awayEntrantId: string }): Promise<void> {
+  await openPhonePad(page);
+  for (const id of ["add1-home", "add1-away", "add2-home", "add5-away"]) await assertTapFloor(phoneBoardKey(page, id), `generic: ${id} on the phone`);
+  // The three of the bar, four for each side, and More. There is nothing to take back yet, and no points to end the match with.
+  await assertV3PadHoldsAtThisWidth(page, "generic phone pad, live", 12, phonePad(page));
+  await expect(phoneBoardKey(page, "end")).toBeDisabled();
+
+  const sheetHolds = async (step: string, controls: number) => {
+    await phoneGuardGone(page);
+    await assertV3PadHoldsAtThisWidth(page, `generic phone pad, ${step}`, controls, phoneSheet(page));
+    const { clipped } = await overflowingIn(page, '[data-role="phone-sheet"]', "*", `the sheet of ${step} is not there`);
+    expect(clipped, `${step}: nothing in the sheet is clipped`).toEqual([]);
+  };
+  const recorded = (what: { type: string; payload?: Record<string, unknown> }) =>
+    expect
+      .poll(async () => (await apiJson<{ type: string; payload: Record<string, unknown> }[]>(page.request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`)).data!.at(-1), { timeout: 20_000 })
+      .toMatchObject(what);
+
+  await phoneBoardKey(page, "add3-away").click();
+  await expect(phonePad(page).locator('[data-role="phone-column"][data-side="away"] [data-role="phone-square-face"]')).toContainText("3");
+  await recorded({ type: "generic.score", payload: { by: fx.awayEntrantId, points: 3 } });
+
+  // Home has no point to lose. The final score is looked at and left alone.
+  await openPhoneMore(page);
+  await expect(phoneSheet(page).locator('[data-more="off-home"]')).toBeDisabled();
+  await sheetHolds("More", 3);
+  await phoneSheet(page).locator('[data-more="final"]').click();
+  await expect(phoneSheet(page).locator("[data-score]"), "a field for each side").toHaveCount(2);
+  await sheetHolds("the final score", 4);
+  await dismissPhoneSheet(page);
+  await expect(phoneSheet(page)).toHaveCount(0);
+
+  await phoneBoardKey(page, "end").click();
+  const confirm = phoneSheet(page).getByTestId("pad-sheet-confirm");
+  await expect(confirm).toBeVisible();
+  await sheetHolds("End match", 2);
+  await confirm.click();
+  await recorded({ type: "generic.result" });
+  await expect(phonePad(page), "the board says who won").toContainText("won 3–0");
+  await expectNoHorizontalScroll(page);
+}
+
+test("boardgame v3 pad: before the start (the pairing card; on a phone the start screen) and live (the halves, Draw) hold the 44px floor, no horizontal scroll", async ({
   page,
   request,
 }) => {
@@ -1254,8 +1365,69 @@ test("boardgame v3 pad: the pairing card (pre) and the halves + Draw tile (live)
   // driven here off ONE fixture, the pre half first.
   const fx = await seedRosteredFixture(request, v3SkinSeed("boardgame", "BG"));
 
+  const onPhone = isPhoneWidth(page);
+  const ui = dlDict("en");
   await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
   await dismissCookieBanner(page);
+  if (onPhone) {
+    // Below `md` chess has the phone pad. Its start screen says who has White, and the board number has a key once the game is on.
+    await openPhonePad(page);
+    await expect(phonePad(page).locator('[data-role="phone-start-plate"]')).toHaveText([ui["pad.boardgame.tiebreak.who.white"]!, ui["pad.boardgame.tiebreak.who.black"]!]);
+    await assertTapFloor(phoneStart(page), "boardgame: Start match on the phone");
+    await expectNoHorizontalScroll(page);
+  } else await boardgamePairingCard(page);
+
+  // ---- LIVE. `core.start` posted directly rather than tapped: the Start
+  // control is console chrome OUTSIDE the pad, and this test is about the pad.
+  const state = await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${fx.fixtureId}/state`);
+  expect(state.status, "state read before core.start").toBe(200);
+  const started = await apiJson(request, `/api/v1/fixtures/${fx.fixtureId}/events`, "POST", {
+    expected_seq: state.data!.last_seq,
+    type: "core.start",
+    payload: {},
+  });
+  expect(started.status, `core.start POST: ${JSON.stringify(started.error)}`).toBeLessThan(300);
+
+  if (onPhone) {
+    await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
+    await openPhonePad(page);
+    for (const side of ["home", "away"] as const) await assertTapFloor(phoneHalf(page, side), `boardgame: ${side} half on the phone`);
+    for (const id of ["draw", "swap", "board"]) await assertTapFloor(phoneKey(page, id), `boardgame: ${id} key on the phone`);
+    // The whole pad, and then each sheet a press opens. The five: the two halves and the three keys.
+    await assertV3PadHoldsAtThisWidth(page, "boardgame phone pad, live", 5, phonePad(page));
+    let sheets = 0;
+    for (const [opens, press] of [["the win", phoneHalf(page, "home")], ["the draw", phoneKey(page, "draw")], ["the board number", phoneKey(page, "board")]] as const) {
+      await press.click();
+      await assertTapFloor(phoneSheet(page).getByTestId("pad-sheet-confirm"), `boardgame: the button that records ${opens}`);
+      await assertV3PadHoldsAtThisWidth(page, `boardgame phone pad, ${opens}`, 2, phoneSheet(page));
+      const { clipped } = await overflowingIn(page, '[data-role="phone-sheet"]', "*", `the sheet of ${opens} is not there`);
+      expect(clipped, `${opens}: nothing in the sheet is clipped`).toEqual([]);
+      await phoneSheet(page).locator('[data-role="sheet-quiet"]').click();
+      await expect(phoneSheet(page)).toHaveCount(0);
+      sheets++;
+    }
+    expect(sheets).toBe(3);
+    const ledger = await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`);
+    expect(ledger.data!.map((e) => e.type), "Cancel recorded nothing").toEqual(["core.start"]);
+    return;
+  }
+  await page.reload({ waitUntil: "load" });
+  await assertV3PadHoldsAtThisWidth(page, "boardgame pad, live phase", 3);
+
+  // Tap model S: the halves ARE the result buttons (R7-2, "tap decides, dock
+  // enriches"), so `padHalf`'s `button`-scoped locator resolves here exactly as
+  // it does for the R5 racquet pads — and it is scoped to `button` deliberately,
+  // because a half renders a plain `<div>` at the same grid position when it is
+  // not tappable. Measured, never tapped: a tap commits `boardgame.result` and
+  // DECIDES the match, which unmounts the pad.
+  await assertTouchFloor(padHalf(page, "home"), "boardgame: home result half");
+  await assertTouchFloor(padHalf(page, "away"), "boardgame: away result half");
+  await assertTapFloor(padTile(page, "draw"), "boardgame: Draw / no result tile");
+  await expectNoHorizontalScroll(page);
+});
+
+/** The wide pad before the start: the pairing card, and the first step of its sheet. */
+async function boardgamePairingCard(page: Page): Promise<void> {
   // TWO, not the 4 its siblings carry, and measured rather than guessed: a
   // boardgame pad in "pre" is the sparsest state any v3 skin reaches — the
   // fidelity control and the pairing card, and nothing else. The halves render
@@ -1272,32 +1444,7 @@ test("boardgame v3 pad: the pairing card (pre) and the halves + Draw tile (live)
   await padTile(page, "pairing").click();
   await expect(v3Sheet(page), "the pairing card must open").toBeVisible({ timeout: 20_000 });
   await assertV3PadHoldsAtThisWidth(page, "boardgame pairing card, board step", 2);
-
-  // ---- LIVE. `core.start` posted directly rather than tapped: the Start
-  // control is console chrome OUTSIDE the pad, and this test is about the pad.
-  const state = await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${fx.fixtureId}/state`);
-  expect(state.status, "state read before core.start").toBe(200);
-  const started = await apiJson(request, `/api/v1/fixtures/${fx.fixtureId}/events`, "POST", {
-    expected_seq: state.data!.last_seq,
-    type: "core.start",
-    payload: {},
-  });
-  expect(started.status, `core.start POST: ${JSON.stringify(started.error)}`).toBeLessThan(300);
-
-  await page.reload({ waitUntil: "load" });
-  await assertV3PadHoldsAtThisWidth(page, "boardgame pad, live phase", 3);
-
-  // Tap model S: the halves ARE the result buttons (R7-2, "tap decides, dock
-  // enriches"), so `padHalf`'s `button`-scoped locator resolves here exactly as
-  // it does for the R5 racquet pads — and it is scoped to `button` deliberately,
-  // because a half renders a plain `<div>` at the same grid position when it is
-  // not tappable. Measured, never tapped: a tap commits `boardgame.result` and
-  // DECIDES the match, which unmounts the pad.
-  await assertTouchFloor(padHalf(page, "home"), "boardgame: home result half");
-  await assertTouchFloor(padHalf(page, "away"), "boardgame: away result half");
-  await assertTapFloor(padTile(page, "draw"), "boardgame: Draw / no result tile");
-  await expectNoHorizontalScroll(page);
-});
+}
 
 // --- W2d T18 (HK-TB-2): the hockey goal-type question at every width ------------------------------------------------
 // A hockey goal tap opens "What kind of goal?" before anything is queued (the engine refuses an untyped FIH goal,

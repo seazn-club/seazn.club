@@ -28,7 +28,7 @@ Scoring opens when you **start** the division. See [why starting locks setup](/h
 4. Enter points as they happen, or only the final score at the end. You can [credit a player](/help/scoring/attribution) as you go, or skip it.
 5. Finalize the match when it is over.
 
-On a computer, cricket, badminton, football, tennis, field hockey and ice hockey have a **Phone View** button beside the **Scoring** heading. It opens the same match in a new tab, on a screen the size of a phone, and what you record there counts like any other entry.
+On a computer, cricket, badminton, football, tennis, field hockey, ice hockey, chess, carrom and **Any other game** have a **Phone View** button beside the **Scoring** heading. It opens the same match in a new tab, on a screen the size of a phone, and what you record there counts like any other entry.
 
 ## If you make a mistake
 

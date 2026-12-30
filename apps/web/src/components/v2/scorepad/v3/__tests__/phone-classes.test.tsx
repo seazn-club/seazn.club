@@ -354,11 +354,11 @@ describe("detail dock phone classes — an odd run of flag chips doesn't strand 
 // of its own) rendering with nothing inside it on a phone. Fix:
 // `consoleScoringEmptyOnPhone` (fixture-console.tsx).
 describe("fixture console phone classes — the empty scoring section hides itself, decided + started, phone-only", () => {
-  // A sport without the phone pad. Football was this rig's sport until it got one (2026-12-25): there the card holds the way into the pad below 768.
-  const generic = builtinModules.find((m) => m.key === "generic")!;
-  const CFG = generic.configSchema.parse({ resultMode: "score", allowDraws: true });
+  // A sport without the phone pad, whichever it is by now: with one, the card holds the way into the pad below 768.
+  const bare = builtinModules.find((m) => !hasPhoneBoard(m.key))!;
+  const CFG = bare.configSchema.parse(Object.values(bare.variants)[0]);
   const sport: SportInfo = {
-    key: "generic",
+    key: bare.key,
     config: {},
     scorerLabel: "Referee",
     positionGroups: [],
@@ -391,7 +391,7 @@ describe("fixture console phone classes — the empty scoring section hides itse
         recorderNames={{}}
         audit={null}
         scorePadV2={{
-          moduleVersion: generic.version,
+          moduleVersion: bare.version,
           resolvedConfig: CFG,
           initialEvents: [],
           entitlements: {},

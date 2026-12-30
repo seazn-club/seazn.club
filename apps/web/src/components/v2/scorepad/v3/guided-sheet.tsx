@@ -72,7 +72,8 @@
 // `primary` violet fill; every choice, Back and Cancel stay as described above.
 import { useState, type ReactNode } from "react";
 import { renderCandidateRow, resolvePool, type PoolView, type TFn } from "./context-strip";
-import type { Blocked, CandidateGroup, GuidedSheetSpec, GuidedSheetStep, SheetChoiceOption, SheetConfirmStep, SheetContextLine, SheetDisc, SheetCompletion, SheetNumberStep, SheetPersonStep } from "./types";
+import type { Blocked, CandidateGroup, GuidedSheetSpec, GuidedSheetStep, SheetChoiceOption, SheetConfirmStep, SheetContextLine, SheetDisc, SheetCompletion, SheetNumberStep, SheetPersonStep, SheetScoresStep } from "./types";
+import { renderSubmitStep } from "./guided-submit";
 import { PhoneCard } from "./phone/phone-card";
 import { SIDE_WORD_KEY } from "./side-words";
 import { SPORT_TONE_CLASSES } from "./tokens";
@@ -521,13 +522,15 @@ function renderChoiceRow(
   t: TFn,
   onPick: (id: string) => void,
   blocked?: Blocked,
-  layout?: "rows",
+  layout?: "rows" | "keys",
+  notes: Readonly<Record<string, string>> = {},
 ) {
   const rows = layout === "rows";
+  const keys = layout === "keys";
   return (
     <div className="flex flex-col gap-2">
       {hintKey && <p className="text-sm text-slate-600">{t(hintKey)}</p>}
-      <div data-role={rows ? undefined : "sheet-options"} className={rows ? "flex flex-col gap-2" : "flex flex-wrap gap-2"}>
+      <div data-role={rows ? undefined : keys ? "sheet-keys" : "sheet-options"} className={rows ? "flex flex-col gap-2" : keys ? "grid grid-cols-5 gap-2" : "flex flex-wrap gap-2"}>
         {options.map((opt) => {
           // R2c: same treatment renderCandidateRow gives a blocked person —
           // visible, natively disabled, reason as real text, stable data-*.
@@ -561,6 +564,7 @@ function renderChoiceRow(
               {opt.disc !== undefined && renderDisc(opt.disc)}
               {opt.shape !== undefined && outcome !== null ? <PhoneCard look={outcome} shape={opt.shape} className="size-5" /> : renderToneSwatches(tones)}
               <span className="break-words">{opt.labelText ?? t(opt.label)}</span>
+              {notes[opt.id] !== undefined && <>{" "}<small className="ml-auto">{notes[opt.id]}</small></>}
               {reason !== undefined && (
                 <span className="ml-2 break-words text-xs font-normal text-red-600">{reason}</span>
               )}
@@ -629,11 +633,11 @@ const numberFieldClass =
  *    something any sport module emits — same reason `pad.sheet.back`/
  *    `.cancel` were never in it either.
  */
-/** A step's title in words. A choice, or a step of several numbers, may carry its own pre-localised `titleText`. A step that asks about ONE side
+/** A step's title in words. A choice, a read-back or a step of several numbers may carry its own pre-localised `titleText`. A step that asks about ONE side
  *  (`side`) fills its title's `{side}` with that side's word, through `t` — the pad's `t` says the entrant's name in its
  *  place (side-words.ts, G9 #110), so "Points — {side}" reads "Points — Red Bibs". */
 export function stepTitle(step: GuidedSheetStep, t: TFn): string {
-  if ((step.kind === "choice" || step.kind === "numbers") && step.titleText !== undefined) return step.titleText;
+  if ((step.kind === "choice" || step.kind === "confirm" || step.kind === "numbers") && step.titleText !== undefined) return step.titleText;
   const side = "side" in step ? step.side : undefined;
   return side === undefined ? t(step.title) : t(step.title, { side: t(SIDE_WORD_KEY[side]) });
 }
@@ -730,6 +734,19 @@ function renderNumbersStep(step: SheetNumbersStep, values: Readonly<Record<strin
 const confirmButtonClass =
   "min-w-0 break-words rounded-full border-2 border-transparent bg-violet-600 px-6 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-violet-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-400";
 
+/** The read-back itself: the skin's own sentence, for either Confirm (this file's, or the button of a step with a `submit`). An empty one has no box. */
+function renderReadBack(step: SheetConfirmStep, answers: Readonly<Record<string, string>>) {
+  const summary = step.summary(answers);
+  return summary === "" ? null : (
+    <p
+      data-testid="pad-sheet-summary"
+      className="break-words rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-base font-semibold leading-snug text-slate-900"
+    >
+      {summary}
+    </p>
+  );
+}
+
 /**
  * The read-back and its Confirm (`SheetConfirmStep`, types.ts). A PLAIN FUNCTION for the same reason the other row
  * renderers are (the node-only `_hook-harness` walks `.props.children`, never a nested component). The sentence is the
@@ -746,12 +763,7 @@ function renderConfirmStep(
 ) {
   return (
     <div className="flex flex-col gap-3">
-      <p
-        data-testid="pad-sheet-summary"
-        className="break-words rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-base font-semibold leading-snug text-slate-900"
-      >
-        {step.summary(answers)}
-      </p>
+      {renderReadBack(step, answers)}
       {extra}
       <button
         type="button"
@@ -762,6 +774,54 @@ function renderConfirmStep(
         className={confirmButtonClass}
       >
         {t("scorepad.action.confirm")}
+      </button>
+    </div>
+  );
+}
+
+/** What is typed in the fields of a `SheetScoresStep`, as numbers. Null: one is empty, or more than there can be. */
+function scoresTyped(step: SheetScoresStep, typed: readonly string[]): readonly number[] | null {
+  const scores = typed.map((text) => (text === "" ? Number.NaN : Number(text)));
+  return scores.every((score) => score <= step.max) ? scores : null;
+}
+
+/** The two fields and their key (`SheetScoresStep`, types.ts). A PLAIN FUNCTION, as the other steps are. A field takes digits and nothing else, no more of
+ *  them than the most a score can be has, and is marked whole when a finger comes to it: the number in it is written over, not added to. */
+function renderScoresStep(step: SheetScoresStep, typed: readonly string[], t: TFn, onType: (typed: readonly string[]) => void, onConfirm: (answer: string) => void) {
+  const scores = scoresTyped(step, typed);
+  const reason = scores === null ? null : step.blocked(scores);
+  const digits = String(step.max).length;
+  return (
+    <div className="flex flex-col gap-2.5">
+      {step.rows.map(({ side, label }, index) => (
+        <label key={side} data-role="sheet-score" className="flex items-center gap-2.5 text-sm font-medium text-slate-700">
+          <span className="min-w-0 flex-1 break-words">{label}</span>
+          <input
+            type="text"
+            data-score={side}
+            data-testid={`pad-sheet-score-${side}`}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={digits}
+            value={typed[index]}
+            onFocus={(event) => event.target.select()}
+            onChange={(event) => onType(typed.map((text, i) => (i === index ? event.target.value.replace(/\D/g, "").slice(0, digits) : text)))}
+            style={{ minHeight: 44 }}
+            className="w-[108px] shrink-0 rounded-lg border border-slate-200 bg-white px-1 text-center text-base font-semibold tabular-nums text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
+          />
+        </label>
+      ))}
+      <p data-testid="pad-sheet-blocked" aria-live="polite" className="min-h-5 text-sm leading-5 text-slate-700">{reason}</p>
+      <button
+        type="button"
+        data-role="sheet-confirm"
+        data-testid="pad-sheet-confirm"
+        disabled={scores === null || reason !== null}
+        onClick={scores === null || reason !== null ? undefined : () => onConfirm(scores.join(" "))}
+        style={{ minHeight: 44 }}
+        className={`${confirmButtonClass} disabled:cursor-not-allowed disabled:opacity-40`}
+      >
+        {t(step.submit)}
       </button>
     </div>
   );
@@ -846,12 +906,20 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
   const editNumber = (id: string, value: number) => setNumbersEdit((edit) => edit && { ...edit, values: { ...edit.values, [id]: value } });
   const numbers = numbersEdit?.values ?? {};
 
+  // What is marked or set in a step with a button of its own (`submit`), until that button sends it. Null: nothing was touched in this step yet.
+  const [draft, setDraft] = useState<string | null>(null);
+
+  /** What stands in the fields of a `scores` step, for the step of this id. Null: nobody has typed there, and they say what they opened with. */
+  const [typed, setTyped] = useState<{ id: string; scores: readonly string[] } | null>(null);
+
   const handleAnswer = (value: string | Readonly<Record<string, string>>) => {
+    setDraft(null);
     const outcome = answerStep(spec, state, value);
     if (outcome.done) {
       setState(initialSheetState());
       setNumberEditStepId(null);
       setNumbersEdit(null);
+      setTyped(null);
       onComplete(outcome.event);
     } else {
       setState(outcome.state);
@@ -859,18 +927,36 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
     }
   };
   const handleBack = () => {
+    setDraft(null);
     setState((s) => backStep(spec, s));
     onStep?.();
   };
   const handleCancel = () => {
+    setDraft(null);
     setState(initialSheetState());
     setNumberEditStepId(null);
     setNumbersEdit(null);
+    setTyped(null);
     onCancel?.();
   };
 
   if (step === null) return null;
   const emptyText = t("scorepad.attribution.noRoster");
+  const submitStep = () => {
+    if (step.kind === "person" || step.kind === "numbers" || step.kind === "scores" || step.submit === undefined) return null;
+    // Read now, not when the sheet opened: until the scorer touches it, a number is the match's own, which another scorer may have set since.
+    const start = step.kind === "number" ? clampNumberStep(resolveInitial(step, state.answers), step) : 0;
+    return renderSubmitStep({
+      step: { ...step, submit: step.submit },
+      value: draft ?? state.answers[step.id] ?? (step.kind === "number" && step.blank !== true ? String(start) : ""),
+      readBack: step.kind === "confirm" ? renderReadBack(step, state.answers) : null,
+      t,
+      start,
+      clamp: (value) => (step.kind === "number" ? clampNumberStep(value, step) : value),
+      onChange: setDraft,
+      onSubmit: handleAnswer,
+    });
+  };
 
   return (
     <div data-role="sheet-card" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -894,15 +980,17 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
       </div>
       {(step.kind === "choice" || step.kind === "confirm") && step.context !== undefined && renderContext(step.context(state.answers))}
       <div className="px-4 py-3">
-        {step.kind === "choice"
-          ? renderChoiceRow(step.options, step.hintKey, t, handleAnswer, step.blocked?.(state.answers), step.layout)
+        {submitStep() ?? (step.kind === "choice"
+          ? renderChoiceRow(step.options, step.hintKey, t, handleAnswer, step.blocked?.(state.answers), step.layout, step.notes?.(state.answers))
           : step.kind === "number"
             ? renderNumberStep(step, numberEditValue, t, setNumberEditValue, () => handleAnswer(String(numberEditValue)))
             : step.kind === "numbers"
             ? renderNumbersStep(step, numbers, t, editNumber, () => handleAnswer(Object.fromEntries(Object.entries(numbers).map(([id, value]) => [id, String(value)]))))
             : step.kind === "confirm"
               ? renderConfirmStep(step, state.answers, t, () => handleAnswer("confirmed"), confirmExtra?.(spec.buildPayload(state.answers)) ?? null)
-              : renderPersonStep(step, views[step.side], personNames, t, handleAnswer, emptyText)}
+              : step.kind === "scores"
+                ? renderScoresStep(step, typed?.id === step.id ? typed.scores : step.rows.map(({ initial }) => String(initial)), t, (scores) => setTyped({ id: step.id, scores }), handleAnswer)
+                : renderPersonStep(step, views[step.side], personNames, t, handleAnswer, emptyText))}
       </div>
       <div data-role="sheet-foot" className="flex justify-end px-4 pb-3">
         <button type="button" data-role="sheet-quiet" onClick={handleCancel} style={{ minHeight: 44 }} className={cancelButtonClass}>

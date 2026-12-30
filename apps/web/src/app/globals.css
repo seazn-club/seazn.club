@@ -2234,6 +2234,15 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   --phone-caution: color-mix(in srgb, var(--sport-caution) 80%, var(--sport-ink));
   --color-slate-500: color-mix(in srgb, var(--sport-ink) 78%, var(--sport-board));
 }
+/* Chess's lime is a coral and its board is no darker than most, so what went wrong is paler here, and a row under a finger takes less of it. */
+[data-sport-theme="boardgame"] .phone-night {
+  --phone-caution: color-mix(in srgb, var(--sport-caution) 55%, var(--sport-ink));
+  --color-violet-50: color-mix(in srgb, var(--sport-led) 3%, var(--phone-raised));
+}
+/* Carrom's board is a red, so what went wrong is paler here. */
+[data-sport-theme="carrom"] .phone-night {
+  --phone-caution: color-mix(in srgb, var(--sport-caution) 55%, var(--sport-ink));
+}
 
 /* One look for every answer on a dark sheet. `.phone-borrowed` holds a part of the desktop pad (its guided sheets, the lineup
    change, the action forms, the context strip, the docks), whose own classes draw it as a card of small pills. Its parts are found
@@ -2258,6 +2267,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   opacity: 1;
 }
 .phone-option small,
+.phone-borrowed button > small,
 .phone-borrowed button[data-blocked] > span:last-child {
   max-width: 50%;
   font: 400 13px/1.2 var(--font-geist-sans);
@@ -2318,6 +2328,15 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .phone-borrowed .mk-eyebrow::before {
   content: none;
 }
+/* A sheet whose steps have titles of their own: the step's is the sheet's, and what it is about is the small line under it. */
+.phone-asks .mk-eyebrow {
+  font: 700 24px/1.1 var(--font-barlow, var(--font-geist-sans));
+  color: var(--phone-ink);
+}
+.phone-asks [data-testid="pad-sheet-context-line"] > span {
+  font: 400 15px/1.3 var(--font-geist-sans);
+  color: var(--phone-ink-2);
+}
 /* Back, or who goes off, beside the question: not an answer to it, so not in an answer's lime. */
 .phone-borrowed [data-role="sheet-head"] > button {
   border-color: var(--phone-line);
@@ -2332,6 +2351,18 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 }
 .phone-borrowed [data-role="sheet-options"]:has(> [data-candidate-id], > [data-role="context-chip"]) {
   grid-template-columns: minmax(0, 1fr);
+}
+/* Numbers to choose from: one key each, as large as a thumb. */
+.phone-borrowed [data-role="sheet-keys"] > button {
+  height: 56px;
+  padding: 0;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-height: 600px) {
+  .phone-borrowed [data-role="sheet-keys"] > button {
+    height: 50px;
+  }
 }
 .phone-borrowed [data-candidate-id] {
   display: flex;
@@ -2417,4 +2448,21 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 }
 .phone-borrowed :is(input, select) {
   border-color: var(--phone-line);
+}
+/* A final score typed in: a name and its field on one row for each side. The size is also what stops a phone from zooming in on the field. */
+.phone-borrowed [data-role="sheet-score"] {
+  font: 600 19px/1.15 var(--font-barlow, var(--font-geist-sans));
+  color: var(--phone-ink);
+}
+.phone-borrowed [data-role="sheet-score"] > input {
+  height: 52px;
+  border: 1.5px solid var(--phone-line);
+  border-radius: 12px;
+  background-color: var(--phone-ground);
+  font: 700 32px/1 var(--font-barlow, var(--font-geist-sans));
+  font-variant-numeric: tabular-nums;
+  color: var(--phone-ink);
+}
+.phone-borrowed [data-role="sheet-score"] > input:focus {
+  border-color: var(--phone-led);
 }

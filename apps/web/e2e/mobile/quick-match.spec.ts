@@ -10,7 +10,7 @@ import { uiEn } from "../match-room-kit";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
-import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneDetails, openPhoneMore, phoneBack, phoneBackToStart, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
+import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneDetails, openPhoneMore, phoneBack, phoneBackOut, phoneBackToStart, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
 import { projectViewport, projectTag, hitFloor, expectPainted, expectScorebugNotClipped, paintedInsideViewport, qmNotClipped } from "./_shared";
 import { DEFAULT_SPORT_PALETTE as BOARD } from "../../src/components/v2/scorepad/v3/sport-theme";
 import { waitForHydration } from "../directory-kit";
@@ -567,6 +567,7 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
 // Whole review m6 (controller PO rec 2026-11-14): a quick match carrom Start asks "Who breaks first?" (the skin's own Toss
 // question), the toss the remote pad's Toss tile can never offer (it mounts after the Start); before, the home side broke
 // first in every game one. The answer is read back from the record: the toss naming the side picked, then the Start.
+// Below `md` this is the phone pad: the same Start and question over the whole screen, held to the same bar.
 test("quick match (carrom): Start asks who breaks first, names both sides, and the answer is the toss on the record; all hold at this width", async ({
   browser,
 }) => {
@@ -583,22 +584,26 @@ test("quick match (carrom): Start asks who breaks first, names both sides, and t
     const sideAway = (await page.getByTestId("qm-hero-away").textContent())!.trim();
     await hero.getByTestId("qm-score").click();
     await page.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: QM_NAV_MS });
-    await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
-    await page.getByTestId("score-start-match").click();
+    const onPhone = isPhoneWidth(page);
+    if (!onPhone) await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
+    await (onPhone ? phoneStart(page) : page.getByTestId("score-start-match")).click();
 
-    const question = page.getByTestId("score-start-toss");
+    const tossRoot = onPhone ? '[data-role="phone-pad"]' : '[data-testid="score-start-toss"]';
+    const question = page.locator(tossRoot);
+    const chip = (id: "home" | "away") => (onPhone ? phoneStartAnswers(page).nth(id === "home" ? 0 : 1) : question.getByTestId(`pad-dock-chip-${id}`));
     await expect(question).toBeVisible({ timeout: QM_NAV_MS });
     await expect(question).toContainText(qmUi("pad.carrom.sheet.toss.firstBreak.title"));
-    await expect(question.getByTestId("pad-dock-chip-home")).toContainText(sideHome);
-    await expect(question.getByTestId("pad-dock-chip-away")).toContainText(sideAway);
-    await expect(page.locator('[data-role="pad-v3"]'), "no pad until the toss is answered").toHaveCount(0);
-    await qmNotClipped(page, '[data-testid="score-start-toss"]', "the carrom toss question");
+    await expect(chip("home")).toContainText(sideHome);
+    await expect(chip("away")).toContainText(sideAway);
+    await expect(page.locator('[data-role="pad-v3"], [data-role="phone-board"]'), "no pad until the toss is answered").toHaveCount(0);
+    await qmNotClipped(page, tossRoot, "the carrom toss question");
     await expectNoHorizontalScroll(page);
-    for (const id of ["home", "away"]) await hitFloor(question.getByTestId(`pad-dock-chip-${id}`), `toss chip ${id}`, 44);
-    await question.getByTestId("pad-dock-chip-away").click();
-    await expect(page.locator('[data-role="pad-v3"] [data-role="v3-scorebug"]'), "the toss answered, the pad opens").toBeVisible({
+    for (const id of ["home", "away"] as const) await hitFloor(chip(id), `toss chip ${id}`, 44);
+    await chip("away").click();
+    await expect(page.locator(onPhone ? '[data-role="phone-board"]' : '[data-role="pad-v3"] [data-role="v3-scorebug"]'), "the toss answered, the pad opens").toBeVisible({
       timeout: QM_NAV_MS,
     });
+    if (onPhone) await expect(phonePad(page).locator('[data-role="phone-column"][data-side="away"] [data-role="phone-square-mark"]'), "the side picked has the break").toHaveText(qmUi("pad.carrom.phone.break"));
 
     const [fx] = await withDb((sql) => sql<{ away_entrant_id: string }[]>`select away_entrant_id from fixtures where id = ${fixtureId}`);
     await expect
@@ -751,8 +756,8 @@ async function qmPressHydrated(control: Locator, label: string): Promise<void> {
   await control.click();
 }
 
-/** The hero's match on the pad, won by `winnerOf(home, away)` with one tap on its half; back by the pad's link once the
- *  pad's events post for the result is answered 201. */
+/** The hero's match on the pad, won by `winnerOf(home, away)` with one tap on its half (on the phone pad, and Record); back by the pad's
+ *  own way once the pad's events post for the result is answered 201. */
 async function qmPlayChess(page: Page, home: string, winnerOf: (h: string, a: string) => string): Promise<void> {
   const hero = page.getByTestId("qm-hero");
   const [h, a] = await Promise.all(["qm-hero-home", "qm-hero-away"].map(async (id) => ((await hero.getByTestId(id).textContent()) ?? "").trim()));
@@ -761,9 +766,12 @@ async function qmPlayChess(page: Page, home: string, winnerOf: (h: string, a: st
   const fixtureId = (await page.locator('[data-testid="qm-match"][data-next="true"]').getAttribute("data-fixture-id"))!;
   await hero.getByTestId("qm-score").click();
   await page.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: QM_NAV_MS });
-  await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
-  await qmPressHydrated(page.getByTestId("score-start-match"), "the pad's Start");
-  const half = page.locator(`[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="${winner === h ? "home" : "away"}"]`);
+  const onPhone = isPhoneWidth(page);
+  const start = onPhone ? phoneStart(page) : page.getByTestId("score-start-match");
+  await expect(onPhone ? start : page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
+  await qmPressHydrated(start, "the pad's Start");
+  const side = winner === h ? "home" : "away";
+  const half = onPhone ? phoneHalf(page, side) : page.locator(`[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="${side}"]`);
   await expect(half).toBeVisible({ timeout: QM_NAV_MS });
   const written = page.waitForResponse(
     (r) =>
@@ -773,8 +781,10 @@ async function qmPlayChess(page: Page, home: string, winnerOf: (h: string, a: st
     { timeout: HOLD_MS + QM_NAV_MS },
   );
   await half.click();
+  if (onPhone) await phoneSheet(page).getByTestId("pad-sheet-confirm").click();
   expect((await written).status(), `${winner} won: the result is written`).toBe(201);
-  await page.getByTestId("quick-match-back-link").click();
+  if (onPhone) await phoneBackOut(page);
+  else await page.getByTestId("quick-match-back-link").click();
   await page.waitForURL((u) => u.pathname === home && u.search === "", { timeout: QM_NAV_MS });
 }
 

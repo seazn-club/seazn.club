@@ -40,6 +40,7 @@ export const WIDTH_MATRIX_PAD_SWEEPS: readonly string[] = [
   "carrom",
   "cricket",
   "football",
+  "generic",
   "hockey",
   "icehockey",
   "tabletennis",
@@ -57,13 +58,6 @@ export const WIDTH_MATRIX_PAD_RENDER_ONLY: readonly { key: string; where: string
  *  later wave, never a sport someone forgot: adding a skin without listing it
  *  somewhere in this file reds `width-matrix-totality.test.ts`. */
 export const WIDTH_MATRIX_PAD_UNCOVERED: readonly { key: string; why: string }[] = [
-  {
-    key: "generic",
-    why:
-      "no width test drives the generic pad. `sport_key: \"generic\"` appears throughout " +
-      "the e2e/mobile/ specs, but always as a DIVISION fixture for schedule/publish/registration surfaces " +
-      "— never a scoring console. Recorded as a gap rather than papered over.",
-  },
 ];
 
 /** Period-kernel clock skins driven by the parameterised 44px width test in

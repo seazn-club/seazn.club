@@ -89,7 +89,7 @@ export const RESULT_TYPE = `${SPORT}.result`;
 export const SCORE_TYPE = `${SPORT}.score`;
 
 export const SIDES: readonly Side[] = ["home", "away"];
-const SIDE_LABEL: Record<Side, MessageKey> = {
+export const SIDE_LABEL: Record<Side, MessageKey> = {
   home: "scorepad.attribution.home",
   away: "scorepad.attribution.away",
 };
@@ -133,7 +133,7 @@ interface SummaryShape {
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
-function asState(state: unknown): GenericStateShape {
+export function asState(state: unknown): GenericStateShape {
   return asRecord(state) as GenericStateShape;
 }
 function asCfg(cfg: unknown): GenericCfgShape {
@@ -173,7 +173,7 @@ export function resultModeOf(cfg: GenericCfgShape): ResultMode {
  *  kernel refuses a level result there (LEVEL_RESULT_IN_BRACKET), so a Draw tile or a level "Finish from tally" would be
  *  the same dead-end tap. The stage kind is read off the view through the server's own predicate (`needsAWinner`: a
  *  ladder may end level, RB7-D31), never re-derived. */
-function allowsDraws(cfg: GenericCfgShape, stageKind: string | null): boolean {
+export function allowsDraws(cfg: GenericCfgShape, stageKind: string | null): boolean {
   return cfg.allowDraws === true && !needsAWinner(stageKind);
 }
 
@@ -197,12 +197,12 @@ export function resolvePhase(view: Pick<PadHostView, "state">): PadPhase {
   return "live";
 }
 
-function entrantOf(state: GenericStateShape, side: Side): string {
+export function entrantOf(state: GenericStateShape, side: Side): string {
   const id = state.entrants?.[side];
   return typeof id === "string" && id.length > 0 ? id : side;
 }
 
-function sideOfEntrant(state: GenericStateShape, entrantId: unknown): Side | null {
+export function sideOfEntrant(state: GenericStateShape, entrantId: unknown): Side | null {
   for (const side of SIDES) if (entrantOf(state, side) === entrantId) return side;
   return null;
 }
@@ -211,7 +211,7 @@ function sideOfEntrant(state: GenericStateShape, entrantId: unknown): Side | nul
  *  first `generic.score` lands (generic.ts's own comment: a result-only stream
  *  folds to exactly the state it always did), so absence and zero are
  *  genuinely different and `hasTally` below is the one that tells them apart. */
-function tallyOf(state: GenericStateShape, side: Side): number {
+export function tallyOf(state: GenericStateShape, side: Side): number {
   return state.running?.[side] ?? 0;
 }
 
@@ -237,7 +237,7 @@ export function genericHasNoResult(rawState: unknown): boolean {
 
 /** The starting roster for one side, first-named first (pairOrder, falling
  *  back to team-sheet order) — the shape every converted skin already uses. */
-function onFieldPlayers(squads: SquadState, side: Side): readonly SquadState["home"]["members"][number][] {
+export function onFieldPlayers(squads: SquadState, side: Side): readonly SquadState["home"]["members"][number][] {
   return squads[side].members
     .filter((member) => member.onField && member.role === "player")
     .slice()
@@ -248,7 +248,7 @@ function onFieldPlayers(squads: SquadState, side: Side): readonly SquadState["ho
     });
 }
 
-function nameOf(view: PadHostView, personId: string, t: TFn): string {
+export function nameOf(view: PadHostView, personId: string, t: TFn): string {
   return view.personNames[personId] ?? t("eventCopy.unknownPerson");
 }
 
@@ -272,7 +272,7 @@ function whoNames(view: PadHostView, side: Side, t: TFn): string[] {
  *  tally, the final score, or a bare W/L/D letter
  *  (`reference_state_goals_is_not_the_official_score.md`, paid for once
  *  already in this programme). */
-function bigOf(view: PadHostView, state: GenericStateShape, side: Side): string {
+export function bigOf(view: PadHostView, state: GenericStateShape, side: Side): string {
   const summary = asRecord(view.summary) as SummaryShape;
   const entrantId = entrantOf(state, side);
   const row = summary.perSide?.find((entry) => entry.entrantId === entrantId);
@@ -351,7 +351,7 @@ function buildHalf(view: PadHostView, state: GenericStateShape, side: Side, t: T
  * vocabulary to interpret; stating it once, up front, in both modes, is
  * cheaper than any recovery.
  */
-function buildContext(view: PadHostView, t: TFn): string {
+export function buildContext(view: PadHostView, t: TFn): string {
   const cfg = cfgOf(view);
   const mode = tallyAvailable(view) ? "pad.generic.context.tally" : "pad.generic.context.resultOnly";
   const draws = allowsDraws(cfg, view.stageKind) ? "pad.generic.context.draws" : "pad.generic.context.noDraws";
@@ -792,6 +792,6 @@ export function genericSkinV3(t: TFn): SkinDefV3<PadHostView> {
     sheets: (view) => buildSheets(view, t),
     activityDetail: genericDetail,
     // No swap()/context()/contextSelect()/refusedEventTypes() — see this
-    // file's header.
+    // file's header. The phone's board is put on in generic-phone.ts.
   };
 }

@@ -142,6 +142,8 @@ const plainSkin = (over: Partial<SkinDefV3> = {}): SkinDefV3 => ({
   ...resolvePad("generic", en),
   tiles: () => [POINT, TWO, { ...POINT, id: "spare" }],
   dock: () => null,
+  phoneFollowUp: undefined,
+  phoneAsksNothing: undefined,
   phoneBoard: () => ({
     board: { kind: "innings", title: "Riverside", big: "0", bigNote: "", lines: [], people: [], strip: null, previous: null, facts: [], notice: null },
     rows: [{ height: "action", keys: [{ tile: "one", look: "run" }, { tile: "two", look: "run" }, { control: "undo" }, { control: "more" }] }],

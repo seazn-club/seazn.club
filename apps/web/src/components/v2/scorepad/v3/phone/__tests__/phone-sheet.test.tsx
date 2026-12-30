@@ -3,9 +3,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ReactElement, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { PhoneSheet } from "../phone-sheet";
+import { PhoneShell } from "../phone-shell";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -73,5 +75,20 @@ describe("the end of a sheet's list", () => {
     expect(both).toMatch(/\.phone-foot[\s\S]*sheet-foot[\s\S]*::before,[\s\S]*::after[\s\S]*pointer-events: none/);
     expect(buttons).toMatch(/::before \{\s*position: absolute;\s*inset: auto 0 100%;/);
     expect(edge).toMatch(/:not\(:has\([\s\S]*::after \{\s*position: sticky;\s*bottom: 0;[\s\S]*margin-top: -32px;/);
+  });
+});
+
+// A sheet comes up from below the screen. The detail of a score asks to be brought into view as it opens, which the wider pad needs, and the browser then
+// scrolled the whole pad up to it: 273px, and back as the sheet arrived. `hidden` only hides, a script can still scroll such a box; `clip` cannot be scrolled.
+describe("the pad behind a sheet that comes up", () => {
+  it("cannot be scrolled up to it", () => {
+    const boxOf = (markup: string, role: string) => new RegExp(`data-role="${role}"[^>]*class="([^"]*)"`).exec(markup)![1]!.split(" ");
+    const pad = renderToStaticMarkup(
+      <PhoneShell onBack={null} status={null}>
+        <PhoneSheet title="Add detail" shown="a" onDismiss={() => {}}>who</PhoneSheet>
+      </PhoneShell>,
+    );
+    expect(boxOf(pad, "phone-sheet"), "PREMISE: a sheet starts below the screen").toContain("starting:translate-y-full");
+    expect(boxOf(pad, "phone-pad").filter((name) => name.startsWith("overflow-"))).toEqual(["overflow-clip"]);
   });
 });

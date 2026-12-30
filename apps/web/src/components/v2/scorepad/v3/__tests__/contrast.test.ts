@@ -1236,7 +1236,7 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
     for (const [name, palette] of PALETTES) {
       const own = name in SPORT_PALETTES;
       const sport = Object.fromEntries(Object.entries(palette).map(([token, value]) => [`--sport-${token}`, value]));
-      const vars = { ...ROOT, ...NIGHT, ...(own ? THEMED : {}), ...sport };
+      const vars = { ...ROOT, ...NIGHT, ...(own ? THEMED : {}), ...declared(`[data-sport-theme="${name}"] .phone-night`), ...sport };
       const colour = (token: string) => work(`var(--${token.startsWith("color-") ? token : `phone-${token}`})`, vars);
       const solid = (token: string, under: string) => {
         const { hex, alpha } = colour(token);

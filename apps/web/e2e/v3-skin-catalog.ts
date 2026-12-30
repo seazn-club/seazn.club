@@ -75,6 +75,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: SOLO,
     away: SOLO,
     note: "R7/A2 — terminal-result sport; the halves commit a RESULT, not a tally.",
+    phonePad: true,
   },
   {
     key: "carrom",
@@ -83,6 +84,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: SOLO,
     away: SOLO,
     note: "R7/A3 — tapModel T, board/game structure; the last conversion.",
+    phonePad: true,
   },
   {
     key: "cricket",
@@ -112,6 +114,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: SOLO,
     away: SOLO,
     note: "R7/A1 — the catalog's Generic sport; the pad every unmodelled sport gets.",
+    phonePad: true,
   },
   {
     key: "hockey",

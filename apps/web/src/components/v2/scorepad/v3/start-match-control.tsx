@@ -15,7 +15,8 @@
 // `skins/carrom-start-toss.ts`). Without the flag both sports' Start is the plain one, as before.
 //
 // The phone pad (2026-12-21) asks the cricket toss on an ordinary link too (`cricketToss`), where it can be skipped
-// (`skip`). It draws the same questions full screen (`phone/phone-start.tsx`), from the same `tossQuestion`.
+// (`skip`). It draws the same questions full screen (`phone/phone-start.tsx`), from the same `tossQuestion`. Carrom's is asked there on every link too
+// (2026-12-29): the phone board has no Toss key, and the engine takes no toss after the Start. It has no skip: one side does break first.
 //
 // Double taps: the dock's own claim (`choiceController`) takes the first chip only, and the question stays up, its answer
 // marked, until the two writes have settled, so the button cannot come back mid-sequence and start the match twice. The
@@ -51,7 +52,7 @@ export interface StartWithTossInput {
   /** Quick match: a cricket Start (decision log 2026-11-13) and a carrom Start (whole review m6) ask the toss first, the
    *  toss the remote pad's Toss tile can never offer (it mounts after the Start). Only a quick match's remote pad sets it. */
   quickMatchToss?: boolean;
-  /** Phone mode: a cricket Start asks the toss on any match, because the engine refuses one after the Start. */
+  /** Phone mode: a cricket Start asks the toss on any match, because the engine refuses one after the Start. A carrom Start does too. */
   cricketToss?: boolean;
   /** Set while the page may be behind its own ledger: something was saved, and the read after it was lost. A press then reads the
    *  match again before it decides what to ask, so a toss that is in is not asked for twice. */
@@ -100,13 +101,12 @@ export interface StartWithToss {
   skip: (() => void) | null;
 }
 
-/** The toss a press owes, if any: tennis's whenever its toss is open; cricket's and carrom's on a quick match pad, and
- *  cricket's in phone mode (`cricketToss`). */
+/** The toss a press owes, if any: tennis's whenever its toss is open; cricket's and carrom's on a quick match pad and in phone mode (`cricketToss`). */
 function tossKindOf(input: StartWithTossInput): StartWithToss["kind"] {
   if (startNeedsToss(input.sportKey, input.state)) return "tennis";
-  const quickMatch = input.quickMatchToss === true;
-  if (input.sportKey === "cricket" && (quickMatch || input.cricketToss === true) && cricketTossOpen(input.state)) return "cricket";
-  if (input.sportKey === "carrom" && quickMatch && carromTossOpen(input.state)) return "carrom";
+  const asks = input.quickMatchToss === true || input.cricketToss === true;
+  if (input.sportKey === "cricket" && asks && cricketTossOpen(input.state)) return "cricket";
+  if (input.sportKey === "carrom" && asks && carromTossOpen(input.state)) return "carrom";
   return null;
 }
 

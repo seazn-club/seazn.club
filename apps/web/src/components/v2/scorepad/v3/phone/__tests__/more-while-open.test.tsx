@@ -83,9 +83,12 @@ const cricketModule = builtinModules.find(({ key }) => key === "cricket")!;
 const T20 = cricketModule.configSchema.parse({});
 const TEST_MATCH = cricketModule.configSchema.parse({ inningsPerSide: 2, ballsPerInnings: null });
 const [BADMINTON, TENNIS] = ["badminton", "tennis"].map((sport) => builtinModules.find(({ key }) => key === sport)!) as [(typeof builtinModules)[number], (typeof builtinModules)[number]];
+const CHESS = builtinModules.find(({ key }) => key === "boardgame")!;
+const CARROM = builtinModules.find(({ key }) => key === "carrom")!;
+const GENERIC = builtinModules.find(({ key }) => key === "generic")!;
 /** Each match as More opens on it, and what another scorer records then, one entry after the other. `none`: this sport's board has a key for everything,
- *  and nothing is left for More. */
-const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: true }> = {
+ *  and nothing is left for More. `fixed`: the rows are the same ones all through a match, and only which of them take a tap changes. */
+const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: true; fixed?: true }> = {
   cricket: {
     match: { sport: "cricket", skin: resolvePad("cricket", en), cfg: T20, lineups: cricketLineups(), names, opened: [["core.start"], bowled()] },
     theirs: [bowled(), bowled(), bowled(), bowled(), bowled(), bowled("A-10"), ["cricket.innings.close", { reason: "other" }]],
@@ -100,9 +103,24 @@ const MATCHES: Record<string, { match: Match; theirs: readonly Spec[]; none?: tr
     theirs: [["tennis.point", { by: "H" }]],
     none: true,
   },
+  boardgame: {
+    match: { sport: "boardgame", skin: resolvePad("boardgame", en), cfg: CHESS.configSchema.parse({}), lineups: defaultLineupPair(CHESS.positions), names },
+    theirs: [["boardgame.pairing", { white: "A" }], ["boardgame.pairing", { board: 4 }], ["boardgame.result", { winner: "H" }]],
+    none: true,
+  },
+  carrom: {
+    match: { sport: "carrom", skin: resolvePad("carrom", en), cfg: CARROM.configSchema.parse({}), lineups: defaultLineupPair(CARROM.positions), names },
+    theirs: [["carrom.board.summary", { winner: "H", opponentCoinsLeft: 6 }], ["carrom.game.adjust", { entrantId: "A", delta: 2, reason: "due_coins" }], ["carrom.game.adjust", { entrantId: "H", delta: -6, reason: "foul" }]],
+    fixed: true,
+  },
   football: {
     match: { sport: "football", skin: resolvePad("football", en), cfg: footballCfg({ sinBinMinutes: 10 }), lineups: numbered(lineupsFor(footballCfg())), names, opened: [["core.start"], ["football.clock", { at: at("H1", 0), running: true }]] },
     theirs: [["football.sinbin.start", { by: "H", person: "H-p6", at: at("H1", 1) }], ["football.sinbin.start", { by: "A", person: "A-p4", at: at("H1", 2) }], ["football.sinbin.end", { by: "H", person: "H-p6", at: at("H1", 3) }], ["football.period", { phase: "HT", at: at("H1", 4) }]],
+  },
+  generic: {
+    match: { sport: "generic", skin: resolvePad("generic", en), cfg: GENERIC.configSchema.parse(GENERIC.variants.score), lineups: defaultLineupPair(GENERIC.positions), names },
+    theirs: [["generic.score", { by: "H", points: 2 }], ["generic.score", { by: "A", points: 5 }], ["generic.score", { by: "H", points: -1 }]],
+    fixed: true,
   },
   hockey: {
     match: { sport: "hockey", skin: resolvePad("hockey", en), cfg: HOCKEY, lineups: numbered(periodLineups(hockey as never, HOCKEY)), names, opened: [["core.start"], ["hockey.clock", { at: at("Q1", 0), running: true }]] },
@@ -120,7 +138,7 @@ describe("another scorer records while More is open", () => {
   it("every sport with a phone board is here", () => expect(Object.keys(MATCHES).sort()).toEqual([...new Set([...PHONE_SPORTS, "icehockey"])].sort()));
 
   it.each(Object.keys(MATCHES))("%s: no row comes, goes, moves or says anything else, whatever he records; the next time it opens it is as the match is", async (sport) => {
-    const { match, theirs, none } = MATCHES[sport]!;
+    const { match, theirs, none, fixed } = MATCHES[sport]!;
     const pad = await mount(match);
     const open = async () => {
       pad.fromHost().onOpenSheet(MORE_SHEET_KEY);
@@ -129,8 +147,8 @@ describe("another scorer records while More is open", () => {
       return drawn(pad.html());
     };
     const first = await open();
-    const { all } = rowsOf(pad.html());
-    expect(none === true ? all === 0 : all > 3, `${all} rows`).toBe(true);
+    const { all, on: atFirst } = rowsOf(pad.html());
+    expect(none === true ? all === 0 : all > 2, `${all} rows`).toBe(true);
     for (const [type, payload] of theirs) {
       pad.server.theirs(type, payload as Payload);
       await pad.refresh();
@@ -140,6 +158,10 @@ describe("another scorer records while More is open", () => {
     await pad.outside();
     const then = await open();
     if (none === true) return expect(then).toBe(first);
+    if (fixed === true) {
+      expect(then).toBe(first);
+      return expect(rowsOf(pad.html()).on, "rig: what he recorded changes what takes a tap").not.toEqual(atFirst);
+    }
     expect(then, "rig: what he recorded changes the list").not.toBe(first);
     expect(on.length, "and some of the old one are off by then").toBeLessThan(all);
     expect(rowsOf(pad.html()).on, "what still took a tap is there to be tapped now").toEqual(expect.arrayContaining(on));
@@ -191,8 +213,8 @@ describe("another scorer records while More is open", () => {
       await pad.outside();
     }
     expect(lists).toHaveLength(theirs.length + 1);
-    // Badminton's list is empty: a match with a list is what this is about.
-    expect(lists.every((rows) => rows.length > 3)).toBe(MATCHES[name]?.none !== true);
+    // Badminton's list is empty: a match with a list is what this is about. The shortest, any other game's, has three rows.
+    expect(lists.every((rows) => rows.length > 2)).toBe(MATCHES[name]?.none !== true);
   });
 
   // The one case where the same words are another tap: the side that bats has changed.

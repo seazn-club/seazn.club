@@ -64,17 +64,17 @@ Plan each round around both clocks plus time to change over. At 15 minutes with 
 - **Put one person in charge of results.** That avoids two entries for one board.
 - **Show people where the table is.** Share the public page once, then point to it.
 
-![The chess pad on a phone before a result, with both players' names and a Draw or no result tile underneath.](/help/blog/how-to-run-a-club-chess-tournament-1.webp "Tap the winner, or Draw / no result.")
+![The chess pad of a tablet or a computer before a result, with both players' names and a Draw or no result tile underneath.](/help/blog/how-to-run-a-club-chess-tournament-1.webp "Tap the winner, or Draw / no result.")
 
 ## Record results and pair again
 
 1. Open the match and press **Start match**.
-2. Tap the winner's side of the pad, or **Draw / no result**.
-3. Say how it ended if you like. The answer is optional.
+2. Tap the winner's side of the pad, or **Draw / no result**. On a phone that key says **Draw**.
+3. Say how it ended if you like. The answer is optional. On a phone, press **Record** to finish.
 4. Press **Finalize result** once both players agree.
 5. When every board is decided, press **Pair next round**.
 
-Check with both players first, because a finalized result cannot be changed. Until then, **Take back** or **Void** fixes a wrong tap.
+Check with both players first, because a finalized result cannot be changed. Until then, **Take back**, **Undo** on a phone, or **Void** fixes a wrong tap.
 
 ## When things change
 

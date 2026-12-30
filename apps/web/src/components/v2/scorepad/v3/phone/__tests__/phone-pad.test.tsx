@@ -89,7 +89,7 @@ const BOARD: PhoneBoardSpec = {
 const CHIP = { id: "bonus", label: "history.undo", mutate: (p: Record<string, unknown>) => p } as const;
 function fakeSkin(over: Partial<SkinDefV3> = {}): SkinDefV3 {
   const base = resolvePad("generic", (key, vars) => en(key as MessageKey, vars));
-  return { ...base, tiles: () => [PLUS_ONE, PLUS_TWO, UNPLACED, MORE_TILE], dock: () => null, phoneBoard: () => BOARD, ...over } as SkinDefV3;
+  return { ...base, tiles: () => [PLUS_ONE, PLUS_TWO, UNPLACED, MORE_TILE], dock: () => null, phoneFollowUp: undefined, phoneAsksNothing: undefined, phoneBoard: () => BOARD, ...over } as SkinDefV3;
 }
 
 let n = 0;
@@ -313,6 +313,18 @@ describe("what only some boards say", () => {
     expect(size(lit!).length).toBeGreaterThan(2);
     // More than a colour: a heavier outline and bolder words.
     expect([/border-\[2\.5px\] border-phone-led/.test(lit!), /font-bold/.test(lit!), /text-phone-led/.test(lit!)]).toEqual([true, true, true]);
+  });
+
+  it("the one thing to do now is a filled key: its words are as large as on the keys beside it, and larger on a board that fills the screen", () => {
+    const squares: PhoneBoardSpec["board"] = { kind: "squares", title: "In play", line: "Draws allowed", columns: [{ side: "home", name: "Riverside", score: "3", main: null }, { side: "away", name: "Hillcrest", score: "1", main: null }] };
+    const looks = [BOARD.board, squares].map((board) => {
+      const [filled, plain] = [{ filled: true }, {}].map((over) => keyTag(phoneMarkup({ phoneBoard: () => ({ ...withEnd(over), board }) }), "end").match(/class="([^"]*)"/)![1]!.split(" "));
+      return filled!.filter((name) => !plain!.includes(name)).sort();
+    });
+    expect(looks).toEqual([
+      ["active:enabled:brightness-90", "bg-phone-led!", "text-phone-ground"],
+      ["active:enabled:bg-phone-led!", "active:enabled:opacity-80", "bg-phone-led", "font-bold", "text-phone-ground", "text-xl"],
+    ]);
   });
 
   it("an empty place in a row is as wide and as high as a key, so the keys beside it stay where they are, and there is nothing to press", () => {

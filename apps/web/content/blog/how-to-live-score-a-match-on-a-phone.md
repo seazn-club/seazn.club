@@ -44,17 +44,17 @@ For a busy day, print [scorer sheets](/help/scoring/scorer-sheets). Each match w
 
 ## Score the match
 
-Each sport has its own scoring pad. In badminton you tap the side that won the rally. In chess you tap the winner.
+Each sport has its own scoring pad. In badminton you tap the side that won the rally. In chess you tap the winner, then **Record**.
 
 ![The badminton scoring pad on a phone at 9 to 5 in the first game. Each side has half of the screen to tap, and an Undo key is under the two halves.](/help/blog/how-to-live-score-a-match-on-a-phone-1.webp "A badminton match being scored on a phone.")
 
-Do not try to record everything on day one. The **Recording** chip has four levels, from **Result only** to **Every detail**. On the phone pads for cricket, badminton, football, tennis, field hockey and ice hockey, press the **i** at the top to find it. You can change it during the match, and [choosing a detail level](/help/scoring/fidelity) explains each.
+Do not try to record everything on day one. The **Recording** chip has four levels, from **Result only** to **Every detail**. On the phone pads for cricket, badminton, football, tennis, field hockey, ice hockey, chess, carrom and **Any other game**, press the **i** at the top to find it. You can change it during the match, and [choosing a detail level](/help/scoring/fidelity) explains each.
 
 ## Fix mistakes
 
-- **Wrong side just now?** Press **Undo** on the phone pads for cricket, badminton, football, tennis, field hockey and ice hockey, or **Take back** on any other pad.
+- **Wrong side just now?** Press **Undo** on the phone pads for cricket, badminton, football, tennis, field hockey, ice hockey, chess, carrom and **Any other game**, or **Take back** on any other pad.
 - **An older entry is wrong?** The organiser can **Void** it in the activity feed.
-- **Volunteer's own mistake?** The link has **Void my last entry**. The phone pads for cricket, badminton, football, tennis, field hockey and ice hockey have **Undo** instead. If **Undo** is grey, press the clock at the top and void the entry there.
+- **Volunteer's own mistake?** The link has **Void my last entry**. The phone pads for cricket, badminton, football, tennis, field hockey, ice hockey, chess, carrom and **Any other game** have **Undo** instead. If **Undo** is grey, press the clock at the top and void the entry there.
 
 Check the result with both sides before finalizing, because a finalized match cannot be changed. A volunteer link cannot finalize, so that stays with you or an official.
 

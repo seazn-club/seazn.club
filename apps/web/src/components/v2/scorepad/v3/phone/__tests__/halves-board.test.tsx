@@ -142,6 +142,14 @@ describe("the halves board", () => {
     expect(words(draw()).slice(0, 2)).toEqual(["Game 2 of 3", "Interval at 11"]);
   });
 
+  it("whatever cuts a long name off leaves room for the tail of a g, and takes that room back from the line under it", () => {
+    const names = buttons(draw()).flatMap(({ inside }) => [...inside.split('data-role="phone-serving"')[0]!.split('data-role="phone-points"')[0]!.matchAll(/class="([^"]*)"/g)].map((m) => m[1]!.split(" ")));
+    const cut = names.filter((c) => c.some((name) => name === "overflow-hidden" || name === "truncate" || name.startsWith("line-clamp-")));
+    // Each side's box, the one name of the first and the two of the second.
+    expect(cut).toHaveLength(5);
+    for (const c of cut) expect(c).toEqual(expect.arrayContaining(["pb-[3px]", "-mb-[3px]"]));
+  });
+
   it("a tap anywhere on a half is that side's; a covered board and a half with no tap take none", () => {
     const tapped: TapEvent[] = [];
     const tree = renderIsland(HalvesBoard, { board: BOARD, result: null, covered: false, onTap: (tap: TapEvent) => void tapped.push(tap) });
@@ -193,15 +201,16 @@ describe("the halves board", () => {
   });
 });
 
-/** `BOARD` as it was drawn when a half had only its names, its server, its points, the finished games and a card. */
+/** `BOARD` as it was drawn when a half had only its names, its server, its points, the finished games and a card. The names have room for the tail of a "g"
+ *  since. */
 const BEFORE = [
   '<div class="flex min-w-0 flex-1 flex-col gap-2 px-3 [@media(max-height:600px)]:gap-1.5">',
   '<p class="flex min-w-0 shrink-0 justify-between gap-3 text-[13.5px] leading-[18px] text-phone-ink-2"><span class="shrink-0">Game 2 of 3</span>',
   '<span class="min-w-0 truncate">Interval at 11</span></p>',
   '<button type="button" data-half="home" class="relative isolate flex min-w-0 flex-1 basis-0 flex-col rounded-xl border-l-[6px] bg-phone-surface px-3.5 py-3 text-left font-phone transition-colors active:enabled:bg-phone-raised [@media(max-height:600px)]:px-3 [@media(max-height:600px)]:py-2 [@media(max-height:500px)]:py-1 border-phone-led">',
   '<span class="flex min-h-6 w-full min-w-0 shrink-0 items-start justify-between gap-2">',
-  '<span data-role="phone-half-names" class="flex max-h-[42px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px]">',
-  '<span class="line-clamp-2 min-w-0 break-words">Asha Sharma</span></span>',
+  '<span data-role="phone-half-names" class="flex max-h-[45px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px] -mb-[3px] pb-[3px]">',
+  '<span class="line-clamp-2 min-w-0 break-words -mb-[3px] pb-[3px]">Asha Sharma</span></span>',
   '<span data-role="phone-serving" class="shrink-0 bg-phone-led px-2 py-[3px] text-[15px] font-bold leading-[17px] text-phone-ground">Serving, left</span></span>',
   '<span class="flex min-h-8 w-full flex-1 items-center justify-center [container-type:size] [@media(max-height:500px)]:min-h-6">',
   '<span data-role="phone-points" class="text-[length:min(180px,90cqh)] font-bold leading-none text-phone-led" style="font-variant-numeric:tabular-nums">19</span></span>',
@@ -211,9 +220,9 @@ const BEFORE = [
   '</button>',
   '<button type="button" data-half="away" class="relative isolate flex min-w-0 flex-1 basis-0 flex-col rounded-xl border-l-[6px] bg-phone-surface px-3.5 py-3 text-left font-phone transition-colors active:enabled:bg-phone-raised [@media(max-height:600px)]:px-3 [@media(max-height:600px)]:py-2 [@media(max-height:500px)]:py-1 border-phone-line">',
   '<span class="flex min-h-6 w-full min-w-0 shrink-0 items-start justify-between gap-2">',
-  '<span data-role="phone-half-names" class="flex max-h-[42px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px]">',
-  '<span class="flex min-w-0 max-w-full"><span class="min-w-0 truncate">Venkataraghavan Subramaniam Ramakrishnan</span><span class="shrink-0 whitespace-pre"> / </span>',
-  '</span><span class="flex min-w-0 max-w-full"><span class="min-w-0 truncate">Mei Wong</span></span></span>',
+  '<span data-role="phone-half-names" class="flex max-h-[45px] min-w-0 flex-1 flex-wrap overflow-hidden text-[19px] font-semibold leading-[21px] -mb-[3px] pb-[3px]">',
+  '<span class="flex min-w-0 max-w-full"><span class="min-w-0 truncate -mb-[3px] pb-[3px]">Venkataraghavan Subramaniam Ramakrishnan</span><span class="shrink-0 whitespace-pre"> / </span>',
+  '</span><span class="flex min-w-0 max-w-full"><span class="min-w-0 truncate -mb-[3px] pb-[3px]">Mei Wong</span></span></span>',
   '<span data-role="phone-card" class="pad-tone-caution mt-[3px] h-[17px] w-3 shrink-0 rounded-sm border border-phone-line bg-[var(--pad-tone)]">',
   '<span class="sr-only">Warning</span></span></span>',
   '<span class="flex min-h-8 w-full flex-1 items-center justify-center [container-type:size] [@media(max-height:500px)]:min-h-6">',
@@ -288,6 +297,15 @@ describe("what a sport with more to say adds to the halves", () => {
     expect(looks(home!.inside), "its sets in the bright colour, the winner's total a bright box").toEqual(["won", "won", "total"]);
     expect(looks(away!.inside)).toEqual(["plain", "plain", "plain"]);
     expect([home, away].map((half) => / disabled=""/.test(half!.attributes))).toEqual([true, true]);
+  });
+
+  it("the hint in the corner: one with a name in it is cut where the half ends, one beside a point call gives way on a short screen, and any other is as it was", () => {
+    const hint = (html: string) => [...html.matchAll(/<span class="ml-auto ([^"]*)"><span aria-hidden="true"(?: class="([^"]*)")?>/g)].map((m) => ({ gives: m[1]!.split(" ").includes("min-w-0"), words: m[2] ?? null }));
+    const winner = (half: PhoneHalf): PhoneHalf => ({ ...half, tap: null, opens: "win", hint: { text: `${LONG} won`, says: `${LONG} won` } });
+    const [cut, short, plain] = [{ gives: true, words: "block truncate" }, { gives: false, words: "[@media(max-height:500px)]:hidden" }, { gives: false, words: null }];
+    expect(hint(draw({ halves: [winner(BOARD.halves[0]), winner(BOARD.halves[1])] }))).toEqual([cut, cut]);
+    expect(hint(draw(SETS)), "with a call and with none to say").toEqual([short, short]);
+    expect(hint(draw())).toEqual([plain, plain]);
   });
 
   it("a half without them is drawn as it was before there were any", () => {

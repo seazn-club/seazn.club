@@ -8,15 +8,15 @@
 // and the organiser's own record shows the result, written through the link.
 //
 // ── WHAT IS A REACH AND WHAT IS THE TEST (this folder's README rule) ───────
-// REACH, over the API: a started individual boardgame fixture (one half tap decides
-// it, so the whole match is one tap).
+// REACH, over the API: a started individual boardgame fixture (the winner's half and
+// Record decide it, so the whole match is two taps).
 // THE TEST, in the browser: the hand-over panel on a Community org offers Create, never
 // an upgrade gate; Create shows the QR and the link; at 320/768/1280 the panel holds the
 // same controls with no horizontal page scroll; the signed-out phone opens that link on
-// the pad; one tap on a side decides the match; the ledger row carries the link's id and
+// the phone pad; a side and Record decide the match; the ledger row carries the link's id and
 // the fixture is decided with the tapped side as winner.
 //
-// The observable on the phone is the pad's own ribbon, and the proof of the result is
+// The observable on the phone is the pad's own result line, and the proof of the result is
 // the organiser's API read of the ledger, never the pad's optimistic fold.
 import { test, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "../helpers";
@@ -24,6 +24,7 @@ import { dismissConsent, freshOrg, waitForHydration } from "../directory-kit";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { holdRemoteScoringOpen } from "../helpers/console-panels";
+import { phoneHalf, phonePad, phoneSheet } from "../helpers/phone-pad";
 
 // A fresh user: the shared storage state is the Pro org, which would prove nothing.
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -41,14 +42,6 @@ const BUDGET_MS = Math.max(
   180_000,
   8 * STEP_MS + (12 + 2 * WIDTHS.length) * REACH_MS + SEND_MS,
 );
-
-const pad = (page: Page) => page.locator('[data-role="pad-v3"]');
-const scorebug = (page: Page) => pad(page).locator('[data-role="v3-scorebug"]');
-/** Scoped to `button` deliberately (the boardgame walkthrough's own `half`): a half is a tappable `<button>` or a
- *  dead `<div>` at the same grid position. */
-const half = (page: Page, side: "home" | "away") =>
-  scorebug(page).locator(".grid > button").nth(side === "home" ? 0 : 1);
-const ribbon = (page: Page) => pad(page).locator('[data-role="v3-ribbon"]');
 
 const tokenIn = async (panel: Locator) =>
   (await panel.locator('[data-testid="device-link-url"]').innerText()).split("/score/")[1]!.trim();
@@ -132,13 +125,13 @@ test("a Community organiser opens Remote scoring, hands out the QR, and a signed
     const phone = await phoneCtx.newPage();
     await phone.setViewportSize({ width: 390, height: 844 });
     await phone.goto(`${new URL(page.url()).origin}/score/${secret}`);
-    await expect(pad(phone), "the link opens the pad").toBeVisible({ timeout: STEP_MS });
-    await expect(half(phone, "home"), "a live match renders a tappable half").toBeVisible();
+    await expect(phonePad(phone), "the link opens the phone pad").toBeVisible({ timeout: STEP_MS });
+    await expect(phoneHalf(phone, "home"), "a live match has a half to tap").toBeEnabled();
     await expectNoHorizontalScroll(phone);
 
-    await half(phone, "home").click();
-    await expect(ribbon(phone), "the tap decided the match").toContainText("Result recorded", { timeout: REACH_MS });
-    await expect(ribbon(phone)).toContainText("Home");
+    await phoneHalf(phone, "home").click();
+    await phoneSheet(phone).getByTestId("pad-sheet-confirm").click({ timeout: REACH_MS });
+    await expect(phonePad(phone).locator('[data-role="phone-last"]'), "Record decided the match, and the pad says who won").toContainText(`Free Home ${TAG}`, { timeout: REACH_MS });
 
     // ---- The organiser's own record: the result arrived through the link.
     await expect

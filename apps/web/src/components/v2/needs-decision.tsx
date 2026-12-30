@@ -156,10 +156,12 @@ interface BlockProps {
   settle: (payload: { winner: string; method: SettleMethod; note?: string }) => Promise<SettleResult>;
   /** W4 B5b (pick 4A): a control that sits BESIDE Settle in the action row - "Declare joint winners" on a held final. */
   extra?: ReactNode;
+  /** On a phone the pad is a screen of its own, closed here and with no tile to press: this opens it, on its Tie-break key. */
+  openPad?: () => void;
 }
 
 /** The pad's Tie-break tile (`TIEBREAK_TILE_ID` in scorepad/v3/skins/boardgame.tsx), opened from the console banner.
- *  Falls back to bringing the pad into view when the tile is not on screen (a phone's pad may be collapsed). */
+ *  Falls back to bringing the pad into view when the tile is not on screen. */
 function openPadTiebreak(): void {
   const pad = document.querySelector<HTMLElement>('[data-testid="score-pad"]');
   const tile = pad?.querySelector<HTMLElement>('[data-tile-id="tiebreak"]') ?? null;
@@ -200,7 +202,7 @@ export function NeedsDecisionBlock(props: BlockProps) {
             type="button"
             data-testid="tiebreak-open"
             disabled={props.busy}
-            onClick={openPadTiebreak}
+            onClick={props.openPad ?? openPadTiebreak}
             className="btn btn-ghost min-h-11 w-full shrink-0 md:w-auto"
           >
             {msg("score.needsDecision.recordTiebreak")}

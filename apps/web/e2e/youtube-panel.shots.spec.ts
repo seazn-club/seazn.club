@@ -143,6 +143,9 @@ const isYoutubeHref = (protocol: string | null, host: string | null): boolean =>
 async function expectOfficialIcons(scope: Locator, where: string): Promise<number> {
   const seen = await scope.locator("svg[data-youtube-icon]").evaluateAll((svgs) =>
     svgs.map((svg) => {
+      // Below the fold elementFromPoint is null, which would read as "covered". Only the PAGE scrolls: scrollIntoView would also scroll a box that hides the icon.
+      const before = svg.getBoundingClientRect();
+      window.scrollBy({ top: before.top + before.height / 2 - window.innerHeight / 2, behavior: "instant" });
       const r = svg.getBoundingClientRect();
       const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       let clipped = false;

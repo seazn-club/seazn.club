@@ -112,6 +112,7 @@ import {
   type TileSpec,
   type WhoLine,
 } from "../types";
+import { boardgamePhoneBoard, boardgameStartPlates } from "./boardgame-phone";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export type Side = "home" | "away";
@@ -134,7 +135,7 @@ const SIDE_LABEL: Record<Side, MessageKey> = {
  * so there is no second scale to keep equal. The result is band 0 (a board game ships its terminal record free at every
  * band); the pairing card is band 1, so a band-0 fixture never sees an offer it cannot afford.
  */
-function withinBand(eventType: string, band: FidelityBand): boolean {
+export function withinBand(eventType: string, band: FidelityBand): boolean {
   const need = boardgamePadRules.eventBands[eventType];
   return need === undefined || need <= band;
 }
@@ -181,6 +182,8 @@ interface BoardgameStateShape {
   colorOfHome?: "W" | "B" | null;
   players?: { home?: string; away?: string };
   board?: number;
+  outcome?: BoardgameState["outcome"];
+  tiebreak?: BoardgameState["tiebreak"];
 }
 interface SummaryShape {
   perSide?: { entrantId?: string; line?: string }[];
@@ -189,7 +192,7 @@ interface SummaryShape {
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
-function asState(state: unknown): BoardgameStateShape {
+export function asState(state: unknown): BoardgameStateShape {
   return asRecord(state) as BoardgameStateShape;
 }
 function asCfg(cfg: unknown): BoardgameCfgShape {
@@ -208,7 +211,7 @@ export function cfgOf(view: PadHostView): BoardgameCfgShape {
 /** `true` unless EXPLICITLY `false` — `BoardgameCfg.colors` defaults to
  *  `true` in the schema, and a structural read of a cfg that never reached
  *  the fold must default the same way the schema does. */
-function colorsOn(cfg: BoardgameCfgShape): boolean {
+export function colorsOn(cfg: BoardgameCfgShape): boolean {
   return cfg.colors !== false;
 }
 
@@ -265,12 +268,12 @@ export function tiebreakPending(view: Pick<PadHostView, "state" | "events">): bo
   return deciderPending(boardgame, foldedFactsOf({ state: view.state as BoardgameState, settlement: settlementOf(view), timeCall: null }));
 }
 
-function entrantOf(state: BoardgameStateShape, side: Side): string {
+export function entrantOf(state: BoardgameStateShape, side: Side): string {
   const id = state.entrants?.[side];
   return typeof id === "string" && id.length > 0 ? id : side;
 }
 
-function sideOfEntrant(state: BoardgameStateShape, entrantId: unknown): Side | null {
+export function sideOfEntrant(state: BoardgameStateShape, entrantId: unknown): Side | null {
   for (const side of SIDES) if (entrantOf(state, side) === entrantId) return side;
   return null;
 }
@@ -285,7 +288,7 @@ function onFieldPlayers(squads: SquadState, side: Side): readonly SquadState["ho
 
 /** The sole on-field player of a side, or `undefined` for an empty roster —
  *  never a choice, per `onFieldPlayers`'s own doc. */
-function soleMemberOf(squads: SquadState, side: Side): string | undefined {
+export function soleMemberOf(squads: SquadState, side: Side): string | undefined {
   return onFieldPlayers(squads, side)[0]?.personId;
 }
 
@@ -299,7 +302,7 @@ function nameOf(view: PadHostView, personId: string, t: TFn): string {
  *  real `method.*` entry (`METHOD_KEY`), so the `?? value` fallback below is
  *  defensive symmetry with the shared pattern, not a path this skin's own
  *  vocabulary ever actually takes. */
-function vocabKey(field: string, value: string): MessageKey | null {
+export function vocabKey(field: string, value: string): MessageKey | null {
   for (const map of ENUM_VOCAB[field] ?? []) {
     const key = map[value];
     if (key) return key;
@@ -315,7 +318,7 @@ function vocabText(field: string, value: unknown, t: TFn): string | undefined {
 /** Which side has White, or `null` — colours off, or nobody knows yet
  *  (unreachable once `cfg.colors` is true, since `init()` defaults home to
  *  White from the very first render). */
-function whiteSideOf(state: BoardgameStateShape): Side | null {
+export function whiteSideOf(state: BoardgameStateShape): Side | null {
   if (state.colorOfHome === undefined || state.colorOfHome === null) return null;
   return state.colorOfHome === "W" ? "home" : "away";
 }
@@ -328,12 +331,12 @@ function whiteSideOf(state: BoardgameStateShape): Side | null {
 /** THE OFFICIAL SCORE, read off the engine's own `summary(state)` and never
  *  re-derived here — `boardgame.summary` already decides the half-points
  *  string ("1"/"½"/"0") in one place, for the pad and the public board alike
- *  (`reference_state_goals_is_not_the_official_score.md`). */
-function bigOf(view: PadHostView, state: BoardgameStateShape, side: Side): string {
+ *  (`reference_state_goals_is_not_the_official_score.md`). Null until there is a result. */
+export function pointsOf(view: PadHostView, state: BoardgameStateShape, side: Side): string | null {
   const summary = asRecord(view.summary) as SummaryShape;
   const entrantId = entrantOf(state, side);
   const row = summary.perSide?.find((entry) => entry.entrantId === entrantId);
-  return typeof row?.line === "string" && row.line.length > 0 ? row.line : "—";
+  return typeof row?.line === "string" && row.line.length > 0 ? row.line : null;
 }
 
 export const RESULT_HINT_KEY = "pad.boardgame.scorebug.result.hint";
@@ -342,7 +345,7 @@ export const RESULT_HINT_KEY = "pad.boardgame.scorebug.result.hint";
  *  ("White · Ann" / "Black · Bo"), where the owner read "Home, Playing White" and "Away" before. The STANDALONE word
  *  (the tie-break panel's label, "Blancas"/"Blancs"), never `tiebreak.colour.*`, which is the sentence form a read-back
  *  puts inside a sentence ("las blancas"). */
-function colourWordOf(state: BoardgameStateShape, side: Side, t: TFn): string | null {
+export function colourWordOf(state: BoardgameStateShape, side: Side, t: TFn): string | null {
   const white = whiteSideOf(state);
   if (white === null) return null;
   return t(white === side ? "pad.boardgame.tiebreak.who.white" : "pad.boardgame.tiebreak.who.black");
@@ -373,7 +376,7 @@ function buildHalf(view: PadHostView, state: BoardgameStateShape, side: Side, t:
   return {
     who,
     side,
-    big: bigOf(view, state, side),
+    big: pointsOf(view, state, side) ?? "—",
     tappable,
     ...(tappable
       ? {
@@ -519,6 +522,20 @@ function pairingSheet(view: PadHostView): GuidedSheetSpec {
   };
 }
 
+/** What the screen calls a side: the player the lineup or pairing card SEATS, else the side's entrant. Undefined when it knows neither. */
+function seatedNameOf(view: PadHostView, side: Side): string | undefined {
+  const names = onFieldPlayers(view.squads, side)
+    .map((member) => view.personNames[member.personId])
+    .filter((name): name is string => typeof name === "string" && name.length > 0);
+  const entrant = view.entrantNames[side];
+  return names.length > 0 ? names.join(" & ") : entrant !== undefined && entrant.length > 0 ? entrant : undefined;
+}
+
+/** The same, with the Home/Away word when it knows neither. */
+export function sideNameOf(view: PadHostView, side: Side, t: TFn): string {
+  return seatedNameOf(view, side) ?? t(SIDE_LABEL[side]);
+}
+
 /** D6 — the optional mini-match score, written from the WINNER's side (the engine validates any `CHESS_SCORE`). Ids
  *  are the score itself; "none" sends no score. The ORDER is this file's presentation (none, clean, narrow); WHICH scores are
  *  offered is `boardgamePadRules.tiebreakScores` (BG-TS-1, `null` = none), compared as a set in `__tests__/pad-rules-small.test.ts`. */
@@ -530,7 +547,7 @@ const SCORE_LABEL: Record<(typeof SCORES)[number], MessageKey> = {
 };
 
 /** The side a rapid/blitz winner step answered — the step the RUNG shows, never a stale answer left by a different rung. */
-function winnerSideOf(answers: Readonly<Record<string, string>>, rung: string | undefined = answers.rung): Side {
+export function winnerSideOf(answers: Readonly<Record<string, string>>, rung: string | undefined = answers.rung): Side {
   const answer = answers.winner;
   if (answer === "home" || answer === "away") return answer;
   // The chassis completes a sheet only once every shown step is answered, so this is unreachable from the pad —
@@ -557,6 +574,14 @@ function armageddonResultOf(answers: Readonly<Record<string, string>>, rung: str
   const result = ARMAGEDDON_RESULTS.find((r) => answers.result === `${RESULT_OPTION_PREFIX}${r}`);
   if (result !== undefined) return result;
   throw new Error(`boardgame tie-break: no result answered for rung "${String(rung)}"`);
+}
+
+/** BG-KO-2, as the scorer reads it: White won → the other entrant; Black won or drawn → Black. The ENGINE decides the real
+ *  outcome from the same two facts; the seam test folds each pair and pins that they agree. */
+export function advancerOf(answers: Readonly<Record<string, string>>, rung: string | undefined): Side {
+  const black = blackSideOf(answers, rung);
+  if (armageddonResultOf(answers, rung) !== "white") return black;
+  return black === "home" ? "away" : "home";
 }
 
 /** The colour word the read-back names ("White won"). Literal keys, so the dictionary gate sees every one. */
@@ -596,20 +621,12 @@ const COLOUR_KEY: Record<"white" | "black", MessageKey> = {
 function tiebreakSheet(view: PadHostView, t: TFn): GuidedSheetSpec {
   const state = asState(view.state);
   const sides = SIDES.map((side) => {
-    const names = onFieldPlayers(view.squads, side)
-      .map((member) => view.personNames[member.personId])
-      .filter((name): name is string => typeof name === "string" && name.length > 0);
-    const entrant = view.entrantNames[side];
-    const labelText = names.length > 0 ? names.join(" & ") : entrant !== undefined && entrant.length > 0 ? entrant : undefined;
+    const labelText = seatedNameOf(view, side);
     return { side, label: SIDE_LABEL[side], ...(labelText !== undefined ? { labelText } : {}) };
   });
   const sideOptions = (idOf: (side: Side) => string) =>
     sides.map(({ side, label, labelText }) => ({ id: idOf(side), label, ...(labelText !== undefined ? { labelText } : {}) }));
-  /** What the screen calls a side — the name its option wears, else the Home/Away word. */
-  const nameOf = (side: Side): string => {
-    const found = sides.find((s) => s.side === side)!;
-    return found.labelText ?? t(found.label);
-  };
+  const nameOf = (side: Side): string => sideNameOf(view, side, t);
   const rungs = effectiveRungs(cfgOf(view));
   /** The stage's ONLY rung, when it plays exactly one: there is nothing to ask, so the sheet never shows the pick. */
   const only = rungs.length === 1 ? rungs[0] : undefined;
@@ -696,11 +713,8 @@ function tiebreakSheet(view: PadHostView, t: TFn): GuidedSheetSpec {
       ...gate((rung) => rung === ARMAGEDDON_RUNG),
       context: (a) => [...roundLine(a), ...colourLines(a)],
       summary: (a) => {
-        const black = blackSideOf(a, rungOf(a));
         const result = armageddonResultOf(a, rungOf(a));
-        // BG-KO-2, as the scorer reads it: White won → the other entrant; Black won or drawn → Black. The ENGINE
-        // decides the real outcome from the same two facts; the seam test folds each pair and pins that they agree.
-        const advancer: Side = result === "white" ? (black === "home" ? "away" : "home") : black;
+        const advancer = advancerOf(a, rungOf(a));
         return result === "draw"
           ? t("pad.boardgame.tiebreak.confirm.drawn", { name: nameOf(advancer) })
           : t("pad.boardgame.tiebreak.confirm.won", { name: nameOf(advancer), colour: t(COLOUR_KEY[result]) });
@@ -858,7 +872,7 @@ export function boardgameSkinV3(t: TFn): SkinDefV3<PadHostView> {
     key: SPORT,
     tapModel: "S",
     phase: resolvePhase,
-    /** R7/D — same identity as generic: `bigOf` renders `summary.perSide[].
+    /** R7/D — same identity as generic: `pointsOf` reads `summary.perSide[].
      *  line` and boardgame.ts builds `headline` from the very same
      *  `pointsText(home/away)` pair. The undecided state makes the case
      *  stronger rather than weaker — before an outcome the headline is the
@@ -871,6 +885,10 @@ export function boardgameSkinV3(t: TFn): SkinDefV3<PadHostView> {
     dock: (eventType, view, payload) => buildDock(eventType, view, t, payload),
     sheets: (view) => buildSheets(view, t),
     activityDetail: boardgameDetail,
+    phoneBoard: boardgamePhoneBoard,
+    // The phone asks how a game ended before it records it, so the entry does not wait.
+    phoneAskedBefore: (eventType) => eventType === RESULT_TYPE,
+    phoneStartPlates: (match) => boardgameStartPlates(match, t),
     // No swap()/context()/contextSelect()/refusedEventTypes() — see this
     // file's header.
   };

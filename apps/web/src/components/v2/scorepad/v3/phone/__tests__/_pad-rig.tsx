@@ -9,6 +9,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { resolveModuleClient } from "../../../module-client";
 import { deviceLinkTransport } from "../../../transport";
+import { ActivityPanel } from "../../activity";
 import { DetailDock } from "../../detail-dock";
 import { GuidedSheet } from "../../guided-sheet";
 import { PadHostV3, type PadHostV3Props } from "../../pad-host";
@@ -38,7 +39,7 @@ export const keyIn = (html: string, id: string) => {
 };
 export const classes = (tag: string) => tag.match(/class="([^"]*)"/)![1]!.split(" ");
 
-const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneNotice", "PhoneCard", "FollowUpSheet", "AnswerRow", "QuestionTitle", "KickRow"];
+const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "SquaresBoard", "Square", "ChoicesBoard", "Place", "Said", "ClockSheet", "PhoneNotice", "PhoneCard", "FollowUpSheet", "AnswerRow", "QuestionTitle", "KickRow"];
 export const deep = (node: ReactNode): ReactElement[] => walk(node).flatMap((e) => (typeof e.type === "function" && DEEP.includes(e.type.name) && e.type !== ClockSheet ? [e, ...deep((e.type as (props: unknown) => ReactNode)(e.props))] : [e]));
 
 /** What a test has to take down after itself, last first (`takeDown`). */
@@ -71,9 +72,11 @@ export interface Match {
   opened?: readonly Spec[];
   /** Which of those a player's report wrote, as the page tells the pad. */
   reportedSpan?: PadHostV3Props["reportedSpan"];
+  /** The kind of stage it is played in. Without one it is no bracket. */
+  stageKind?: PadHostV3Props["stageKind"];
 }
 /** The host over a real match, with the server that folds what it sends. */
-export async function mountHost({ sport = "football", skin, cfg, lineups, names, sideWords = {}, personNames, opened = [["core.start"]], reportedSpan }: Match) {
+export async function mountHost({ sport = "football", skin, cfg, lineups, names, sideWords = {}, personNames, opened = [["core.start"]], reportedSpan, stageKind = null }: Match) {
   vi.useFakeTimers();
   vi.stubGlobal("window", Object.assign(new EventTarget(), { event: undefined }));
   vi.stubGlobal("document", Object.assign(new EventTarget(), { activeElement: null, visibilityState: "visible", querySelectorAll: () => [] }));
@@ -83,7 +86,7 @@ export async function mountHost({ sport = "football", skin, cfg, lineups, names,
   const engine = resolveModuleClient(sport, builtinModules.find((m) => m.key === sport)!.version);
   const server = ledger(engine, cfg, lineups, opened);
   const props: PadHostV3Props = {
-    module: engine, cfg, stageKind: null, canOrganise: false, entrantNames: names, sideWords, personNames, fixtureId: "fx-1", lineups,
+    module: engine, cfg, stageKind, canOrganise: false, entrantNames: names, sideWords, personNames, fixtureId: "fx-1", lineups,
     identity: { recordedBy: null, deviceLinkId: "dl-1" }, transport: deviceLinkTransport("dl_secret", { fetchFn: server.fetchFn }), entitlements: {},
     initialEvents: server.rows.map(envelopeOf), queueDbName: `rig-${++mounts}`, skin, auth: { kind: "device_link", token: "dl_secret" },
     phone: { open: true, onBack: () => {} }, reportedSpan,
@@ -180,6 +183,7 @@ export async function mount(match: Match) {
     });
   const elements = () => [...deep(pad.tree()[0]), ...deep(kicks?.tree()[0]), ...(inner?.island.tree() ?? [])];
   const button = (attribute: string, value: string) => elements().find((e) => e.type === "button" && String(propsOf(e)[attribute]) === value);
+  const field = (attribute: string, value: string) => elements().find((e) => e.type === "input" && String(propsOf(e)[attribute]) === value)!;
   /** A finger on this button. */
   const tap = async (attribute: string, value: string) => {
     if (glass.over.tree().length === 0) {
@@ -212,6 +216,17 @@ export async function mount(match: Match) {
       (propsOf(elements().find((e) => propsOf(e)[name] !== undefined)!)[name] as () => void)();
       await pass(400);
     },
+    /** A tap on the mark of an entry that lacks something, in the open Activity. */
+    async amend(id: string) {
+      (propsOf(elements().find((e) => e.type === ActivityPanel)!).onAmend as (id: string) => void)(id);
+      await pass(400);
+    },
+    /** Writes this in a field of the open sheet, and reads what is in one. */
+    async type(attribute: string, value: string, text: string) {
+      (propsOf(field(attribute, value)).onChange as (event: unknown) => void)({ target: { value: text } });
+      await pass(0);
+    },
+    typed: (attribute: string, value: string) => propsOf(field(attribute, value)).value as string,
     /** Who the open sheet offers, from the top. */
     people: () => elements().flatMap((e) => (typeof propsOf(e)["data-candidate-id"] === "string" ? [propsOf(e)["data-candidate-id"] as string] : [])),
     /** This name in the open sheet. */

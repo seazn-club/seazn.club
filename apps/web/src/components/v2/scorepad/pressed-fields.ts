@@ -28,6 +28,8 @@ const PAD_FILLED: Readonly<Record<string, readonly string[]>> = {
   "icehockey.shootout.attempt": ["by", "person"],
   // What kind of goal it is comes from who is on the ice, and a goal can change that.
   "icehockey.goal": ["kind"],
+  // The phone's Swap colours key gives White to whoever has Black, and that is the other one after a swap.
+  "boardgame.pairing": ["white"],
 };
 
 /** An entry's payload without what the pad filled in. */

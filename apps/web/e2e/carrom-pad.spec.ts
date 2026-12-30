@@ -1,20 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { TAG, apiJson, addEntrantsViaApi, createStageAndGenerate, expectNoHorizontalScroll } from "./helpers";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
+import { phoneBoardKey, phoneOption, phonePad, phoneStart, phoneStartAnswers } from "./helpers/phone-pad";
 
-// S13/#422 W11 cutover — re-anchored off v1's own CarromPad copy. R7/A3
-// re-anchors AGAIN: carrom left the universal renderer for its own v3 skin
-// (`v3/skins/carrom.tsx`, tapModel T), and this file used to drive that
-// renderer's spec-driven default form — `data-attribution-path` pickers and
-// a `data-role="confirm"` button neither exist on the v3 pad, which is
-// exactly what would have made every assertion below time out unchanged.
-//
-// The regression this file protects, restated once more for what the fix
-// actually is now: on v1, carrom was UNSCOREABLE over a device link at all.
-// S13 fixed that; R7/A3 is a UI rewrite of the SAME scoring surface, not a
-// new regression to guard — this test still proves a real device link can
-// score a real carrom board, end to end, against whichever renderer is
-// live today.
+// What this file protects: on v1, carrom could not be scored over a device link at all. S13 fixed that. The pad behind the link has changed since
+// (R7/A3 the v3 skin, and below 768 the phone pad), and this test still proves that a real link scores a real carrom board, end to end, on a phone.
 test("carrom fixture scores a queen-covered board over a real device link", async ({ page, request }) => {
   test.setTimeout(120_000);
 
@@ -65,56 +55,26 @@ test("carrom fixture scores a queen-covered board over a real device link", asyn
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/score/${minted.data!.secret}`);
 
-  await page.locator('[data-testid="score-start-match"]').click();
+  // Start asks who breaks first, because the engine takes no toss after it.
+  await phoneStart(page).click();
+  await expect(phoneStartAnswers(page)).toHaveCount(2);
+  await phoneStartAnswers(page).first().click();
   await expect
     .poll(
       async () => {
         const res = await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${fixtureId}/events?since_seq=0`);
         return (res.data ?? []).map((e) => e.type);
       },
-      { timeout: 20_000 },
+      { timeout: HOLD_MS + 20_000 },
     )
-    .toContain("core.start");
+    .toEqual(["carrom.toss", "core.start"]);
 
-  // "Start match" is chrome OUTSIDE the pad (device-score-pad.tsx's own
-  // `send`, a plain fetch never routed through the pad's own pipeline), and
-  // the pad's fold was seeded once from the page's SSR snapshot taken BEFORE
-  // this click. A same-tick tap on the still-"pre" fold 422s exactly like the
-  // gap scorepad-skins.spec.ts's file header documents for the old harness.
-  // A reload re-renders the page server-side with the now-current ledger
-  // baked into a fresh `initialEvents` — the reliable way this suite
-  // observes a settled phase transition (same technique as
-  // scorepad-skins.spec.ts / scorepad-offline.spec.ts's own reload step).
-  await page.reload();
-
-  // v3's own pad root — the ONE test hook present on every route this pad
-  // ever renders on, unlike `[data-testid="score-pad"]` (fixture-console.tsx
-  // only, never the device-link page this spec actually visits).
-  const pad = page.locator('[data-role="pad-v3"]');
-  await expect(pad, "the v3 pad must mount on the device-link route").toBeVisible({ timeout: 20_000 });
-
-  // "Board (queen covered)" is now a dedicated TILE (`v3/skins/carrom.tsx`,
-  // `data-tile-id="boardQueen"`) that opens a guided SHEET — winner, then
-  // queenTo (an INDEPENDENT side: Law 53(b)/(c) lets the queen be covered by
-  // the side that did NOT win the board), then the coins field. Same side
-  // for both answers here so the queen bonus is actually credited.
-  const boardQueen = pad.locator('[data-tile-id="boardQueen"]');
-  await expect(boardQueen, "the boardQueen tile must be reachable live").toBeVisible({ timeout: 20_000 });
-  await boardQueen.click();
-
-  const sheet = pad.locator('[data-role="v3-sheet"]');
-  await expect(sheet, "the boardQueen tile must open the guided sheet").toBeVisible({ timeout: 10_000 });
-  await sheet.locator('[data-choice-option-id="home"]').click(); // winner
-  await expect(
-    sheet.locator('[data-choice-option-id="home"]'),
-    "the queenTo step must follow the winner step, offering the same two sides",
-  ).toBeVisible({ timeout: 10_000 });
-  await sheet.locator('[data-choice-option-id="home"]').click(); // queenTo
-
-  const coinsField = sheet.locator('[data-testid="pad-sheet-number"]');
-  await expect(coinsField, "the coins step must render a numeric field").toBeVisible({ timeout: 10_000 });
-  await coinsField.fill("4");
-  await sheet.locator('[data-testid="pad-sheet-confirm"]').click();
+  // The square of a side is its key: this side won the board. Then the coins left to the other side, and who covered the queen: an INDEPENDENT side
+  // (Law 53(b)/(c) lets the side that lost the board cover it). The same side here, so the queen's points count.
+  await expect(phoneBoardKey(page, "board-home"), "the pad opens on the device-link route").toBeVisible({ timeout: 20_000 });
+  await phoneBoardKey(page, "board-home").click();
+  await phoneOption(page, "4").click();
+  await phoneOption(page, "home").click();
 
   // The board reached the REAL ledger — coins 4 x pointsPerCoin(1) + queen 3
   // (queenCapAt 22, unreached) = 7 banked to Meena's side — the server's own
@@ -137,23 +97,10 @@ test("carrom fixture scores a queen-covered board over a real device link", asyn
   expect(board.payload.opponentCoinsLeft).toBe(4);
   expect(board.payload.queenTo, "queen covered by the same side that won the board").toBe(homeId);
 
-  // And it is ON SCREEN, through the v3 ribbon strip — the pad's own
-  // always-on history element (`[data-role="v3-ribbon"]`, pad-host.tsx).
-  //
-  // THIS is the assertion the wave's own defect class exists for: `padLabel`
-  // (scoring-vocab.ts) prints the RAW dotted key verbatim when a ribbon key
-  // is not registered in `PAD_LABEL_KEYS` — carrying real copy in all four
-  // dictionaries is not enough on its own (boardgame shipped exactly that
-  // gap once, past i18n parity, the generated key union, tsc, lint and
-  // 13000+ unit tests, caught only by a screenshot). A raw key or an
-  // unresolved template brace anywhere on this screen is the same defect,
-  // caught live rather than assumed fixed by the unit suite.
-  const ribbon = pad.locator('[data-role="v3-ribbon"]');
-  await expect(ribbon, "a committed board must leave a ribbon line").toBeVisible({ timeout: HOLD_MS + 5_000 });
-  await expect(ribbon, "the ribbon must show carrom's own sentence, not the generic fallback").toContainText(
-    "Board recorded",
-  );
-  await expect(ribbon, "the ribbon must state the coins fragment in real words").toContainText("coin");
+  // And it is ON SCREEN: in the square, and in the line that says what was last recorded. Copy that is in the dictionaries and never reaches the screen
+  // has shipped before (a raw key past parity, tsc and 13000+ unit tests), so the words are read here, and a raw key or an unfilled brace is a failure.
+  await expect(phonePad(page).locator('[data-role="phone-column"][data-side="home"] [data-role="phone-square-face"]')).toContainText("7");
+  await expect(phonePad(page).locator('[data-role="phone-last"]')).toContainText(/Board · (Meena|Ravi) · 4 coins \+ queen · 7 points/);
   const bodyText = await page.locator("body").innerText();
   expect(bodyText, "no raw pad.carrom.* key ever reaches the screen").not.toMatch(/pad\.carrom\.[a-zA-Z.]+/);
   expect(bodyText, "no unresolved i18n template brace reaches the screen").not.toMatch(/\{[a-zA-Z]+\}/);

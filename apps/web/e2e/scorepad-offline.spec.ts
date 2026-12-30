@@ -4,6 +4,7 @@ import { test, expect, type APIRequestContext, type Page } from "@playwright/tes
 import { apiJson, seedRosteredFixture, expectNoHorizontalScroll, TAG, type RosteredFixture } from "./helpers";
 import { DOUBLE_SUBMIT_WINDOW_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
+import { phoneBoardKey, phoneStart } from "./helpers/phone-pad";
 
 // S10/#419 W8 — the three acceptance criteria this file proves: the offline
 // queue survives tab death, scoring continues with the network down, and it
@@ -399,7 +400,8 @@ test("a 409 mid-drain resyncs against the ledger and completes with no duplicate
 // failure class (a new UI surface with zero width coverage) for a new
 // element that renders unconditionally on every v3 pad; the assertion below
 // is the general form of that gap for anything right-aligned, not merely
-// this one pill.
+// this one pill. Since 2026-12-29 this sport has the phone pad at this width, whose
+// bar shows the state in two words and has the whole sentence read out.
 test("the queue-status pill stays fully on-screen at phone width, offline text included", async ({ browser, request }) => {
   test.setTimeout(60_000);
   const { fixture, secret } = await setupOfflineFixture(request, "narrowpill");
@@ -409,11 +411,15 @@ test("the queue-status pill stays fully on-screen at phone width, offline text i
   });
   try {
     const page = await ctx.newPage();
-    await openDeviceLink(page, request, fixture.fixtureId, secret);
+    await page.goto(`/score/${secret}`);
+    await phoneStart(page).click();
+    const addPoint = phoneBoardKey(page, "add1-home");
+    await expect(addPoint, "Start opens the phone pad").toBeVisible({ timeout: 20_000 });
+    await expect.poll(async () => (await ledgerOf(request, fixture.fixtureId)).map((e) => e.type)).toEqual(["core.start"]);
     await ctx.setOffline(true);
 
-    const dbName = queueDbName(fixture.fixtureId);
-    await pressAddPoints(page, 1, dbName, 1);
+    await addPoint.click();
+    await expect.poll(() => queueRowCount(page, queueDbName(fixture.fixtureId)), { timeout: 20_000 }).toBe(1);
 
     const pill = page.locator('[data-role="v3-queue-status"]');
     await expect(pill).toBeVisible();
@@ -424,7 +430,7 @@ test("the queue-status pill stays fully on-screen at phone width, offline text i
     expect(pillBox!.x, "the pill's left edge must not be pushed off-screen").toBeGreaterThanOrEqual(0);
     expect(pillBox!.x + pillBox!.width, "the pill must not overflow the 320px viewport").toBeLessThanOrEqual(320);
 
-    const dot = pill.locator("> span[aria-hidden]");
+    const dot = pill.locator("> span[aria-hidden]").first();
     const dotBox = await dot.boundingBox();
     expect(dotBox, "the status dot has no box").not.toBeNull();
     expect(dotBox!.x, "the status dot itself must stay on-screen, not just the text").toBeGreaterThanOrEqual(0);

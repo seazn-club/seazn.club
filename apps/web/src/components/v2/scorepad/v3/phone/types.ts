@@ -25,6 +25,8 @@ export interface PhoneBoardKey {
   lead?: string;
   /** Null: drawn in its place, and off for a moment. A key that is off for good is left out. */
   press: PhonePress | null;
+  /** In More: what a tap on it is for, where its `press` names more than that. As a tile's (`TileSpec.means`). */
+  means?: string;
   /** Tile ids and engine event types this key stands for, so More does not list them again. The tile of a `{ tile }` press need not be named. */
   covers?: readonly string[];
   /** The little card on it. In a column it stands alone, and `label` is not drawn. */
@@ -36,6 +38,8 @@ export interface PhoneBoardKey {
   /** Off too while the keys of a shoot-out rest (`PhoneKicksBoard.rest`): it means the other team after an attempt, as they do. In the bottom row only.
    *  A press on it starts no rest. */
   rests?: true;
+  /** The one thing to do now, or all there is to do on this board: a filled key. In the bottom row only. */
+  filled?: true;
 }
 
 /** `tile` is a TileSpec id. A tile the skin withholds is no key, and the others in its row take its room. `board` is a key of the
@@ -123,11 +127,15 @@ export interface PhoneHalf {
     boxes: readonly { label: string; value: string; note?: string; won: boolean }[];
     total: { label: string; value: string; won: boolean };
   };
+  /** In an outline opposite the names: the colour the side plays. */
+  plate?: string;
+  /** The sheet a tap opens, by its key in `PhoneBoardSpec.sheets`. In place of `tap`, which is null then: the tap records nothing. */
+  opens?: string;
 }
 
 export interface PhoneHalvesBoard {
   kind: "halves";
-  /** Periods won, for the bar at the top. */
+  /** Periods won, for the bar at the top. `""`: nothing to say yet, and nothing there. */
   tally: string;
   /** What the tally and the finished periods count. */
   periodsLabel: string;
@@ -254,6 +262,43 @@ export interface PhoneKicksBoard {
   taken: number;
 }
 
+/** Where the match is, over the keys of a board without a clock. */
+export interface PhonePlace {
+  /** Large. Once the match is over: a word over the result, small. `""`: nothing. */
+  title: string;
+  /** Under the title, small: how the match is played. Not drawn once it is over. */
+  line: string;
+}
+
+/** One side: its score in a square, and the square is its key. */
+export interface PhoneSquare {
+  side: "home" | "away";
+  name: string;
+  /** Under the name, after a dot: that this side begins. Null: nothing is there, and its line stays, so no key moves when the other side begins. Absent on
+   *  both: this sport has no such line. */
+  mark?: string | null;
+  score: string;
+  /** Under the score, smaller: what the side has won before. */
+  won?: string;
+  /** Null: the score alone, once the match is over or where it is not counted here. */
+  main: PhoneBoardKey | null;
+  /** Under the square, in one row: the same as the square does, by another amount. Three at most, or they are under 44 px wide on the narrowest phone. */
+  small?: readonly PhoneBoardKey[];
+}
+
+/** Two squares side by side, home first, under the place the match is at. */
+export interface PhoneSquaresBoard extends PhonePlace {
+  kind: "squares";
+  columns: readonly [PhoneSquare, PhoneSquare];
+}
+
+/** One question, asked on the board itself, over its answers. They share the screen between them. */
+export interface PhoneChoicesBoard extends PhonePlace {
+  kind: "choices";
+  /** From the top. `text` is drawn. `main` null: the words alone, once the match is over. `quiet`: lower, and in outline. */
+  choices: readonly { id: string; text: string; main: PhoneBoardKey | null; quiet?: true }[];
+}
+
 /** A question answered through context slots: the pad opens it by itself (`PhoneBoardSpec.question`), or the scorer does. */
 export interface PhoneQuestion {
   /** A new id is a new question: the picks marked so far are for this one only. */
@@ -315,12 +360,15 @@ export interface PhoneFollowUp {
 }
 
 /** The first question about an entry. Null: none, and *Add detail* opens the wide pad's panel. `"nothing"`: not that panel either
- *  (`SkinDefV3.phoneAsksNothing`). */
+ *  (`SkinDefV3.phoneAsksNothing`, `phoneAskedBefore`). */
 export type PhoneAsks = PhoneFollowUp | "nothing" | null;
 
 export interface PhoneBoardSpec {
-  board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard | PhoneKicksBoard;
+  board: PhoneInningsBoard | PhoneHalvesBoard | PhoneClockBoard | PhoneKicksBoard | PhoneSquaresBoard | PhoneChoicesBoard;
   rows: readonly PhoneRow[];
+  /** Under the bottom row, small: why a key of it is off. Give `""` from the start where there can be something to say later: it keeps the room, and no key
+   *  moves then. */
+  note?: string;
   /** Where Undo sits: a key in `rows`, or beside the last-tap line. */
   undo: "key" | "line";
   question: PhoneQuestion | null;
@@ -355,4 +403,7 @@ export interface PhoneBoardSpec {
    * Never put these in the skin's `sheets()`: a sheet there takes its entry out of the desktop's More (`dedicatedEventTypes`).
    */
   sheets?: (at: GameTimeStamp | undefined) => Readonly<Record<string, GuidedSheetSpec>>;
+  /** Engine event types this board records now although the engine's pad spec offers them in another part of the match only. The engine has to take them
+   *  now: the skin's test records one of each. */
+  records?: readonly string[];
 }

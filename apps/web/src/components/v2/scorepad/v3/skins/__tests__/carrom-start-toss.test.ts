@@ -132,6 +132,20 @@ describe("useStartWithToss / StartTossQuestion: the quick match carrom Start", (
     expect(held.dock()).toBeNull();
   });
 
+  it("phone mode on an ordinary link: asked too, for the phone board has no Toss key; a toss that is held only starts", () => {
+    const c = page({ quickMatchToss: undefined, cricketToss: true });
+    c.press();
+    const q = c.dock()!;
+    expect(q.spec.title).toBe("pad.carrom.sheet.toss.firstBreak.title");
+    q.choose(q.spec.chips[1]!);
+    expect(c.sent).toEqual([{ type: "carrom.toss", payload: { firstBreak: "A" } }]);
+    expect(c.onStart).not.toHaveBeenCalled();
+    const held = page({ quickMatchToss: undefined, cricketToss: true, state: fold([toss("H")]) });
+    held.press();
+    expect(held.onStart).toHaveBeenCalledTimes(1);
+    expect(held.dock()).toBeNull();
+  });
+
   it("not a quick match pad (the console, an organiser's remote pad): the plain Start, as before", () => {
     const c = page({ quickMatchToss: undefined });
     c.press();

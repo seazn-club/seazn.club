@@ -21,6 +21,7 @@ import {
   withDb,
 } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
+import { phoneDoor } from "./helpers/phone-pad";
 
 const en = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
 const TO_FIXTURES = en["fixture.back.fixtures"]!;
@@ -30,6 +31,8 @@ const MY_OFFICIATING = "/me?tab=officiating";
 /** Both sides of Tailwind's md (768), plus the narrowest phone and the desktop. */
 const WIDTHS = [320, 767, 768, 1280] as const;
 const isPhone = (width: number): boolean => width < 768;
+/** The match page has the pad on it, and on a phone the button that opens it. */
+const padOf = (page: Page, width: number): Locator => (isPhone(width) ? phoneDoor(page) : page.getByTestId("score-pad"));
 
 const backTo = (page: Page, name: string): Locator => page.getByRole("main").getByRole("link", { name, exact: true });
 /** The same link wherever it is in the DOM: a role query skips a hidden one, so it cannot tell hidden from absent. */
@@ -161,7 +164,7 @@ test("once play starts the QR goes: from md back stays; below md no row or gap i
     await page.goto("/me");
     await page.goto(fx.match);
     await dismissCookieBanner(page);
-    await expect(page.getByTestId("score-pad"), "PREMISE: the match page rendered").toBeVisible({ timeout: 20_000 });
+    await expect(padOf(page, width), "PREMISE: the match page rendered").toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("checkin-open"), "PREMISE: no Check-in QR in play").toHaveCount(0);
     await expectNoHorizontalScroll(page);
     if (isPhone(width)) {
@@ -247,7 +250,7 @@ for (const member of [true, false]) {
         await p.setViewportSize({ width, height: width === 320 ? 568 : 900 });
         await p.goto(fx.match);
         await dismissCookieBanner(p);
-        await expect(p.getByTestId("score-pad"), `${width}: PREMISE: given the pad`).toBeVisible({ timeout: 20_000 });
+        await expect(padOf(p, width), `${width}: PREMISE: given the pad`).toBeVisible({ timeout: 20_000 });
         await expect(p.getByTestId("checkin-open"), `${width}: officials are not offered the QR`).toHaveCount(0);
         await expect(backInDom(p, name)).toHaveAttribute("href", href);
         // A member keeps the courtside shortcut to their own matches; for anyone else the button IS that way back.

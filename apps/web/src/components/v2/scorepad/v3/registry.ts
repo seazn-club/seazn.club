@@ -51,6 +51,7 @@
 // the first time `PadHostV3` calls `skin.scorebug(view)` on something
 // that turns out not to be a function. `__tests__/registry-totality.test.ts`
 // pins this with a `@ts-expect-error` case.
+import type { MessageKey } from "@/lib/messages";
 import type { TFn } from "./context-strip";
 import type { SkinDefV3 } from "./types";
 import { badmintonSkinV3 } from "./skins/badminton";
@@ -58,7 +59,7 @@ import { boardgameSkinV3 } from "./skins/boardgame";
 import { carromSkinV3 } from "./skins/carrom";
 import { cricketSkinV3 } from "./skins/cricket";
 import { footballSkinV3 } from "./skins/football";
-import { genericSkinV3 } from "./skins/generic";
+import { genericPadV3 } from "./skins/generic-phone";
 import { hockeySkinV3 } from "./skins/hockey";
 import { icehockeySkinV3 } from "./skins/icehockey";
 import { tabletennisSkinV3 } from "./skins/tabletennis";
@@ -117,8 +118,8 @@ V3_SKINS.football = footballSkinV3;
 // scoring surface for every sport this engine does not model. It is also the
 // first conversion whose VARIANT changes the pad — `padSpec` branches on
 // `cfg.resultMode` — so `skins/generic.tsx` builds two boards from one skin.
-// The FACTORY, never `genericSkinV3(t)`, same reason as every entry above.
-V3_SKINS.generic = genericSkinV3;
+// The FACTORY, never `genericPadV3(t)`, same reason as every entry above.
+V3_SKINS.generic = genericPadV3;
 // R6 — field hockey, and the FIRST skin in the programme to declare
 // `SkinDefV3.clock()`. Declaring it is the single switch that mounts
 // `PadClockBar` and turns on `at` stamping in `pad-host.tsx`'s `send` gateway,
@@ -166,4 +167,13 @@ export function resolvePad(key: string, t: TFn): SkinDefV3 {
  *  only, so the words it would use do not matter. */
 export function hasPhoneBoard(key: string): boolean {
   return V3_SKINS[key]?.((word) => word).phoneBoard !== undefined;
+}
+
+/** What the phone's start screen says opposite each name (`SkinDefV3.phoneStartPlates`). Null for a sport with nothing to say. */
+export function phoneStartPlates(
+  key: string,
+  match: { state: unknown; cfg: unknown },
+  msg: (key: MessageKey, vars?: Record<string, string | number>) => string,
+): Readonly<Record<"home" | "away", string>> | null {
+  return V3_SKINS[key]?.((word, vars) => msg(word as MessageKey, vars)).phoneStartPlates?.(match) ?? null;
 }

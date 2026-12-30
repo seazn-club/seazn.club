@@ -99,6 +99,11 @@ const STEP_MS = 20_000;
 /** A click, a local assertion, or one width of a capture. */
 const REACH_MS = 5_000;
 const WIDTHS = [320, 768, 1280] as const;
+/** A match the phone may start has the phone pad's own start screen below 768,
+ *  which takes the whole screen, and Confirm and the scorebug with it. A window
+ *  under 440px high keeps the page (a phone's split screen; `isPhoneViewport`),
+ *  so their 320 is that short one. A line is as wide at any height. */
+const SHORT_HEIGHT = 430;
 /** Screens captured, each at every width: six screens, en + fr. */
 const CAPTURES = 12;
 /** Page loads: the final (en, once), the French Waiting whose refresh is
@@ -401,6 +406,7 @@ async function fixture(request: APIRequestContext, id: string): Promise<Fx> {
 /** Paint is not reach (AGENTS.md 2): a tap at the control's centre must land
  *  on the control, and the control must be a 44px target. */
 async function hitTest(button: Locator, label: string) {
+  await button.scrollIntoViewIfNeeded();
   const box = await button.boundingBox();
   expect(box, `${label}: no box`).not.toBeNull();
   const hit = await button.evaluate((el) => {
@@ -415,12 +421,13 @@ async function hitTest(button: Locator, label: string) {
 /** One screen at every width: the screen's root visible, no horizontal page
  *  scroll, every button hit-tested, a full-page picture, and the SAME controls
  *  in the SAME order at 320 as at 1280 (a phone view is a composition of the
- *  same control set, never a groomed subset). Returns the paths written. */
-async function capture(page: Page, root: Locator, testInfo: TestInfo, name: string): Promise<string[]> {
+ *  same control set, never a groomed subset). Returns the paths written.
+ *  `narrow` is the height at 320, for the one screen a phone draws its own way (`SHORT_HEIGHT`). */
+async function capture(page: Page, root: Locator, testInfo: TestInfo, name: string, narrow = 900): Promise<string[]> {
   const perWidth: { w: number; buttons: string[] }[] = [];
   const paths: string[] = [];
   for (const w of WIDTHS) {
-    await page.setViewportSize({ width: w, height: 900 });
+    await page.setViewportSize({ width: w, height: w === 320 ? narrow : 900 });
     await expect(root, `${name} ${w}: the screen is up`).toBeVisible();
     await expectNoHorizontalScroll(page);
     const box = await root.boundingBox();
@@ -592,7 +599,7 @@ test("a printed sheet's QR, scanned early: Waiting moves to Confirm by itself, S
       page.getByText(`${DIVISION} · ${label}`),
       "the scorebug names the round as the board does",
     ).toBeVisible();
-    await expectRoundWhole(page, label, `scorebug ${f.id}`);
+    await expectRoundWhole(page, label, `scorebug ${f.id}`, SHORT_HEIGHT);
     await expectScorebugNaturalAtMd(page, label, `scorebug ${f.id}`);
   };
 
@@ -705,19 +712,19 @@ test("a printed sheet's QR, scanned early: Waiting moves to Confirm by itself, S
     await expect(confirm).toContainText(say(EN, "device.scan.time"));
     await expect(confirm, "the Match line is the board's name for it").toContainText(refOf(EN, final.id));
     await expect(confirm).not.toContainText(roundForm(EN, final));
-    await expectMatchCodeWhole(phone, confirm, refOf(EN, final.id), "en Confirm");
+    await expectMatchCodeWhole(phone, confirm, refOf(EN, final.id), "en Confirm", SHORT_HEIGHT);
     await scorebugRound(phone, EN, final);
     await expect(confirm.getByTestId("score-start-match")).toHaveText(say(EN, "score.startMatch"));
     await expect(phone.locator('[data-role="pad-v3"]'), "no pad before Start").toHaveCount(0);
-    shots.push(...(await capture(phone, confirm, testInfo, "en-confirm")));
+    shots.push(...(await capture(phone, confirm, testInfo, "en-confirm", SHORT_HEIGHT)));
     await frPhone.goto(`/score/${finalLink.secret}`);
     const frConfirm = frPhone.getByTestId("scan-confirm");
     await expect(frConfirm).toContainText(say(FR, "device.scan.confirmTitle"), { timeout: STEP_MS });
     await expect(frConfirm.getByTestId("score-start-match")).toHaveText(say(FR, "score.startMatch"));
     await expect(frConfirm, "the Match line, in French board codes").toContainText(refOf(FR, final.id));
-    await expectMatchCodeWhole(frPhone, frConfirm, refOf(FR, final.id), "fr Confirm");
+    await expectMatchCodeWhole(frPhone, frConfirm, refOf(FR, final.id), "fr Confirm", SHORT_HEIGHT);
     await scorebugRound(frPhone, FR, final);
-    shots.push(...(await capture(frPhone, frConfirm, testInfo, "fr-confirm")));
+    shots.push(...(await capture(frPhone, frConfirm, testInfo, "fr-confirm", SHORT_HEIGHT)));
 
     // ---- 5. The other semi is finalised: its sheet says so -------------------
     const tip = (await ledger(request, otherSemi.id)).length;
@@ -824,12 +831,7 @@ test("a printed sheet's QR, scanned early: Waiting moves to Confirm by itself, S
 // level result is refused (GN-KO-1). Every status the case can land on has its
 // own reach through the organiser's API (`REACH_STATUS`); a widest status with
 // none is refused by name, never skipped.
-//
-// Football has the phone pad, which takes the whole screen below 768 and this
-// scorebug with it. A window under 440px high keeps the scorebug (a phone's
-// split screen; `isPhoneViewport`), so this test's 320 is that short one. The
-// line under test is as wide at any height.
-const DE_HEIGHT = 430;
+
 /** One football match on the record: kick-off, a goal (none for a 0–0), half
  *  time, full time — each a read of the ledger's tip and a POST. */
 const DE_MATCH_REACHES = 4 * 2;
@@ -945,7 +947,7 @@ test("the scorebug's LONGEST round label — a double-elimination reset — is w
     const measured = await (async () => {
       const probe = await phoneIn(browser, "es");
       try {
-        await probe.setViewportSize({ width: 320, height: DE_HEIGHT });
+        await probe.setViewportSize({ width: 320, height: SHORT_HEIGHT });
         await probe.goto(`/score/${openerLink.secret}`);
         await expect(probe.getByTestId("scan-confirm"), "es: the first match opens on Confirm").toBeVisible({
           timeout: STEP_MS,
@@ -1035,7 +1037,7 @@ test("the scorebug's LONGEST round label — a double-elimination reset — is w
         const label = boardRoundCodes(drawn, [de], lookup(dict)).get(widest.f.id)!.label;
         const phone = await phoneIn(browser, loc);
         try {
-          await phone.setViewportSize({ width: 320, height: DE_HEIGHT });
+          await phone.setViewportSize({ width: 320, height: SHORT_HEIGHT });
           await phone.goto(`/score/${secret}`);
           const status = phone.locator("header").getByText(say(dict, widestStatus.key), { exact: true });
           await expect(status, `${loc}: the scorebug says the match is ${widestToken}`).toBeVisible({ timeout: STEP_MS });
@@ -1056,8 +1058,8 @@ test("the scorebug's LONGEST round label — a double-elimination reset — is w
               `es 320: precondition — the widest word of "${label}" (${widest.widestWord}px) is wider than its room (${room}px)`,
             ).toBeGreaterThan(room);
           }
-          await expectRoundWhole(phone, label, `${loc} ${widestToken} "${label}"`, DE_HEIGHT);
-          await phone.setViewportSize({ width: 320, height: DE_HEIGHT });
+          await expectRoundWhole(phone, label, `${loc} ${widestToken} "${label}"`, SHORT_HEIGHT);
+          await phone.setViewportSize({ width: 320, height: SHORT_HEIGHT });
           const path = testInfo.outputPath(`${loc}-${widestToken}-widest-320.png`);
           await phone.screenshot({ path, fullPage: true, animations: "disabled" });
           await testInfo.attach(`${loc}-${widestToken}-widest-320`, { path, contentType: "image/png" });
@@ -1127,9 +1129,9 @@ test("the scorebug's LONGEST round label — a double-elimination reset — is w
         const logo = phone.locator("header p img");
         await expect(logo, `${loc}: the org logo is on the scorebug's line`).toBeVisible();
         await expect(phone.getByTestId("scan-scorebug-round")).toContainText(label);
-        await expectRoundWhole(phone, label, `${loc} reset "${label}"`, DE_HEIGHT);
-        await expectMatchCodeWhole(phone, confirm, boardRef(DICTS[loc], drawn, de, reset.id), `${loc} reset Confirm`, DE_HEIGHT);
-        await phone.setViewportSize({ width: 320, height: DE_HEIGHT });
+        await expectRoundWhole(phone, label, `${loc} reset "${label}"`, SHORT_HEIGHT);
+        await expectMatchCodeWhole(phone, confirm, boardRef(DICTS[loc], drawn, de, reset.id), `${loc} reset Confirm`, SHORT_HEIGHT);
+        await phone.setViewportSize({ width: 320, height: SHORT_HEIGHT });
         const path = testInfo.outputPath(`${loc}-de-reset-confirm-320.png`);
         await phone.screenshot({ path, fullPage: true, animations: "disabled" });
         await testInfo.attach(`${loc}-de-reset-confirm-320`, { path, contentType: "image/png" });

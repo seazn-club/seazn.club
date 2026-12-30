@@ -817,8 +817,15 @@ export interface SheetChoiceStep {
   when?: StepPredicate;
   hintKey?: string;
   blocked?(answers: Readonly<Record<string, string>>): Blocked;
-  layout?: "rows";
+  /** `"keys"`: short answers, numbers above all, as keys of one size in rows of five. */
+  layout?: "rows" | "keys";
+  /** By option id, with `layout: "rows"`: what the answer comes to, small at the end of its row. Pre-localised, as `context` is, and read at the same
+   *  time. An option without one has its label alone. */
+  notes?(answers: Readonly<Record<string, string>>): Readonly<Record<string, string>>;
   context?(answers: Readonly<Record<string, string>>): readonly SheetContextLine[];
+  /** The word on a button that sends the answer. A tap on an option then only marks it, a second tap takes the mark off, and the button sends the
+   *  marked option's id, or "" with none marked. Absent: the tap is the answer. */
+  submit?: MessageKey;
 }
 /**
  * A colour disc: the chess piece colour a result or a line is ABOUT. `white` and `black` are the two sides' pieces; `split` is
@@ -996,6 +1003,12 @@ export interface SheetNumberStep {
    * A literal `initial` needs none of this and should not declare it.
    */
   resetOn?: readonly string[];
+  /** The word on the button, in place of Confirm. The number then stands on one line with `label`, and can be emptied, which turns the button off. */
+  submit?: MessageKey;
+  /** With `submit`: what the number is. `title` is the sheet's then. */
+  label?: MessageKey;
+  /** With `submit`: there is no number yet, so the field is empty when it opens. `initial` is what the first + or − gives. */
+  blank?: true;
 }
 /**
  * W2c Task 21 (S5, BG-KO-2): a READ-BACK step — the closing step of a sheet that records FACTS and lets the engine
@@ -1018,10 +1031,15 @@ export interface SheetConfirmStep {
   id: string;
   kind: "confirm";
   title: MessageKey;
+  /** As a choice step's: it names what no dictionary holds. */
+  titleText?: string;
+  /** Empty: the title says it all, and there is no box. */
   summary(answers: Readonly<Record<string, string>>): string;
   when?: StepPredicate;
   /** The same quiet context block a choice step may carry (`SheetChoiceStep.context`): the read-back sits under who is White and who is Black. */
   context?(answers: Readonly<Record<string, string>>): readonly SheetContextLine[];
+  /** The word on the button, in place of Confirm. */
+  submit?: MessageKey;
 }
 /**
  * Several numbers on one step, over one Confirm: a set's games for both sides. Each field is a number step as it would stand alone, and its answer is kept
@@ -1037,11 +1055,34 @@ export interface SheetNumbersStep {
   fields: readonly SheetNumberStep[];
   when?: StepPredicate;
 }
-export type GuidedSheetStep = SheetChoiceStep | SheetPersonStep | SheetNumberStep | SheetNumbersStep | SheetConfirmStep;
+/**
+ * Two numbers typed on one screen, a row for each side, and one key that saves both. Phone pad only: there a number has a keyboard of its own, and no
+ * keys beside it to go up and down.
+ *
+ * The answer is the two as they stand, home first, with a space between them ("31 27"): `answers[id].split(" ")` has them.
+ */
+export interface SheetScoresStep {
+  id: string;
+  kind: "scores";
+  title: MessageKey;
+  /** `label` is a name, already in words. `initial` is there when the sheet opens. */
+  rows: readonly { side: "home" | "away"; label: string; initial: number }[];
+  /** Neither can be more than this. The key is off while one is, or while one is empty. */
+  max: number;
+  /** Why these two cannot be saved, already in words. Null: they can. Its line is there from the start, so the key never moves. */
+  blocked(scores: readonly number[]): string | null;
+  /** The word on the button. */
+  submit: MessageKey;
+  when?: StepPredicate;
+}
+export type GuidedSheetStep = SheetChoiceStep | SheetPersonStep | SheetNumberStep | SheetNumbersStep | SheetConfirmStep | SheetScoresStep;
 export interface GuidedSheetSpec {
   event: string;
   steps: GuidedSheetStep[];
   buildPayload: (answers: Record<string, string>) => Record<string, unknown>;
+  /** Phone pad only: every step's title is the sheet's own title, and this is what a screen reader calls the sheet. Absent: the sheet is called after
+   *  the key that opened it, and a step's title is a small line under that. */
+  asks?: string;
   /**
    * W2e Task 31 (D12, VB-SE-1) - an ending the scorer's ANSWERS call for that the payload does not carry. Volleyball's
    * sanction sheet asks "Can <team> still field six players?" before the write; the sanction's payload is the same for yes and
@@ -1654,11 +1695,19 @@ export interface SkinDefV3<View = unknown> {
    */
   phoneAsksNothing?(eventType: string, view: View, payload: Record<string, unknown>): boolean;
   /**
+   * Whether the phone pad asks about this entry before it records it. Then nothing opens after it, and the entry goes at once. Unlike `phoneAsksNothing`,
+   * what was left out can still be added: the list of entries says that it is missing, and opens the dock for it. Absent, or false: as `phoneFollowUp` says.
+   */
+  phoneAskedBefore?(eventType: string): boolean;
+  /**
    * What this entry adds to: for a goal, the team it counts for (`sides`: the ids of the two). Null: nothing of the kind. A question that offers to record
    * an entry (`PhoneFollowUp.adds`) goes by it: another one that adds to the same can be this one, recorded by somebody else (`../offered.ts`). Absent: the
    * offer stands whatever is recorded.
    */
   phoneAddsTo?(event: TapEvent, sides: { home: string; away: string }): string | null;
+  /** What each side has before the match starts, for the phone's start screen: White or Black. `state` is the match's own, or null when nothing has
+   *  folded it yet. Null: nothing to say. */
+  phoneStartPlates?(match: { state: unknown; cfg: unknown }): Readonly<Record<"home" | "away", string>> | null;
   /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
   phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }
