@@ -4202,6 +4202,53 @@ describe("R3.5 F1 — resolvePeople after a super-over wicket proposes an ELIGIB
   });
 });
 
+// The desktop pad asked "Who walks in?" for a super over's wicket, wrote the answer on the wicket, and then put the first of the order in:
+// the next balls, and the six that won the match, were saved to a batter who was not there.
+describe("a super over's wicket: who the scorer said walks in is the next batter", () => {
+  const PICKED = "A-5";
+  const FIRST_IN_ORDER = "A-3";
+  const wicketBall = (wicket: Record<string, unknown>) =>
+    ballSeq()("cricket.superover.ball", { striker: "A-1", nonStriker: "A-2", bowler: "H-11", bat: 0, wicket: { bowlerCredited: true, ...wicket } });
+  const after = (wicket: Record<string, unknown>, more: readonly CricketEventSpec[] = [], contextOverrides: Record<string, string> = {}) => {
+    const { cfg, events } = tieToSuperOver();
+    const all: CricketEventSpec[] = [...events, wicketBall(wicket), ...more];
+    return view({ cfg, state: foldCricket(cfg, all), events: cricketEnvelopes(all), contextOverrides });
+  };
+  const next = (v: PadHostView) => {
+    const action = buildTiles(v).find(({ id }) => id === "run6")!.action as unknown as { event: { payload: { striker: string; nonStriker: string } } };
+    const { striker, nonStriker } = action.event.payload;
+    const chip = (id: string) => buildContext(v, t)!.slots.find((slot) => slot.id === id)?.personId;
+    expect([chip("striker"), chip("nonStriker")], "the strip names the two the ball is saved to").toEqual([striker, nonStriker]);
+    return { striker, nonStriker };
+  };
+
+  it("he is on strike, on the strip and in the next ball", () => {
+    expect(next(after({ kind: "bowled", out: "A-1", incoming: PICKED }))).toEqual({ striker: PICKED, nonStriker: "A-2" });
+  });
+
+  it("he is at the other end when it was the partner who was run out", () => {
+    expect(next(after({ kind: "runout", out: "A-2", incoming: PICKED, bowlerCredited: false }))).toEqual({ striker: "A-1", nonStriker: PICKED });
+  });
+
+  it("a later pick on the strip still wins", () => {
+    expect(next(after({ kind: "bowled", out: "A-1", incoming: PICKED }, [], { striker: "A-7" })).striker).toBe("A-7");
+  });
+
+  it("the ball after the wicket is taken back: he is still the one who came in", () => {
+    const { cfg, events } = tieToSuperOver();
+    const standing: CricketEventSpec[] = [...events, wicketBall({ kind: "bowled", out: "A-1", incoming: PICKED })];
+    const sent = cricketEnvelopes([...standing, ballSeq()("cricket.superover.ball", { striker: PICKED, nonStriker: "A-2", bowler: "H-11", bat: 0 })]);
+    const last = sent.at(-1)!;
+    const undone = { ...last, id: "undo", seq: last.seq + 1, type: "core.void", payload: { event_id: last.id }, voids: last.id };
+    expect(next(view({ cfg, state: foldCricket(cfg, standing), events: [...sent, undone] }))).toEqual({ striker: PICKED, nonStriker: "A-2" });
+  });
+
+  it("a wicket that names nobody, or somebody who may not bat, leaves the first who may", () => {
+    expect(next(after({ kind: "bowled", out: "A-1" })).striker).toBe(FIRST_IN_ORDER);
+    expect(next(after({ kind: "bowled", out: "A-1", incoming: "A-1" })).striker).toBe(FIRST_IN_ORDER);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // R3.5 F3 (review finding, MAJOR) — `superOverTile` (buildTiles, above)
 // disables review/retire/inningsClose/declare/overSummary for the WHOLE of
