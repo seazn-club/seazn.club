@@ -254,7 +254,7 @@ describe("time-outs, changes and the libero", () => {
     const pad = await open([...PLAYED, liberoOn, out("p2", "expulsion"), out("p8", "disqualification")]);
     await pad.choose("data-key", "sub");
     await pad.choose("data-choice-option-id", "home");
-    expect(pad.people()).toEqual(["p1", "p3", "p5", "p9", "p11", "p12"]);
+    expect(pad.people(), "whoever is out can still come off").toEqual(["p1", "p3", "p5", "p9", "p11", "p2", "p8", "p12"]);
     await pad.choose("data-candidate-id", "p3");
     expect(pad.people()).toEqual(["p12", "p1", "p5", "p9", "p11"]);
     const next = await open([...PLAYED, out("p2", "expulsion"), out("p8", "disqualification"), ...points(24, 0)]);
@@ -263,6 +263,27 @@ describe("time-outs, changes and the libero", () => {
     await next.choose("data-candidate-id", "p3");
     expect(next.people()[0], "her set is over").toBe("p2");
     expect(next.people()).not.toContain("p8");
+  });
+
+  it.each(["disqualification", "expulsion"])("a player the coach started from the bench, sent off by %s: she can come off", async (level) => {
+    const sentOff: Spec = ["volleyball.sanction", { by: "H", level, person: "p8" }];
+    const pad = await open([...PLAYED, sentOff]);
+    await pad.choose("data-key", "sub");
+    await pad.choose("data-choice-option-id", "home");
+    expect(pad.asks()).toMatch(/12 Freya Lund MB Bench 2 Emma Clarke 8 Nadia Haas Cancel$/);
+    await pad.choose("data-candidate-id", "p8");
+    expect(pad.people()).toEqual(["p2", "p1", "p3", "p5", "p9", "p11", "p12"]);
+    await pad.choose("data-candidate-id", "p2");
+    expect([pad.sheet(), pad.line()]).toEqual([null, "Sub, Falcons: #2 Emma Clarke for #8 Nadia Haas"]);
+    await pass(12_000);
+    expect(pad.server.standing()).toEqual([{ type: "volleyball.sub", payload: { by: "H", off: "p8", on: "p2" } }]);
+  });
+
+  it("everybody on the bench is out: nobody can come on, so the team is all that is asked", async () => {
+    const pad = await open([...PLAYED, ...["p2", "p8"].map((person): Spec => ["volleyball.sanction", { by: "H", level: "disqualification", person }])]);
+    await pad.choose("data-key", "sub");
+    await pad.choose("data-choice-option-id", "home");
+    expect([pad.sheet(), pad.line()]).toEqual([null, "Sub: Falcons"]);
   });
 
   it("another scorer puts the libero on: an open substitution closes, for one of the six is off", async () => {

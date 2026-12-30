@@ -204,7 +204,7 @@ interface Change {
 }
 
 /** Who can come off and who can come on. Without a six on the team sheet it is everybody, both times. The libero has a key of her own and is in neither, and
- *  nobody comes on who is out, for the match or for this set. She can still come off. */
+ *  nobody comes on who is out, for the match or for this set. She can still come off, from the bench list too: the coach may have started her. */
 function changeOf(view: PadHostView, state: State, { sanctions }: SetFacts, side: Side, t: TFn): Change {
   const players = byShirt(playersOf(view, side).filter((member) => !hasLiberoRole(member)).map(({ personId }) => personId), shirtNumbersOf(view.squads));
   const is = (level: string | undefined) => (one: { by: Side; level: string }) => one.by === side && one.level === level;
@@ -213,9 +213,9 @@ function changeOf(view: PadHostView, state: State, { sanctions }: SetFacts, side
   const six = courtOf(view, state, side);
   if (six.length === 0) return { named: players.length > 1, off: [{ ids: players }], on: (off) => [{ ids: free(players, off) }] };
   const court = players.filter((id) => six.includes(id));
-  const bench = free(players.filter((id) => !six.includes(id)));
+  const bench = players.filter((id) => !six.includes(id));
   return {
-    named: bench.length > 0,
+    named: free(bench).length > 0,
     off: [{ ids: court }, { heading: t("pad.phone.bench"), ids: bench }],
     on: (off) => [{ ids: free(bench, off) }, { heading: t("pad.volleyball.phone.onCourt"), ids: free(court, off) }],
   };
