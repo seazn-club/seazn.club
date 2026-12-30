@@ -355,6 +355,9 @@ function subSteps(view: PadHostView, state: State, facts: SetFacts, t: TFn): Gui
   };
 }
 
+/** The same questions for the wide pad, which has no key for a change: it is in More. */
+export const substitutionSheet = (view: PadHostView, t: TFn): GuidedSheetSpec => subSteps(view, asState(view.state), setFactsOf(view, asState(view.state)), t);
+
 interface LiberoSide {
   side: Side;
   slot: SwapSlot;

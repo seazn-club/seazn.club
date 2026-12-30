@@ -87,7 +87,7 @@ In Beach the first tap is not interrupted, and **Serving** with the side's name 
 
 The **Libero** tile appears for a side when its team sheet names a libero. It opens **Who comes off?** with the six players on court, each with a position badge such as S, OH, MB or OPP. See [lineups](/help/scoring/lineups) for building the sheet.
 
-An ordinary substitution is under **More**, then **Substitution**. Beach has neither the Libero tile nor substitutions.
+An ordinary substitution is under **More**, then **Substitution**. It asks for the team, then who comes off and who comes on. Beach has neither the Libero tile nor substitutions.
 
 ## Record a set's final score
 
