@@ -19,6 +19,7 @@ import { lineupPairFrom, personNamesFrom } from "../../registry";
 import { deviceLinkTransport } from "../../transport";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../use-pad-pipeline";
 import { ActionFormList } from "../action-form";
+import { DockPlace } from "../dock-place";
 import { GuidedSheet } from "../guided-sheet";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
 import { ClockBoard } from "../phone/clock-board";
@@ -514,7 +515,7 @@ describe("scoring_pad_first_entry", () => {
     folded.tap({ ...POINT, action: { event: { type: "generic.score", payload: { by: "nobody", points: 1 } } } } as TileSpec);
     await settle();
     expect(folded.sent).toEqual([]);
-    expect(by(folded.island.tree(), "data-role", "v3-dock"), "premise: the pad took it").toBeDefined();
+    expect(folded.island.tree().find((e) => e.type === DockPlace), "premise: the pad took it").toBeDefined();
     expect(by(folded.island.tree(), "data-role", "v3-rejection"), "premise: and says it was not recorded").toBeDefined();
     expect(heard("first_entry")).toEqual([]);
 

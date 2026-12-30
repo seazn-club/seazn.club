@@ -429,6 +429,9 @@ export interface DetailDockProps {
  * always expires, which silently defeats the "tap commits, dock enriches"
  * model the whole v3 design rests on.
  *
+ * That is for a page under 768 px, and one too low for anything else. On a wider one the page may not move, because the next click is at the same
+ * place: `DockPlace` has put the dock on the screen before this runs, which then finds it there.
+ *
  * `block: "nearest"` and nothing else — the smallest fix that achieves it:
  *
  *  - it is a NO-OP when the element is already fully visible, so a width where

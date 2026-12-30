@@ -563,3 +563,36 @@ test("tennis v3: a match started with NO toss serves home first, and the live pa
   }
   expect((await ledger(page.request, fx.fixtureId)).map((e) => e.type)).toEqual(["core.start"]);
 });
+
+test("tennis v3: the question after a point leaves the halves where they are, so a second click at the same place is a second point", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const fx = await seedRosteredFixture(page.request, {
+    label: `V3 Tennis Still ${TAG}`,
+    sportKey: "tennis",
+    variantKey: "tour",
+    entrantKind: "individual",
+    home: [{ fullName: `V3 Tennis Still Home ${TAG}` }],
+    away: [{ fullName: `V3 Tennis Still Away ${TAG}` }],
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openLiveConsole(page, fx); // through the page's own Start, so that it answers the mouse by now
+  const half = tennisHalf(page, "home");
+  await expect(half).toBeVisible({ timeout: 20_000 });
+  // As low on the screen as they go, so that the question comes up below it.
+  await half.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - window.innerHeight));
+  const before = (await half.boundingBox())!;
+  const click = () => page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
+
+  await click();
+  await expect(v3Dock(page)).toBeInViewport({ ratio: 1 });
+  expect((await half.boundingBox())!.y, "the page did not scroll").toBe(before.y);
+  await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS + 50);
+  await click();
+  await expect(half).toContainText("30");
+  await sendHeldNow(page);
+  await expect
+    .poll(async () => (await ledger(page.request, fx.fixtureId)).filter(({ type }) => type === "tennis.point").map(({ payload }) => payload.by), { timeout: 20_000 })
+    .toEqual([fx.homeEntrantId, fx.homeEntrantId]);
+});
