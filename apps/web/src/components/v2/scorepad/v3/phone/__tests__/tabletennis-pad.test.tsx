@@ -201,6 +201,70 @@ describe("Expedite", () => {
     ]);
   });
 
+  it("13 returns pressed twice is one point: the key is the other player's after it, so it rests for a moment, and then takes his", async () => {
+    for (const pair of [false, true]) {
+      for (const apart of [0, 100, 200, 300, 500]) {
+        const pad = await open([START, ...points(2, 1, "H"), ["tabletennis.expedite.start", {}]], { pair });
+        const receiver = () => (pad.half("home").serving !== null ? "A" : "H");
+        const [first, returns] = [receiver(), () => pad.server.standing().map(({ payload }) => [payload.wonBy, payload.returns])];
+        await pad.key("returns");
+        await pass(apart);
+        expect(pad.off("data-key", "returns"), "it rests").toBe(true);
+        await pad.key("returns");
+        await pass(12_000);
+        expect(returns(), `${apart} ms`).toEqual([[first, 13]]);
+        await pad.key("returns");
+        await pass(12_000);
+        expect(returns(), "his rally").toEqual([[first, 13], [first === "H" ? "A" : "H", 13]]);
+        await takeDown();
+      }
+    }
+  });
+
+  it("a press on 13 returns that was made in its rest, and that a busy page handles after it, does nothing", async () => {
+    const pad = await open([START, ...points(2, 1, "H"), ["tabletennis.expedite.start", {}]]);
+    const start = performance.now();
+    await pad.key("returns");
+    await pass(900);
+    expect(pad.off("data-key", "returns"), "rig: the rest is over").toBe(false);
+    for (const [type, stamp] of [["pointerup", start + 300], ["click", performance.now()]] as const) {
+      const event = Object.defineProperties(new Event(type), { timeStamp: { value: stamp }, detail: { value: 1 }, pointerId: { value: 7 } });
+      Object.assign(window, { event });
+      window.dispatchEvent(event);
+    }
+    await pad.key("returns");
+    Object.assign(window, { event: undefined });
+    await pass(12_000);
+    expect(pad.server.standing()).toHaveLength(1);
+  });
+
+  it("13 returns is there as soon as the scorer has said who serves, and takes the answer with it", async () => {
+    const pad = await open([START, ...points(2, 1), ["tabletennis.expedite.start", {}]]);
+    await pad.choose("data-key", "serve");
+    await pad.choose("data-candidate-id", "home");
+    expect(keyIn(pad.html(), "returns").text).toBe("13 returns Marco Ruiz 13 returns, point to Marco Ruiz");
+    await pad.key("returns");
+    await pass(12_000);
+    expect(pad.server.standing()).toEqual([{ type: "tabletennis.rally", payload: { wonBy: "A", serving: "H", server: "H1", scorer: "A1", returns: 13 } }]);
+  });
+
+  it("nobody knows who serves: 13 returns asks who won, and closes when another scorer has the point", async () => {
+    const unknown = [START, ...points(2, 1), ["tabletennis.expedite.start", {}]] as Spec[];
+    const pad = await open(unknown);
+    expect([pad.keys(), keyIn(pad.html(), "returns").text]).toEqual([["returns", "serve", "more"], "13 returns 13 returns"]);
+    await pad.choose("data-key", "returns");
+    expect([pad.sheet(), pad.asks()]).toEqual(["13 returns", "13 returns Who won it? Elin Sandberg Marco Ruiz Cancel"]);
+    await pad.choose("data-choice-option-id", "away");
+    expect([pad.sheet(), pad.line()]).toEqual([null, "Point: Marco Ruiz, 13 returns"]);
+    await pass(12_000);
+    expect(pad.server.standing()).toEqual([{ type: "tabletennis.rally", payload: { wonBy: "A", scorer: "A1", returns: 13 } }]);
+    const late = await open(unknown);
+    await late.choose("data-key", "returns");
+    late.server.theirs("tabletennis.rally", { wonBy: "H" });
+    await late.refresh();
+    expect(late.sheet()).toBe(null);
+  });
+
   it("both have nine: the key is gone; another scorer started it: the sheet closes", async () => {
     const late = await open([START, ...points(9, 9, "H")]);
     expect(late.keys()).toEqual(["more"]);

@@ -36,7 +36,7 @@ One row of keys is under the halves.
 
 - **Set score** asks for both sides' points in a finished game together. The key is there until the first point of a game, and comes back with the next one.
 - **Expedite** starts the expedite system, once you confirm it. It stays on for the rest of the match, and both halves carry a stopwatch. The key is then gone.
-- **13 returns** is there while expedite is on. Press it instead of a half when the receiver wins the point with the thirteenth return. The side's name is on the key.
+- **13 returns** is there while expedite is on. Press it instead of a half when the receiver wins the point with the thirteenth return. The side's name is on the key. When the pad does not know who serves, it asks who won the point.
 - **Who is serving?** is there when the pad does not know, for example in a match that was started on a computer. Your answer goes in with the next point.
 - **More** has **Card** and **Time-out** for each side. **Yellow card** is a warning. **Red card** gives the other side a point, and the pad does not add it: the line beside **Undo** says which half to tap. In doubles the pad also asks who gets the card.
 

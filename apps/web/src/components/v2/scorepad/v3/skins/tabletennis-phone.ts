@@ -88,14 +88,18 @@ function serveAsked(view: PadHostView, state: State): { slot: string; of: (t: TF
   return { slot: serveSlot(game, home, away), of: (t) => `${t("pad.tabletennis.phone.gameName", { n: game })}, ${home}–${away}` };
 }
 
-/** The point the receiver has won by returning so often. The engine checks it against who serves, so it is offered only where the engine knows that. */
-function returnsEvent(view: PadHostView, state: State): { receiver: Side; event: TapEvent } | null {
-  const serving = state.expedite === true && withinBand(RALLY_TYPE, view.band) && view.reportedSpan === undefined ? servingInfo(view, state) : null;
+/** The point that this player has won by returning so often. */
+function returnsPoint(view: PadHostView, state: State, winner: Side): Payload {
+  const scorer = soleMemberOf(view.squads, winner);
+  return { wonBy: entrantOf(state, winner), ...(scorer === null ? {} : { scorer }), returns: tabletennisPadRules.expediteReturns };
+}
+
+/** The receiver's, with who serves in it, which the engine checks: what the scorer has said, or what the engine knows. Null: nobody knows. */
+function returnsEvent(view: PadHostView, state: State, picked: Side | null): { receiver: Side; event: TapEvent } | null {
+  const serving = picked === null ? servingInfo(view, state) : { side: picked, personId: soleMemberOf(view.squads, picked) };
   if (serving === null) return null;
   const receiver = otherSide(serving.side);
-  const scorer = soleMemberOf(view.squads, receiver);
-  const payload = { wonBy: entrantOf(state, receiver), ...(scorer === null ? {} : { scorer }), returns: tabletennisPadRules.expediteReturns };
-  return { receiver, event: withServer({ type: RALLY_TYPE, payload }, entrantOf(state, serving.side), serving.personId) };
+  return { receiver, event: withServer({ type: RALLY_TYPE, payload: returnsPoint(view, state, receiver) }, entrantOf(state, serving.side), serving.personId) };
 }
 
 // ---------------------------------------------------------------------------
@@ -106,13 +110,14 @@ function returnsEvent(view: PadHostView, state: State): { receiver: Side; event:
 const cardSheet = (state: State, side: Side) => `phone-card-${side}:${sanctionsOf(state, side).length}`;
 const gameSheet = (state: State) => `phone-game:${gameNumber(state)}`;
 const EXPEDITE_SHEET = "phone-expedite";
+/** By the points of the match: it is about one of them. */
+const returnsSheet = (state: State) => `phone-returns:${SIDES.map((side) => pointsWon(state, side)).join("-")}`;
 
 const tilesOf = (view: PadHostView): ReadonlySet<string> => new Set(buildTiles(view).map(({ id }) => id));
 
 function keysOf(view: PadHostView, state: State, asked: ReturnType<typeof serveAsked>, t: TFn): PhoneBoardKey[] {
   const offered = tilesOf(view);
-  const returns = returnsEvent(view, state);
-  const nameOf = (side: Side) => sideNameOf(view.entrantNames, side, t);
+  const picked = asked === null ? null : pickedServer(view, asked.slot);
   const keys: PhoneBoardKey[] = [];
   if (offered.has(SET_SCORE_TILE_ID)) {
     const label = t("pad.tabletennis.action.setScore");
@@ -122,11 +127,19 @@ function keysOf(view: PadHostView, state: State, asked: ReturnType<typeof serveA
   if (offered.has(EXPEDITE_START_TILE_ID)) {
     keys.push({ id: "expedite", label: t("pad.tabletennis.scorebug.strip.expedite"), says: t("pad.tabletennis.action.expediteStart"), press: { sheet: EXPEDITE_SHEET }, covers: [EXPEDITE_START_TILE_ID, EXPEDITE_TYPE] });
   }
-  if (returns !== null) {
-    const [n, side] = [tabletennisPadRules.expediteReturns, nameOf(returns.receiver)];
-    keys.push({ id: "returns", label: t("pad.tabletennis.phone.returns", { n }), says: t("pad.tabletennis.phone.returnsTo", { n, side }), under: side, wide: true, press: { event: returns.event } });
+  if (state.expedite === true && withinBand(RALLY_TYPE, view.band) && view.reportedSpan === undefined) {
+    const known = returnsEvent(view, state, picked);
+    const n = tabletennisPadRules.expediteReturns;
+    const label = t("pad.tabletennis.phone.returns", { n });
+    // It gives the next point to the other player, so it rests after each of them.
+    const key = { id: "returns", label, wide: true, rests: true } as const;
+    if (known === null) keys.push({ ...key, says: label, press: { sheet: returnsSheet(state) } });
+    else {
+      const side = sideNameOf(view.entrantNames, known.receiver, t);
+      keys.push({ ...key, says: t("pad.tabletennis.phone.returnsTo", { n, side }), under: side, press: { event: known.event } });
+    }
   }
-  if (asked !== null && pickedServer(view, asked.slot) === null) keys.push(serveKey(view, asked, t));
+  if (asked !== null && picked === null) keys.push(serveKey(view, asked, t));
   return keys;
 }
 
@@ -197,6 +210,7 @@ function cardSteps(view: PadHostView, state: State, side: Side, t: TFn): GuidedS
 
 function allSheets(view: PadHostView, state: State, t: TFn): Record<string, GuidedSheetSpec> {
   const title = t("pad.tabletennis.phone.expedite.title");
+  const returns = t("pad.tabletennis.phone.returns", { n: tabletennisPadRules.expediteReturns });
   return {
     [gameSheet(state)]: bothScores(setScoreSheet(view), t("pad.tabletennis.phone.gameName", { n: gameNumber(state) })),
     [EXPEDITE_SHEET]: {
@@ -204,6 +218,21 @@ function allSheets(view: PadHostView, state: State, t: TFn): Record<string, Guid
       asks: title,
       steps: [rows("start", "pad.tabletennis.phone.expedite.title", title, t("pad.tabletennis.phone.expedite.note"), [{ id: "start", label: "pad.tabletennis.phone.expedite.start" }])],
       buildPayload: () => ({}),
+    },
+    // Only while nobody knows who serves, so nothing can be checked.
+    [returnsSheet(state)]: {
+      event: RALLY_TYPE,
+      asks: returns,
+      steps: [
+        rows(
+          "wonBy",
+          "pad.tabletennis.sheet.serveAnchor.wonBy.title",
+          returns,
+          t("pad.tabletennis.sheet.serveAnchor.wonBy.title"),
+          SIDES.map((side) => ({ id: side, label: side === "home" ? "scorepad.attribution.home" : "scorepad.attribution.away", labelText: sideNameOf(view.entrantNames, side, t) })),
+        ),
+      ],
+      buildPayload: ({ wonBy }) => returnsPoint(view, state, wonBy === "away" ? "away" : "home"),
     },
     ...Object.fromEntries(SIDES.map((side) => [cardSheet(state, side), cardSteps(view, state, side, t)])),
   };

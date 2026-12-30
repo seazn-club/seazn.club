@@ -31,6 +31,7 @@ import { QuestionSheet } from "./question-sheet";
 import { SquaresBoard } from "./squares-board";
 import { FreshPanel, TapGuard, useFreshGuard } from "./tap-guard";
 import type { PhoneAnswer, PhoneBoardKey, PhoneBoardSpec, PhoneClockControls, PhoneFollowUp, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
+import { useKeyRest } from "./use-key-rest";
 
 /** A sheet the host has already built, with the name it is announced by. */
 export interface PhoneSheetContent {
@@ -306,6 +307,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return tile === undefined || tile?.offForLong === true;
   };
   const placed = placeKeys(spec?.rows ?? [], here, coveredBy(spec));
+  const restingPress = placed.rows.flatMap(({ keys }) => keys.flatMap((key) => (key.kind === "board" && key.key.rests === true ? [key.key.press] : [])))[0];
+  const keyRest = useKeyRest(restingPress != null && "event" in restingPress ? JSON.stringify(restingPress.event) : null);
   const keysLeft = placed.rows.map((row) => ({ ...row, keys: row.keys.filter((key) => key.kind !== "board" || !isGone(key.key)) }));
   const skinRows = keysLeft.filter((row) => row.keys.length > 0 || row.stays === true);
   const hasControl = (control: "undo" | "more") => skinRows.some((row) => row.keys.some((key) => key.kind === "control" && key.control === control));
@@ -659,7 +662,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     }
     if (key.kind === "board") {
       const { id, label, says, lit, filled, under } = key.key;
-      const rest = key.key.rests === true && spec?.board.kind === "kicks" ? kickRest : null;
+      const rest = key.key.rests !== true ? null : spec?.board.kind === "kicks" ? kickRest : keyRest;
       const press = () => {
         if (rest?.tooSoon() !== true) pressKey(key.key);
       };

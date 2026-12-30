@@ -4,6 +4,7 @@
 
 const CRICKET_BALL = ["over", "ballInOver", "striker", "nonStriker", "bowler"]; // the next ball, and who is at each end of it
 const SERVER = ["server"]; // whoever serves the point after this one
+const SERVE = ["serving", ...SERVER]; // and which side does. The first point alone has it, from the answer given at Start: the engine has the rest
 
 /**
  * By entry, the fields the pad reads off the match and no control states. A list of what to leave OUT, so a field nobody thought of still
@@ -14,8 +15,8 @@ const PAD_FILLED: Readonly<Record<string, readonly string[]>> = {
   "cricket.ball": CRICKET_BALL,
   "cricket.superover.ball": CRICKET_BALL,
   "badminton.rally": SERVER,
-  "tabletennis.rally": SERVER,
-  "volleyball.rally": SERVER,
+  "tabletennis.rally": SERVE,
+  "volleyball.rally": SERVE,
   "tennis.point": SERVER,
   // The whistle's tile names the period that comes next.
   "hockey.period.advance": ["to"],
@@ -32,12 +33,15 @@ const PAD_FILLED: Readonly<Record<string, readonly string[]>> = {
   "boardgame.pairing": ["white"],
 };
 
+/** The phone's key for the receiver's thirteenth return stays where it is, and gives the next point to the other player: he receives then. */
+const THIRTEEN_RETURNS = [...SERVE, "wonBy", "scorer"];
+
 /** An entry's payload without what the pad filled in. */
 export function pressedFields(type: string, payload: unknown): unknown {
   if (typeof payload !== "object" || payload === null) return payload;
   // `at` is the match clock at the tap, in whole seconds, on any entry that takes one: a double press can straddle a second. On the clock's
   // own entry it is the very thing the scorer set, and + is tapped quickly on purpose.
   const clocks = type.endsWith(".clock");
-  const filled = PAD_FILLED[type] ?? [];
+  const filled = type === "tabletennis.rally" && "returns" in payload ? THIRTEEN_RETURNS : (PAD_FILLED[type] ?? []);
   return Object.fromEntries(Object.entries(payload).filter(([field]) => !filled.includes(field) && (clocks || field !== "at")));
 }

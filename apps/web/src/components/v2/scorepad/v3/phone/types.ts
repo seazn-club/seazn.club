@@ -39,8 +39,8 @@ export interface PhoneBoardKey {
   glyph?: "swap";
   /** What it ends has been played out, so it is due. In the bottom row only: another look and the same size. */
   lit?: true;
-  /** Off too while the keys of a shoot-out rest (`PhoneKicksBoard.rest`): it means the other team after an attempt, as they do. In the bottom row only.
-   *  A press on it starts no rest. */
+  /** It stays where it is and means the other team after an entry, so it rests for a moment then: the second tap of a double is no entry of theirs. In the
+   *  bottom row only. On the board of a shoot-out it rests with that board's keys (`PhoneKicksBoard.rest`), and a press on it starts no rest. */
   rests?: true;
   /** The one thing to do now, or all there is to do on this board: a filled key. In the bottom row only. */
   filled?: true;
