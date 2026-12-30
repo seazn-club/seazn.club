@@ -182,3 +182,13 @@ describe("the app's name in the stream panel", () => {
     expect(checked).toBe(4);
   });
 });
+
+describe("the PeerPush badge", () => {
+  it("is a followed link to our listing, in the footer", async () => {
+    const html = renderToStaticMarkup(await MarketingFooter({}));
+    const a = /<a [^>]*data-testid="footer-peerpush"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(attr(a, "href")).toBe("https://peerpush.com/p/seazn-sports");
+    expect(attr(a, "rel")).toBe("noopener");
+    expect(html).toContain('src="https://peerpush.com/p/seazn-sports/badge.png"');
+  });
+});
