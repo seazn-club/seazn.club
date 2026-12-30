@@ -76,13 +76,14 @@ export function useFreshGuard(shown: string): (event: MouseEvent) => void {
 /**
  * The `onClickCapture` of a wide pad. A question comes up under the keys and the page scrolls itself to it (`revealDock`), so the mouse is over another
  * key: the second click of a scorer who had not looked yet gave the game away. For a moment a press at the place of the last one goes no further, unless
- * that key is there still. One anywhere else is meant, so Take back and the other half count at once. So does a keyboard's, which has no place.
+ * that key is there still. One anywhere else is meant, so Take back and the other half count at once. So does a keyboard's, which has no place, and one
+ * after an answer: the scorer is in the question by then, and its next answer can come up right where the last one was.
  *
  * `question`: the one that is up. A new value is a new one.
  */
 export function useMovedPageGuard(question: string | null): (event: MouseEvent) => void {
   const [presses] = useState(createPressClock);
-  const last = useRef<{ pad: Element; key: Element | null; x: number; y: number } | null>(null);
+  const last = useRef<{ pad: Element; key: Element | null; answer: boolean; x: number; y: number } | null>(null);
   const top = useRef(0);
   const movedAt = useRef(-Infinity);
   useLayoutEffect(() => presses.watch(), [presses]);
@@ -100,12 +101,12 @@ export function useMovedPageGuard(question: string | null): (event: MouseEvent) 
     const { madeAt, handledAt } = presses.read();
     const at = madeAt !== null && handledAt - madeAt < NO_TIME_AT_ALL_MS ? madeAt : handledAt;
     const was = last.current;
-    if (was !== null && event.detail > 0 && at - movedAt.current < PAGE_MOVED_MS && key !== was.key && Math.hypot(x - was.x, y - was.y) <= SAME_PLACE_PX) {
+    if (was !== null && !was.answer && event.detail > 0 && at - movedAt.current < PAGE_MOVED_MS && key !== was.key && Math.hypot(x - was.x, y - was.y) <= SAME_PLACE_PX) {
       event.preventDefault();
       event.stopPropagation();
       return;
     }
-    last.current = { pad: event.currentTarget, key, x, y };
+    last.current = { pad: event.currentTarget, key, answer: (event.target as Element).closest('[data-role="v3-dock"]') !== null, x, y };
   };
 }
 

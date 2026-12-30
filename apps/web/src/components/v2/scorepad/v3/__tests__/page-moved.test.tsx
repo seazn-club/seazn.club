@@ -54,9 +54,10 @@ const six = (entrantId: string): LineupPair["home"] => ({ entrantId, slots: ["S"
 const POINT = { type: "volleyball.rally", payload: { wonBy: "H", serving: "H" } };
 /** Where the scorer clicks a half, and the keys that can be there. */
 const HERE = { clientX: 400, clientY: 500 };
-const button = (name: string) => ({ name, closest: () => button.all[name] }) as unknown as Element;
+const IN_THE_QUESTION = ["goal type", "name"];
+const button = (name: string) => ({ name, closest: (what: string) => (what === "button" || (what === '[data-role="v3-dock"]' && IN_THE_QUESTION.includes(name)) ? button.all[name] : null) }) as unknown as Element;
 button.all = {} as Record<string, Element>;
-for (const name of ["half", "time-out", "take back"]) button.all[name] = button(name);
+for (const name of ["half", "time-out", "take back", ...IN_THE_QUESTION]) button.all[name] = button(name);
 
 /** The pad with a point just recorded by a click on the half. `scrolls`: how far the page then moves to the question. */
 const afterAPoint = async ({ scrolls, wide = true }: { scrolls: number; wide?: boolean }) => {
@@ -120,6 +121,13 @@ describe("the page has just scrolled itself to a question", () => {
   it("the half is still under the mouse: the click is the next point", async () => {
     const pad = await afterAPoint({ scrolls: 30 });
     expect(pad.click("half")).toBe(true);
+  });
+
+  // Field hockey: the kind of goal, and the scorer's name comes up right where that was.
+  it("an answer, and the next one in its place: he is in the question, so both count", async () => {
+    const pad = await afterAPoint({ scrolls: 300 });
+    const there = { clientX: 300, clientY: 700 };
+    expect([pad.click("goal type", there), pad.click("name", there)]).toEqual([true, true]);
   });
 
   it("a key pressed on the keyboard counts, for that has no place", async () => {
