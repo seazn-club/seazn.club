@@ -15,6 +15,13 @@ import { createPortal } from "react-dom";
 /** How long a tap can still be the second of a quick double. */
 export const DOUBLE_TAP_MS = 300;
 
+/** How long a scorer may not have seen that the page moved under the mouse. More than a double tap: he records a second point there. */
+const PAGE_MOVED_MS = 1_000;
+/** A finger's second tap is no further from its first. */
+const SAME_PLACE_PX = 24;
+/** Every pad but a phone's, upright or on its side (`use-phone-pad.ts`). */
+const WIDE = "(min-width: 768px) and (min-height: 440px)";
+
 /** A press that says it was made this long before the page got round to it does not say when it was made: a phone that slept can stamp its events far
  *  behind the page's own clock, and every new screen would take nothing. The glass decides then. So 2 s after a screen came up every press counts. */
 const NO_TIME_AT_ALL_MS = 2_000 - DOUBLE_TAP_MS;
@@ -63,6 +70,42 @@ export function useFreshGuard(shown: string): (event: MouseEvent) => void {
     if (!saysWhen || !pressedTooSoon(madeAt, shownAt.current)) return;
     event.preventDefault();
     event.stopPropagation();
+  };
+}
+
+/**
+ * The `onClickCapture` of a wide pad. A question comes up under the keys and the page scrolls itself to it (`revealDock`), so the mouse is over another
+ * key: the second click of a scorer who had not looked yet gave the game away. For a moment a press at the place of the last one goes no further, unless
+ * that key is there still. One anywhere else is meant, so Take back and the other half count at once. So does a keyboard's, which has no place.
+ *
+ * `question`: the one that is up. A new value is a new one.
+ */
+export function useMovedPageGuard(question: string | null): (event: MouseEvent) => void {
+  const [presses] = useState(createPressClock);
+  const last = useRef<{ pad: Element; key: Element | null; x: number; y: number } | null>(null);
+  const top = useRef(0);
+  const movedAt = useRef(-Infinity);
+  useLayoutEffect(() => presses.watch(), [presses]);
+  useLayoutEffect(() => {
+    top.current = last.current?.pad.getBoundingClientRect().top ?? 0;
+  }, [question]);
+  // After the question's own effect, a child's, which is the one that scrolls.
+  useEffect(() => {
+    const now = last.current?.pad.getBoundingClientRect().top;
+    if (now !== undefined && Math.abs(now - top.current) >= 1 && window.matchMedia(WIDE).matches) movedAt.current = performance.now();
+  }, [question]);
+  return (event) => {
+    const key = (event.target as Element).closest("button");
+    const { clientX: x, clientY: y } = event;
+    const { madeAt, handledAt } = presses.read();
+    const at = madeAt !== null && handledAt - madeAt < NO_TIME_AT_ALL_MS ? madeAt : handledAt;
+    const was = last.current;
+    if (was !== null && event.detail > 0 && at - movedAt.current < PAGE_MOVED_MS && key !== was.key && Math.hypot(x - was.x, y - was.y) <= SAME_PLACE_PX) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    last.current = { pad: event.currentTarget, key, x, y };
   };
 }
 

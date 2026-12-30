@@ -563,3 +563,36 @@ test("tennis v3: a match started with NO toss serves home first, and the live pa
   }
   expect((await ledger(page.request, fx.fixtureId)).map((e) => e.type)).toEqual(["core.start"]);
 });
+
+test("tennis v3: the page scrolls itself to the question after a point, and a second click at the same place right then records nothing", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const fx = await seedRosteredFixture(page.request, {
+    label: `V3 Tennis Moved ${TAG}`,
+    sportKey: "tennis",
+    variantKey: "tour",
+    entrantKind: "individual",
+    home: [{ fullName: `V3 Tennis Moved Home ${TAG}` }],
+    away: [{ fullName: `V3 Tennis Moved Away ${TAG}` }],
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openLiveConsole(page, fx); // through the page's own Start, so that it answers the mouse by now
+  const half = tennisHalf(page, "home");
+  await expect(half).toBeVisible({ timeout: 20_000 });
+  const types = async () => (await ledger(page.request, fx.fixtureId)).map((e) => e.type);
+  const started = await types();
+  // As low on the screen as they go, so that the question comes up below it.
+  await half.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - window.innerHeight));
+  const before = (await half.boundingBox())!;
+  const [x, y] = [before.x + before.width / 2, before.y + before.height / 2];
+
+  await page.mouse.click(x, y);
+  await expect(v3Dock(page)).toBeInViewport({ ratio: 1 });
+  await page.mouse.click(x, y); // within the second in which it does nothing: a wait here would test something else
+  const under = await page.evaluate(([left, top]) => document.elementFromPoint(left!, top!)?.closest("[data-tile-id]")?.getAttribute("data-tile-id") ?? null, [x, y]);
+  expect(under, "premise: the page moved, and another key is under the mouse").not.toBeNull();
+  await sendHeldNow(page);
+  await expect.poll(types, { timeout: 20_000 }).toEqual([...started, "tennis.point"]);
+  await expect(pad(page).locator('[data-role="v3-sheet"]'), "nor did it open a question of its own").toHaveCount(0);
+});

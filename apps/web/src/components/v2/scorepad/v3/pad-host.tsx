@@ -121,7 +121,7 @@ import { othersHaveWritten, ownEntriesKey, useOwnEntries } from "./phone/own-ent
 import { PhonePad, type PhonePadProps } from "./phone/phone-pad";
 import type { PhoneHostProps } from "./phone/phone-shell";
 import { coveredBy } from "./phone/place-keys";
-import { FreshPanel } from "./phone/tap-guard";
+import { FreshPanel, useMovedPageGuard } from "./phone/tap-guard";
 import type { PhoneAnswer, PhoneAsks, PhoneFollowUp } from "./phone/types";
 import { phoneUndoTarget } from "./phone/undo-target";
 import { useLeaving } from "./phone/use-leaving";
@@ -2398,6 +2398,7 @@ export function PadHostV3(props: PadHostV3Props) {
   /** The entry last taken back with a void of its own. */
   const undoneRef = useRef<string | null>(null);
   const [choosing, setChoosing] = useState<PendingChoice | null>(null);
+  const movedPageGuard = useMovedPageGuard(choosing === null ? (held?.id ?? null) : `choice ${choosing.key}`);
   // R3 chassis sub-wave (defect 2): the id of the OPEN swap slot, or null.
   // Was a bare `swapOpen` boolean, which could only ever mean "the swap sheet
   // is showing" — with one sheet per skin there was nothing else to say.
@@ -3989,6 +3990,7 @@ export function PadHostV3(props: PadHostV3Props) {
        * is what globals.css scopes such a rule to. `undefined` for a sport
        * with no palette, so its markup is unchanged. */
       data-sport-theme={sportThemeAttr(props.skin.key)}
+      onClickCapture={movedPageGuard}
     >
       {/* The durable queue's own status — offline/resyncing/pending(count)/
        *  synced, ported verbatim from the legacy renderer's header pill
