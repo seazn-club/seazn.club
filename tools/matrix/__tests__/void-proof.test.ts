@@ -139,9 +139,13 @@ describe("the fakes model the console's void (what every scenario test below lea
 describe("the rule the console applies, as the product's text states it", () => {
   it("fixture-console.tsx offers the newest event that is not a core.void and has no void naming it, only while scoring and undecided", () => {
     const fc = src("apps/web/src/components/v2/fixture-console.tsx");
-    expect(fc).toContain('.find((e) => e.type !== "core.void" && !events.some((v) => v.voids_event_id === e.id));');
+    expect(fc).toContain('.find((e) => e.type !== "core.void" && !rows.some((v) => v.voids_event_id === e.id));');
+    expect(fc).toContain('const lastVoidable = newestVoidable(events);');
     expect(fc).toContain('{lastVoidable && scoring && !decidedLock(live.status) ? (');
-    expect(fc).toContain('onClick={() => send("core.void", { event_id: lastVoidable.id })}');
+    // The button takes the newest entry by the same rule, with what the pad had not sent yet (`sent`) as the newest of them.
+    expect(fc).toContain('onClick={() => void voidNewest()}');
+    expect(fc).toContain('const target = ready ? newestVoidable([...events, ...sent]) : undefined;');
+    expect(fc).toContain('send("core.void", { event_id: target.id }, live.last_seq + sent.length)');
   });
 
   it("the route refuses a void of a void, of a voided entry and of an unknown one with its own code (assertUndoTarget), so the fakes' 'next newest' is the only voidable choice", () => {

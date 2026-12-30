@@ -1479,7 +1479,8 @@ describe("voidLastUi: the console's Void last entry (W1d item 15e)", () => {
     // P2 #352: the title names the entry in the ledger's own words (describeEvent's label), not its raw event key.
     expect(fc).toContain('import { describeEvent } from "@/lib/event-copy";');
     expect(fc).toContain('title={msg("score.voidLastTitle", { type: describeEvent(lastVoidable.type, lastVoidable.payload, entrantNames, msg).label, seq: lastVoidable.seq })}');
-    expect(fc).toContain('.find((e) => e.type !== "core.void" && !events.some((v) => v.voids_event_id === e.id));');
+    expect(fc).toContain('.find((e) => e.type !== "core.void" && !rows.some((v) => v.voids_event_id === e.id));');
+    expect(fc).toContain('const lastVoidable = newestVoidable(events);');
     expect(en["score.voidLastTitle"]).toContain("{type}");
     expect(en["score.voidLastTitle"]).toContain("{seq}");
   });
