@@ -1,7 +1,7 @@
 // Volleyball on the phone pad (`SkinDefV3.phoneBoard`, `phoneFollowUp`), indoor and beach: what its two halves say, before and after the end, the keys
 // under them, the rows of More, the sheets those open, the question about a point and the line of the last entry. Plain data, no React. It scores
 // nothing: points and the tap are the desktop scorebug's own halves, and who may do what when is what the skin's tiles, its swap slots and the engine say.
-import { foldMatch, type SquadMember } from "@seazn/engine/core";
+import { foldMatch, type EventEnvelope, type SquadMember } from "@seazn/engine/core";
 import { volleyballPadRules } from "@seazn/engine/pad";
 import { volleyball as volleyballModule } from "@seazn/engine/sports/setbased";
 import type { MessageKey } from "@/lib/messages";
@@ -69,7 +69,7 @@ const isBeach = (view: PadHostView) => playersToField(view) < volleyballPadRules
 const allowed = (view: PadHostView) => (isBeach(view) ? { timeouts: 1, subs: 0 } : { timeouts: 2, subs: 6 });
 
 /** Only this one gives the other team a point (FIVB 21.3.1). */
-const [, PENALTY] = volleyballPadRules.sanctionLevels;
+const [, PENALTY, EXPULSION, DISQUALIFICATION] = volleyballPadRules.sanctionLevels;
 const NOTES: Readonly<Partial<Record<string, MessageKey>>> = {
   penalty: "pad.volleyball.phone.note.penalty",
   expulsion: "pad.volleyball.phone.note.expulsion",
@@ -87,24 +87,42 @@ interface SetFacts {
   timeouts: Both;
   subs: Both;
   /** Whose sanctions they are and how hard, in the order they came. */
-  sanctions: readonly { by: Side; level: string }[];
+  sanctions: NonNullable<State["sanctions"]>;
 }
+
+interface Before {
+  timeouts: Both;
+  sanctions: number;
+}
+
+/** What there was when this set began. */
+function beforeSet(view: PadHostView, lineups: NonNullable<PadHostView["lineups"]>, events: readonly EventEnvelope[]): Before {
+  let before: Before = { timeouts: NONE, sanctions: 0 };
+  let set = 1;
+  foldMatch(volleyballModule, view.cfg as Parameters<typeof volleyballModule.init>[0], lineups, events, {
+    onFolded: (folded) => {
+      const then = asState(folded);
+      if (resolvePhase({ state: folded }) === "post" || setNumber(then) === set) return;
+      set = setNumber(then);
+      before = { timeouts: then.timeouts ?? NONE, sanctions: (then.sanctions ?? []).length };
+    },
+  });
+  return before;
+}
+
+/** By the pad's list of entries, which is a new one after every entry: that folds the whole match, and the board is drawn far more often. */
+const beforeSets = new WeakMap<readonly EventEnvelope[], { cfg: unknown; before: Before }>();
 
 /** What was recorded in this set. The engine keeps time-outs and sanctions for the match, so the fold says how many there were when the set began. After
  *  the end it is the last set's. */
 function setFactsOf(view: PadHostView, state: State): SetFacts {
   const all = { timeouts: state.timeouts ?? NONE, sanctions: state.sanctions ?? [] };
-  let before = { timeouts: NONE, sanctions: 0 };
+  let before: Before = { timeouts: NONE, sanctions: 0 };
   if (view.lineups !== undefined && all.timeouts.home + all.timeouts.away + all.sanctions.length > 0) {
-    let set = 1;
-    foldMatch(volleyballModule, view.cfg as Parameters<typeof volleyballModule.init>[0], view.lineups, view.foldedEvents ?? view.events, {
-      onFolded: (folded) => {
-        const then = asState(folded);
-        if (resolvePhase({ state: folded }) === "post" || setNumber(then) === set) return;
-        set = setNumber(then);
-        before = { timeouts: then.timeouts ?? NONE, sanctions: (then.sanctions ?? []).length };
-      },
-    });
+    const events = view.foldedEvents ?? view.events;
+    const known = beforeSets.get(events);
+    before = known !== undefined && known.cfg === view.cfg ? known.before : beforeSet(view, view.lineups, events);
+    beforeSets.set(events, { cfg: view.cfg, before });
   }
   return {
     timeouts: { home: all.timeouts.home - before.timeouts.home, away: all.timeouts.away - before.timeouts.away },
@@ -164,25 +182,43 @@ function serveAsked(view: PadHostView, state: State): string | null {
 
 const playersOf = (view: PadHostView, side: Side): readonly SquadMember[] => view.squads[side].members.filter(({ role }) => role === "player");
 
-/** Who is on court: who started, with every change. The engine counts a substitution and leaves the squad as it was. In shirt order. */
+/** Who is on court, as far as the match says: the six on the team sheet, with the changes of this set. The engine counts a substitution and leaves the squad
+ *  as it was, and a new set starts with a new line-up (FIVB 7.3), so with the six again. A coach may start others, and no entry says that: every list here
+ *  goes on with the bench. In shirt order. */
 function courtOf(view: PadHostView, state: State, side: Side): readonly string[] {
   const court = new Set(onFieldPlayers(view.squads, side).map(({ personId }) => personId));
   if (court.size === 0) return [];
-  for (const { by, off, on } of state.subs?.log ?? []) {
-    if (by !== side) continue;
+  const changes = (state.subs?.log ?? []).filter(({ by }) => by === side);
+  for (const { off, on } of changes.slice(changes.length - (state.subs?.thisSet?.[side] ?? 0))) {
     if (off !== undefined) court.delete(off);
     if (on !== undefined) court.add(on);
   }
   return byShirt([...court], shirtNumbersOf(view.squads));
 }
 
-/** Who can come off and who can come on. Without a six on the team sheet it is everybody, both times. The libero has a key of her own. */
-function changeOf(view: PadHostView, state: State, side: Side): { off: readonly string[]; on: readonly string[] } {
-  const shirts = shirtNumbersOf(view.squads);
-  const everyone = byShirt(playersOf(view, side).map(({ personId }) => personId), shirts);
-  const liberos = playersOf(view, side).filter(hasLiberoRole).map(({ personId }) => personId);
-  const court = courtOf(view, state, side);
-  return { off: court.length > 0 ? court : everyone, on: everyone.filter((id) => !court.includes(id) && !liberos.includes(id)) };
+interface Change {
+  /** Somebody can come on, so the two are asked. */
+  named: boolean;
+  off: readonly CandidateGroup[];
+  on: (off: string) => readonly CandidateGroup[];
+}
+
+/** Who can come off and who can come on. Without a six on the team sheet it is everybody, both times. The libero has a key of her own and is in neither, and
+ *  nobody comes on who is out, for the match or for this set. She can still come off. */
+function changeOf(view: PadHostView, state: State, { sanctions }: SetFacts, side: Side, t: TFn): Change {
+  const players = byShirt(playersOf(view, side).filter((member) => !hasLiberoRole(member)).map(({ personId }) => personId), shirtNumbersOf(view.squads));
+  const is = (level: string | undefined) => (one: { by: Side; level: string }) => one.by === side && one.level === level;
+  const out = [...(state.sanctions ?? []).filter(is(DISQUALIFICATION)), ...sanctions.filter(is(EXPULSION))].map(({ person }) => person);
+  const free = (ids: readonly string[], off?: string) => ids.filter((id) => id !== off && !out.includes(id));
+  const six = courtOf(view, state, side);
+  if (six.length === 0) return { named: players.length > 1, off: [{ ids: players }], on: (off) => [{ ids: free(players, off) }] };
+  const court = players.filter((id) => six.includes(id));
+  const bench = free(players.filter((id) => !six.includes(id)));
+  return {
+    named: bench.length > 0,
+    off: [{ ids: court }, { heading: t("pad.phone.bench"), ids: bench }],
+    on: (off) => [{ ids: free(bench, off) }, { heading: t("pad.volleyball.phone.onCourt"), ids: free(court, off) }],
+  };
 }
 
 /** "#7 Yuki Ito". */
@@ -204,13 +240,15 @@ function metaOf(view: PadHostView, side: Side, t: TFn): NonNullable<SheetPersonS
 
 /** The names of the sheets. Each has in it how often its kind was recorded, so it closes when another scorer has recorded the same. */
 const timeoutSheet = (state: State) => `phone-timeout:${SIDES.map((side) => state.timeouts?.[side] ?? 0).join("-")}`;
-const subSheet = (state: State) => `phone-sub:${(state.subs?.log ?? []).length}`;
 const setSheet = (state: State) => `phone-set:${setNumber(state)}`;
 const openerSheet = (state: State, side: Side) => `phone-opener-${side}:${setNumber(state)}`;
 const sanctionSheet = (state: State, side: Side) => `phone-sanction-${side}:${(state.sanctions ?? []).filter(({ by }) => by === side).length}`;
 /** By who is on court, each as his place in the squad. */
 const courtCode = (view: PadHostView, side: Side) => view.squads[side].members.flatMap(({ onField }, place) => (onField ? [place] : [])).join(".");
-const liberoSheet = (view: PadHostView) => `phone-libero:${SIDES.map((side) => courtCode(view, side)).join("-")}`;
+const bothCourts = (view: PadHostView) => SIDES.map((side) => courtCode(view, side)).join("-");
+const liberoSheet = (view: PadHostView) => `phone-libero:${bothCourts(view)}`;
+/** The change of a libero takes off somebody who is offered here. */
+const subSheet = (view: PadHostView, state: State) => `phone-sub:${(state.subs?.log ?? []).length}:${bothCourts(view)}`;
 const injuredSheet = (view: PadHostView, side: Side) => `phone-injured-${side}:${courtCode(view, side)}`;
 
 function keysOf(view: PadHostView, state: State, offered: ReadonlySet<string>, t: TFn): { before: PhoneBoardKey[]; after: PhoneBoardKey[] } {
@@ -220,7 +258,7 @@ function keysOf(view: PadHostView, state: State, offered: ReadonlySet<string>, t
   return {
     before: [
       ...(SIDES.some((side) => offered.has(timeoutTileId(side))) ? [key("timeout", timeout, timeout, timeoutSheet(state), [...SIDES.map(timeoutTileId), TIMEOUT_TYPE])] : []),
-      ...(live ? [key("sub", t("pad.volleyball.phone.sub"), sub, subSheet(state), [SUB_TYPE])] : []),
+      ...(live ? [key("sub", t("pad.volleyball.phone.sub"), sub, subSheet(view, state), [SUB_TYPE])] : []),
       ...(liberoSides(view, t).length > 0 ? [key("libero", libero, libero, liberoSheet(view), [])] : []),
     ],
     // Where points are not recorded it is all there is to do.
@@ -291,24 +329,28 @@ function timeoutSteps(view: PadHostView, state: State, facts: SetFacts, t: TFn):
 }
 
 /** Which team, who comes off and who comes on. For a team with nobody to name on its sheet the first answer is all. */
-function subSteps(view: PadHostView, state: State, { subs }: SetFacts, t: TFn): GuidedSheetSpec {
+function subSteps(view: PadHostView, state: State, facts: SetFacts, t: TFn): GuidedSheetSpec {
   const title = t("pad.volleyball.action.sub");
+  const { subs } = facts;
   const cap = allowed(view).subs;
-  const change = { home: changeOf(view, state, "home"), away: changeOf(view, state, "away") };
-  const named = SIDES.filter((side) => change[side].off.length > 0 && change[side].on.length > 0);
+  const change = { home: changeOf(view, state, facts, "home", t), away: changeOf(view, state, facts, "away", t) };
   return {
     event: SUB_TYPE,
     asks: title,
     steps: [
       rows("by", "pad.volleyball.action.sub", title, t("pad.volleyball.phone.whichTeam"), teams(view, t), { notes: () => ({ home: usedOf(subs.home, cap, t), away: usedOf(subs.away, cap, t) }) }),
-      ...named.flatMap((side): GuidedSheetStep[] => [
-        people(view, side, `off-${side}`, "pad.volleyball.sheet.libero.off.title", [{ ids: change[side].off }], () => [{ text: teamOf(view, side, t) }], { when: isBy(side) }, t),
-        people(view, side, `on-${side}`, "pad.volleyball.sheet.libero.on.title", [{ ids: change[side].on }], (answers) => [{ text: comesOff(view, side, answers[`off-${side}`] ?? "", t) }], { when: isBy(side) }, t),
+      ...SIDES.filter((side) => change[side].named).flatMap((side): GuidedSheetStep[] => [
+        people(view, side, `off-${side}`, "pad.volleyball.sheet.libero.off.title", change[side].off, () => [{ text: teamOf(view, side, t) }], { when: isBy(side) }, t),
+        // One for each who can come off: she does not come on.
+        ...change[side].off.flatMap(({ ids }) => ids).map((off) =>
+          people(view, side, `on-${off}`, "pad.volleyball.sheet.libero.on.title", change[side].on(off), () => [{ text: comesOff(view, side, off, t) }], { when: (answers) => isBy(side)(answers) && answers[`off-${side}`] === off }, t),
+        ),
       ]),
     ],
     buildPayload: (answers) => {
       const side = sideIn(answers);
-      return { by: entrantOf(state, side), ...(named.includes(side) ? { off: answers[`off-${side}`], on: answers[`on-${side}`] } : {}) };
+      const off = answers[`off-${side}`];
+      return { by: entrantOf(state, side), ...(change[side].named ? { off, on: answers[`on-${off}`] } : {}) };
     },
   };
 }
@@ -379,8 +421,10 @@ function sanctionSteps(view: PadHostView, state: State, side: Side, wide: Guided
   const levels = volleyballPadRules.sanctionLevels;
   const players = byShirt(playersOf(view, side).map(({ personId }) => personId), shirtNumbersOf(view.squads));
   const officials = view.squads[side].members.filter(({ role }) => role !== "player").map(({ personId }) => personId);
-  const named = [...players, ...officials];
-  const personIn = (answers: Payload): unknown => (named.length > 1 ? answers[`person-${String(answers[SANCTION_LEVEL_STEP_ID])}`] : named[0]);
+  // The one player on a sheet without officials is in it unasked. An official is not: with no player on the sheet it can be one of them all the same.
+  const asks = players.length > 1 || officials.length > 0;
+  const personIn = (answers: Payload): unknown => (asks ? answers[`person-${String(answers[SANCTION_LEVEL_STEP_ID])}`] || undefined : players[0]);
+  const orNobody: Partial<SheetPersonStep> = players.length > 0 ? {} : { optional: true, noneLabel: "pad.phone.ask.dontKnow" };
   const ending = wide.steps.find((step): step is SheetChoiceStep => step.kind === "choice" && step.id === FIELD_SIX_STEP_ID);
   return {
     ...wide,
@@ -390,8 +434,8 @@ function sanctionSteps(view: PadHostView, state: State, side: Side, wide: Guided
         notes: () => Object.fromEntries(levels.flatMap((level) => (NOTES[level] === undefined ? [] : [[level, t(NOTES[level])]]))),
       }),
       // One for each level, which it has in its title.
-      ...(named.length > 1 ? levels : []).map((level) =>
-        people(view, side, `person-${level}`, "pad.volleyball.sheet.sanction.person.title", [{ ids: named }], () => [{ text: t("pad.phone.whoOf", { names: team }) }], { titleText: levelName(level, t), when: (answers) => answers[SANCTION_LEVEL_STEP_ID] === level }, t),
+      ...(asks ? levels : []).map((level) =>
+        people(view, side, `person-${level}`, "pad.volleyball.sheet.sanction.person.title", [{ ids: [...players, ...officials] }], () => [{ text: t("pad.phone.whoOf", { names: team }) }], { ...orNobody, titleText: levelName(level, t), when: (answers) => answers[SANCTION_LEVEL_STEP_ID] === level }, t),
       ),
       ...(ending === undefined ? [] : [{ ...ending, context: (answers: Payload) => [{ text: whoSays(levelName(answers[SANCTION_LEVEL_STEP_ID], t), view, personIn(answers), team, t) }] }]),
     ],
@@ -421,7 +465,7 @@ function allSheets(view: PadHostView, state: State, facts: SetFacts, t: TFn): Re
   const liberos = liberoSides(view, t);
   return {
     [timeoutSheet(state)]: timeoutSteps(view, state, facts, t),
-    [subSheet(state)]: subSteps(view, state, facts, t),
+    [subSheet(view, state)]: subSteps(view, state, facts, t),
     ...(liberos.length > 0 ? { [liberoSheet(view)]: liberoSteps(view, liberos, t) } : {}),
     [setSheet(state)]: bothScores(setScoreSheet(view), t("pad.tennis.phone.setName", { n: setNumber(state) })),
     ...Object.fromEntries(SIDES.map((side) => [openerSheet(state, side), openerSteps(view, state, side, t)])),
@@ -443,28 +487,26 @@ function allSheets(view: PadHostView, state: State, facts: SetFacts, t: TFn): Re
 // The question about a point, and the line of the last entry
 // ---------------------------------------------------------------------------
 
-/** Which player won the point, when the scorer wants to say it: whoever is on court now, by number. */
+/** Which player won the point, when the scorer wants to say it: whoever is on court now, by number, and then the bench. */
 export function volleyballFollowUp(eventType: string, view: PadHostView, payload: Record<string, unknown>, t: TFn): PhoneFollowUp | null {
   const state = asState(view.state);
   const side = eventType === RALLY_TYPE ? sideOfEntrant(state, payload.wonBy) : null;
   const court = side === null ? [] : courtOf(view, state, side);
   if (side === null || payload.scorer !== undefined || court.length < 2) return null;
   const shirts = shirtNumbersOf(view.squads);
+  const bench = byShirt(playersOf(view, side).map(({ personId }) => personId).filter((id) => !court.includes(id)), shirts);
+  const rowOf = (id: string): PhoneFollowUp["groups"][number]["rows"][number] => ({
+    id,
+    label: view.personNames[id] ?? t("eventCopy.unknownPerson"),
+    ...(shirts[id] === undefined ? {} : { lead: shirts[id] }),
+    answer: (given) => ({ ...given, scorer: id }),
+  });
   return {
     id: "who",
     title: t("pad.volleyball.dock.rally.scorer.title"),
     note: t("pad.phone.note.pointRecorded", { side: teamOf(view, side, t) }),
     switches: [],
-    groups: [
-      {
-        rows: court.map((id) => ({
-          id,
-          label: view.personNames[id] ?? t("eventCopy.unknownPerson"),
-          ...(shirts[id] === undefined ? {} : { lead: shirts[id] }),
-          answer: (given) => ({ ...given, scorer: id }),
-        })),
-      },
-    ],
+    groups: [{ rows: court.map(rowOf) }, ...(bench.length > 0 ? [{ heading: t("pad.phone.bench"), rows: bench.map(rowOf) }] : [])],
     skip: t("pad.phone.ask.dontKnow"),
     onRequest: true,
   };

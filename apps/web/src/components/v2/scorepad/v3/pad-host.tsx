@@ -415,7 +415,7 @@ export function screenScanSkin(skin: SkinDefV3, decl: SanctionEndingDecl | undef
       steps: sheet.steps
         .filter((step) => step.id !== SANCTION_PROMPT_STEP_ID)
         .map((step) =>
-          (step.id === SANCTION_LEVEL_STEP_ID || step.id.startsWith(`${SANCTION_LEVEL_STEP_ID}-`)) && step.kind === "choice"
+          step.id === SANCTION_LEVEL_STEP_ID && step.kind === "choice"
             ? { ...step, options: step.options.filter((option) => !decl.endLevels.includes(option.id)) }
             : step,
         ),
@@ -432,7 +432,7 @@ export function screenScanSkin(skin: SkinDefV3, decl: SanctionEndingDecl | undef
   return {
     ...skin,
     sheets: (view) => allWithout(sheetsOf(view)),
-    // The phone's own sheets too: a level may be asked once for each side there (`level-home`).
+    // The phone's own sheets too.
     ...(boardOf === undefined ? {} : { phoneBoard }),
   };
 }

@@ -36,7 +36,7 @@ From [Choose the format](#choose-the-format) on, this page describes the pad you
 One row of keys is under the halves. **Time-out**, **Sub** and **Libero** have one key each, and the pad asks for the team.
 
 - **Time-out** is recorded when you tap the team.
-- **Sub** then asks who comes off and who comes on. Without a team sheet it records the substitution for the team. Beach has no substitutions.
+- **Sub** then asks who comes off and who comes on. Each set starts from the six on the team sheet. When the coach started somebody else, that player is in the second part of the list, under **Bench** or **On court**. A player who is out after an **Expulsion** or a **Disqualification** is not offered to come on. Without a team sheet it records the substitution for the team. Beach has no substitutions.
 - **Libero** is there when a team sheet names a libero. It asks who comes off, and the libero comes on. When the libero is on court, tap the libero first and then the player who comes back.
 - **Set score** asks for both teams' points in a finished set together. The key is there until the first point of a set, and comes back with the next one.
 - **More** has **Sanction** for each team, and **Injured, no sub** for a team with a team sheet. **Penalty** gives the other team a point, and the pad does not add it: the line beside **Undo** says which half to tap. After **Expulsion** or **Disqualification** the pad asks whether the team can still field six players, or two on the beach. **No** ends the match.

@@ -7964,6 +7964,7 @@
   "pad.volleyball.phone.used": "{used} van {cap} gebruikt",
   "pad.volleyball.phone.sub": "Wissel",
   "pad.volleyball.phone.whichTeam": "Welke ploeg?",
+  "pad.volleyball.phone.onCourt": "In het veld",
   "pad.volleyball.phone.comesOff": "{team}. {name} gaat eruit.",
   "pad.volleyball.phone.liberoOn": "{team}. De libero, {name}, komt erin.",
   "pad.volleyball.phone.setFirst": "Wie serveert eerst in set {n}?",

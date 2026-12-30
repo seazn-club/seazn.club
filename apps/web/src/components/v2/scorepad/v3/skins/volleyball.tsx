@@ -347,7 +347,7 @@ interface VolleyballStateShape {
   sets?: VolleyballSetShape[];
   setsWon?: { home?: number; away?: number };
   squads?: SquadState;
-  sanctions?: { by: Side; level: string }[];
+  sanctions?: { by: Side; level: string; person?: string }[];
   timeouts?: { home: number; away: number };
   subs?: { thisSet: { home: number; away: number }; log?: { by: Side; off?: string; on?: string }[] };
   outcome?: { kind?: string; winner?: string; loser?: string } | null;

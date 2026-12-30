@@ -8729,6 +8729,7 @@ export type DictionaryKey =
   | "pad.volleyball.phone.note.disqualification"
   | "pad.volleyball.phone.note.expulsion"
   | "pad.volleyball.phone.note.penalty"
+  | "pad.volleyball.phone.onCourt"
   | "pad.volleyball.phone.rotation"
   | "pad.volleyball.phone.setFirst"
   | "pad.volleyball.phone.sub"

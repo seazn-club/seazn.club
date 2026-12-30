@@ -204,17 +204,74 @@ describe("time-outs, changes and the libero", () => {
     expect(pad.asks()).toMatch(/Which team\? Falcons 0 of 6 used/);
     await pad.choose("data-choice-option-id", "home");
     expect(pad.asks()).toMatch(/^Who comes off\? Back Falcons 1 Mara Voss S 3 Lea Brandt OH/);
-    expect(pad.people()).toEqual(["p1", "p3", "p5", "p9", "p11", "p12"]);
+    expect(pad.people(), "the six, and then the bench").toEqual(["p1", "p3", "p5", "p9", "p11", "p12", "p2", "p8"]);
     await pad.choose("data-candidate-id", "p3");
     expect(pad.asks()).toMatch(/^Who comes on\? Back Falcons\. #3 Lea Brandt comes off\./);
-    expect(pad.people(), "the libero has a key of her own").toEqual(["p2", "p8"]);
+    expect(pad.people(), "the libero has a key of her own").toEqual(["p2", "p8", "p1", "p5", "p9", "p11", "p12"]);
     await pad.choose("data-candidate-id", "p8");
     expect([pad.sheet(), pad.line(), pad.half("home").foot![1]!.value]).toEqual([null, "Sub, Falcons: #8 Nadia Haas for #3 Lea Brandt", "1/6"]);
     await pass(12_000);
     expect(pad.server.standing()).toEqual([{ type: "volleyball.sub", payload: { by: "H", off: "p3", on: "p8" } }]);
     await pad.choose("data-key", "sub");
     await pad.choose("data-choice-option-id", "home");
-    expect(pad.people()).toEqual(["p1", "p5", "p8", "p9", "p11", "p12"]);
+    expect(pad.people()).toEqual(["p1", "p5", "p8", "p9", "p11", "p12", "p2", "p3"]);
+  });
+
+  it("a new set starts with the six again: the same change can be made in it, and the point is hers", async () => {
+    const change: Spec = ["volleyball.sub", { by: "H", off: "p3", on: "p8" }];
+    const pad = await open([...PLAYED, change, ...points(24, 0), rally("H", { serving: "A" })]);
+    expect(pad.half("home").foot!.map(({ value }) => value)).toEqual(["0/2", "0/6"]);
+    await pad.point("home");
+    await pad.choose("data-role", "phone-add-detail");
+    expect(plain(pad.html())).toMatch(/1 Mara Voss 3 Lea Brandt 5 Ida Holm 9 Carla Mendes 11 Tessa Boon 12 Freya Lund Bench 2 Emma Clarke 7 Yuki Ito 8 Nadia Haas/);
+    await pad.choose("data-answer", "p3");
+    await pad.choose("data-key", "sub");
+    await pad.choose("data-choice-option-id", "home");
+    await pad.choose("data-candidate-id", "p3");
+    await pad.choose("data-candidate-id", "p8");
+    await pass(12_000);
+    expect(pad.server.standing()).toEqual([
+      { type: "volleyball.rally", payload: { wonBy: "H", scorer: "p3" } },
+      { type: "volleyball.sub", payload: { by: "H", off: "p3", on: "p8" } },
+    ]);
+  });
+
+  it("a coach who started another six: whoever is not in the six on the sheet can come off too, and one of the six come on", async () => {
+    const pad = await open(PLAYED);
+    await pad.choose("data-key", "sub");
+    await pad.choose("data-choice-option-id", "home");
+    expect(pad.asks()).toMatch(/12 Freya Lund MB Bench 2 Emma Clarke 8 Nadia Haas Cancel$/);
+    await pad.choose("data-candidate-id", "p8");
+    expect(pad.asks()).toMatch(/#8 Nadia Haas comes off\. 2 Emma Clarke On court 1 Mara Voss S 3 Lea Brandt OH/);
+    await pad.choose("data-candidate-id", "p3");
+    await pass(12_000);
+    expect(pad.server.standing()).toEqual([{ type: "volleyball.sub", payload: { by: "H", off: "p8", on: "p3" } }]);
+  });
+
+  it("the libero is in no substitution, and nobody comes on who is out: for the match, or for this set", async () => {
+    const liberoOn: Spec = ["core.lineup.replacement", { side: "H", off: "p12", on: { personId: "p7", slot: "starting", orderNo: 8 }, exemption: "libero" }];
+    const out = (person: string, level: string): Spec => ["volleyball.sanction", { by: "H", level, person }];
+    const pad = await open([...PLAYED, liberoOn, out("p2", "expulsion"), out("p8", "disqualification")]);
+    await pad.choose("data-key", "sub");
+    await pad.choose("data-choice-option-id", "home");
+    expect(pad.people()).toEqual(["p1", "p3", "p5", "p9", "p11", "p12"]);
+    await pad.choose("data-candidate-id", "p3");
+    expect(pad.people()).toEqual(["p12", "p1", "p5", "p9", "p11"]);
+    const next = await open([...PLAYED, out("p2", "expulsion"), out("p8", "disqualification"), ...points(24, 0)]);
+    await next.choose("data-key", "sub");
+    await next.choose("data-choice-option-id", "home");
+    await next.choose("data-candidate-id", "p3");
+    expect(next.people()[0], "her set is over").toBe("p2");
+    expect(next.people()).not.toContain("p8");
+  });
+
+  it("another scorer puts the libero on: an open substitution closes, for one of the six is off", async () => {
+    const pad = await open(PLAYED);
+    await pad.choose("data-key", "sub");
+    await pad.choose("data-choice-option-id", "home");
+    pad.server.theirs("core.lineup.replacement", { side: "H", off: "p12", on: { personId: "p7", slot: "starting", orderNo: 8 }, exemption: "libero" });
+    await pad.refresh();
+    expect(pad.sheet()).toBe(null);
   });
 
   it("a team without a line-up: its substitution is one tap", async () => {
@@ -268,6 +325,21 @@ describe("sanctions and injuries", () => {
     expect([pad.sheet(), pad.line(), pad.half("away").card]).toEqual([null, "Penalty: #17 Holly Baker. Tap the point to Falcons", { tone: "dismissal", label: "Penalty" }]);
     await pass(12_000);
     expect(pad.server.standing()).toEqual([{ type: "volleyball.sanction", payload: { by: "A", level: "penalty", person: "p17" } }]);
+  });
+
+  it("a team with only its coach on the sheet: the sanction is his when the scorer says so, and else the team's", async () => {
+    for (const [answer, person] of [["coach", { person: "coach" }], [null, {}]] as const) {
+      const pad = await open(PLAYED, { lineups: { home: INDOOR.home, away: { entrantId: "A", slots: [COACH] } } });
+      await pad.choose("data-key", "more");
+      await pad.choose("data-more", "sanction-away");
+      await pad.choose("data-choice-option-id", "warning");
+      expect(pad.people()).toEqual(["coach"]);
+      if (answer === null) await pad.choose("data-role", "v3-person-none");
+      else await pad.choose("data-candidate-id", answer);
+      await pass(12_000);
+      expect(pad.server.standing()).toEqual([{ type: "volleyball.sanction", payload: { by: "A", level: "warning", ...person } }]);
+      await takeDown();
+    }
   });
 
   it("an expulsion asks whether the team can play on: yes is the sanction alone, no ends the match", async () => {

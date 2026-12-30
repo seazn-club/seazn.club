@@ -7964,6 +7964,7 @@
   "pad.volleyball.phone.used": "{used} of {cap} used",
   "pad.volleyball.phone.sub": "Sub",
   "pad.volleyball.phone.whichTeam": "Which team?",
+  "pad.volleyball.phone.onCourt": "On court",
   "pad.volleyball.phone.comesOff": "{team}. {name} comes off.",
   "pad.volleyball.phone.liberoOn": "{team}. The libero, {name}, comes on.",
   "pad.volleyball.phone.setFirst": "Who serves first in set {n}?",
