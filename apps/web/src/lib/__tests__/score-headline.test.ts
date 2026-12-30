@@ -7,7 +7,8 @@
 // The headlines are the ENGINE's own (`summaryOf` over real folds, every built-in sport's default rules), never typed here,
 // plus the device page's own documented example. The runs are checked against the headline's grammar: put back together
 // they are the headline exactly, no run carries a group separator, a group that fits is never split, and a longer one
-// splits only at its " — " side dash.
+// splits only at its " — " side dash, and a list of sets only between two sets (five games of table tennis ran off the
+// phone at 320: the organiser's match page, 2026-12-30).
 import { describe, expect, it } from "vitest";
 import { foldMatchWithStoppage, summaryOf, type LineupPair } from "@seazn/engine/core";
 import { makeEnvelope } from "@seazn/engine/testkit";
@@ -18,11 +19,11 @@ import { headlineRuns, LED_ONE_LINE_CHARS } from "../score-headline";
 const LINEUPS: LineupPair = { home: { entrantId: "H", slots: [] }, away: { entrantId: "A", slots: [] } };
 
 /** The headline the fold of `events` reads under the variant a setup opens `sport` on (its preferred one, else its first). */
-function headlineOf(sport: string, events: { type: string; payload: Record<string, unknown> }[]): string {
+function headlineOf(sport: string, events: { type: string; payload: Record<string, unknown> }[], variant?: string): string {
   const mod = builtinModules.find((m) => m.key === sport)!;
   expect(mod, `premise: ${sport} is a built-in module`).toBeDefined();
   const variants = mod.variants as Record<string, unknown>;
-  const cfg = mod.configSchema.parse(variants[PREFERRED_VARIANT[sport] ?? Object.keys(variants)[0]!] ?? {});
+  const cfg = mod.configSchema.parse(variants[variant ?? PREFERRED_VARIANT[sport] ?? Object.keys(variants)[0]!] ?? {});
   // Engine 12.0.0: the summary over the WHOLE fold (its kernel facts, an active Time included), never a hand-built facts object.
   return summaryOf(mod as never, foldMatchWithStoppage(mod as never, cfg as never, LINEUPS, events.map((e, seq) => makeEnvelope(seq, e as never)))).headline;
 }
@@ -65,6 +66,32 @@ describe("headlineRuns: the device headline's unbreakable runs", () => {
   it("the device page's own example, every group short, is drawn exactly as before: one run per group", () => {
     // device-score-pad.tsx: set-score headlines like "1 — 0 · 21-18 (16-12)" never wrap mid-number.
     expect(headlineRuns("1 — 0 · 21-18 (16-12)")).toEqual([["1 — 0"], ["21-18 (16-12)"]]);
+  });
+
+  it("the longest match of every sport that scores in sets: no run is longer than a line, and no set is broken", () => {
+    const longest: Record<string, number> = {};
+    for (const mod of builtinModules) {
+      for (const [variant, preset] of Object.entries(mod.variants as Record<string, unknown>)) {
+        const { bestOf, setTo, finalSetTo } = mod.configSchema.parse(preset) as { bestOf?: number; setTo?: number; finalSetTo?: number };
+        if (bestOf === undefined || setTo === undefined) continue;
+        // The teams take a set in turn, each by two after a level score, so the last set decides it: (12-10, 10-12, ...).
+        const sets = Array.from({ length: bestOf }, (_, i) => {
+          const to = i === bestOf - 1 ? (finalSetTo ?? setTo) : setTo;
+          return i % 2 === 0 ? { home: to + 1, away: to - 1 } : { home: to - 1, away: to + 1 };
+        });
+        const headline = headlineOf(mod.key, [{ type: "core.start", payload: {} }, ...sets.map((payload) => ({ type: `${mod.key}.${mod.key === "volleyball" ? "set" : "game"}.summary`, payload }))], variant);
+        const words = sets.map(({ home, away }) => `${home}–${away}`);
+        const where = `${mod.key} ${variant}: ${headline}`;
+        for (const set of words) expect(headline, `premise: ${where}`).toContain(set);
+        const runs = headlineRuns(headline);
+        expect(rejoin(runs), where).toBe(headline);
+        for (const run of runs.flat()) expect(run.length, `${where}: ${JSON.stringify(run)}`).toBeLessThanOrEqual(LED_ONE_LINE_CHARS);
+        for (const set of words) expect(runs.flat().some((run) => run.includes(set)), `${where}: ${set} is whole`).toBe(true);
+        longest[mod.key] = Math.max(longest[mod.key] ?? 0, bestOf);
+      }
+    }
+    // Best of seven in table tennis and of five in volleyball are the sports' own rules; anti-vacuity as well.
+    expect(longest).toMatchObject({ badminton: 3, tabletennis: 7, volleyball: 5 });
   });
 
   it("every built-in sport's opening headline and its headline after a Start come back whole, a short group never split", () => {

@@ -22,11 +22,11 @@ export function PhonePadDoor({ sportKey, score, label, onOpen, buttonRef }: Phon
     <div className="flex min-w-0 flex-col gap-3" style={sportThemeStyle(sportKey)} data-sport-theme={sportThemeAttr(sportKey)}>
       {score !== null && (
         <p data-role="phone-pad-score" className="pad-board pad-led rounded-xl px-3 py-4 text-center text-[clamp(1.5rem,8.5vw,2.5rem)] font-bold leading-tight tabular-nums">
-          {/* One line for each part of the score. A part too long for a line breaks between the two sides only. */}
+          {/* One line for each part of the score. A part too long for a line breaks between the two sides, or between two sets. */}
           {headlineRuns(score).map((runs, index) => (
             <span key={index} className="block">
-              {runs.map((run) => (
-                <Fragment key={run}>
+              {runs.map((run, at) => (
+                <Fragment key={at}>
                   <span className="inline-block whitespace-nowrap">{run}</span>{" "}
                 </Fragment>
               ))}
