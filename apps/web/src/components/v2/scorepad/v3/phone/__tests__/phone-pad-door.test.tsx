@@ -27,6 +27,10 @@ describe("the score on the phone pad's door", () => {
     for (const list of keys) expect(new Set(list).size, `each key once: ${list.join(" ")}`).toBe(list.length);
   });
 
+  it("tennis has a space between its sets and no comma: it breaks there, and a set keeps its tie-break", () => {
+    expect(whole(door("3 — 2 · 7–6(5) 4–6 6–3 3–6 [10–7]"))).toEqual(["3 — 2", "7–6(5)", "4–6", "6–3", "3–6", "[10–7]"]);
+  });
+
   it("a short score is one line for each part, and nothing scored is no score", () => {
     expect(whole(door("1 — 0 · 11–7 (6–3)"))).toEqual(["1 — 0", "11–7 (6–3)"]);
     expect(door(null)).not.toContain("phone-pad-score");
