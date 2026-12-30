@@ -78,7 +78,7 @@
 // matching engine ground truth and Retire's own sibling tag; recorded here
 // rather than silently deviating from the literal brief text.
 "use client";
-import type { EventEnvelope } from "@seazn/engine/core";
+import { resolveVoids, type EventEnvelope } from "@seazn/engine/core";
 // Engine rules this file uses rather than re-states. R2b imported exactly one
 // (`nextBattingSide`) and MIRRORED the over-bowler eligibility rule as a local
 // `isEligibleOverBowler`, because the export had not been granted — which cost
@@ -802,6 +802,37 @@ export function bowlerBlockReason(
 export const inningsId = ({ state, scoring, people }: { state: CricketStateShape; scoring: CricketInningsShape | null; people: ResolvedPeople }): string =>
   `${state.superOver ? "so" : "in"}${(state.superOver?.innings ?? state.innings ?? []).length + (scoring === null ? 1 : 0)}-${people.battingSide}`;
 
+/** Every ball in the score, in order. One the pad's own fold refuses is not, for as long as the server has not answered. */
+export const ballsOf = (view: PadHostView): EventEnvelope[] => resolveVoids(view.foldedEvents ?? view.events).filter(({ type }) => BALL_EVENT_TYPES.has(type));
+
+/**
+ * The end a wicket in a super over has left empty, and who may walk in there. Only a super over has one: in an innings the fold
+ * puts the wicket's own `incoming` in, and here the engine leaves that answer unread. It is `named`, and first of the `free`, so
+ * his mark is in sight. The engine turns away anyone out in this super over or in an earlier one.
+ */
+export function emptyEnd(view: PadHostView): { slot: "striker" | "nonStriker"; named: string[]; free: string[] } | null {
+  const state = asState(view.state);
+  const scoring = scoringInnings(state, asCfg(view.cfg));
+  const fine = scoring?.fine;
+  const battingSide = scoring?.battingSide;
+  if (state.phase !== "super_over" || !fine || battingSide === undefined) return null;
+  const crease = [fine.striker, fine.nonStriker].filter((id): id is string => typeof id === "string");
+  if (crease.length !== 1) return null;
+  const eligible = soEligibleBatters(state.orders?.[battingSide] ?? [], fine.dismissed ?? [], state.superOver?.dismissed?.[battingSide] ?? [], crease);
+  const answer = (ballsOf(view).at(-1)?.payload as { wicket?: { incoming?: string } } | undefined)?.wicket?.incoming;
+  const named = eligible.filter((id) => id === answer);
+  return { slot: typeof fine.striker === "string" ? "nonStriker" : "striker", named, free: [...named, ...eligible.filter((id) => id !== answer)] };
+}
+
+/** The strip's picks, and with them who the wicket's own sheet said walks in, until the strip names another. Without it `resolvePeople` puts the
+ *  first of the order in, and the next balls are saved to him. */
+function picksOf(view: PadHostView): Readonly<Record<string, string>> {
+  const empty = emptyEnd(view);
+  const incoming = empty?.named[0];
+  if (empty === null || incoming === undefined || view.contextOverrides[empty.slot] !== undefined) return view.contextOverrides;
+  return { ...view.contextOverrides, [empty.slot]: incoming };
+}
+
 function basePayload(state: CricketStateShape, cfg: CricketCfgShape, overrides: Readonly<Record<string, string>>): Record<string, unknown> {
   // R2b-next: `scoringInnings`, not `currentInnings` — closed + another due
   // reads as `null` here, so `legalBalls` falls to 0 and over/ballInOver
@@ -1334,7 +1365,7 @@ export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
   const runs = innings?.runs ?? 0;
   const wickets = innings?.wickets ?? 0;
   const legalBalls = innings?.legalBalls ?? 0;
-  const people = resolvePeople(state, view.contextOverrides, cfg);
+  const people = resolvePeople(state, picksOf(view), cfg);
 
   const contextParts: string[] = [];
   const vc = variantCode(cfg);
@@ -1486,7 +1517,7 @@ export function buildTiles(view: PadHostView, t: TFn = (key) => key): TileSpec[]
   const cfg = asCfg(view.cfg);
   const state = asState(view.state);
   const bpo = ballsPerOverOf(cfg);
-  const base = basePayload(state, cfg, view.contextOverrides);
+  const base = basePayload(state, cfg, picksOf(view));
   const type = ballEventType(state);
   const twoInnings = cfg.inningsPerSide === 2;
   const innings = currentInnings(state);
@@ -1500,7 +1531,7 @@ export function buildTiles(view: PadHostView, t: TFn = (key) => key): TileSpec[]
   // "one default computed in one place" reasoning) — so a tile that goes
   // disabled here is blocking exactly the payload `basePayload` above just
   // built, never a second, possibly-disagreeing computation.
-  const people = resolvePeople(state, view.contextOverrides, cfg);
+  const people = resolvePeople(state, picksOf(view), cfg);
   const bowlerBlocked = bowlerBlockReason(state, people, cfg) !== null;
   // R2b (owner ruling, live-tile audit defect 2, `_INDEX.md`, HIGH):
   // `currentInnings()` falls back to the JUST-CLOSED innings once none is
@@ -2001,7 +2032,7 @@ export function bowlerBlocked(
 
 // ---------------------------------------------------------------------------
 // context() — §2.4, closes D-14. Fold-and-override-authoritative (same
-// `resolvePeople(state, view.contextOverrides, cfg)` the tiles/sheets use, so
+// `resolvePeople(state, picksOf(view), cfg)` the tiles/sheets use, so
 // the strip and the next tap NEVER disagree). No `contextSelect`: cricket has no
 // event that records "who is currently bowling/batting" as its own
 // standalone fact (all 15 event types checked — see this file's header) —
@@ -2201,7 +2232,7 @@ export function buildContext(view: PadHostView, t: TFn = (key) => key): ContextS
   const cfg = asCfg(view.cfg);
   const superOverSlot = superOverNoticeSlot(state, t);
   const scoring = scoringInnings(state, cfg);
-  const people = resolvePeople(state, view.contextOverrides, cfg);
+  const people = resolvePeople(state, picksOf(view), cfg);
   const battingOrder = state.orders?.[people.battingSide] ?? [];
   // S2-4 Task 10 (gap 8): each chip holds the width of every person it may name (`ContextSlot.chipReserve`), so a
   // chip that empties at an over's end, or names a new batter, never reflows the strip's chip row at a desktop width.
@@ -2446,7 +2477,7 @@ function incomingPersonStep(
  */
 function wicketSheet(view: PadHostView): GuidedSheetSpec {
   const state = asState(view.state);
-  const base = basePayload(state, asCfg(view.cfg), view.contextOverrides);
+  const base = basePayload(state, asCfg(view.cfg), picksOf(view));
   return {
     event: ballEventType(state),
     steps: wicketSteps(view, "fair", ALWAYS),
@@ -2469,8 +2500,8 @@ const ALWAYS: StepPredicate = () => true;
 export function wicketSteps(view: PadHostView, delivery: WicketDelivery, gate: StepPredicate): GuidedSheetStep[] {
   const state = asState(view.state);
   const cfg = asCfg(view.cfg);
-  const people = resolvePeople(state, view.contextOverrides, cfg);
-  const base = basePayload(state, cfg, view.contextOverrides);
+  const people = resolvePeople(state, picksOf(view), cfg);
+  const base = basePayload(state, cfg, picksOf(view));
   const and = (when: StepPredicate): StepPredicate => (answers) => gate(answers) && when(answers);
   const kindIs = (kind: string): StepPredicate => (answers) => answers.kind === kind;
   // G6: exactly the two batters who can be run out — never an empty-string
@@ -2602,7 +2633,7 @@ export function wicketPayload(
   base: Record<string, unknown>,
 ): Record<string, unknown> {
   const { variableOutKinds, bowlerCreditedKinds } = cricketPadRules;
-  const people = resolvePeople(asState(view.state), view.contextOverrides, asCfg(view.cfg));
+  const people = resolvePeople(asState(view.state), picksOf(view), asCfg(view.cfg));
   const kind = answers.kind ?? "";
   const out = variableOutKinds.includes(kind) ? answers.out : people.striker;
   const fielder =
@@ -2745,7 +2776,7 @@ function tossSheet(view: PadHostView): GuidedSheetSpec {
 function retireSheet(view: PadHostView): GuidedSheetSpec {
   const state = asState(view.state);
   const cfg = asCfg(view.cfg);
-  const people = resolvePeople(state, view.contextOverrides, cfg);
+  const people = resolvePeople(state, picksOf(view), cfg);
   const creaseCandidates = [people.striker, people.nonStriker].filter((id): id is string => id !== "");
   const incoming = incomingPersonStep(state, cfg, people, "pad.cricket.sheet.retire.incoming.title");
   return {
@@ -3001,7 +3032,7 @@ const isOut: StepPredicate = (answers) => answers.runs === OUT;
  */
 function extraSheet(view: PadHostView, kind: SheetExtra): GuidedSheetSpec {
   const state = asState(view.state);
-  const base = basePayload(state, asCfg(view.cfg), view.contextOverrides);
+  const base = basePayload(state, asCfg(view.cfg), picksOf(view));
   const runs: GuidedSheetStep = { id: "runs", kind: "choice", title: EXTRA_SHEET_TITLE[kind], options: extraRunOptions(kind) };
   if (kind !== "wide" && kind !== "noball") {
     return { event: ballEventType(state), steps: [runs], buildPayload: (answers) => extraRunsPayload(base, kind, answers.runs ?? "") };

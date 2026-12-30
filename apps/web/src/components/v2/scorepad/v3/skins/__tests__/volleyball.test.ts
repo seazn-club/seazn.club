@@ -33,6 +33,7 @@ import { makeEnvelope } from "@seazn/engine/testkit";
 import { volleyballPadRules } from "@seazn/engine/pad";
 import { volleyball } from "@seazn/engine/sports/setbased";
 import { foldClient } from "../../../module-client";
+import { answerStep, currentStep, initialSheetState } from "../../guided-sheet";
 import { assertScorebugSpec, type PadHostView, type TileSpec } from "../../types";
 import { dedicatedEventTypes, moreActions, squadStateOf } from "../../pad-host";
 import {
@@ -899,8 +900,8 @@ describe("refusedEventTypes()", () => {
     // deliberately neither dedicated (no tile) nor refused (this fixture
     // records substitutions) — this file's own header explains why: it is a
     // real, separate fact from the libero swap's actual lineup change, and
-    // the generic form is its only surface. Every OTHER type must still be
-    // either dedicated or refused.
+    // More is its only surface (`moreSheet`, below). Every OTHER type must
+    // still be either dedicated or refused.
     const v = view({ events: stream(rally("H")) });
     const tiles = buildTiles(v);
     const sheets = buildSheets(v, t);
@@ -931,6 +932,58 @@ describe("refusedEventTypes()", () => {
       new Set(refusedEventTypes(v)),
     );
     expect(actions.map((action) => action.type)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// moreSheet() — a substitution
+// ---------------------------------------------------------------------------
+
+// The form it had before listed both squads twice under "Substitution — side #1", and took a home change with an away player in it.
+describe("Substitution in More asks which team, then who comes off, then who comes on, each from that team only", () => {
+  const sheetOf = (v: PadHostView) => volleyballSkinV3(t).moreSheet!(SUB_TYPE, v)!;
+  /** Who each question offers on the way to the entry, and the entry. */
+  const change = (v: PadHostView, ...answers: string[]) => {
+    const spec = sheetOf(v);
+    let now: ReturnType<typeof answerStep> = { done: false, state: initialSheetState() };
+    const offered: { heading?: string; ids: readonly string[] }[][] = [];
+    for (const answer of answers) {
+      if (now.done) throw new Error(`nothing is asked any more: ${answer}`);
+      const step = currentStep(spec, now.state)!;
+      if (step.kind === "person") offered.push(step.groups!.map(({ heading, ids }) => ({ ...(heading === undefined ? {} : { heading }), ids })));
+      now = answerStep(spec, now.state, answer);
+    }
+    if (!now.done) throw new Error("something is still asked");
+    return { offered, entry: now.event };
+  };
+
+  it.each([["home", "H"], ["away", "A"]] as const)("the %s team's own six, then its own bench", (side, id) => {
+    const { offered, entry } = change(view(), side, `${id}-p3`, `${id}-b2`);
+    const six = [1, 2, 3, 4, 5, 6].map((n) => `${id}-p${n}`);
+    expect(offered).toEqual([
+      [{ ids: six }, { heading: "pad.phone.bench", ids: [`${id}-b2`] }],
+      [{ ids: [`${id}-b2`] }, { heading: "pad.volleyball.phone.onCourt", ids: six.filter((one) => one !== `${id}-p3`) }],
+    ]);
+    expect(entry).toEqual({ type: SUB_TYPE, payload: { by: id, off: `${id}-p3`, on: `${id}-b2` } });
+    expect((view({ events: stream([entry.type, entry.payload]) }).state as { subs: { thisSet: unknown } }).subs.thisSet, "the engine counts it for that team").toEqual({ home: side === "home" ? 1 : 0, away: side === "away" ? 1 : 0 });
+  });
+
+  it("after a change whoever came on is among the six, and whoever went off is on the bench", () => {
+    const { offered } = change(view({ events: stream([SUB_TYPE, { by: "H", off: "H-p3", on: "H-b2" }]) }), "home", "H-b2", "H-p3");
+    const [court, bench] = offered[0]!;
+    expect([[...court!.ids].sort(), bench!.ids]).toEqual([["H-b2", "H-p1", "H-p2", "H-p4", "H-p5", "H-p6"], ["H-p3"]]);
+    expect(offered[1]![0], "and he is who can come back").toEqual({ ids: ["H-p3"] });
+  });
+
+  it("a team with nobody on its sheet: the team is all there is to ask", () => {
+    const v = view({ lineups: { home: teamSide("H"), away: { entrantId: "A", slots: [] } } });
+    expect(change(v, "away")).toEqual({ offered: [], entry: { type: SUB_TYPE, payload: { by: "A" } } });
+  });
+
+  it("every other entry of More keeps the engine's form", () => {
+    const types = volleyball.padSpec!(VB_CFG).panels.flatMap(({ actions }) => actions.map(({ type }) => type)).filter((type) => type !== SUB_TYPE);
+    expect(types.length).toBeGreaterThan(2);
+    expect(types.map((type) => volleyballSkinV3(t).moreSheet!(type, view()))).toEqual(types.map(() => null));
   });
 });
 

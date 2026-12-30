@@ -2872,7 +2872,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // Quick match C12 (plan 1 Task 9 fix round 1): a control that LEAVES this pad (the quick match's back link) asks it
   // first to release what it holds and drain, through this hook's own store and `runDrain` (pad-flush.ts). Registered
   // for the life of the mount; nothing calls it unless such a control is on the page, so every other pad is unchanged.
-  useEffect(() => registerPadFlush((deadline) => drainForNavigation(store, () => runDrain("pad"), deadline)), [store, runDrain]);
+  useEffect(() => registerPadFlush((deadline) => drainForNavigation(store, () => runDrain("pad"), deadline), store), [store, runDrain]);
 
   // P0 (2026-12): a score "looked lost" when the scorer left the match page inside the soft-commit hold. A held tap is durable
   // (IndexedDB) but its release tick is a timer in this page's memory, so a leave left it unsent until the pad was opened again. Leaving

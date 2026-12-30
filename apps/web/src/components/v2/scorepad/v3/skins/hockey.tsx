@@ -59,6 +59,8 @@ export const hockeySpec: PeriodSkinSpec = {
   key: "hockey",
   module: hockeyPhoneFacts.module,
   classes: HOCKEY_CLASSES,
+  sendsOff: hockeyPhoneFacts.sendsOff,
+  noMoreCards: hockeyPhoneFacts.noMoreCards,
   // The offence list, the goal-type flag (W2d T18, HK-TB-2: FIH ranks on field goals, so the goal tap asks Field goal /
   // Penalty corner / Penalty stroke, or Own goal, before anything is queued), the bands and the phase table: the engine's.
   rules: hockeyPadRules,

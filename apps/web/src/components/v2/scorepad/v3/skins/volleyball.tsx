@@ -167,11 +167,13 @@
 //    `setbased/kernel.ts`'s own doc distinguishes the two facts explicitly).
 //    NO ORDINARY (non-libero) substitution tile is declared: the brief's own
 //    words are "libero surfaced via the Swap-sheet", not a general bench-sub
-//    flow, and `volleyball.sub` stays reachable through the generic More
-//    sheet for that (data-driven off `records.substitutions`, exactly
-//    mirroring how badminton/table tennis treat their own always-refused
-//    `timeout`/`sub`/`expedite.start` types) — two facts, two surfaces,
-//    neither one a stand-in for the other.
+//    flow, and `volleyball.sub` stays reachable through More for that
+//    (data-driven off `records.substitutions`, exactly mirroring how
+//    badminton/table tennis treat their own always-refused `timeout`/`sub`/
+//    `expedite.start` types) — two facts, two surfaces, neither one a
+//    stand-in for the other. More asks with the skin's own sheet
+//    (`moreSheet`), which is the phone pad's: the engine's form lists both
+//    squads for each of the two players.
 //
 //    THE REFUSAL COPY IS WORDED FROM THE MACHINE `.reason` SLUG, NEVER FROM
 //    `reduceLineupEvent`'s OWN `.message`. `SwapSlot.policyMessage`'s
@@ -240,7 +242,7 @@ import type { SportTone } from "../sport-theme";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
 import { rallyCall } from "./next-point";
 import { SANCTION_LEVEL_STEP_ID, SANCTION_PROMPT_STEP_ID, sideNameOf } from "./sanction-ending";
-import { volleyballAsksNothing, volleyballFollowUp, volleyballPhoneBoard } from "./volleyball-phone";
+import { substitutionSheet, volleyballAsksNothing, volleyballFollowUp, volleyballPhoneBoard } from "./volleyball-phone";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export type Side = "home" | "away";
@@ -1167,8 +1169,8 @@ export function buildTiles(view: PadHostView): TileSpec[] {
  *    sport is literally the subject of). `timeout`/`expedite` are DEFENCE IN
  *    DEPTH here (this skin already builds no tile for them when the flag is
  *    off, or ever for expedite); `sub` is likewise defence in depth — the
- *    scoresheet-box tally is intentionally reachable through the generic
- *    form for a fixture that DOES record substitutions (this file's header:
+ *    scoresheet-box tally is intentionally reachable through More
+ *    for a fixture that DOES record substitutions (this file's header:
  *    it is a genuinely different fact from the libero swap's real lineup
  *    change, and neither one stands in for the other).
  */
@@ -1867,6 +1869,8 @@ export function volleyballSkinV3(t: TFn): SkinDefV3<PadHostView> {
     sheets: (view) => buildSheets(view, t),
     swap: (view) => [...buildSwap(view, t), ...buildRetirementSlots(view, t)],
     refusedEventTypes,
+    // The form More would draw offers both squads for each of the two, and takes a change with a player of the other team in it.
+    moreSheet: (eventType, view) => (eventType === SUB_TYPE ? substitutionSheet(view, t) : null),
     activityDetail: volleyballDetail,
     phoneBoard: volleyballPhoneBoard,
     phoneFollowUp: (eventType, view, payload) => volleyballFollowUp(eventType, view, payload, t),

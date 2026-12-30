@@ -63,6 +63,8 @@ export const icehockeySpec: PeriodSkinSpec = {
   key: "icehockey",
   module: icehockeyPhoneFacts.module,
   classes: ICEHOCKEY_CLASSES,
+  sendsOff: icehockeyPhoneFacts.sendsOff,
+  noMoreCards: icehockeyPhoneFacts.noMoreCards,
   rules: icehockeyPadRules,
   // A penalty shot is the only one it has, and `pad.icehockey.ribbon.set_piece` names it.
   setPieceInLine: "ps",

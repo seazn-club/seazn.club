@@ -109,7 +109,7 @@ In the match's list of entries, each goal names the team it counts for, then the
 
 Tap **Card** for a side. The pad asks **Which card?**: **Green card**, **Yellow card** or **Red card**. It then asks **What for?** with a list of offences, then the minutes, then **Served by** with the players and **Nobody — the offender serves it**.
 
-On the FIH formats a green is 2 minutes and a yellow 5 minutes. On Youth a green is 1 minute and a yellow 3 minutes. A red card is for the rest of the match, so it has no duration and that step is skipped. Change the minutes when the umpire gave more than the usual.
+On the FIH formats a green is 2 minutes and a yellow 5 minutes. On Youth a green is 1 minute and a yellow 3 minutes. A red card is for the rest of the match, so it has no duration and that step is skipped. A player with a red card is not offered again. Change the minutes when the umpire gave more than the usual.
 
 A card of any colour leaves the team short. The strip then shows **ON PITCH** with the strength, home side first: one card against the home side reads 10v11 on FIH formats and 6v7 on Youth. It is hidden while both sides are at full strength. The card's own timer runs as a hint, and a **Release** tile appears. Press **Release** when the umpire says the suspension is over.
 
@@ -119,6 +119,8 @@ A card of any colour leaves the team short. The strip then shows **ON PITCH** wi
 ## Quarters and shoot-outs
 
 **Advance period** moves from one quarter to the next, for example to **Q2**, in one tap. A tied game then follows the stage's rules. In a league or group stage it stands as a draw on FIH outdoor and Youth, and goes to a shoot-out on FIH with shoot-out. A new knockout stage turns the shoot-out on for every format, so a level knockout match goes to one. See [knockout deciders](/help/scoring/knockout-deciders).
+
+After each shoot-out attempt the pad asks **Who took it?** It lists the whole squad of the team that shoots. The other team's players come last, each marked **Goalkeeper**, so you can say who was in goal.
 
 In the division's rules the hockey match settings are the variant, quarter length, **Shoot-out on a draw**, the shoot-out attempts and **If a match is abandoned**. The abandon options are **Replay the match**, **Result stands** and "Result stands from the 4th quarter, otherwise replay". FIH with shoot-out starts on the last of the three. The other two formats start on **Replay the match**.
 

@@ -1,9 +1,8 @@
 // Cricket on the phone pad (`SkinDefV3.phoneBoard`): what its board says and which of its tiles are keys. Plain data, no React.
 // Every fact is one the skin already reads for the desktop pad, through the skin's own helpers, or a figure the engine already
 // holds, in its fold or in its scorecard. This file only words them and puts them in place; it scores nothing.
-import { resolveVoids } from "@seazn/engine/core";
 import { cricketPadRules } from "@seazn/engine/pad";
-import { deriveCricketScorecard, soEligibleBatters, type CricketCfg, type CricketScorecard } from "@seazn/engine/sports/cricket";
+import { deriveCricketScorecard, type CricketCfg, type CricketScorecard } from "@seazn/engine/sports/cricket";
 import { summaryHeadline } from "../../view-model";
 import { outcomeLine } from "../phone/outcome-line";
 import type { PhoneBoardSpec, PhoneChip, PhoneFact, PhoneInningsBoard, PhoneKeyLook, PhonePerson, PhoneQuestion, PhoneRow } from "../phone/types";
@@ -11,8 +10,8 @@ import type { ContextSlot, PadHostView } from "../types";
 import {
   asCfg,
   asState,
-  BALL_EVENT_TYPES,
   ballEventType,
+  ballsOf,
   ballsPerOverOf,
   bowlerBlockReason,
   bowlerIsReadOnly,
@@ -21,6 +20,7 @@ import {
   chaseTarget,
   cricketHasNoInnings,
   currentInnings,
+  emptyEnd,
   foldFreeHitPending,
   inningsFidelity,
   inningsId,
@@ -46,33 +46,13 @@ const BALL_ROWS: readonly PhoneRow[] = [
 const NO_SCORING_ROWS: readonly PhoneRow[] = [{ height: "action", keys: [{ control: "undo" }, { control: "more" }] }];
 const OVER_ROWS: readonly PhoneRow[] = [row("run", "run", "overSummary"), ...NO_SCORING_ROWS];
 
-/** Every ball in the score, in order. One the pad's own fold refuses is not, for as long as the server has not answered. */
-const ballsOf = (view: PadHostView) => resolveVoids(view.foldedEvents ?? view.events).filter(({ type }) => BALL_EVENT_TYPES.has(type));
-
-/**
- * The end a wicket in a super over has left empty, and who may walk in there. Only a super over has one: in an innings the fold
- * puts the wicket's own `incoming` in, and here the engine leaves that answer unread. It is `named`, and first of the `free`, so
- * his mark is in sight. The engine turns away anyone out in this super over or in an earlier one.
- */
-function emptyEnd(view: PadHostView, state: ReturnType<typeof asState>, scoring: ReturnType<typeof scoringInnings>) {
-  const fine = scoring?.fine;
-  const battingSide = scoring?.battingSide;
-  if (state.phase !== "super_over" || !fine || battingSide === undefined) return null;
-  const crease = [fine.striker, fine.nonStriker].filter((id): id is string => typeof id === "string");
-  if (crease.length !== 1) return null;
-  const eligible = soEligibleBatters(state.orders?.[battingSide] ?? [], fine.dismissed ?? [], state.superOver?.dismissed?.[battingSide] ?? [], crease);
-  const answer = (ballsOf(view).at(-1)?.payload as { wicket?: { incoming?: string } } | undefined)?.wicket?.incoming;
-  const named = eligible.filter((id) => id === answer);
-  return { slot: typeof fine.striker === "string" ? ("nonStriker" as const) : ("striker" as const), named, free: [...named, ...eligible.filter((id) => id !== answer)] };
-}
-
 /** Everything the board and the rows both need to know, read once. */
 function read(view: PadHostView) {
   const state = asState(view.state);
   const cfg = asCfg(view.cfg);
   const scoring = scoringInnings(state, cfg);
-  const empty = emptyEnd(view, state, scoring);
-  // Today's pad puts the next in the order in. Here nobody is in until the scorer says who: `""` is the skin's own word for that.
+  const empty = emptyEnd(view);
+  // The desktop pad puts one in at once (`picksOf`). Here nobody is in until the scorer says who: `""` is the skin's own word for that.
   const unanswered = empty !== null && !empty.free.includes(view.contextOverrides[empty.slot] ?? "");
   const picks = unanswered ? { ...view.contextOverrides, [empty.slot]: "" } : view.contextOverrides;
   const people = resolvePeople(state, picks, cfg);

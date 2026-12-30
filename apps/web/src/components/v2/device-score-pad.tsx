@@ -56,6 +56,7 @@ import { runTossThenStart } from "@/lib/start-with-toss";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
 import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { EntriesStillHere } from "@/components/v2/scorepad/entries-still-here";
+import { sendWaitingFirst } from "@/components/v2/scorepad/pad-flush";
 import { ACCESS_ENDED_CODES, rulesVersionOf, type FixtureRulesResult } from "@/components/v2/scorepad/transport";
 import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { entrantDisplayName } from "@/lib/entrant-name";
@@ -359,6 +360,12 @@ export function DeviceScorePad({
     [authed, fixture.id, homeId, awayId, reportPlayersChanged],
   );
 
+  /** This page's ledger as the inner pad reads it. */
+  const padRows = useCallback(
+    (rows: readonly PadEventIn[]) => rows.map((e) => eventOutToEnvelope(fixture.id, { ...e, recorded_by: e.recorded_by ?? null })),
+    [fixture.id],
+  );
+
   /** Same seam and same reasoning as fixture-console.tsx's own
    *  `handlePadEvents` — see its comment. `<ScorePad/>`'s own pipeline
    *  stamps a client-fabricated id on every event it has not yet seen acked,
@@ -493,8 +500,10 @@ export function DeviceScorePad({
           }
         }
         landed = true;
-        // A Start's re-read is what seeds the inner pad (`seededStarted`).
-        await resync();
+        // The inner pad did not write this, so it is given what was read. It kept the old score until its next look at the server otherwise, up to
+        // 15 s after "Void my last entry". It adds the rows it has not, and drops none. A Start's re-read is what seeds it (`seededStarted`).
+        const read = await resync();
+        setPadSeed(padRows(read.events));
         return true;
       } catch (err) {
         // Saved but not read back, or sent with no answer: the ledger may be ahead of this screen (`catchUp`, below).
@@ -554,7 +563,7 @@ export function DeviceScorePad({
         setBusy(false);
       }
     },
-    [authed, fixture.id, live.last_seq, resync, enterCarriedForward, msg, locale, rulesVersion, followCorrection, quickMatch, homeId, awayId, reportPlayersChanged],
+    [authed, fixture.id, live.last_seq, resync, padRows, enterCarriedForward, msg, locale, rulesVersion, followCorrection, quickMatch, homeId, awayId, reportPlayersChanged],
   );
 
   // G1 — this pad's own freshness floor (`useTabReturn`, whose doc carries the
@@ -728,13 +737,13 @@ export function DeviceScorePad({
   if (started !== seededStarted) {
     setSeededStarted(started);
     if (started) {
-      setPadSeed(events.map((e) => eventOutToEnvelope(fixture.id, { ...e, recorded_by: e.recorded_by ?? null })));
+      setPadSeed(padRows(events));
     }
   }
   if (decided !== seenDecided) {
     setSeenDecided(decided);
     if (!decided) {
-      setPadSeed(events.map((e) => eventOutToEnvelope(fixture.id, { ...e, recorded_by: e.recorded_by ?? null })));
+      setPadSeed(padRows(events));
     }
   }
   // FR3: a Put back, seen by a re-read. A cancelled match counts as started, so `seededStarted` never moved across the
@@ -746,7 +755,7 @@ export function DeviceScorePad({
     if (!notPlayed) {
       if (viewOnly === "cancelled") setViewOnly(null);
       if (started) {
-        setPadSeed(events.map((e) => eventOutToEnvelope(fixture.id, { ...e, recorded_by: e.recorded_by ?? null })));
+        setPadSeed(padRows(events));
       }
     }
   }
@@ -785,14 +794,28 @@ export function DeviceScorePad({
 
   // Undo (doc 13 §7): the newest un-voided entry this link may void: one it recorded, or one the ledger read marks for it
   // (task 10b: a quick match's guest and what a court screen's scan recorded). The server's word, never derived here.
-  const lastVoidable = [...events]
-    .reverse()
-    .find(
-      (e) =>
-        (e.device_link_id === deviceLinkId || e.screen_entry_voidable === true) &&
-        e.type !== "core.void" &&
-        !events.some((v) => v.voids_event_id === e.id),
-    );
+  const newestVoidable = (rows: readonly PadEventIn[]) =>
+    [...rows]
+      .reverse()
+      .find(
+        (e) =>
+          (e.device_link_id === deviceLinkId || e.screen_entry_voidable === true) &&
+          e.type !== "core.void" &&
+          !rows.some((v) => v.voids_event_id === e.id),
+      );
+  const lastVoidable = newestVoidable(events);
+  const voidNewest = async () => {
+    setError(null);
+    setBusy(true);
+    const sent = await sendWaitingFirst(() => authed<PadEventIn[]>(`/api/v1/fixtures/${fixture.id}/events?since_seq=${live.last_seq}`)).catch(() => "not sent" as const);
+    // On a phone, and once the match is over, a line by the button names the entry. When more has gone it is another one: that is shown before it goes.
+    const ready = typeof sent !== "string" && (sent.length === 0 || !(inFrame || decided));
+    const target = ready ? newestVoidable([...events, ...sent]) : undefined;
+    if (ready && target !== undefined) return void (await send("core.void", { event_id: target.id }, live.last_seq + sent.length));
+    await refresh();
+    if (!ready) setError(msg(sent === "moved" ? "device.seqConflict" : "device.failed"));
+    setBusy(false);
+  };
   const voidsScreenEntry = lastVoidable?.screen_entry_voidable === true;
   const padLine = (id: string) =>
     home && away
@@ -845,7 +868,7 @@ export function DeviceScorePad({
         type="button"
         data-testid="device-void-mine"
         disabled={busy || padSyncing}
-        onClick={() => send("core.void", { event_id: lastVoidable.id })}
+        onClick={() => void voidNewest()}
         className={className}
         title={msg("score.voidLastTitle", { type: describeEvent(lastVoidable.type, lastVoidable.payload, {}, msg).label, seq: lastVoidable.seq })}
       >
