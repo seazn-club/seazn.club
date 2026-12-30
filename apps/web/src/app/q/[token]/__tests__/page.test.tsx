@@ -782,6 +782,32 @@ describe("the empty case: a quick match with no match left", () => {
       expect(byTestId(open.tree, "qm-winner")).toHaveLength(0);
     });
 
+    // Twenty each, one side in fewer balls: net run rate splits the table (found in a real match, 2026-12-30), and the card called its first
+    // row the winner beside "drew with". A match nobody won has no winner. Net run rate still settles a league of more matches than one.
+    it("one match played and nobody won it: both sides are Level, whatever the table splits them by", async () => {
+      const tied = (id: string, n: number) => fx(id, n, { status: "decided", phase: "settled" });
+      const byRunRate = {
+        ...empty.standings!,
+        rows: [
+          { entrantId: "e-1", played: 1, won: 0, drawn: 0, lost: 0, points: 1, metrics: { nrr: 10 }, rank: 1, level: false, tieUnbroken: false },
+          { entrantId: "e-2", played: 1, won: 0, drawn: 0, lost: 0, points: 1, metrics: { nrr: -10 }, rank: 2, level: false, tieUnbroken: false },
+        ],
+      };
+      const at = async (fixtures: QuickMatchFixture[], counts: { played: number; notPlayed: number; finished: boolean }) => {
+        const { tree } = await renderView(homeWith(fixtures, counts, { standings: byRunRate }));
+        const card = byTestId(tree, "qm-winner")[0];
+        const lit = byTestId(tree, "qm-standings-row").filter((row) => row.props["data-leader"] === "true").length;
+        return { kicker: card === undefined ? null : words(oneByTestId(card, "qm-winner-kicker")), names: card === undefined ? [] : byTestId(card, "qm-winner-name").map(words), lit };
+      };
+      const both = { kicker: "Level", names: ["One", "Two"], lit: 2 };
+      expect(await at([tied("f-1", 1)], { played: 1, notPlayed: 0, finished: true })).toEqual(both);
+      expect(await at([tied("f-1", 1), skipped("f-2", 2)], { played: 1, notPlayed: 1, finished: true })).toEqual(both);
+      const one = { kicker: "Winner", names: ["One"], lit: 1 };
+      expect(await at([settled("f-1", 1)], { played: 1, notPlayed: 0, finished: true }), "somebody won it").toEqual(one);
+      expect(await at([tied("f-1", 1), tied("f-2", 2)], { played: 2, notPlayed: 0, finished: true }), "a league: its table decides").toEqual(one);
+      expect(await at([tied("f-1", 1), fx("f-2", 2)], { played: 1, notPlayed: 0, finished: false }), "still open").toEqual({ kicker: null, names: [], lit: 1 });
+    });
+
     it("(e) finished with nothing played: 'No matches were played' and a new quick match, no table, no winner, no hero", async () => {
       const cases: [string, QuickMatchHome, string][] = [
         ["three", homeWith([skipped("f-1", 1), skipped("f-2", 2), skipped("f-3", 3)], { played: 0, notPlayed: 3, finished: true }), "All 3 matches were marked Not played, so there is no winner."],

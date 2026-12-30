@@ -272,6 +272,14 @@ function perSideLines(f: QuickMatchFixture): { home: string; away: string } | nu
   return home === null || away === null ? null : { home, away };
 }
 
+/** The two sides of a finished quick match that had one match and nobody won it, or null. Its table can still split them: a tied cricket match
+ *  by net run rate, for whoever got the runs in fewer balls. That settles a league, and it is not who won the match. */
+function levelSides(home: QuickMatchHome): string[] | null {
+  const [only, ...others] = home.fixtures.filter((f) => f.phase === "settled");
+  if (!home.finished || only === undefined || others.length > 0 || only.winnerEntrantId !== null || only.home === null || only.away === null) return null;
+  return [only.home.entrantId, only.away.entrantId];
+}
+
 /** A finished match's score, read in the result sentence's order (winner first; home first for a draw), so "Red beat Blue"
  *  never sits beside "0–1": a set sport as its games ("21–15 · 21–18"), any other as the sides' own lines from the engine's
  *  `perSide`; the published headline only when `perSide` does not name both sides. */
@@ -506,7 +514,7 @@ export function buildHomeView(home: QuickMatchHome, copy: QuickMatchCopy, fullTa
     const top = level ? undefined : rows.find((r) => r.rank === 1);
     tableTop = top ? [top.entrantId, ...(top.tieUnbroken ? (top.tieBreak?.with ?? []) : [])] : [];
     // A League + Knockout's table names no leader (its winner is the final's): its marks are who goes through (`lkRows`).
-    leaders = lk === null ? tableTop : [];
+    leaders = lk !== null ? [] : (levelSides(home) ?? tableTop);
     // P2 #218: D from the start wherever the league can reach a draw (the stage's rules, the public table's own test), so the table
     // does not change shape at its first draw; a recorded draw still shows it.
     const draws = home.tableRules?.reachable.includes("draw") === true || rows.some((r) => r.drawn > 0);
