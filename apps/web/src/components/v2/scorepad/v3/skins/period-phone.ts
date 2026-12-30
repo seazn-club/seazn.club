@@ -60,6 +60,7 @@ import {
   takerSlot,
   vocabKey,
   whistleAt,
+  whoHas,
   withStamp,
   type PeriodSkinSpec,
   type Side,
@@ -1053,20 +1054,9 @@ function endKeys(pad: Pad, cards: readonly EndRow[]): readonly PhoneBoardKey[] {
 // Who can be named
 // ---------------------------------------------------------------------------
 
-/** Who has a card of these classes, less those taken back. The engine leaves them in the team. */
-function whoHas({ spec, view }: Pad, classes: readonly string[]): ReadonlySet<string> {
-  const { suspStart } = eventTypesOf(spec);
-  return new Set(
-    standingOf(view).flatMap(({ type, payload }) => {
-      const { class: classKey, person } = payload as { class?: string; person?: string };
-      return type === suspStart && classKey !== undefined && person !== undefined && classes.includes(classKey) ? [person] : [];
-    }),
-  );
-}
-
 /** A team's players in shirt order, those who play and the bench, without whoever was sent off. `without`: the classes that do it. */
 function squadOf(pad: Pad, side: Side, without: readonly string[] = pad.facts.sendsOff): { playing: readonly string[]; bench: readonly string[] } {
-  const gone = whoHas(pad, without);
+  const gone = whoHas(pad.spec, pad.view, without);
   const shirts = shirtNumbersOf(pad.view.squads);
   const listed = (ids: readonly string[]) => byShirt(ids.filter((id) => !gone.has(id)), shirts);
   return { playing: listed(onFieldOf(pad.view, side)), bench: listed(benchOf(pad.view, side)) };

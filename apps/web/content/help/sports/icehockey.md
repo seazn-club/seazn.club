@@ -105,6 +105,8 @@ To undo a goal, press **Take back** on the ribbon. See [fixing a mistake](/help/
 
 **Advance period** moves play on and names the next marker on the tile, for example **P2**. After **P3**, a match that is still level moves to **OT**, then to the shoot-out, when the stage has them on. That is IIHF in a league or group stage, and both formats in a knockout stage, where overtime is 10 minutes. A Recreational league match that is level stays a draw. While overtime is sudden death, the strip under the scores says **Next goal wins**. When the shoot-out starts the band reads "Game-winning shots" and **GWS attempt** tiles appear, one for each side.
 
+After each shoot-out attempt the pad asks **Who took it?** It lists the whole squad of the team that shoots. The other team's players come last, each marked **Goalkeeper**, so you can say who was in goal.
+
 > **Example**
 > An IIHF league match is 2–2 at the end of P3. You press **Advance period** and the pad moves to **OT**, a sudden-death period of 5 minutes with 3 skaters a side. The home side scores in overtime. In the league table the home side gets 2 points and the away side 1.
 

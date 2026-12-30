@@ -1223,6 +1223,7 @@ describe("soft-commit inventory — HOLD only when dock has chips", () => {
           away: { members: [] },
         },
         band: 3,
+        events: [],
         personNames: {},
         summary: { detail: { nextAdvance: "P2" } },
       } as never;

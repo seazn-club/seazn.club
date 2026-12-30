@@ -22,6 +22,7 @@ import { initSquads } from "@seazn/engine/core";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import { CLOCK_NUDGE_SECONDS, adjustClock, initClock, startClock, reseatClock, elapsedOf, stampOf, latestClockAnchor, reconcileClock } from "../clock";
 import { interpolate } from "@/lib/i18n-runtime";
+import uiEn from "@/dictionaries/en/ui.json";
 import { buildTopRibbon, dockFor, isPartialDockAnswer, softCommitPlan, stampFor } from "../pad-host";
 import { withSideWords } from "../side-words";
 import { answerStep, backStep, currentStep, initialSheetState, resolveInitial } from "../guided-sheet";
@@ -1412,21 +1413,39 @@ describe("who a card can be given to in its panel", () => {
     expect(checked).toBeGreaterThanOrEqual(80);
   });
 
-  it("the panels of a set piece and of an attempt offer no bench player, and keep the one the phone named", () => {
+  it("the panel of a set piece offers no bench player and keeps the one the phone named; anybody of the team may take an attempt", () => {
     for (const sport of SPORTS) {
       const cfg = periodCfg(sport.module);
       const view = viewFor(sport, cfg, livePhaseState(sport, cfg));
       const { setPiece, attempt } = eventTypesOf(sport.spec);
-      const bench = view.squads.home.members.filter(({ onField }) => !onField).map(({ personId }) => personId);
+      const squad = view.squads.home.members;
+      const [plays, bench] = [true, false].map((on) => squad.filter(({ onField }) => onField === on).map(({ personId }) => personId)) as [string[], string[]];
+      const people = (type: string, payload: Record<string, unknown>) =>
+        sport.factory(T).dock(type, view, payload)!.chips.flatMap((chip) => (chip.id.startsWith("person:") ? [chip.id.slice("person:".length)] : []));
+      expect([plays.length, bench.length].every((n) => n > 1), sport.key).toBe(true);
+      expect(people(setPiece, { by: "H" }), sport.key).toEqual(plays);
+      expect(people(setPiece, { by: "H", person: bench[0] })).toEqual([...plays, bench[0]]);
+      expect(people(attempt, { by: "H" }), sport.key).toEqual([...plays, ...bench]);
+    }
+  });
+
+  it("the other team's players are in the panel as goalkeepers, and it says so: two teams were one list of names", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const view = viewFor(sport, cfg, livePhaseState(sport, cfg));
+      const { setPiece, attempt } = eventTypesOf(sport.spec);
+      const real = (key: string, vars?: Record<string, string | number>) => interpolate((uiEn as Record<string, string>)[key] ?? key, vars);
       for (const type of [setPiece, attempt]) {
-        const people = (payload: Record<string, unknown>) =>
-          sport.factory(T).dock(type, view, payload)!.chips.flatMap((chip) => (chip.id.startsWith("person:") ? [chip.id.slice("person:".length)] : []));
-        const offered = people({ by: "H" });
-        expect(offered.length, `${sport.key} ${type}`).toBeGreaterThan(0);
-        expect(offered.filter((id) => bench.includes(id))).toEqual([]);
-        expect(people({ by: "H", person: bench[0] })).toEqual([...offered, bench[0]]);
+        for (const { id, labelText, mutate } of sport.factory(real).dock(type, view, { by: "H" })!.chips) {
+          const { goalkeeper, person } = mutate({ by: "H" }) as { goalkeeper?: string; person?: string };
+          if (goalkeeper !== undefined) expect(labelText, `${sport.key} ${id}`).toBe(`Goalkeeper: Name ${goalkeeper}`);
+          if (person !== undefined) expect(labelText, `${sport.key} ${id}`).toMatch(new RegExp(`^Name ${person}( · Bench)?$`));
+          checked += goalkeeper === undefined ? 0 : 1;
+        }
       }
     }
+    expect(checked, "goalkeepers looked at").toBeGreaterThan(20);
   });
 
   it("a bench player is said to be one, in both sports: in the card's panel, and where a set piece or an attempt has named him", () => {
@@ -1440,12 +1459,110 @@ describe("who a card can be given to in its panel", () => {
         const { chips } = sport.factory(T).dock(type, view, { by: "H", class: Object.keys((cfg as { suspensions: { classes: object } }).suspensions.classes)[0], person: [...onBench][0] })!;
         const people = chips.filter(({ id }) => id.startsWith("person:"));
         const tagged = people.filter(({ labelText }) => labelText!.endsWith(" · pad.phone.bench")).map(({ id }) => id.slice("person:".length));
-        expect(tagged, `${sport.key} ${type}`).toEqual(type === suspStart ? [...onBench] : [[...onBench][0]]);
+        expect(tagged, `${sport.key} ${type}`).toEqual(type === setPiece ? [[...onBench][0]] : [...onBench]);
         expect(people.length, "those who play have no tag").toBeGreaterThan(tagged.length);
         checked += tagged.length;
       }
     }
+    expect(checked).toBe(10);
+  });
+});
+
+/** The cards after which a player takes no more part: a red (FIH Rules of Hockey 14.1), a game misconduct and a match penalty (IIHF). */
+const SENDS_OFF = { hockey: ["red"], icehockey: ["game_misconduct", "match"] } as const;
+
+describe("a player who was sent off is not offered again on the wide pad", () => {
+  const specsOf = (sport: Sport, classKey: string, person: string): Spec[] => [["core.start"], [`${sport.key}.suspension.start`, { by: "H", class: classKey, person }]];
+  const viewOf = (sport: Sport, specs: readonly Spec[], takenBack: readonly number[] = []): PadHostView => {
+    const cfg = periodCfg(sport.module);
+    const sent = specs.map(([type, payload = {}], i) => makeEnvelope(i + 1, { type, payload }));
+    const events = [...sent, ...takenBack.map((at, i) => ({ ...makeEnvelope(sent.length + i + 1, { type: "core.void", payload: { event_id: sent[at]!.id } }), voids: sent[at]!.id }))];
+    return { ...viewFor(sport, cfg, foldPeriod(sport.module, cfg, specs.filter((_, i) => !takenBack.includes(i)))), events };
+  };
+  const shirtsOf = (sport: Sport) => {
+    const { members } = viewOf(sport, [["core.start"]]).squads.home;
+    const [plays, bench] = [true, false].map((on) => members.filter(({ onField }) => onField === on).map(({ personId }) => personId)) as [string[], string[]];
+    return { one: plays[1]!, other: plays[2]!, third: plays[3]!, sub: bench[0]! };
+  };
+  /** Every list this pad can offer him in, by what it is for. */
+  const lists = (sport: Sport, view: PadHostView): Record<string, readonly string[]> => {
+    const skin = sport.factory(T);
+    const { goal, setPiece, attempt } = eventTypesOf(sport.spec);
+    const people = (type: string, payload: Record<string, unknown>, field: string) =>
+      skin.dock(type, view, payload)!.chips.flatMap(({ mutate }) => {
+        const [given, before] = [mutate(payload)[field], payload[field]];
+        return given === undefined || given === before ? [] : [String(Array.isArray(given) ? given.at(-1) : given)];
+      });
+    const served = Object.values(skin.sheets!(view)).flatMap(({ steps }) => steps).find((step) => step.id === "servedBy" && step.kind === "person" && step.side === "home");
+    const { third } = shirtsOf(sport);
+    return {
+      scorer: people(goal, { by: "H", kind: "fg" }, "person"),
+      ...(sport.key === "icehockey" ? { assist: people(goal, { by: "H", person: third }, "assists") } : {}),
+      "set piece": people(setPiece, { by: "H" }, "person"),
+      attempt: people(attempt, { by: "H" }, "person"),
+      "goalkeeper of an attempt": people(attempt, { by: "A" }, "goalkeeper"),
+      "goalkeeper of a set piece": people(setPiece, { by: "A" }, "goalkeeper"),
+      "served by": (served as { candidates: readonly string[] }).candidates,
+    };
+  };
+  const has = (sport: Sport, view: PadHostView, person: string) => Object.entries(lists(sport, view)).flatMap(([what, ids]) => (ids.includes(person) ? [what] : []));
+  const cards = (sport: Sport, view: PadHostView, payload: Record<string, unknown>) => sport.factory(T).dock(eventTypesOf(sport.spec).suspStart, view, payload)!.chips.map(({ mutate }) => mutate(payload).person);
+
+  for (const sport of SPORTS) {
+    const { one, other, sub } = shirtsOf(sport);
+    const everywhere = Object.keys(lists(sport, viewOf(sport, [["core.start"]])));
+
+    it.each(SENDS_OFF[sport.key])(`${sport.key}: after a %s he is in no list, and the others are in all of them`, (classKey) => {
+      const view = viewOf(sport, specsOf(sport, classKey, one));
+      expect(everywhere.length).toBeGreaterThanOrEqual(6);
+      expect([has(sport, view, one), has(sport, view, other)]).toEqual([[], everywhere]);
+    });
+
+    it(`${sport.key}: once his card is taken back he is in all of them again, and a card with a time leaves him there`, () => {
+      const [classKey] = SENDS_OFF[sport.key];
+      const timed = sport.key === "hockey" ? "yellow" : "minor";
+      expect(has(sport, viewOf(sport, specsOf(sport, classKey, one), [1]), one)).toEqual(everywhere);
+      expect(has(sport, viewOf(sport, specsOf(sport, timed, one)), one)).toEqual(everywhere);
+    });
+
+    it(`${sport.key}: one of the bench does not come on, nor take an attempt`, () => {
+      const [classKey] = SENDS_OFF[sport.key];
+      const on = (view: PadHostView) => sport.factory(T).swap!(view).find(({ side, eventType }) => side === "home" && eventType === SWAP_TYPE)!.candidates;
+      const [before, after] = [viewOf(sport, [["core.start"]]), viewOf(sport, specsOf(sport, classKey, sub))];
+      expect([on(before)!.includes(sub), lists(sport, before).attempt!.includes(sub)]).toEqual([true, true]);
+      expect([on(after)!.includes(sub), lists(sport, after).attempt!.includes(sub)]).toEqual([false, false]);
+    });
+
+    it(`${sport.key}: the panel of his own card keeps him, or a finished card would be "Partial"`, () => {
+      const [classKey] = SENDS_OFF[sport.key];
+      const view = viewOf(sport, specsOf(sport, classKey, one));
+      const his = { by: "H", class: classKey, person: one };
+      expect(cards(sport, view, his)).toContain(one);
+      expect(isPartialDockAnswer(sport.factory(T), eventTypesOf(sport.spec).suspStart, his, view)).toBe(false);
+    });
+  }
+
+  it("an entry from before his card keeps him in its panel, or a correction of it could not be finished", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const { one } = shirtsOf(sport);
+      const view = viewOf(sport, specsOf(sport, SENDS_OFF[sport.key][0], one));
+      const { setPiece, attempt } = eventTypesOf(sport.spec);
+      for (const type of [setPiece, attempt]) {
+        for (const [by, field] of [["H", "person"], ["A", "goalkeeper"]] as const) {
+          const chosen = sport.factory(T).dock(type, view, { by, [field]: one })!.chips.filter(({ mutate }) => mutate({ by })[field] === one);
+          expect(chosen, `${type} ${field}`).toHaveLength(1);
+          checked += 1;
+        }
+      }
+    }
     expect(checked).toBe(8);
+  });
+
+  it("another card: a hockey player has none to get after a red; in ice hockey a penalty of the same whistle can still be written down after it", () => {
+    const [field, ice] = SPORTS as [Sport, Sport];
+    const offered = (sport: Sport, classKey: string) => cards(sport, viewOf(sport, specsOf(sport, classKey, shirtsOf(sport).one)), { by: "H", class: classKey }).includes(shirtsOf(sport).one);
+    expect([offered(field, "red"), offered(ice, "game_misconduct"), offered(ice, "match")]).toEqual([false, true, true]);
   });
 });
 

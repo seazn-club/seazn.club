@@ -18,7 +18,7 @@ These are the steps on a tablet or a computer.
 4. Choose **Served by** if a team-mate sits the penalty.
 5. Choose **Who was penalised?**
 
-A game misconduct lasts the rest of the match, so it has no minutes step.
+A game misconduct lasts the rest of the match, so it has no minutes step. After a game misconduct or a match penalty the player is not offered again for a goal, an assist or a shoot-out attempt.
 
 | Class | Usual minutes |
 |---|---|

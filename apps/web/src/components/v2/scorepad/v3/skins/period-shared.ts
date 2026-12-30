@@ -197,6 +197,10 @@ export interface PeriodSkinSpec {
    * word, and carries no colour.
    */
   readonly classes: Readonly<Record<string, readonly SportTone[]>>;
+  /** Classes whose player is not offered again in this match: he scores, takes and serves nothing, and does not come on. */
+  readonly sendsOff: readonly string[];
+  /** Those whose player can get no further card either. */
+  readonly noMoreCards: readonly string[];
   /**
    * The engine's pad record for this sport (`@seazn/engine/pad`'s `hockeyPadRules` / `icehockeyPadRules`): the
    * fidelity bands, the offence list (copy for every member ships in four locales via `ENUM_VOCAB.reason`, S4/#428),
@@ -445,6 +449,23 @@ export function standingOf(view: PadHostView): readonly EventEnvelope[] {
 
 /** A clock entry somebody read a time for. The engine also takes one without `at`, and that says nothing about the time. */
 const isClockEntry = ({ type, payload }: EventEnvelope): boolean => type.endsWith(".clock") && gameTimeOf(payload) !== null;
+
+/** Who has a card of these classes, less those taken back. The engine leaves them in the team. */
+export function whoHas(spec: PeriodSkinSpec, view: PadHostView, classes: readonly string[]): ReadonlySet<string> {
+  const { suspStart } = eventTypesOf(spec);
+  return new Set(
+    standingOf(view).flatMap(({ type, payload }) => {
+      const { class: classKey, person } = payload as { class?: string; person?: string };
+      return type === suspStart && classKey !== undefined && person !== undefined && classes.includes(classKey) ? [person] : [];
+    }),
+  );
+}
+
+/** Those of `ids` who take part. Whoever the entry names already stays: its panel has to have the answer that was given. */
+function stillPlaying(spec: PeriodSkinSpec, view: PadHostView, ids: readonly string[], named?: unknown): readonly string[] {
+  const gone = whoHas(spec, view, spec.sendsOff);
+  return ids.filter((id) => id === named || !gone.has(id));
+}
 
 /** `at` where it is a time in `phase`, else nothing. */
 function stampIn(at: { period?: unknown; elapsed?: unknown } | null | undefined, phase: string): GameTimeShape | undefined {
@@ -1339,7 +1360,7 @@ function suspensionSheet(spec: PeriodSkinSpec, view: PadHostView, side: Side, t:
       title: periodKey(spec, "action.suspensionStart.field.servedBy"),
       pool: "onfield",
       side,
-      candidates: onFieldOf(view, side),
+      candidates: stillPlaying(spec, view, onFieldOf(view, side)),
       when: () => view.band >= 2,
       // The offender usually serves their own penalty, and a division with no
       // roster has nobody to offer at all — see `SheetPersonStep.optional`.
@@ -1602,8 +1623,9 @@ export function buildSwap(spec: PeriodSkinSpec, view: PadHostView, t: TFn): Swap
       side,
       eventType: SWAP_TYPE,
       policyOk: true,
+      // Whoever was sent off can still go off: in ice hockey somebody takes his place on the ice. He does not come on again.
       offCandidates: onField,
-      candidates: benchOf(view, side),
+      candidates: stillPlaying(spec, view, benchOf(view, side)),
       blocked: blocked as Blocked,
       buildEvent: (off: string, on: string) => ({ type: SWAP_TYPE, payload: swapPayload(view, side, off, on) }),
     };
@@ -1641,23 +1663,18 @@ function personChip(spec: PeriodSkinSpec, id: string, field: string, personId: s
 }
 
 /**
- * A person chip with its OWN label, not the generic `dock.person` ("Player")
- * `personChip` always uses — for a role that would otherwise sit unlabelled
- * next to a chip THIS SAME dock already renders for the primary attribution.
- * S7/#427's own reasoning for `servedBy` applies exactly as much to a dock
- * chip as it did to the generic action form it was minted for: "two
- * unlabelled person pickers in a row cannot be told apart." First use: the
- * shoot-out attempt's and set piece's `goalkeeper` (R6 fix pass 4, finding
- * 4), which would otherwise render as a second "Player" pill beside the
- * taker's.
+ * The other team's players, each as the goalkeeper: of a shoot-out attempt or a set piece (R6 fix pass 4, finding 4). The chip says so
+ * itself. Its `label` was the word alone, which `labelText` replaces, so two teams stood in the panel as one list of names, and the name
+ * of an opponent was saved as the goalkeeper by a scorer who was looking for the player who took it.
  */
-function roleChip(id: string, field: string, personId: string, labelText: string, labelKey: string): DockChip {
-  return {
-    id,
-    label: labelKey,
-    labelText,
-    mutate: (payload) => ({ ...payload, [field]: personId }),
-  };
+function goalkeeperChips(spec: PeriodSkinSpec, view: PadHostView, side: Side, named: unknown, t: TFn): DockChip[] {
+  const label = `pad.${spec.key}.dock.goalkeeper`;
+  return stillPlaying(spec, view, onFieldOf(view, side), named).map((id) => ({
+    id: `goalkeeper:${id}`,
+    label,
+    labelText: t("pad.tennis.phone.last.line", { what: t(label), who: personName(view, id, t) }),
+    mutate: (payload) => ({ ...payload, goalkeeper: id }),
+  }));
 }
 
 /** Append to a string array field, capped at the engine's `assistsMax` —
@@ -1694,8 +1711,8 @@ function pickedToTake(view: PadHostView, person: unknown): boolean {
 
 /** Those on the field, and whoever of the bench the entry names already. The phone offers the bench, and an answer that is not in the panel would leave
  *  the entry "Partial" for ever. The panel itself offers nobody there. */
-function onFieldAnd(view: PadHostView, side: Side, named: unknown): readonly string[] {
-  return [...onFieldOf(view, side), ...benchOf(view, side).filter((id) => id === named)];
+function onFieldAnd(spec: PeriodSkinSpec, view: PadHostView, side: Side, named: unknown): readonly string[] {
+  return stillPlaying(spec, view, [...onFieldOf(view, side), ...benchOf(view, side).filter((id) => id === named)], named);
 }
 
 /** A panel's names. A bench player is said to be one. */
@@ -1788,7 +1805,7 @@ export function buildDock(
     if (side !== null && view.band >= 2) {
       const scorer = typeof payload?.person === "string" ? payload.person : undefined;
       if (scorer === undefined) {
-        for (const id of onFieldOf(view, side)) {
+        for (const id of stillPlaying(spec, view, onFieldOf(view, side))) {
           chips.push(personChip(spec, `person:${id}`, "person", id, personName(view, id, t)));
         }
       } else if (ownGoal) {
@@ -1798,7 +1815,7 @@ export function buildDock(
         // ASSISTS ONLY WHERE THE SPORT HAS THEM. `cfg.assists` is false for
         // hockey and `applyGoal` refuses a non-empty `assists` outright when it
         // is; an own goal cannot carry them in either sport.
-        for (const id of onFieldOf(view, side)) {
+        for (const id of stillPlaying(spec, view, onFieldOf(view, side))) {
           if (id === scorer) continue;
           chips.push(assistChip(spec, `assist:${id}`, id, t(`pad.${spec.key}.dock.assist`, { name: personName(view, id, t) })));
         }
@@ -1818,8 +1835,9 @@ export function buildDock(
     const escalating = escalatingOf(view);
     const offender = typeof payload?.person === "string" ? payload.person : undefined;
     // The bench too: a card is given to whoever earned it, and the phone's sheet offers them all. A name that is not here would leave a finished card
-    // "Partial" for ever.
-    const chips = peopleChips(spec, view, side, [...onFieldOf(view, side), ...benchOf(view, side)], t);
+    // "Partial" for ever. Whoever was sent off for good gets no other card where the sport says so.
+    const done = whoHas(spec, view, spec.noMoreCards);
+    const chips = peopleChips(spec, view, side, [...onFieldOf(view, side), ...benchOf(view, side)].filter((id) => id === payload?.person || !done.has(id)), t);
     if (chips.length === 0) return null;
     // The FIH escalation hint, reusing the sentence S13 already shipped in four
     // locales (`pad.pp.escalation`) rather than minting a second one. It fires
@@ -1837,7 +1855,8 @@ export function buildDock(
     // Picked on the phone before the attempt, he leaves nothing to ask: it goes out at once. Named on the entry itself, as every wider pad does it, the
     // goalkeeper can still be picked, and a wrong name put right.
     if (side === null || view.band < 2 || pickedToTake(view, payload?.person)) return null;
-    const chips = peopleChips(spec, view, side, onFieldAnd(view, side, payload?.person), t);
+    // Anybody of the team may take one, the bench too, as on the phone.
+    const chips = peopleChips(spec, view, side, stillPlaying(spec, view, [...onFieldOf(view, side), ...benchOf(view, side)], payload?.person), t);
     // R6 fix pass 4, finding 4. `void` (the shoot-out retake flag,
     // kernel.ts:2002-2006 — a defender foul during the one-on-one sends it to
     // a retake rather than a real attempt) and `goalkeeper` (the OTHER
@@ -1851,20 +1870,16 @@ export function buildDock(
       kind: "flag",
       mutate: (p) => ({ ...p, void: true }),
     });
-    for (const id of onFieldOf(view, otherSide(side))) {
-      chips.push(roleChip(`goalkeeper:${id}`, "goalkeeper", id, personName(view, id, t), `pad.${spec.key}.dock.goalkeeper`));
-    }
+    chips.push(...goalkeeperChips(spec, view, otherSide(side), payload?.goalkeeper, t));
     return { title: t(`pad.${spec.key}.dock.shootout.title`), chips };
   }
 
   if (eventType === e.setPiece) {
     if (side === null || view.band < 2) return null;
-    const chips = peopleChips(spec, view, side, onFieldAnd(view, side, payload?.person), t);
+    const chips = peopleChips(spec, view, side, onFieldAnd(spec, view, side, payload?.person), t);
     // R6 fix pass 4, finding 4 — the defending goalkeeper (kernel.ts:2032),
     // same reasoning as the shoot-out attempt's above.
-    for (const id of onFieldOf(view, otherSide(side))) {
-      chips.push(roleChip(`goalkeeper:${id}`, "goalkeeper", id, personName(view, id, t), `pad.${spec.key}.dock.goalkeeper`));
-    }
+    chips.push(...goalkeeperChips(spec, view, otherSide(side), payload?.goalkeeper, t));
     if (chips.length === 0) return null;
     return { title: t(`pad.${spec.key}.dock.setPiece.title`), chips };
   }

@@ -644,7 +644,8 @@ describe("the panel about an attempt", () => {
 
   it("a player named on it leaves the goalkeeper to pick, and both are on the entry", () => {
     const phone = new Phone().theirs("+ -").press("scored");
-    const all = { person: 11, void: 1, goalkeeper: 11 };
+    // The eleven and the bench: anybody of the team may take one.
+    const all = { person: 13, void: 1, goalkeeper: 11 };
     expect(kinds(phone)).toEqual(all);
     const tap = (id: string, payload: Payload) => phone.dock(payload)!.chips.find((chip) => chip.id === id)!.mutate(payload) as Payload;
     const named = tap(`person:${no("home", 9)}`, phone.entry);
