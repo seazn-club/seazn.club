@@ -21,11 +21,12 @@ const RETRY_GAP_MS = 100;
 export type PadFlush = (deadline: number) => Promise<void>;
 export type PadFlushOutcome = "drained" | "timed-out";
 
-const mounted = new Set<PadFlush>();
+/** Every mounted pad's flush, with the queue it sends from. */
+const mounted = new Map<PadFlush, Pick<QueueStore, "list"> | undefined>();
 
 /** Register one mounted pad's flush. Returns its unregister, for the mount effect's cleanup. */
-export function registerPadFlush(flush: PadFlush): () => void {
-  mounted.add(flush);
+export function registerPadFlush(flush: PadFlush, store?: Pick<QueueStore, "list">): () => void {
+  mounted.set(flush, store);
   return () => {
     mounted.delete(flush);
   };
@@ -36,7 +37,7 @@ export function registerPadFlush(flush: PadFlush): () => void {
  *  throws counts as done, because its taps are still in its durable queue. */
 export async function flushMountedPads(capMs: number = PAD_FLUSH_CAP_MS): Promise<PadFlushOutcome> {
   const deadline = Date.now() + capMs;
-  const all = Promise.all([...mounted].map((flush) => flush(deadline).catch(() => undefined))).then(
+  const all = Promise.all([...mounted.keys()].map((flush) => flush(deadline).catch(() => undefined))).then(
     () => "drained" as const,
   );
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -48,6 +49,25 @@ export async function flushMountedPads(capMs: number = PAD_FLUSH_CAP_MS): Promis
   } finally {
     clearTimeout(timer);
   }
+}
+
+const entriesWaiting = async (): Promise<number> =>
+  (await Promise.all([...mounted.values()].map((store) => store?.list() ?? []))).flat().length;
+
+/**
+ * Before the page around the pad takes back "the last entry". What the pad still holds is newer than anything that page has, so it is sent first. The
+ * press took back an older rally otherwise, and the entries behind the hold were lost with it.
+ *
+ * `readNew`: the ledger's rows that are newer than the page's. They come back when they are the pad's own. "not sent": some of them wait still, so the
+ * newest entry cannot be taken back. "moved": there are others among them, which the scorer has not seen.
+ */
+export async function sendWaitingFirst<T>(readNew: () => Promise<readonly T[]>): Promise<readonly T[] | "not sent" | "moved"> {
+  const waiting = await entriesWaiting();
+  if (waiting === 0) return [];
+  await flushMountedPads();
+  if ((await entriesWaiting()) > 0) return "not sent";
+  const rows = await readNew();
+  return rows.length === waiting ? rows : "moved";
 }
 
 /** One pad's flush, over its own queue and its own drain: release EVERY held tap now (`flushHeldBefore`, the same

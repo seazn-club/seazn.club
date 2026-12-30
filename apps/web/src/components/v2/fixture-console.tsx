@@ -68,6 +68,7 @@ import type { MessageKey } from "@/lib/messages";
 // "no pad renders", never a fallback to a v1 chain that no longer exists.
 import { ScorePad, type ScorePadBootstrap } from "@/components/v2/scorepad/registry";
 import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
+import { sendWaitingFirst } from "@/components/v2/scorepad/pad-flush";
 // The shared module constant, NOT an inline `{ kind: "session" }`. See its own
 // comment: `useFixtureStream`'s subscribe effect depends on `auth` by identity,
 // so a literal here resubscribes the realtime channel on every render of this
@@ -1875,9 +1876,20 @@ export function FixtureConsole({
           undefined,
           tiebreakScoreFromDetail(summary?.detail),
         );
-  const lastVoidable = [...events]
-    .reverse()
-    .find((e) => e.type !== "core.void" && !events.some((v) => v.voids_event_id === e.id));
+  const newestVoidable = (rows: readonly EventIn[]) =>
+    [...rows].reverse().find((e) => e.type !== "core.void" && !rows.some((v) => v.voids_event_id === e.id));
+  const lastVoidable = newestVoidable(events);
+  const voidNewest = async () => {
+    setError(null);
+    setBusy(true);
+    const sent = await sendWaitingFirst(() => apiV1<EventIn[]>(`/api/v1/fixtures/${fixture.id}/events?since_seq=${live.last_seq}`)).catch(() => "not sent" as const);
+    const ready = typeof sent !== "string";
+    const target = ready ? newestVoidable([...events, ...sent]) : undefined;
+    if (ready && target !== undefined) return void (await send("core.void", { event_id: target.id }, live.last_seq + sent.length));
+    await reread();
+    if (!ready) setError(msg(sent === "moved" ? "score.seqConflict" : "score.failed"));
+    setBusy(false);
+  };
 
   // ---- the one ledger (R7/C1) -------------------------------------------
   //
@@ -2600,7 +2612,7 @@ export function FixtureConsole({
                 <button
                   type="button"
                   disabled={busy || padSyncing}
-                  onClick={() => send("core.void", { event_id: lastVoidable.id })}
+                  onClick={() => void voidNewest()}
                   className="btn btn-ghost min-h-11 text-xs"
                   title={msg("score.voidLastTitle", { type: describeEvent(lastVoidable.type, lastVoidable.payload, entrantNames, msg).label, seq: lastVoidable.seq })}
                 >
