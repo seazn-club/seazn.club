@@ -2397,6 +2397,9 @@ export function PadHostV3(props: PadHostV3Props) {
   // is showing" — with one sheet per skin there was nothing else to say.
   const [openSwapId, setOpenSwapId] = useState<string | null>(null);
   const [openSheet, setOpenSheet] = useState<OpenSheetRef | null>(null);
+  /** Counts the times a sheet was opened. A wider pad keeps its tiles in reach under an open sheet, and the next one pressed, or the same one again, asks
+   *  from its first question: with the question and the answers of the sheet before it, a card was saved for the wrong team. */
+  const [sheetsOpened, setSheetsOpened] = useState(0);
   const [unanswered, setUnanswered] = useState<string | null>(null);
   /** Counts the questions the open sheet has moved on by: every step of it is under the same name. */
   const [steps, setSteps] = useState(0);
@@ -3200,6 +3203,7 @@ export function PadHostV3(props: PadHostV3Props) {
         return;
       }
       const resolution = resolveSheet(sheetKey, { ...sheets, ...phoneSheets });
+      if (resolution.kind !== "none") setSheetsOpened((count) => count + 1);
       if (resolution.kind === "guided") setOpenSheet({ kind: "guided", key: sheetKey, at: stampOf(clock, Date.now()) });
       else if (resolution.kind === "action") setOpenSheet({ kind: "action" });
     },
@@ -3790,6 +3794,7 @@ export function PadHostV3(props: PadHostV3Props) {
   );
   const guidedBody = (onStep: () => void) => openSpec !== null && (
     <GuidedSheet
+      key={sheetsOpened}
       spec={openSpec}
       views={{ home: sidePool("home", squads), away: sidePool("away", squads) }}
       personNames={personNames}
@@ -4209,7 +4214,7 @@ export function PadHostV3(props: PadHostV3Props) {
 
       {endingPrompt === null && openSheet && (
         <div data-role="v3-sheet">
-          <FreshPanel shown={`${JSON.stringify(openSheet)} ${steps}`}>
+          <FreshPanel shown={`${JSON.stringify(openSheet)} ${sheetsOpened} ${steps}`}>
             {guidedBody(nextStep) || (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="flex items-center justify-between gap-2 px-4 pt-3">

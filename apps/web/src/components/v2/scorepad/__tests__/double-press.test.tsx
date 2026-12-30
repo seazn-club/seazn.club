@@ -1276,6 +1276,14 @@ describe("a press on a panel that has just come up", () => {
       await tap(sheet.option("yellow"));
       return { press: sheet.option("dissent"), seen: sheet.looks };
     }],
+    ["the first question of a card again, its tile pressed again at the second", football, async (pad) => {
+      await tap(pad.tile("card-home"));
+      const begun = pad.sheet<GuidedSheetProps>(GuidedSheet);
+      await pass(400);
+      await tap(begun.option("yellow"));
+      await pass(400);
+      return cardSheet(pad);
+    }],
     ["who comes off", football, swapSheet],
     ["who comes on", football, async (pad) => {
       await tap(pad.tile("sub-home"));
