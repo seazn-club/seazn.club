@@ -1,7 +1,8 @@
 // A wrong substitution can be taken back, but only while it is the newest entry that stands (ruled for the hockey phone pad, 2026-12). So can a
-// wrong "Injured, no sub": a tap on the wrong name had taken that player out of the match for good.
+// wrong "Injured, no sub": a tap on the wrong name had taken that player out of the match for good. And a wrong libero exchange: the engine lets
+// her on for one position only, so after a tap on the wrong name she could not come on for the right one.
 //
-// Why only then: both are the kernel's own events, and a later entry may name the player who came on. With nothing standing
+// Why only then: all three are the kernel's own events, and a later entry may name the player who came on. With nothing standing
 // after it, a void leaves the engine exactly where it was before: that is what the first block proves, sport by sport, with the real
 // engine and a strict fold (the write path's own). The second block asks the pad's one rule, which the activity list, the ribbon on a
 // device link and the phone's Undo all read.
@@ -19,6 +20,7 @@ import { lineupsFor, periodCfg } from "./_period-fold";
 
 const SUB = "core.lineup.substitution";
 const INJURED = "core.lineup.retirement";
+const EXCHANGE = "core.lineup.replacement";
 const SIDES = ["home", "away"] as const;
 type Entry = { type: string; payload?: unknown; voids?: string };
 
@@ -122,9 +124,42 @@ describe("a void of the newest substitution leaves the match as it was", () => {
     expect([...writes].sort()).toEqual(["football", "hockey", "icehockey", "volleyball"]);
     expect(checked).toBe(4 * 2 * 2);
   });
+
+  it("a libero exchange goes back the same way, on and off again; volleyball is the only sport that has one", () => {
+    const sport = MODULES.find((m) => m.key === "volleyball")!;
+    const cfg = cfgOf(sport);
+    const base = lineupsFor(sport, cfg);
+    const withLibero = (side: "home" | "away") => ({ ...base[side], slots: base[side].slots.map((slot) => (slot.personId.endsWith("-b1") ? { ...slot, roles: ["libero"] } : { ...slot, roles: [] })) });
+    const lineups = { home: withLibero("home"), away: withLibero("away") } as typeof base;
+    const fold = (entries: readonly Entry[]) =>
+      foldMatch(sport as never, cfg as never, lineups, entries.map((e, i) => makeEnvelope(i + 1, { type: e.type, payload: e.payload ?? {} } as never, e.voids)), { strictFromSeq: 0 }) as Record<string, unknown>;
+    let checked = 0;
+    for (const side of SIDES) {
+      const [six, libero] = [base[side].slots.filter((s) => s.slot === "starting"), base[side].slots.find((s) => s.personId.endsWith("-b1"))!];
+      const swap = (off: string, on: string): Entry => ({
+        type: EXCHANGE,
+        payload: { side: base[side].entrantId, off, on: { personId: on, slot: "starting", orderNo: libero.orderNo, positionKey: six[0]!.positionKey }, exemption: "libero" },
+      });
+      const comesOn = swap(six[0]!.personId, libero.personId);
+      const goesOff = swap(libero.personId, six[0]!.personId);
+      for (const [so, entry, on] of [[[START], comesOn, libero.personId], [[START, comesOn], goesOff, six[0]!.personId]] as const) {
+        const [before, after] = [fold(so), fold([...so, entry])];
+        expect(onFieldPersons(squadStateOf(before, lineups)[side]), side).not.toContain(on);
+        expect(onFieldPersons(squadStateOf(after, lineups)[side]), side).toContain(on);
+        expect(fold([...so, entry, { type: "core.void", payload: { event_id: `e-${so.length + 1}` }, voids: `e-${so.length + 1}` }]), side).toEqual(before);
+        checked += 1;
+      }
+      // Why it needs this at all: exchanged back, she cannot come on for a player of another position.
+      const other = six.find((s) => s.positionKey !== six[0]!.positionKey)!;
+      const forAnother: Entry = { type: EXCHANGE, payload: { side: base[side].entrantId, off: other.personId, on: { personId: libero.personId, slot: "starting", orderNo: libero.orderNo, positionKey: other.positionKey }, exemption: "libero" } };
+      expect(() => fold([START, comesOn, goesOff, forAnother]), side).toThrow();
+      expect(() => fold([START, comesOn, { type: "core.void", payload: { event_id: "e-2" }, voids: "e-2" }, forAnother]), side).not.toThrow();
+    }
+    expect(checked).toBe(4);
+  });
 });
 
-describe.each([["a substitution", SUB], ["an injury with no substitute", INJURED]] as const)("the pad's one rule offers %s, only while nothing newer stands", (_what, TYPE) => {
+describe.each([["a substitution", SUB], ["an injury with no substitute", INJURED], ["a libero exchange", EXCHANGE]] as const)("the pad's one rule offers %s, only while nothing newer stands", (_what, TYPE) => {
   const row = (id: string, type: string, voids: string | null = null): ActivityEvent => ({ id, seq: Number(id.slice(1)), type, payload: {}, voids });
   const [START_ROW, ROW, GOAL] = [row("e1", "core.start"), row("e2", TYPE), row("e3", "hockey.goal")];
   const own = new Set(["e1", "e2", "e3", "e4", "e5"]);
@@ -167,11 +202,11 @@ describe.each([["a substitution", SUB], ["an injury with no substitute", INJURED
 
   it("the other line-up events and the match's own stay as they are, newest or not", () => {
     const others = ["core.start", "core.suspend", "core.resume", "core.forfeit", "core.abandon", "core.finalize",
-      "core.lineup.replacement", "core.lineup.position", "core.lineup.entry"];
+      "core.lineup.position", "core.lineup.entry"];
     for (const type of others) {
       const event = row("e2", type);
       expect(canVoid(event, [START_ROW, event]), type).toEqual([false, false]);
     }
-    expect(others.length).toBe(9);
+    expect(others.length).toBe(8);
   });
 });

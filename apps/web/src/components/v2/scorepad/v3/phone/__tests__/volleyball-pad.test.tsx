@@ -303,6 +303,25 @@ describe("time-outs, changes and the libero", () => {
     expect(pad.half("home").foot![1]!.value, "no substitution").toBe("0/6");
   });
 
+  it("a libero exchange that is saved can still be taken back, one at a time: she is off again, and may come on for the right player", async () => {
+    const pad = await open(PLAYED);
+    const comesOn = async (off: string) => {
+      await pad.choose("data-key", "libero");
+      await pad.choose("data-candidate-id", off);
+      await pass(12_000);
+    };
+    await comesOn("p3");
+    expect(pad.server.standing().map(({ payload }) => payload.off), "saved").toEqual(["p3"]);
+    await pad.key("undo");
+    await pass(12_000);
+    expect([pad.server.standing(), pad.line()]).toEqual([[], "Entry undone"]);
+    // #12 plays another position than #3: exchanged back in place of taken back, the engine would refuse this.
+    await comesOn("p12");
+    expect(pad.server.standing().map(({ payload }) => payload.off)).toEqual(["p12"]);
+    await pad.choose("data-key", "libero");
+    expect(pad.people(), "she is on court").toEqual(["p7"]);
+  });
+
   it("another scorer records the same time-out first: the sheet closes", async () => {
     const pad = await open(PLAYED);
     await pad.choose("data-key", "timeout");
