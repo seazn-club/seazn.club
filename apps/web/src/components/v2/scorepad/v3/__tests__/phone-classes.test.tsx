@@ -15,6 +15,11 @@ import { FixtureConsole } from "@/components/v2/fixture-console";
 import { hasPhoneBoard } from "../registry";
 import type { LiveState, SideInfo, SportInfo } from "@/components/v2/fixture-console";
 
+// Every sport has a phone board. One without it, as a new sport comes, is table tennis with its board taken away.
+vi.mock("@/components/v2/scorepad/v3/registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/v2/scorepad/v3/registry")>();
+  return { ...actual, hasPhoneBoard: (key: string) => key !== "tabletennis" && actual.hasPhoneBoard(key) };
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
 }));

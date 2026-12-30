@@ -688,7 +688,7 @@ describe("the set sports' deciding-set and cap streams on the setScore sheet (W2
       // The skin's sheet takes its bound from the engine's own pad record (imported from @seazn/engine/pad, not a local
       // look-alike), read off the view's cfg, and both number steps are bounded by it and by nothing else.
       expect(skin, `${file}: imports ${rulesName} from @seazn/engine/pad`).toMatch(new RegExp(`import \\{[^}]*\\b${rulesName}\\b[^}]*\\} from "@seazn/engine/pad";`));
-      const sheet = /\nfunction setScoreSheet\(view: PadHostView\): GuidedSheetSpec \{\n([\s\S]*?)\n\}\n/.exec(skin);
+      const sheet = /\n(?:export )?function setScoreSheet\(view: PadHostView\): GuidedSheetSpec \{\n([\s\S]*?)\n\}\n/.exec(skin);
       expect(sheet, `${file}: setScoreSheet`).not.toBeNull();
       const body = sheet![1]!;
       expect(body, `${file}: the sheet's cfg is the view's`).toMatch(/\bconst cfg = cfgOf\(view\);/);

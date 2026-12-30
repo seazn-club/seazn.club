@@ -31,6 +31,7 @@ import { QuestionSheet } from "./question-sheet";
 import { SquaresBoard } from "./squares-board";
 import { FreshPanel, TapGuard, useFreshGuard } from "./tap-guard";
 import type { PhoneAnswer, PhoneBoardKey, PhoneBoardSpec, PhoneClockControls, PhoneFollowUp, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
+import { useKeyRest } from "./use-key-rest";
 
 /** A sheet the host has already built, with the name it is announced by. */
 export interface PhoneSheetContent {
@@ -144,7 +145,15 @@ const NOTICE_OVER = {
   halves: "inset-x-1.5 bottom-full",
 };
 /** The row the frame adds when the skin has no More key. */
-const MORE_ROW: ReturnType<typeof placeKeys>["rows"][number] = { height: "action", keys: [{ kind: "control", control: "more" }] };
+type PlacedRow = ReturnType<typeof placeKeys>["rows"][number];
+/** All as wide, but for a key that asks for more. */
+function columnsOf({ keys, words }: PlacedRow): string {
+  const least = words === true ? "min-content" : 0;
+  if (!keys.some((key) => key.kind === "board" && key.key.wide === true)) return `repeat(${keys.length}, minmax(${least}, 1fr))`;
+  return keys.map((key) => `minmax(${least}, ${key.kind === "board" && key.key.wide === true ? 1.7 : 1}fr)`).join(" ");
+}
+
+const MORE_ROW: PlacedRow = { height: "action", keys: [{ kind: "control", control: "more" }] };
 const KEY_CLASS = "flex min-w-0 flex-col items-center justify-center rounded-xl px-0.5 text-center font-phone transition-colors active:enabled:bg-phone-press disabled:cursor-not-allowed disabled:opacity-40";
 const ROW_CLASS = "phone-option w-full break-words text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40";
 
@@ -298,6 +307,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return tile === undefined || tile?.offForLong === true;
   };
   const placed = placeKeys(spec?.rows ?? [], here, coveredBy(spec));
+  const restingPress = placed.rows.flatMap(({ keys }) => keys.flatMap((key) => (key.kind === "board" && key.key.rests === true ? [key.key.press] : [])))[0];
+  const keyRest = useKeyRest(restingPress != null && "event" in restingPress ? JSON.stringify(restingPress.event) : null);
   const keysLeft = placed.rows.map((row) => ({ ...row, keys: row.keys.filter((key) => key.kind !== "board" || !isGone(key.key)) }));
   const skinRows = keysLeft.filter((row) => row.keys.length > 0 || row.stays === true);
   const hasControl = (control: "undo" | "more") => skinRows.some((row) => row.keys.some((key) => key.kind === "control" && key.control === control));
@@ -526,7 +537,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         title: question.title,
         of: question.of,
         onDismiss: onClose,
-        body: <QuestionSheet key={question.id} question={question} slots={slots} pool={pool} personNames={props.personNames} figures={figures} t={t} onSelect={onSelect} onUndo={props.onUndo} onMore={hasMore ? openMore : null} onClose={onClose} />,
+        body: <QuestionSheet key={question.id} question={question} slots={slots} pool={pool} personNames={question.names === undefined ? props.personNames : { ...props.personNames, ...question.names }} figures={figures} t={t} onSelect={onSelect} onUndo={props.onUndo} onMore={hasMore ? openMore : null} onClose={onClose} />,
       };
     };
     if (asked !== null) return questionSheet(asked, props.onSelect, null);
@@ -650,14 +661,16 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       );
     }
     if (key.kind === "board") {
-      const { id, label, says, lit, filled } = key.key;
-      const rest = key.key.rests === true && spec?.board.kind === "kicks" ? kickRest : null;
+      const { id, label, says, lit, filled, under } = key.key;
+      const rest = key.key.rests !== true ? null : spec?.board.kind === "kicks" ? kickRest : keyRest;
       const press = () => {
         if (rest?.tooSoon() !== true) pressKey(key.key);
       };
       return (
         <button key={id} type="button" data-key={id} disabled={covered || isOff(key.key) || rest?.on === true} onClick={press} className={`relative ${KEY_CLASS} ${filled === true ? FILLED_CLASS[framed ? "framed" : "plain"] : LOOK_CLASS[lit === true ? "lit" : "plain"]} ${height}`}>
           <span aria-hidden className="-my-1 line-clamp-2 max-w-full break-words py-1">{label}</span>
+          {/* As wide as the key, whatever it says: the row gives each key at least its longest word. */}
+          {under !== undefined && <span aria-hidden className="w-0 min-w-full truncate px-1 font-sans text-xs font-normal leading-[14px]">{under}</span>}
           <span className="sr-only">{says}</span>
         </button>
       );
@@ -771,7 +784,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
               row.keys.length === 0 ? (
                 <div key={index} data-role="phone-key-row" aria-hidden className={ROW_HEIGHT_CLASS[row.height]} />
               ) : (
-                <div key={index} data-role="phone-key-row" className="grid gap-[var(--phone-key-gap,8px)]" style={{ gridTemplateColumns: `repeat(${row.keys.length}, minmax(${row.words === true ? "min-content" : 0}, 1fr))` }}>
+                <div key={index} data-role="phone-key-row" className="grid gap-[var(--phone-key-gap,8px)]" style={{ gridTemplateColumns: columnsOf(row) }}>
                   {row.keys.map((key) => drawKey(key, `${ROW_HEIGHT_CLASS[row.height]}${row.words === true ? ` ${WORDS_CLASS}` : ""}`))}
                 </div>
               ),

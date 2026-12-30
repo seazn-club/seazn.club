@@ -17,7 +17,7 @@ import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { V3_SKIN_CASES, type V3SkinRosterSlot } from "../v3-skin-catalog";
 import { WIDTH_MATRIX_CLOCK_SPORTS } from "../v3-width-matrix-coverage";
 import { consolePanel, openConsolePanel } from "../helpers/console-panels";
-import { answerBowler, answerOpeners, closePhonePad, dismissPhoneSheet, isPhoneWidth, onPhonePad, openPhoneMore, openPhonePad, phoneBoardKey, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phoneOption, phonePad, phoneSheet, phoneStart, startWithToss } from "../helpers/phone-pad";
+import { answerBowler, answerOpeners, closePhonePad, dismissPhoneSheet, isPhoneWidth, onPhonePad, openPhoneMore, openPhonePad, phoneBoardKey, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phoneOption, phonePad, phonePerson, phoneSheet, phoneStart, startWithToss } from "../helpers/phone-pad";
 import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, dlDict, v3Sheet } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
@@ -868,6 +868,34 @@ test("table tennis v3 pad: the serve-anchor tile and its sheet hold the 44px flo
   });
 
   await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
+  if (isPhoneWidth(page)) {
+    // The phone pad: nobody has said who serves (the match was started elsewhere), so a key asks, and the answer goes in with the next point.
+    await openPhonePad(page);
+    for (const side of ["home", "away"] as const) await assertTouchFloor(phoneHalf(page, side), `${side} scoreboard half`);
+    for (const id of ["setScore", "serve", "more"]) await assertTouchFloor(phoneKey(page, id), `${id} key`);
+    await phoneKey(page, "serve").click();
+    for (const side of ["home", "away"]) await assertTouchFloor(phonePerson(page, side), `who serves: ${side}`);
+    await expectNoHorizontalScroll(page);
+    await phonePerson(page, "home").click();
+    const serving = (side: "home" | "away") => phoneHalf(page, side).locator('[data-role="phone-serving"]');
+    await expect(serving("home")).toBeVisible();
+    await phoneGuardGone(page);
+    await phoneHalf(page, "home").click();
+    await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
+    await phoneHalf(page, "away").click();
+    await expect(serving("away"), "two serves each (ITTF 2.13.3)").toBeVisible({ timeout: 20_000 });
+    await expect
+      .poll(
+        async () => {
+          const res = await apiJson<{ type: string; payload: { serving?: string } }[]>(page.request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`);
+          return (res.data ?? []).filter((e) => e.type === "tabletennis.rally").map((e) => e.payload.serving);
+        },
+        { timeout: 20_000 },
+      )
+      .toEqual([fx.homeEntrantId, undefined]);
+    await expectPhonePadNotClipped(page, "table tennis");
+    return expectNoHorizontalScroll(page);
+  }
   await assertRacquetPadFloor(page);
   await assertTouchFloor(padTile(page, "setScore"), "Set-score tile");
 
@@ -932,6 +960,37 @@ test("volleyball v3 pad: the anchor sheet and the libero Swap-sheet hold the 44p
   });
 
   await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
+  if (isPhoneWidth(page)) {
+    // The phone pad: the first point of a match started elsewhere asks who served it, and the libero has a key of her own.
+    await openPhonePad(page);
+    for (const side of ["home", "away"] as const) await assertTouchFloor(phoneHalf(page, side), `${side} scoreboard half`);
+    for (const id of ["timeout", "sub", "libero", "more", "setScore"]) await assertTouchFloor(phoneKey(page, id), `${id} key`);
+    await expectPhonePadNotClipped(page, "volleyball");
+    await phoneHalf(page, "home").click();
+    for (const side of ["home", "away"]) await assertTouchFloor(phoneOption(page, side), `who served: ${side}`);
+    await expectNoHorizontalScroll(page);
+    await phoneOption(page, "away").click();
+    await expect(phoneHalf(page, "home").locator('[data-role="phone-serving"]'), "who wins the point serves (FIVB 12.3.2)").toBeVisible({ timeout: 20_000 });
+
+    await phoneGuardGone(page);
+    await phoneKey(page, "libero").click();
+    await phoneOption(page, "home").click();
+    const off = fx.personIds[`Mobile VB Home ${TAG}-${projectTag()} P3 ${TAG}`]!;
+    await assertTouchFloor(phonePerson(page, off), "who comes off for the libero");
+    await expectNoHorizontalScroll(page);
+    await expectPhonePadNotClipped(page, "the libero's sheet");
+    await phonePerson(page, off).click();
+    await expect
+      .poll(
+        async () => {
+          const res = await apiJson<{ type: string }[]>(page.request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`);
+          return (res.data ?? []).map((e) => e.type);
+        },
+        { timeout: 20_000 },
+      )
+      .toEqual(["core.start", "volleyball.rally", "core.lineup.replacement"]);
+    return expectNoHorizontalScroll(page);
+  }
   await assertRacquetPadFloor(page);
 
   await assertTapFloor(padTile(page, "serveAnchor"), "serve-anchor tile");

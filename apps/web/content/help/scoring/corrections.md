@@ -9,7 +9,7 @@ A wrong entry is not erased. You **void** it, and the match recalculates as if t
 
 ## Void an entry
 
-Every entry in the pad's **Activity** feed has a **Void** button. A substitution, a line change or **Injured, no sub** has one only while it is the newest entry. On the match page, **Void** in the **Activity** feed takes back an older substitution too.
+Every entry in the pad's **Activity** feed has a **Void** button. A substitution, a line change, a libero exchange or **Injured, no sub** has one only while it is the newest entry. On the match page, **Void** in the **Activity** feed takes back an older substitution too.
 
 1. Press **Void** on the entry.
 2. Press **Confirm void**, or **Cancel**.
@@ -22,7 +22,7 @@ Two shortcuts take back the latest entry without finding it in the feed. They ar
 
 A [device link](/help/scoring/device-links) shows **Void my last entry** on its pad.
 
-On a phone, the cricket, badminton, football, tennis, field hockey, ice hockey, chess, carrom and **Any other game** pads have an **Undo** key instead of **Take back**. It takes back your own latest entry, and you can press it again for the one before. In a sport with a clock, a press on **Start**, **Pause** or **Resume** is an entry too, so **Undo** takes it back like any other. It is greyed when the newest entry was made by somebody else or on another phone, and when only the start of the match is left. Use one of the other two controls then:
+On a phone, every pad has an **Undo** key instead of **Take back**. It takes back your own latest entry, and you can press it again for the one before. In a sport with a clock, a press on **Start**, **Pause** or **Resume** is an entry too, so **Undo** takes it back like any other. It is greyed when the newest entry was made by somebody else or on another phone, and when only the start of the match is left. Use one of the other two controls then:
 
 - On the match page, press the arrow at the top left of the pad twice. **⟲ Void last entry** is on the page behind it, and it takes back the latest entry, whoever made it.
 - On a device link, press the clock at the top right of the pad, then **Void my last entry**. It takes back the latest entry made through that link, on any phone, and also the start of the match. The button is not there when you made that entry on this phone and somebody else has added one after it. Press **Void** on the entry's own row in **Activity** instead. A substitution is the other way round: once there is a newer entry, its row has no **Void**, and **Void my last entry** takes it back.

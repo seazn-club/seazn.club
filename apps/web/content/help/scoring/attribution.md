@@ -25,6 +25,8 @@ Ice hockey on a phone asks **Who scored?**, then **First assist?** and **Second 
 
 Tennis on a phone asks nothing by itself. Press **Add detail** beside **Undo** and it asks **How was the point won?** In doubles it then asks **Who won the point?** after a winner or an unforced error. The answers stand where the keys were, and the next point closes the question. See [tennis on a phone](/help/sports/tennis#on-a-phone).
 
+Volleyball, and table tennis doubles, work the same way on a phone. **Add detail** asks **Which player won it?** and offers the side's players on court. See [volleyball on a phone](/help/sports/volleyball#on-a-phone) and [table tennis on a phone](/help/sports/tabletennis#on-a-phone).
+
 Other entries open a sheet with the names inside it, and some sheets mark a name as **Required** when the entry cannot be recorded without one. In football, **More**, then **Shot**, is one of them: **Confirm** stays disabled until you pick the player. On a phone, **Shot** has **Don't know** instead.
 
 > **Example**

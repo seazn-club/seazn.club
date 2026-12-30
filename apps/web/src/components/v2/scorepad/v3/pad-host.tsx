@@ -407,7 +407,7 @@ export function quickMatchSkin(skin: SkinDefV3, spec: PadSpec, ceiling: Fidelity
  * up records the ending if one is owed. Every other sheet, and every sport that declares no ending, is left as it is.
  */
 export function screenScanSkin(skin: SkinDefV3, decl: SanctionEndingDecl | undefined): SkinDefV3 {
-  const sheetsOf = skin.sheets;
+  const { sheets: sheetsOf, phoneBoard: boardOf } = skin;
   if (decl === undefined || sheetsOf === undefined) return skin;
   const withoutEnding = (sheet: GuidedSheetSpec): GuidedSheetSpec => {
     const adapted: GuidedSheetSpec = {
@@ -423,12 +423,17 @@ export function screenScanSkin(skin: SkinDefV3, decl: SanctionEndingDecl | undef
     delete adapted.sideRetires;
     return adapted;
   };
+  const allWithout = (sheets: Readonly<Record<string, GuidedSheetSpec>>): Record<string, GuidedSheetSpec> =>
+    Object.fromEntries(Object.entries(sheets).map(([key, sheet]) => [key, sheet.event === decl.eventType ? withoutEnding(sheet) : sheet]));
+  const phoneBoard: SkinDefV3["phoneBoard"] = (view, t) => {
+    const board = boardOf!(view, t);
+    return board?.sheets === undefined ? board : { ...board, sheets: (at) => allWithout(board.sheets!(at)) };
+  };
   return {
     ...skin,
-    sheets: (view) =>
-      Object.fromEntries(
-        Object.entries(sheetsOf(view)).map(([key, sheet]) => [key, sheet.event === decl.eventType ? withoutEnding(sheet) : sheet]),
-      ),
+    sheets: (view) => allWithout(sheetsOf(view)),
+    // The phone's own sheets too.
+    ...(boardOf === undefined ? {} : { phoneBoard }),
   };
 }
 
@@ -2411,6 +2416,9 @@ export function PadHostV3(props: PadHostV3Props) {
   // a stale value bleeding into this render's own `view`, unless the skin
   // keeps the picks across that change (`contextOverridesDropped`).
   const [contextOverrides, setContextOverrides] = useState<Record<string, string>>({});
+  /** With what was answered at Start before this pad was there. */
+  const startPicks = props.phone?.picks;
+  const contextPicks = useMemo(() => (startPicks === undefined ? contextOverrides : { ...startPicks, ...contextOverrides }), [startPicks, contextOverrides]);
   const [overridesFor, setOverridesFor] = useState<unknown>(pipeline.state);
   if (contextOverridesStale(overridesFor, pipeline.state)) {
     // S2-4 final fix wave I3: the skin may keep the picks across a change that is not a ball (contextOverridesDropped).
@@ -2495,14 +2503,14 @@ export function PadHostV3(props: PadHostV3Props) {
       // G5: pending context-strip picks not yet reflected by the fold — see
       // types.ts's own doc on PadHostView.contextOverrides and this file's
       // contextOverridesStale/render-phase-reset block above.
-      contextOverrides,
+      contextOverrides: contextPicks,
       stageKind: props.stageKind,
       canOrganise: props.canOrganise,
       entrantNames: props.entrantNames,
       // S2-4 (cricket) review I2: see PadHostView.sheetOpen (types.ts).
       sheetOpen: openSheet !== null && openSheet.kind !== "action",
     }),
-    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, props.lineups, props.reportedSpan, pipeline.events, pipeline.foldedEvents, openSheet, contextOverrides, clockAt],
+    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, props.lineups, props.reportedSpan, pipeline.events, pipeline.foldedEvents, openSheet, contextPicks, clockAt],
   );
 
   // `sheets` is resolved BEFORE the tiles so the band filter below can read a

@@ -19,6 +19,7 @@ import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-she
 import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { PhoneViewLink } from "@/components/v2/scorepad/v3/phone/phone-view-link";
 import { StartTossQuestion, tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
+import { serveSlot } from "@/components/v2/scorepad/v3/skins/serve-pick";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import enPublic from "@/dictionaries/en/public.json";
 import en from "@/dictionaries/en/ui.json";
@@ -27,6 +28,11 @@ import { decidedKey } from "@/lib/scan-screen";
 import { matchRulesLine } from "@/server/public-site/describe-rules";
 
 const view = vi.hoisted(() => ({ mode: "phone" as "phone" | "wide" | "unknown", remembered: [] as string[], exit: null as (() => void) | null, said: null as string | null }));
+// Every sport has a phone board. One without it, as a new sport comes, is table tennis with its board taken away.
+vi.mock("@/components/v2/scorepad/v3/registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/v2/scorepad/v3/registry")>();
+  return { ...actual, hasPhoneBoard: (key: string) => key !== "tabletennis" && actual.hasPhoneBoard(key) };
+});
 vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", () => ({ usePhonePad: () => view.mode }));
 vi.mock("@/components/v2/scorepad/v3/phone/own-entries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/own-entries")>()),
@@ -138,6 +144,7 @@ function props(over: Partial<PadProps> = {}): PadProps {
 const FOOTBALL = { key: "football", config: {}, scorerLabel: "Referee", positionGroups: [], roles: [], lineupSize: 11, benchMax: 7 };
 const HOCKEY = { key: "hockey", config: {}, scorerLabel: "Umpire", positionGroups: [], roles: [], lineupSize: 11, benchMax: 5 };
 const ICE_HOCKEY = { ...HOCKEY, key: "icehockey", scorerLabel: "Referee", lineupSize: 6 };
+const VOLLEYBALL = { ...HOCKEY, key: "volleyball", scorerLabel: "Scorer", lineupSize: 6 };
 const tabletennis = { key: "tabletennis", config: {}, scorerLabel: "Umpire", positionGroups: [], roles: [], lineupSize: 2, benchMax: 1 };
 
 const settle = async () => {
@@ -334,6 +341,17 @@ describe("before the start", () => {
     press();
     await settle();
     expect(server.asked).toEqual(["core.start"]);
+  });
+
+  it("volleyball: Start asks who serves first, the Start alone goes out, and the pad gets the answer", async () => {
+    const page = open({ sport: VOLLEYBALL });
+    page.startScreen()!.start.press();
+    expect([page.startScreen()!.start.kind, server.asked]).toEqual(["serve", []]);
+    page.answer("home");
+    await settle();
+    expect(accepted()).toEqual(["core.start"]);
+    expect(open({ sport: VOLLEYBALL }).startScreen()?.start.asking ?? false, "not asked again").toBe(false);
+    expect(page.phone()!.picks).toEqual({ [serveSlot(1, 0, 0)]: "home" });
   });
 
   it("Skip starts with no toss; a quick match has no Skip", async () => {

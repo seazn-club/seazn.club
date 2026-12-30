@@ -240,6 +240,7 @@ import type { SportTone } from "../sport-theme";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
 import { rallyCall } from "./next-point";
 import { SANCTION_LEVEL_STEP_ID, SANCTION_PROMPT_STEP_ID, sideNameOf } from "./sanction-ending";
+import { volleyballAsksNothing, volleyballFollowUp, volleyballPhoneBoard } from "./volleyball-phone";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export type Side = "home" | "away";
@@ -289,7 +290,7 @@ const SANCTION_LEVEL_TONE: Readonly<Partial<Record<string, readonly SportTone[]>
   warning: ["caution"],
   default: ["dismissal"],
 };
-function toneFor(level: string): readonly SportTone[] {
+export function toneFor(level: string): readonly SportTone[] {
   return SANCTION_LEVEL_TONE[level] ?? SANCTION_LEVEL_TONE.default!;
 }
 
@@ -309,7 +310,7 @@ function toneFor(level: string): readonly SportTone[] {
  * (`volleyballPadRules.liberoBand`, the engine's administrative band), never
  * through this map.
  */
-function withinBand(eventType: string, band: FidelityBand): boolean {
+export function withinBand(eventType: string, band: FidelityBand): boolean {
   const need = volleyballPadRules.eventBands[eventType];
   return need === undefined || need <= band;
 }
@@ -346,12 +347,16 @@ interface VolleyballStateShape {
   sets?: VolleyballSetShape[];
   setsWon?: { home?: number; away?: number };
   squads?: SquadState;
+  sanctions?: { by: Side; level: string; person?: string }[];
+  timeouts?: { home: number; away: number };
+  subs?: { thisSet: { home: number; away: number }; log?: { by: Side; off?: string; on?: string }[] };
+  outcome?: { kind?: string; winner?: string; loser?: string } | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
-function asState(state: unknown): VolleyballStateShape {
+export function asState(state: unknown): VolleyballStateShape {
   return asRecord(state) as VolleyballStateShape;
 }
 function asCfg(cfg: unknown): VolleyballCfgShape {
@@ -362,7 +367,7 @@ function asCfg(cfg: unknown): VolleyballCfgShape {
  *  (`SetBasedState.cfg`, what `apply` actually ran against) and falls back to
  *  `PadHostView.cfg` only for a pad mounted before any fold exists — the
  *  identical precedent badminton's and table tennis's own `cfgOf` set. */
-function cfgOf(view: PadHostView): VolleyballCfgShape {
+export function cfgOf(view: PadHostView): VolleyballCfgShape {
   const folded = asState(view.state).cfg;
   return folded !== undefined ? folded : asCfg(view.cfg);
 }
@@ -371,24 +376,24 @@ function readPhase(state: VolleyballStateShape): string {
   return typeof state.phase === "string" && state.phase.length > 0 ? state.phase : "pre";
 }
 
-function entrantOf(state: VolleyballStateShape, side: Side): string {
+export function entrantOf(state: VolleyballStateShape, side: Side): string {
   const id = state.entrants?.[side];
   return typeof id === "string" && id.length > 0 ? id : side;
 }
 
-function sideOfEntrant(state: VolleyballStateShape, entrantId: unknown): Side | null {
+export function sideOfEntrant(state: VolleyballStateShape, entrantId: unknown): Side | null {
   for (const side of SIDES) if (entrantOf(state, side) === entrantId) return side;
   return null;
 }
 
-function vocabKey(field: string, value: string): MessageKey | null {
+export function vocabKey(field: string, value: string): MessageKey | null {
   for (const map of ENUM_VOCAB[field] ?? []) {
     const key = map[value];
     if (key) return key;
   }
   return null;
 }
-function vocabText(field: string, value: unknown, t: TFn): string | undefined {
+export function vocabText(field: string, value: unknown, t: TFn): string | undefined {
   if (typeof value !== "string" || value.length === 0) return undefined;
   const key = vocabKey(field, value);
   return key ? t(key) : value;
@@ -420,7 +425,7 @@ interface OpenSet {
   index: number;
 }
 
-function openSet(state: VolleyballStateShape): OpenSet | null {
+export function openSet(state: VolleyballStateShape): OpenSet | null {
   const sets = state.sets ?? [];
   const index = sets.length - 1;
   const set = sets[index];
@@ -450,12 +455,12 @@ function pointsOf(state: VolleyballStateShape, side: Side): number {
  *  for it. Consumed by BOTH `buildTiles` (withholds the Set score tile) and
  *  `refusedEventTypes` (withholds the generic More form) — one predicate,
  *  the badminton/table tennis precedent this file mirrors. */
-function setInProgress(state: VolleyballStateShape): boolean {
+export function setInProgress(state: VolleyballStateShape): boolean {
   const open = openSet(state);
   return open !== null && (open.home > 0 || open.away > 0);
 }
 
-function setNumber(state: VolleyballStateShape): number {
+export function setNumber(state: VolleyballStateShape): number {
   const sets = state.sets ?? [];
   const open = openSet(state);
   return open === null ? sets.length + 1 : open.index + 1;
@@ -511,7 +516,7 @@ export function serveContextOf(
  *  `onFieldPlayers`. Used for the scorer dock's chips and the sanction
  *  sheet's person step; NEVER for the half's own `who`, which this sport
  *  never populates with players at all (this file's header). */
-function onFieldPlayers(squads: SquadState, side: Side): readonly SquadMember[] {
+export function onFieldPlayers(squads: SquadState, side: Side): readonly SquadMember[] {
   return squads[side].members
     .filter((member) => member.onField && member.role === "player")
     .slice()
@@ -540,7 +545,7 @@ interface ServingInfo {
   personId: string | null;
 }
 
-function servingInfo(view: PadHostView, state: VolleyballStateShape): ServingInfo | null {
+export function servingInfo(view: PadHostView, state: VolleyballStateShape): ServingInfo | null {
   const ctx = serveContextOf(view, state);
   if (ctx === null || ctx.side === null) return null;
   return { side: ctx.side, personId: ctx.serverPersonId };
@@ -949,7 +954,7 @@ function fieldsTheRotation(view: PadHostView, _state: VolleyballStateShape, side
  * resolve and so is unaffected — `fieldsTheRotation` is what keeps the tile
  * from becoming permanent furniture there.
  */
-function needsServeAnchor(view: PadHostView, state: VolleyballStateShape): boolean {
+export function needsServeAnchor(view: PadHostView, state: VolleyballStateShape): boolean {
   const ctx = serveContextOf(view, state);
   if (ctx === null) return false;
   if (ctx.unknownBecause === "recorded-disagrees" || ctx.unknownBecause === "ledger-mismatch") {
@@ -988,7 +993,7 @@ function needsServeAnchor(view: PadHostView, state: VolleyballStateShape): boole
  *  the preset's declared defaults (S6/#416, the beach-volleyball regression
  *  THIS sport is named for) — the siblings' own `recordsFlag` restated
  *  identically. */
-function recordsFlag(view: PadHostView, flag: keyof VolleyballRecordFlags): boolean {
+export function recordsFlag(view: PadHostView, flag: keyof VolleyballRecordFlags): boolean {
   return cfgOf(view).records?.[flag] === true;
 }
 
@@ -1011,7 +1016,7 @@ export function playersToField(view: PadHostView): number {
 }
 
 /** Whether a role a `SquadMember` carries includes "libero". */
-function hasLiberoRole(member: SquadMember): boolean {
+export function hasLiberoRole(member: SquadMember): boolean {
   return member.roles?.includes("libero") === true;
 }
 
@@ -1186,7 +1191,7 @@ export function refusedEventTypes(view: PadHostView): string[] {
  *  from the CURRENT open set. Titled "Points", not "Sets": volleyball's
  *  `set.summary` scores POINTS within one set, the same two-level hierarchy
  *  badminton's/table tennis's own coarse event carries. */
-function setScoreSheet(view: PadHostView): GuidedSheetSpec {
+export function setScoreSheet(view: PadHostView): GuidedSheetSpec {
   const state = asState(view.state);
   const cfg = cfgOf(view);
   const bound = volleyballPadRules.scoreBound(cfg);
@@ -1863,6 +1868,11 @@ export function volleyballSkinV3(t: TFn): SkinDefV3<PadHostView> {
     swap: (view) => [...buildSwap(view, t), ...buildRetirementSlots(view, t)],
     refusedEventTypes,
     activityDetail: volleyballDetail,
+    phoneBoard: volleyballPhoneBoard,
+    phoneFollowUp: (eventType, view, payload) => volleyballFollowUp(eventType, view, payload, t),
+    phoneAsksNothing: (eventType, view, payload) => volleyballAsksNothing(eventType, view, payload, t),
+    // The only picks are the phone's, each for one score (`serve-pick.ts`), so none is ever about something else.
+    contextOverridesSurvive: () => true,
     // No contextSelect() — this skin declares no context strip at all (W1 /
     // Task 4 deleted its one slot, D-7's recording notice, which named a
     // plan), so there is no selection for this method to turn into an event.

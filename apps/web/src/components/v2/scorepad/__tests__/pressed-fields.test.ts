@@ -124,6 +124,20 @@ describe("the fields a pad fills in by itself", () => {
     expect(attempt({ by: "H", scored: false })).not.toEqual(attempt({ by: "A", scored: false, void: true }));
   });
 
+  // Who serves is asked at Start, and goes out with the first point only.
+  it.each(["tabletennis", "volleyball"])("%s: the first point, pressed twice, reads the same without the answer given at Start; the other side's does not", (sport) => {
+    const point = (payload: Record<string, unknown>) => pressedFields(`${sport}.rally`, payload);
+    expect(point({ wonBy: "H", serving: "A", server: "A-1" })).toEqual(point({ wonBy: "H" }));
+    expect(point({ wonBy: "H", serving: "A" })).not.toEqual(point({ wonBy: "A" }));
+  });
+
+  // One key on the phone pad, which is the other player's after each point.
+  it("table tennis: 13 returns, pressed twice, reads the same for the other player; a point without it does not", () => {
+    const point = (payload: Record<string, unknown>) => pressedFields("tabletennis.rally", payload);
+    expect(point({ wonBy: "H", serving: "A", server: "A-1", scorer: "H-1", returns: 13 })).toEqual(point({ wonBy: "A", serving: "H", server: "H-1", scorer: "A-1", returns: 13 }));
+    expect(point({ wonBy: "H", returns: 13 })).not.toEqual(point({ wonBy: "H" }));
+  });
+
   // The goal that ends a power play is one, and the next is not: the pad works the kind out from who is on the ice.
   it("ice hockey: Goal, pressed twice, reads the same when the first ended the power play; the other team's Goal does not", () => {
     const goal = (payload: Record<string, unknown>) => pressedFields("icehockey.goal", payload);

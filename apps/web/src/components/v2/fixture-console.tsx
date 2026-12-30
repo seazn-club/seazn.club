@@ -2500,6 +2500,7 @@ export function FixtureConsole({
                       ? {
                           open: inFrame && !atStart,
                           onBack: pad.toStart,
+                          picks: start.picks,
                           closed: atStart && started ? startScreen : undefined,
                           details: (
                             <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">

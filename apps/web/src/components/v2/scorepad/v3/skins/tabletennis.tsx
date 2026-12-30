@@ -90,6 +90,7 @@ import {
 } from "../types";
 import type { SportTone } from "../sport-theme";
 import { rallyCall } from "./next-point";
+import { tabletennisAsksNothing, tabletennisFollowUp, tabletennisPhoneBoard } from "./tabletennis-phone";
 
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export type Side = "home" | "away";
@@ -135,7 +136,7 @@ function toneFor(level: string): readonly SportTone[] {
  * first place, an earlier and separate decision from the chassis's safety
  * filter.
  */
-function withinBand(eventType: string, band: FidelityBand): boolean {
+export function withinBand(eventType: string, band: FidelityBand): boolean {
   const need = tabletennisPadRules.eventBands[eventType];
   return need === undefined || need <= band;
 }
@@ -175,12 +176,15 @@ interface TableTennisStateShape {
   /** ITTF Law 2.15.1 — the umpire's own introduction of the expedite system.
    *  MATCH-scoped: `bankSet` never clears it (`kernel.ts`'s own comment). */
   expedite?: boolean;
+  sanctions?: { by: Side; level: string }[];
+  timeouts?: { home: number; away: number };
+  outcome?: { kind?: string; winner?: string; loser?: string } | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
-function asState(state: unknown): TableTennisStateShape {
+export function asState(state: unknown): TableTennisStateShape {
   return asRecord(state) as TableTennisStateShape;
 }
 function asCfg(cfg: unknown): TableTennisCfgShape {
@@ -191,7 +195,7 @@ function asCfg(cfg: unknown): TableTennisCfgShape {
  *  (`SetBasedState.cfg`, what `apply` actually ran against) and falls back to
  *  `PadHostView.cfg` only for a pad mounted before any fold exists — the
  *  identical precedent badminton's own `cfgOf` sets. */
-function cfgOf(view: PadHostView): TableTennisCfgShape {
+export function cfgOf(view: PadHostView): TableTennisCfgShape {
   const folded = asState(view.state).cfg;
   return folded !== undefined ? folded : asCfg(view.cfg);
 }
@@ -200,12 +204,12 @@ function readPhase(state: TableTennisStateShape): string {
   return typeof state.phase === "string" && state.phase.length > 0 ? state.phase : "pre";
 }
 
-function entrantOf(state: TableTennisStateShape, side: Side): string {
+export function entrantOf(state: TableTennisStateShape, side: Side): string {
   const id = state.entrants?.[side];
   return typeof id === "string" && id.length > 0 ? id : side;
 }
 
-function sideOfEntrant(state: TableTennisStateShape, entrantId: unknown): Side | null {
+export function sideOfEntrant(state: TableTennisStateShape, entrantId: unknown): Side | null {
   for (const side of SIDES) if (entrantOf(state, side) === entrantId) return side;
   return null;
 }
@@ -248,7 +252,7 @@ interface OpenGame {
   index: number;
 }
 
-function openGame(state: TableTennisStateShape): OpenGame | null {
+export function openGame(state: TableTennisStateShape): OpenGame | null {
   const sets = state.sets ?? [];
   const index = sets.length - 1;
   const set = sets[index];
@@ -282,7 +286,7 @@ function pointsOf(state: TableTennisStateShape, side: Side): number {
  *  for it. Consumed by BOTH `buildTiles` (withholds the Set score tile) and
  *  `refusedEventTypes` (withholds the generic More form) — one predicate,
  *  the badminton precedent this file mirrors. */
-function gameInProgress(state: TableTennisStateShape): boolean {
+export function gameInProgress(state: TableTennisStateShape): boolean {
   const open = openGame(state);
   return open !== null && (open.home > 0 || open.away > 0);
 }
@@ -303,7 +307,7 @@ function bothReachedExpediteFloor(state: TableTennisStateShape): boolean {
   return open.home >= floor && open.away >= floor;
 }
 
-function gameNumber(state: TableTennisStateShape): number {
+export function gameNumber(state: TableTennisStateShape): number {
   const sets = state.sets ?? [];
   const open = openGame(state);
   return open === null ? sets.length + 1 : open.index + 1;
@@ -354,7 +358,7 @@ export function serveContextOf(
 
 /** The starting roster for one side, first-named first (pairOrder, falling
  *  back to team-sheet order) — identical to badminton's `onFieldPlayers`. */
-function onFieldPlayers(squads: SquadState, side: Side): readonly SquadState["home"]["members"][number][] {
+export function onFieldPlayers(squads: SquadState, side: Side): readonly SquadState["home"]["members"][number][] {
   return squads[side].members
     .filter((member) => member.onField && member.role === "player")
     .slice()
@@ -371,7 +375,7 @@ function onFieldPlayers(squads: SquadState, side: Side): readonly SquadState["ho
  *  whenever the squad is not EXACTLY two (`SERVE_PAIR_SIZE`, kernel.ts), so a
  *  singles side still needs this fallback despite the preset naming a
  *  doubles server. */
-function soleMemberOf(squads: SquadState, side: Side): string | null {
+export function soleMemberOf(squads: SquadState, side: Side): string | null {
   const players = onFieldPlayers(squads, side);
   return players.length === 1 ? (players[0]?.personId ?? null) : null;
 }
@@ -381,7 +385,7 @@ interface ServingInfo {
   personId: string | null;
 }
 
-function servingInfo(view: PadHostView, state: TableTennisStateShape): ServingInfo | null {
+export function servingInfo(view: PadHostView, state: TableTennisStateShape): ServingInfo | null {
   const ctx = serveContextOf(view, state);
   // ONE guard, deliberately — `SetBasedServeContext`'s own documented
   // invariant is `serveOrderKnown === (servingSide !== null)`, and a second
@@ -710,7 +714,7 @@ function recordsFlag(view: PadHostView, flag: keyof TableTennisRecordFlags): boo
  * between the ledger and the folded state, which no new event fixes).
  * `match-over` is excluded by the outer `live` gate already.
  */
-function needsServeAnchor(view: PadHostView, state: TableTennisStateShape): boolean {
+export function needsServeAnchor(view: PadHostView, state: TableTennisStateShape): boolean {
   const ctx = serveContextOf(view, state);
   if (ctx === null || ctx.side !== null) return false;
   return ctx.unknownBecause !== "recorded-disagrees" && ctx.unknownBecause !== "ledger-mismatch";
@@ -894,7 +898,7 @@ export function refusedEventTypes(view: PadHostView): string[] {
  *  hierarchy badminton's own coarse event carries (unlike tennis's
  *  three-level points -> games -> sets, whose own sheet is titled "Games"
  *  for exactly that reason). */
-function setScoreSheet(view: PadHostView): GuidedSheetSpec {
+export function setScoreSheet(view: PadHostView): GuidedSheetSpec {
   const state = asState(view.state);
   const cfg = cfgOf(view);
   const bound = tabletennisPadRules.scoreBound(cfg);
@@ -1257,6 +1261,11 @@ export function tabletennisSkinV3(t: TFn): SkinDefV3<PadHostView> {
     sheets: buildSheets,
     refusedEventTypes,
     activityDetail: tabletennisDetail,
+    phoneBoard: tabletennisPhoneBoard,
+    phoneFollowUp: (eventType, view, payload) => tabletennisFollowUp(eventType, view, payload, t),
+    phoneAsksNothing: (eventType, view, payload) => tabletennisAsksNothing(eventType, view, payload, t),
+    // The only picks are the phone's, each for one score (`serve-pick.ts`), so none is ever about something else.
+    contextOverridesSurvive: () => true,
     // No swap()/contextSelect() — see this file's header.
   };
 }

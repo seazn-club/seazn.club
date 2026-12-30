@@ -1,8 +1,8 @@
 // The organiser's fixture page on a phone (spec 2026-12-21, section 6): the pad's place holds the page's own score and one button,
 // and the pad is full screen while the address says it is open. The fake server keeps a ledger and refuses a stale seq, and a toss
 // after the Start, as the engine does, so the order of the writes is read from what it accepted.
-// Sport: cricket, the first with a phone board and the one that asks before the start. Both hockeys ask nothing. Table tennis stands for every
-// sport without a board. Chess has the one match that waits for a tie-break.
+// Sport: cricket, the first with a phone board and the one that asks before the start. Both hockeys ask nothing. Table tennis, with
+// its board taken away here, stands for a sport without one. Chess has the one match that waits for a tie-break.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { foldMatchWithStoppage } from "@seazn/engine/core";
@@ -10,7 +10,7 @@ import { boardgame } from "@seazn/engine/sports/boardgame";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { hockey } from "@seazn/engine/sports/hockey";
 import { icehockey } from "@seazn/engine/sports/icehockey";
-import { badminton, tabletennis } from "@seazn/engine/sports/setbased";
+import { badminton, tabletennis, volleyball } from "@seazn/engine/sports/setbased";
 import { defaultLineupPair, makeEnvelope } from "@seazn/engine/testkit";
 import { FixtureConsole, OPPORTUNISTIC_RESYNC_MS, READBACK_RETRY_MS, type SideInfo } from "@/components/v2/fixture-console";
 import { NeedsDecisionBlock } from "@/components/v2/needs-decision";
@@ -18,6 +18,7 @@ import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
 import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
 import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
+import { serveSlot } from "@/components/v2/scorepad/v3/skins/serve-pick";
 import { ClosedPadGuard } from "@/components/v2/scorepad/v3/phone/tap-guard";
 import { PhonePadDoor, type PhonePadDoorProps } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
@@ -34,6 +35,11 @@ import { PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
 
 /** `real`: the width and the address are read from `window`, by the product's own two hooks. */
 const view = vi.hoisted(() => ({ real: false, mode: "phone" as "phone" | "wide" | "unknown", place: "page" as PadPlace, toPad: vi.fn(), toStart: vi.fn(), toPage: vi.fn(), refresh: () => {} }));
+// Every sport has a phone board. One without it, as a new sport comes, is table tennis with its board taken away.
+vi.mock("@/components/v2/scorepad/v3/registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/v2/scorepad/v3/registry")>();
+  return { ...actual, hasPhoneBoard: (key: string) => key !== "tabletennis" && actual.hasPhoneBoard(key) };
+});
 vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", async (importOriginal) => {
   const { usePhonePad } = await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-phone-pad")>();
   return { usePhonePad: () => (view.real ? usePhonePad : () => view.mode)() };
@@ -116,7 +122,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 });
 
 type ConsoleProps = Parameters<typeof FixtureConsole>[0];
-type Module = typeof cricket | typeof hockey | typeof icehockey | typeof badminton | typeof tabletennis | typeof boardgame;
+type Module = typeof cricket | typeof hockey | typeof icehockey | typeof badminton | typeof tabletennis | typeof volleyball | typeof boardgame;
 const side = (id: string, name: string): SideInfo => ({ id, name, members: [], lineup: [] });
 function props(over: Partial<ConsoleProps> = {}, module: Module = cricket): ConsoleProps {
   const config = module.configSchema.parse(Object.values(module.variants)[0]);
@@ -307,6 +313,21 @@ describe("open, on a phone", () => {
     page.again();
     expect(page.phone()).toMatchObject({ open: false });
     expect(page.padSlot(), "closed: still mounted, with its queue").toBe(slot);
+  });
+
+  it("volleyball: Start asks who serves first, the Start alone goes out, and the pad gets the answer, also after a look at the match page", async () => {
+    view.place = "pad";
+    const page = open({}, volleyball);
+    page.start()!.start.press();
+    expect(page.start()!.start.kind).toBe("serve");
+    expect(server.asked, "nothing goes out before the answer").toEqual([]);
+    page.answer("away");
+    await settle();
+    expect(accepted()).toEqual(["core.start"]);
+    expect(page.phone()).toMatchObject({ open: true, picks: { [serveSlot(1, 0, 0)]: "away" } });
+    view.place = "page";
+    page.again();
+    expect(page.phone()!.picks).toEqual({ [serveSlot(1, 0, 0)]: "away" });
   });
 
   it.each([

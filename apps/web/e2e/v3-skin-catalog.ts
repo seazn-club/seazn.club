@@ -141,6 +141,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: SOLO,
     away: SOLO,
     note: "R5 — tapModel S, setbased kernel; expedite + serve anchor.",
+    phonePad: true,
   },
   {
     key: "tennis",
@@ -158,6 +159,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: SOLO,
     away: SOLO,
     note: "R5/C3 — tapModel S plus a guided set-score sheet; closes the racquet family.",
+    phonePad: true,
   },
 ];
 

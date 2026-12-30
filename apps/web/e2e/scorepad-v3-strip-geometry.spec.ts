@@ -1,6 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "./helpers";
-import { PHONE_PAD_BELOW } from "./helpers/phone-pad";
 import { DOUBLE_SUBMIT_WINDOW_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 
@@ -35,14 +34,12 @@ const LONG = "Bartholomew Quartermaine Fitzwilliam";
 /** Derived, never a second copy: hardcoding a substring of LONG lets a rename
  *  quietly vacate the negative assertions that use it. */
 const LONG_FIRST_WORD = LONG.split(" ")[0]!;
-// The 320px hard case: a long SINGLE WORD has no break opportunity, so it is
+// The hard case: a long SINGLE WORD has no break opportunity, so it is
 // the value most likely to overflow — and, under the tile root's
 // `overflow-hidden`, to be CLIPPED without the page ever scrolling.
 const LONG_UNBREAKABLE = "Featherstonehaughsmythe";
-// EXTREME: long enough that the reserved cell cannot fit 320 at all, which is
-// the only regime where a min-content FLOOR can bind. Used solely to find out
-// whether the min-w-0 guard has any visible consequence.
-const EXTREME_UNBREAKABLE = "Featherstonehaughsmythewolddemortimerbrightwell";
+/** The narrowest screen with a strip: below it every sport has the phone pad, which has none. */
+const NARROWEST = 768;
 
 function pad(page: Page) {
   return page.locator('[data-testid="score-pad"]');
@@ -98,35 +95,13 @@ async function inkOverflow(page: Page, selector: string): Promise<{ scrollW: num
 const TAPS = 4;
 test.setTimeout(Math.max(120_000, 60_000 + TAPS * (HOLD_MS + DOUBLE_SUBMIT_WINDOW_MS + 2_000)));
 
-/** Badminton has no strip on a phone (it has the phone pad), so there the strip is table tennis's: the same slots, the same scorebug. */
-const sportAt = (width: number) =>
-  width < PHONE_PAD_BELOW
-    ? { sportKey: "tabletennis", variantKey: "bo5", third: "serve" }
-    : { sportKey: "badminton", variantKey: "bwf", third: "court" };
-
-/** One rally that home wins, after which HOME serves, so the short name is in the slot. In badminton whoever wins serves (BWF Law
- *  10.1). In table tennis the side that starts serves twice (ITTF 2.13.3), and the pad asks who started. */
-async function homeServesNext(page: Page): Promise<void> {
-  const ask = pad(page).locator('[data-tile-id="serveAnchor"]');
-  await expect(half(page, "home")).toBeVisible();
-  if ((await ask.count()) === 0) return tapRally(page, "home");
-  await ask.click();
-  const sheet = pad(page).locator('[data-role="v3-sheet"]');
-  await sheet.locator('[data-choice-option-id="home"]').click();
-  await expect(sheet).toContainText("Who won it?");
-  await sheet.locator('[data-choice-option-id="home"]').click();
-  await expect(sheet).toHaveCount(0);
-  await page.waitForTimeout(DOUBLE_SUBMIT_WINDOW_MS + 60);
-}
-
 async function openPad(page: Page, width: number, slug: string, homeName: string, awayName: string) {
-  const { sportKey, variantKey } = sportAt(width);
   const fx = await seedRosteredFixture(page.request, {
     // `slug` distinguishes fixtures that share a width — two tests both at 320
     // previously collided on one label.
     label: `V3 Strip Geom ${slug} ${width} ${TAG}`,
-    sportKey,
-    variantKey,
+    sportKey: "badminton",
+    variantKey: "bwf",
     entrantKind: "individual",
     home: [{ fullName: homeName }],
     away: [{ fullName: awayName }],
@@ -138,14 +113,14 @@ async function openPad(page: Page, width: number, slug: string, homeName: string
   return fx;
 }
 
-for (const width of [320, 768, 1280] as const) {
+for (const width of [NARROWEST, 1280] as const) {
   test(`R8/#676 — the strip does not re-flow when the server's name changes (${width}px)`, async ({
     page,
   }) => {
     await openPad(page, width, "reflow", SHORT, LONG);
 
-    // Home is the next server: the SHORT name.
-    await homeServesNext(page);
+    // Home wins and serves next (BWF Law 10.1): the SHORT name.
+    await tapRally(page, "home");
     await expect(strip(page, "server")).toContainText(SHORT, { timeout: 20_000 });
     await expect(
       strip(page, "server"),
@@ -184,11 +159,11 @@ for (const width of [320, 768, 1280] as const) {
     ).toBeLessThanOrEqual(1);
 
     await expectNoHorizontalScroll(page);
-    await expect(strip(page, sportAt(width).third)).toBeVisible();
+    await expect(strip(page, "court")).toBeVisible();
   });
 }
 
-test("R8/#676 — a long UNBREAKABLE surname at 320px: does the band overflow or clip?", async ({
+test("R8/#676 — a long UNBREAKABLE surname on the narrowest screen with a strip: does the band overflow or clip?", async ({
   page,
 }) => {
   // THE DELIVERABLE. The reservation makes the OPPONENT's name load-bearing at
@@ -197,10 +172,10 @@ test("R8/#676 — a long UNBREAKABLE surname at 320px: does the band overflow or
   // this is the worst case there is — and the failure mode is invisible to the
   // no-horizontal-scroll gate, because the tile root is `overflow-hidden`: the
   // page never scrolls, the box yields, and the ink is clipped instead.
-  await openPad(page, 320, "clip", SHORT, LONG_UNBREAKABLE);
+  await openPad(page, NARROWEST, "clip", SHORT, LONG_UNBREAKABLE);
   await expectNoHorizontalScroll(page);
 
-  await homeServesNext(page); // SHORT shown, the unbreakable name RESERVED
+  await tapRally(page, "home"); // SHORT shown, the unbreakable name RESERVED
   await expect(strip(page, "server")).toContainText(SHORT, { timeout: 20_000 });
   const reservedCell = await boxOf(reserveWrapper(page, "server"));
   const bandShort = await boxOf(band(page));
@@ -215,7 +190,7 @@ test("R8/#676 — a long UNBREAKABLE surname at 320px: does the band overflow or
   const shownSpan = await boxOf(strip(page, "server"));
 
   console.log(
-    `[320 clip] reservedCell.w ${reservedCell.width} shownCell.w ${shownCell.width}` +
+    `[${NARROWEST} clip] reservedCell.w ${reservedCell.width} shownCell.w ${shownCell.width}` +
       ` | band.h ${bandShort.height}->${bandLong.height} band.w ${bandLong.width}` +
       ` | span.w ${shownSpan.width} ink ${inkShort.scrollW}/${inkShort.clientW} -> ${inkLong.scrollW}/${inkLong.clientW}`,
   );
@@ -233,125 +208,5 @@ test("R8/#676 — a long UNBREAKABLE surname at 320px: does the band overflow or
     `the shown surname is clipped: scrollWidth ${inkLong.scrollW} > clientWidth ${inkLong.clientW}`,
   ).toBeLessThanOrEqual(inkLong.clientW + 1);
   // The band must stay inside the viewport.
-  expect(bandLong.width, "the band must fit 320px").toBeLessThanOrEqual(320);
-});
-
-test("R8/#676 — MEASUREMENT: do M10/M11 (the min-w-0 mutants) have a visible consequence at 320?", async ({
-  page,
-}) => {
-  // Two mutants were found surviving a branch review and are now killed in unit
-  // tests, but a class-level guard only says the class is THERE. This measures
-  // what removing it actually does to the rendered box at 320, by stripping the
-  // class in the live DOM — the same render the mutant would produce, with no
-  // rebuild of a server other workstreams are sharing.
-  //
-  //   M10 — `min-w-0` off the reserving WRAPPER (a flex item of the band)
-  //   M11 — `min-w-0` off the SIZERS (grid items whose min-content sets the
-  //         track's automatic minimum)
-  await openPad(page, 320, "mutant", SHORT, EXTREME_UNBREAKABLE);
-  await homeServesNext(page); // SHORT shown, the unbreakable name RESERVED
-  await expect(strip(page, "server")).toContainText(SHORT, { timeout: 20_000 });
-
-  const measure = async (tag: string) => {
-    const b = await boxOf(band(page));
-    const cell = await boxOf(reserveWrapper(page, "server"));
-    const doc = await page.evaluate(() => ({
-      scrollW: document.documentElement.scrollWidth,
-      clientW: document.documentElement.clientWidth,
-    }));
-    console.log(
-      `[320 ${tag}] band.w ${b.width} band.h ${b.height} cell.w ${cell.width}` +
-        ` doc ${doc.scrollW}/${doc.clientW}${doc.scrollW > doc.clientW + 1 ? "  <-- PAGE OVERFLOWS" : ""}`,
-    );
-    return { band: b, cell, doc };
-  };
-
-  const base = await measure("baseline");
-
-  // M10 — drop min-w-0 from the wrapper. VERIFIED APPLIED: a runtime mutation
-  // that silently did nothing reads exactly like a surviving mutant.
-  const m10Removed = await page.evaluate(() => {
-    const els = [...document.querySelectorAll('[data-strip-reserve="true"]')];
-    els.forEach((el) => el.classList.remove("min-w-0"));
-    return {
-      touched: els.length,
-      leftover: els.filter((el) => el.classList.contains("min-w-0")).length,
-    };
-  });
-  expect(m10Removed.touched, "M10 must actually find wrappers to mutate").toBeGreaterThan(0);
-  expect(m10Removed.leftover, "M10 must actually remove the class").toBe(0);
-  const m10 = await measure("M10 wrapper");
-
-  await page.reload();
-  await expect(strip(page, "server")).toContainText(SHORT, { timeout: 20_000 });
-
-  // M11 — drop min-w-0 from the sizers only. Same verification.
-  const m11Removed = await page.evaluate(() => {
-    const els = [...document.querySelectorAll('[data-strip-reserve="true"] .invisible')];
-    els.forEach((el) => el.classList.remove("min-w-0"));
-    return {
-      touched: els.length,
-      leftover: els.filter((el) => el.classList.contains("min-w-0")).length,
-    };
-  });
-  expect(m11Removed.touched, "M11 must actually find sizers to mutate").toBeGreaterThan(0);
-  expect(m11Removed.leftover, "M11 must actually remove the class").toBe(0);
-  const m11 = await measure("M11 sizers");
-
-  // POSITIVE CONTROL. If neither mutant moves a pixel, the honest question is
-  // whether this harness can move ANY pixel. `whitespace-nowrap` on the sizers
-  // removes every break opportunity, which must widen the reserved cell — if
-  // even THIS does nothing, the measurement is vacuous and the M10/M11 result
-  // means nothing.
-  await page.evaluate(() => {
-    document
-      .querySelectorAll('[data-strip-reserve="true"] .invisible')
-      .forEach((el) => el.classList.add("whitespace-nowrap"));
-  });
-  const control = await measure("CONTROL nowrap");
-  // Band HEIGHT stopped being a usable witness once the phone composition
-  // wave gave the band a `max-md:min-h-11` floor (scorebug.tsx — the repo's
-  // 44px touch-target minimum, needed once the band became a keyboard-
-  // focusable scroll rail; see its own comment for why). That floor pins
-  // band.height at 44 in every one of these four states — confirmed by
-  // running this file against pre-fix `main` (job 100583961016, run
-  // 33735186301: `band.h 28->28` there too) — so `whitespace-nowrap` on the
-  // sizers was ALREADY not moving this metric before the floor was added;
-  // the floor just made the failure visible by removing the one state
-  // (mid-80s px) that used to clear 1px of tolerance.
-  //
-  // The real reason neither the sizers' `min-w-0`/`whitespace-nowrap` NOR
-  // the band's height can be moved: the reserving WRAPPER carries
-  // `max-md:shrink-0` (R3's own strip-item recipe), and a flex item with
-  // `flex-shrink: 0` renders at its hypothetical (content-driven) main size
-  // regardless of `min-width` — the CSS shrink algorithm, which is the only
-  // place `min-width: 0` vs `auto` matters, never runs. `min-w-0` on this
-  // wrapper is consequently a genuine no-op at this breakpoint, independent
-  // of anything this file's mutants (M10/M11) do — which is exactly why
-  // NEITHER of them, nor the sizer-nowrap control, can move a pixel here.
-  //
-  // POSITIVE CONTROL, corrected: prove the harness can still move a pixel by
-  // toggling the ONE class that genuinely gates this element's size —
-  // `max-md:shrink-0` itself — rather than a class whose effect is already
-  // structurally suppressed. Verified directly before writing this
-  // assertion: cell.width 353 -> 49 with `max-md:shrink-0` removed, band
-  // height still pinned at 44 by its own floor. Cell WIDTH is therefore the
-  // metric that responds now, not band height.
-  await page.evaluate(() => {
-    document.querySelectorAll('[data-strip-reserve="true"]').forEach((el) => el.classList.remove("max-md:shrink-0"));
-  });
-  const shrinkRemoved = await measure("CONTROL shrink-0 removed");
-  expect(
-    Math.abs(shrinkRemoved.cell.width - control.cell.width),
-    "positive control: removing max-md:shrink-0 MUST change the reserved cell's width",
-  ).toBeGreaterThan(1);
-
-  // The BASELINE is what this asserts; the mutant numbers are the deliverable
-  // and are reported rather than asserted — a mutant that turns out harmless at
-  // one fixture width is a fact to record, not a test failure.
-  expect(base.doc.scrollW, "baseline: the page must not overflow at 320").toBeLessThanOrEqual(
-    base.doc.clientW + 1,
-  );
-  expect(m10.band.width).toBeGreaterThan(0);
-  expect(m11.band.width).toBeGreaterThan(0);
+  expect(bandLong.width, "the band must fit the screen").toBeLessThanOrEqual(NARROWEST);
 });

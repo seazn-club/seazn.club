@@ -1244,6 +1244,7 @@ export function DeviceScorePad({
                   ? {
                       open: !atStart,
                       onBack: pad.toStart,
+                      picks: start.picks,
                       closed: atStart ? startScreen : undefined,
                       details: (
                         <div className="flex min-w-0 flex-col gap-3 text-slate-700">

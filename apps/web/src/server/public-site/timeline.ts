@@ -552,6 +552,8 @@ const KEY_OVERRIDE: Readonly<
     : typeof payload.p1Score === "number" && typeof payload.p2Score === "number" ? "timeline.generic.result.score"
     : payload.isDraw !== undefined ? "timeline.generic.result.draw"
     : "timeline.generic.result.plain",
+  // A substitution of a team without a team sheet is a count. The sentence with two players had two empty places there.
+  "volleyball.sub": (payload) => (typeof payload.on === "string" && typeof payload.off === "string" ? null : "timeline.setbased.sub.team"),
   // Same shape for the lineup family: with no side to name, the template that
   // names one would render "Line-up change — " with a dangling dash. Five
   // types, one override, because they share one sentence.

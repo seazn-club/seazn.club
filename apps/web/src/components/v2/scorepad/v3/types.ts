@@ -874,6 +874,9 @@ export interface SheetChoiceOption { id: string; label: string; labelText?: stri
  * with no narrower notion than "the whole fielding side").
  */
 export interface SheetPersonStep {
+  /** As a choice step's: a title that names somebody, and the quiet block under it. */
+  titleText?: string;
+  context?(answers: Readonly<Record<string, string>>): readonly SheetContextLine[];
   /** The list in parts, each under its own heading, instead of `candidates` and `pool`. A person is drawn once, in the first part that has them, and
    *  a part with nobody is not drawn. Absent: one list without a heading. */
   groups?: readonly CandidateGroup[];

@@ -4,6 +4,7 @@
 // the point. It draws plain data and knows no rule. The halves share whatever height is left between the bar and the keys, and the
 // points are as big as that lets them be, so nothing here has to be counted as the innings board's lines are (fit-board.ts).
 import { useState, type CSSProperties, type ReactNode } from "react";
+import { Timer } from "lucide-react";
 import type { TapEvent } from "../types";
 import { PhoneCard } from "./phone-card";
 import type { PhoneHalf, PhoneHalvesBoard } from "./types";
@@ -86,11 +87,49 @@ const BESIDE = {
   periods: "[@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-3 [@media(max-height:500px)]:self-end",
   call: "[@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-4",
 };
+/** What a side has used stands beside the call, and the two need the whole line: the points end over it. */
+const BESIDE_FOOT = {
+  ...BESIDE,
+  points: "[@media(max-height:500px)]:col-start-2 [@media(max-height:500px)]:row-span-2 [@media(max-height:500px)]:row-start-2 [@media(max-height:500px)]:justify-end",
+  call: "[@media(max-height:500px)]:col-span-2 [@media(max-height:500px)]:col-start-1 [@media(max-height:500px)]:row-start-4",
+};
+
+/** From so many letters on, two names of a pair need the room beside the plate, and the marks go under it. */
+const LONG_NAME = 18;
+
+/** Opposite the names: who serves, the stopwatch, the card. */
+function Marks({ half: { names, serving, timer, card } }: { half: PhoneHalf }): ReactNode {
+  const plate = serving !== null && (
+    <span data-role="phone-serving" className={PLATE}>
+      {serving}
+    </span>
+  );
+  const marks = (timer !== undefined || card !== null) && (
+    <span className="flex h-[23px] shrink-0 items-center gap-1.5">
+      {timer !== undefined && (
+        <span data-role="phone-timer" className="text-phone-led">
+          <Timer aria-hidden size={19} strokeWidth={2.2} />
+          <span className="sr-only">{timer}</span>
+        </span>
+      )}
+      {card !== null && (
+        <span className="flex">
+          {card.over !== undefined && <PhoneCard look={card.over} className="h-[17px] w-3" />}
+          <PhoneCard look={card.tone} says={card.label} className={`h-[17px] w-3${card.over === undefined ? "" : " -ml-[5px] mt-0.5"}`} />
+        </span>
+      )}
+    </span>
+  );
+  const under = names.length > 1 && plate !== false && marks !== false && names.some(({ length }) => length > LONG_NAME);
+  return <span className={`flex shrink-0 ${under ? "flex-col items-end gap-0.5" : "items-start gap-2"}`}>{plate}{marks}</span>;
+}
 
 function Half({ half, periodsLabel, covered, onTap, onOpen }: { half: PhoneHalf; periodsLabel: string; covered: boolean; onTap: (tap: TapEvent) => void; onOpen?: (sheet: string) => void }): ReactNode {
-  const { won, tap, card, hint, periods, server, periodsWord, count, call, final, plate, opens } = half;
+  const { won, tap, card, hint, periods, server, periodsWord, count, call, foot, final, plate, opens, timer } = half;
   const press = opens !== undefined ? () => onOpen?.(opens) : tap === null ? undefined : () => onTap(tap);
-  const beside = (part: keyof typeof BESIDE) => (call === undefined || final !== undefined ? "" : ` ${BESIDE[part]}`);
+  const beside = (part: keyof typeof BESIDE) => (call === undefined || final !== undefined ? "" : ` ${(foot === undefined ? BESIDE : BESIDE_FOOT)[part]}`);
+  /** More than the plate and one card has a place of its own beside the names. */
+  const together = timer !== undefined || card?.over !== undefined;
   // One period before `MANY`, the points beside the row take that room on a phone that is short and narrow.
   const word = periods.length >= MANY ? "sr-only" : call !== undefined && periods.length === MANY - 1 ? `${WORD} [@media(max-width:359px)_and_(max-height:500px)]:sr-only` : WORD;
   const periodBox = (ofWinner: boolean) =>
@@ -113,7 +152,8 @@ function Half({ half, periodsLabel, covered, onTap, onOpen }: { half: PhoneHalf;
       {counted.flash > 0 && <span key={counted.flash} aria-hidden data-role="phone-half-flash" className="absolute inset-0 -z-10 rounded-[inherit] transition-colors duration-[350ms] starting:bg-phone-press motion-reduce:transition-none" />}
       <span className={`flex min-h-6 w-full min-w-0 shrink-0 items-start justify-between gap-2${beside("names")}`}>
         <Names names={half.names} shrink={call !== undefined || final !== undefined} />
-        {half.serving !== null && (
+        {together && <Marks half={half} />}
+        {!together && half.serving !== null && (
           <span data-role="phone-serving" className={PLATE}>
             {half.serving}
           </span>
@@ -123,7 +163,7 @@ function Half({ half, periodsLabel, covered, onTap, onOpen }: { half: PhoneHalf;
             {plate}
           </span>
         )}
-        {card !== null && <PhoneCard look={card.tone} says={card.label} className="mt-[3px] h-[17px] w-3" />}
+        {!together && card !== null && <PhoneCard look={card.tone} says={card.label} className="mt-[3px] h-[17px] w-3" />}
       </span>
       {final !== undefined ? <Final final={final} /> : (
         <>
@@ -162,6 +202,17 @@ function Half({ half, periodsLabel, covered, onTap, onOpen }: { half: PhoneHalf;
           {call !== undefined && (
             <span data-role="phone-call" className={`flex h-[25px] w-full shrink-0 items-start pt-0.5${beside("call")}`}>
               {call !== null && <span className={PLATE}>{call}</span>}
+              {foot !== undefined && foot.length > 0 && (
+                <span data-role="phone-foot" className="ml-auto flex h-[23px] items-center gap-3 font-sans text-[13px] leading-4 text-phone-ink-2 [@media(max-width:359px)]:gap-2">
+                  {foot.map(({ label, value, says, used }) => (
+                    <span key={says} className="flex items-baseline gap-1 whitespace-nowrap">
+                      {label !== undefined && <span aria-hidden>{label}</span>}
+                      <span aria-hidden className={`${label === undefined ? "" : "font-phone text-[17px] font-semibold"}${used === true ? " text-phone-caution" : label === undefined ? "" : " text-phone-ink"}`.trim()} style={FIGURES}>{value}</span>
+                      <span className="sr-only">{says}</span>
+                    </span>
+                  ))}
+                </span>
+              )}
             </span>
           )}
         </>

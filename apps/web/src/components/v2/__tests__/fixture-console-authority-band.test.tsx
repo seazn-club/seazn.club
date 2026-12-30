@@ -36,6 +36,11 @@ import { StreamSessionProvider } from "@/components/v2/stream-session-provider";
 import type { StreamPanelContext } from "@/components/v2/fixture-stream-panel";
 import type { StreamSessionView } from "@/lib/stream-session-view";
 
+// Every sport has a phone board. One without it, as a new sport comes, is table tennis with its board taken away.
+vi.mock("@/components/v2/scorepad/v3/registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/v2/scorepad/v3/registry")>();
+  return { ...actual, hasPhoneBoard: (key: string) => key !== "tabletennis" && actual.hasPhoneBoard(key) };
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
   // T9b: the "panel" mount renders the stream panel itself, which reads the URL (its return params).

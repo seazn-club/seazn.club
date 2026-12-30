@@ -21,6 +21,10 @@ export interface PhoneBoardKey {
   says: string;
   /** A second line: the team, in More and in the title of the sheet the row opens. On a taker's key, what a tap on it does. */
   note?: string;
+  /** A small line under the label, cut short where the key is narrow: who the point goes to. In the bottom row only. */
+  under?: string;
+  /** More of its row than the other keys: the one that is pressed again and again. In the bottom row only. */
+  wide?: true;
   /** Before the label, in a colour of its own: a shirt number. Drawn on a taker's key only. */
   lead?: string;
   /** Null: drawn in its place, and off for a moment. A key that is off for good is left out. */
@@ -35,8 +39,8 @@ export interface PhoneBoardKey {
   glyph?: "swap";
   /** What it ends has been played out, so it is due. In the bottom row only: another look and the same size. */
   lit?: true;
-  /** Off too while the keys of a shoot-out rest (`PhoneKicksBoard.rest`): it means the other team after an attempt, as they do. In the bottom row only.
-   *  A press on it starts no rest. */
+  /** It stays where it is and means the other team after an entry, so it rests for a moment then: the second tap of a double is no entry of theirs. In the
+   *  bottom row only. On the board of a shoot-out it rests with that board's keys (`PhoneKicksBoard.rest`), and a press on it starts no rest. */
   rests?: true;
   /** The one thing to do now, or all there is to do on this board: a filled key. In the bottom row only. */
   filled?: true;
@@ -107,8 +111,11 @@ export interface PhoneHalf {
   lit: boolean;
   /** The finished ones, first to last. */
   periods: readonly { value: string; won: boolean }[];
-  /** The side's worst so far, with its name for somebody who cannot see the colour. */
-  card: { tone: "caution" | "dismissal"; label: string } | null;
+  /** The side's worst so far, with its name for somebody who cannot see the colour. `over`: it is held together with one of this colour, which shows
+   *  behind it. */
+  card: { tone: "caution" | "dismissal"; label: string; over?: "caution" } | null;
+  /** A stopwatch before the card: the play is timed from now on. In words, because it is only read out. */
+  timer?: string;
   /** Null: the half is not a button now. */
   tap: TapEvent | null;
   /** `text` is on the half; `says` is the whole of it, for a screen reader. */
@@ -122,6 +129,9 @@ export interface PhoneHalf {
   /** What the next point can decide, on the half's last line: "Break point". Null: the line keeps its room, so the points never move.
    *  Given, also as null, it puts the points beside the rows on a screen under 500 high, and makes a long name smaller before it is cut. */
   call?: string | null;
+  /** What the side has used of what it may have, at the end of the line of the call: "T/O 1/2". `used`: all of it, in the colour of a warning. `says` is
+   *  read out in place of `label` and `value`. Only where `call` is given. */
+  foot?: readonly { label?: string; value: string; says: string; used?: true }[];
   /** The match is over: everything under the names gives way to a box for each period and one for the periods won. `note` is small and in brackets. */
   final?: {
     boxes: readonly { label: string; value: string; note?: string; won: boolean }[];
@@ -307,6 +317,8 @@ export interface PhoneQuestion {
   /** Whose it is, under the title of one the scorer opened. */
   of?: string;
   slots: readonly string[];
+  /** What the answers are called, where they are no persons: the two sides. */
+  names?: Readonly<Record<string, string>>;
   /** Who is marked when it opens, by slot. Marked is not picked: the scorer still confirms. */
   preselect: Readonly<Record<string, string>>;
 }
