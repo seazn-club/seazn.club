@@ -103,6 +103,14 @@ export async function MarketingFooter({ lang = "en" }: { lang?: string }) {
           {await PlayBadge({ lang, size: "sm" })}
           <p className="text-balance text-[11px] leading-4 text-[#8d7fc0]">{t(d, "app.playBadge.trademark")}</p>
         </div>
+        {/* PeerPush directory badge. Their check looks for this link on the home page on launch day, and it must stay
+            a followed link to their own image. */}
+        <div className="mt-6 flex justify-center">
+          <a href="https://peerpush.com/p/seazn-sports" target="_blank" rel="noopener" data-testid="footer-peerpush">
+            {/* eslint-disable-next-line @next/next/no-img-element -- remote badge, served by PeerPush */}
+            <img src="https://peerpush.com/p/seazn-sports/badge.png" alt="Seazn Sports on PeerPush" width={230} height={65} loading="lazy" className="h-auto w-[230px]" />
+          </a>
+        </div>
         <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-[#2b1d5c] pt-6 text-xs text-[#8d7fc0] sm:flex-row">
           <span>{t(d, "footer.rights", { year: new Date().getFullYear() })}</span>
           {/* Language picker sits alongside the official "Powered by Stripe"
