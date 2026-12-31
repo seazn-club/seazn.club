@@ -465,8 +465,8 @@ describe("buildTimeline", () => {
     expect(say("boardgame.result", { winner: "H" })).toBe("Result — Harbour Rovers");
     expect(say("boardgame.result", { winner: null })).toBe("Result — draw");
     expect(say("boardgame.result", { winner: null, method: "stalemate" })).toBe("Draw (stalemate)");
-    // A double forfeit has no winner either, and is no draw.
-    expect(say("boardgame.result", { winner: null, method: "double_forfeit" })).toBe("Double walkover — neither side turned up");
+    // A double forfeit has no winner either, and is no draw. The append guard refuses the method now; a stored match still has it.
+    expect(say("boardgame.result", { winner: null, method: "double_forfeit" }), "a legacy row").toBe("Double walkover — neither side turned up");
   });
 
   /**
