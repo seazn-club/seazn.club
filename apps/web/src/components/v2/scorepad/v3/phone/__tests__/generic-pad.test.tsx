@@ -285,8 +285,11 @@ describe("a match that records only who won", () => {
     expect([pad.sheet(), pad.asks(), pad.server.posts]).toEqual(["Record Riverside Bulls won?", "Record Riverside Bulls won? Record Cancel", []]);
     await pad.confirm();
     expect(pad.server.standing()).toEqual([{ type: "generic.result", payload: { winnerId: "A" } }]);
-    expect([pad.title(), pad.result(), pad.answers(), pad.line()]).toEqual(["Final", "Riverside Bulls won", ["Northgate Raiders won", "Riverside Bulls won"], "Riverside Bulls won"]);
+    expect([pad.title(), pad.result(), pad.answers(), pad.line()]).toEqual(["Final", "Riverside Bulls won", ["Northgate Raiders", "Riverside Bulls won"], "Riverside Bulls won"]);
     expect(pad.keys()).toEqual(["undo"]);
+    await pad.press("undo");
+    await pass(HOLD_MS * 2);
+    expect([pad.title(), pad.answers()], "taken back: the question is asked again").toEqual(["Who won?", ["Northgate Raiders won", "Riverside Bulls won"]]);
   });
 
   it("Draw is there where the rules take one", async () => {
@@ -296,6 +299,14 @@ describe("a match that records only who won", () => {
     expect(pad.sheet()).toBe("Record a draw?");
     await pad.confirm();
     expect([pad.server.standing(), pad.result(), pad.line()]).toEqual([[{ type: "generic.result", payload: { isDraw: true } }], "Draw", "Draw"]);
+    expect(pad.answers(), "nobody won").toEqual(["Northgate Raiders", "Riverside Bulls", "Draw"]);
+  });
+
+  it("once it is over no answer stands that is not true, however it ended", async () => {
+    const over = async (...ending: Spec[]) => (await open([START, ...ending], { cfg: DRAWS })).answers();
+    expect(await over(["generic.result", { winnerId: "H" }]), "won: it was no draw").toEqual(["Northgate Raiders won", "Riverside Bulls"]);
+    expect(await over(["core.forfeit", { by: "H", reason: "walkover" }]), "a walkover is won too").toEqual(["Northgate Raiders", "Riverside Bulls won"]);
+    expect(await over(["core.abandon", { reason: "rain" }]), "abandoned: nobody won and it was no draw").toEqual(["Northgate Raiders", "Riverside Bulls"]);
   });
 
   it("points recorded in the match decide which answers the engine still takes", async () => {
