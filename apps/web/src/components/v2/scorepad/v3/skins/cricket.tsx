@@ -1346,15 +1346,15 @@ export function resolvePhase(view: Pick<PadHostView, "state">): PadPhase {
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
 /**
- * The batting half's label (sign-off 2026-11-14, controller PO rec: "Batting 9/0" never said who). The side whose innings
- * the big number is: the fold's current innings (`currentInnings`, the SAME one the runs and wickets are read from), and
- * before there is one, the side the toss sent in (`battingFirst`, which the engine also defaults). Named by its entrant
- * name (`view.entrantNames`, the console heading's); a side with no name keeps the plain "Batting".
+ * The batting half's label (sign-off 2026-11-14, controller PO rec: "Batting 9/0" never said who): the side whose innings the big number is
+ * (`currentInnings`, the SAME one the runs are read from), by its entrant name (`view.entrantNames`); a side with no name keeps the plain
+ * "Batting". `next` bats next, by the engine: with an innings on the board, that one is over; with none, the side bats first (a super over).
  */
-function battingLabel(view: PadHostView, state: CricketStateShape, innings: CricketInningsShape | null, t: TFn): string {
-  const side = innings?.battingSide ?? state.battingFirst;
+function battingLabel(view: PadHostView, state: CricketStateShape, innings: CricketInningsShape | null, next: "home" | "away" | null, t: TFn): string {
+  const side = innings?.battingSide ?? next ?? state.battingFirst;
   const name = side === undefined ? undefined : view.entrantNames[side];
-  return name ? t("scorepad.skin.cricket.scorebug.battingSide", { side: name }) : t("scorepad.skin.cricket.scorebug.batting");
+  if (!name) return t("scorepad.skin.cricket.scorebug.batting");
+  return t(innings !== null && next !== null ? "scorepad.skin.cricket.scorebug.inningsOver" : "scorepad.skin.cricket.scorebug.battingSide", { side: name });
 }
 
 export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
@@ -1366,6 +1366,7 @@ export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
   const wickets = innings?.wickets ?? 0;
   const legalBalls = innings?.legalBalls ?? 0;
   const people = resolvePeople(state, picksOf(view), cfg);
+  const next = resolvePhase(view) === "live" ? dueBattingSide(state, cfg) : null;
 
   const contextParts: string[] = [];
   const vc = variantCode(cfg);
@@ -1379,13 +1380,7 @@ export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
   const bowlerName = people.bowler ? (view.personNames[people.bowler] ?? people.bowler) : "";
   const dots = overDots(view.events, bpo);
 
-  // REGRESSION FIX (not a deferred gap — found inside this wave's own blast
-  // radius, then extended by Major 3's own review finding): v2's
-  // `chaseValue`/`ck-revised-target` (cricket-skin.tsx) showed the chasing
-  // side's target the moment one existed — including the plain "first
-  // innings + 1" arithmetic for an ordinary chase with no DLS revise, the
-  // COMMON case; this v3 rewrite originally read `revisedTarget` only, which
-  // Major 3 closes via `chaseTarget` above (ported from v2 verbatim).
+  // The chasing side's target, from the moment one exists: `chaseTarget` above, so also the plain "first innings + 1" of a chase with no DLS revise.
   // Appended to `strip`, never `context`: `context` is the chassis's most
   // MUTED text (scorebug.tsx's `creamTextSubtle`, 11px) reserved for ambient
   // format/over/run-rate, while `strip` already supports per-item `accent`
@@ -1425,6 +1420,11 @@ export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
     });
   }
 
+  // Between innings the halves still show the finished one, so the strip says who bats next. No ball feeds it (`fedBy`): a pad that
+  // cannot record one shows it too.
+  const batsNext = innings === null || next === null ? undefined : view.entrantNames[next];
+  if (batsNext) strip.push({ id: "batsNext", label: t("scorepad.skin.cricket.header.batsNext"), value: batsNext, accent: true });
+
   // R2b (owner ruling, live-tile audit — freeHit chip removal): the
   // READ-ONLY replacement for the old dock chip — the scorer no longer
   // declares what the fold already knows. Appended LAST (after target, same
@@ -1455,7 +1455,7 @@ export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
     context: contextParts.join(" · "),
     phase: resolvePhase(view),
     halves: [
-      { who: [{ name: battingLabel(view, state, innings, t) }], big: `${runs}/${wickets}` },
+      { who: [{ name: battingLabel(view, state, innings, next, t) }], big: `${runs}/${wickets}` },
       { who: [{ name: t("scorepad.skin.cricket.scorebug.overs") }], big: oversText(legalBalls, bpo) },
     ],
     strip,

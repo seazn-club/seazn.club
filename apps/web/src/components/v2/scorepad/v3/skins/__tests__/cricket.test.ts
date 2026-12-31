@@ -945,10 +945,66 @@ describe("buildScorebug", () => {
     it("away wins the toss and bowls: home bats first; after the close the away side's chase is named", () => {
       const toss: CricketEventSpec = ["cricket.toss", { wonBy: "A", elected: "bowl" }];
       expect(who([toss, ["core.start"], OVER(9)])).toBe(named("home"));
-      // The close: the big number is still home's innings (the fold's last one) until the chase opens, so is the name.
       const closed: CricketEventSpec[] = [toss, ["core.start"], OVER(9), ["cricket.innings.close", { reason: "all_out" }]];
-      expect(who(closed)).toBe(named("home"));
       expect(who([...closed, OVER(4)])).toBe(named("away"));
+    });
+
+    // Between innings the big number is still the finished innings' (the fold's last one) until the next one opens. So its side is
+    // named as finished, never as batting, and the strip says who bats next.
+    const boardOf = (cfg: ReturnType<typeof cricket.configSchema.parse>, specs: readonly CricketEventSpec[], entrantNames: PadHostView["entrantNames"] = NAMES) => {
+      const spec = buildScorebug(view({ cfg, state: foldCricket(cfg, specs), entrantNames }), t);
+      return { label: spec.halves[0]!.who[0]!.name, big: spec.halves[0]!.big, next: spec.strip.find(({ id }) => id === "batsNext") };
+    };
+    const over = (side: "home" | "away") => `scorepad.skin.cricket.scorebug.inningsOver(${JSON.stringify({ side: NAMES[side] })})`;
+    const CLOSE: CricketEventSpec = ["cricket.innings.close", { reason: "all_out" }];
+    const cfgTest = cricket.configSchema.parse({ inningsPerSide: 2, ballsPerInnings: null });
+
+    it("between innings: the finished side with its score, and who bats next, by the engine's order", () => {
+      const cases: [string, ReturnType<typeof cricket.configSchema.parse>, CricketEventSpec[], "home" | "away", "home" | "away"][] = [
+        ["closed", cfgT20, [["core.start"], OVER(9), CLOSE], "home", "away"],
+        ["closed, away sent in by the toss", cfgT20, [["cricket.toss", { wonBy: "A", elected: "bat" }], ["core.start"], OVER(9), CLOSE], "away", "home"],
+        ["declared", cfgTest, [["core.start"], OVER(9), ["cricket.innings.declare", {}]], "home", "away"],
+        ["a Test's third innings", cfgTest, [["core.start"], OVER(9), CLOSE, OVER(9), CLOSE], "away", "home"],
+        ["a super over's second innings", ...(([cfg, specs]) => [cfg, specs, "away", "home"] as const)(superOverAfterOneInnings())],
+      ];
+      for (const [name, cfg, specs, finished, next] of cases) {
+        const { label, big, next: item } = boardOf(cfg, specs);
+        expect(label, name).toBe(over(finished));
+        expect(big, `${name}: the finished innings keeps its score`).not.toBe("0/0");
+        expect(item, name).toMatchObject({ label: "scorepad.skin.cricket.header.batsNext", value: NAMES[next], accent: true });
+        // It has no ball to feed it, so the quick match pad, which cannot record one, keeps it.
+        expect(item, name).not.toHaveProperty("fedBy");
+      }
+      expect(cases.length).toBe(5);
+    });
+
+    it("a super over before its first ball: the side that bats first in it, which is the one that batted last", () => {
+      const { cfg, events } = tieToSuperOver();
+      expect(boardOf(cfg, events)).toEqual({ label: named("away"), big: "0/0", next: undefined });
+      const away = tieToSuperOver();
+      const swapped = away.events.map(([type, payload]) => [type, JSON.parse(JSON.stringify(payload ?? {}).replace(/"([HA])-/g, (_, side: string) => `"${side === "H" ? "A" : "H"}-`))] as CricketEventSpec);
+      expect(boardOf(away.cfg, [["cricket.toss", { wonBy: "A", elected: "bat" }], ...swapped]).label).toBe(named("home"));
+    });
+
+    it("nobody bats next while an innings is open, before the first one, or once the match is over", () => {
+      const innings: CricketEventSpec[] = [["core.start"], OVER(9), CLOSE, OVER(4), CLOSE];
+      // Home 200, away 9 and, after the follow-on, 5: won by an innings with one innings of home's never played.
+      const byAnInnings: CricketEventSpec[] = [["core.start"], ["cricket.innings.summary", { runs: 300, wickets: 10, legalBalls: 300 }], OVER(9), CLOSE, ["cricket.followon", {}], OVER(5), CLOSE];
+      for (const [name, cfg, specs, phase] of [
+        ["before the first over", cfgT20, [["core.start"]], "live"],
+        ["an open innings", cfgT20, [["core.start"], OVER(9)], "live"],
+        ["both innings played", cfgT20, innings, "done"],
+        ["won by an innings", cricket.configSchema.parse({ inningsPerSide: 2, ballsPerInnings: null, followOn: { enabled: true, lead: 200 } }), byAnInnings, "done"],
+      ] as [string, ReturnType<typeof cricket.configSchema.parse>, CricketEventSpec[], string][]) {
+        expect(foldCricket(cfg, specs).phase, `${name}: premise`).toBe(phase);
+        expect(boardOf(cfg, specs).next, name).toBeUndefined();
+        expect(boardOf(cfg, specs).label, name).not.toContain("inningsOver");
+      }
+    });
+
+    it("a side with no name is not named: the finished one keeps the plain label, and nobody is announced", () => {
+      const closed: CricketEventSpec[] = [["core.start"], OVER(9), CLOSE];
+      expect(boardOf(cfgT20, closed, {})).toMatchObject({ label: "scorepad.skin.cricket.scorebug.batting", next: undefined });
     });
 
     it("every locale puts the role word FIRST and the name last: a phone's two-line clamp only ever eats the name (whole review m5)", () => {
@@ -956,12 +1012,14 @@ describe("buildScorebug", () => {
       // e2e/mobile/quick-match.spec.ts). The browser leg measures it; this pins the shape in every locale.
       let checked = 0;
       for (const [locale, dict] of Object.entries(LOCALE_DICTS)) {
-        const value = (dict as Record<string, string>)["scorepad.skin.cricket.scorebug.battingSide"]!;
-        expect(value.endsWith("{side}"), `${locale}: ${value}`).toBe(true);
-        expect(value.replace("{side}", "").trim().length, `${locale}: a role word before the name`).toBeGreaterThan(0);
-        checked++;
+        for (const key of ["battingSide", "inningsOver"]) {
+          const value = (dict as Record<string, string>)[`scorepad.skin.cricket.scorebug.${key}`]!;
+          expect(value.endsWith("{side}"), `${locale}: ${value}`).toBe(true);
+          expect(value.replace("{side}", "").trim().length, `${locale}: a role word before the name`).toBeGreaterThan(0);
+          checked++;
+        }
       }
-      expect(checked).toBe(4);
+      expect(checked).toBe(8);
     });
 
     it("the real dictionaries: every locale's label carries the side's name", () => {
@@ -3552,6 +3610,13 @@ function tieToSuperOver(
  *  first names in each order, the people the pad used to fill in itself; the side each comes from is the case's own. */
 const SO_AWAY_PICKS = { striker: "A-1", nonStriker: "A-2", bowler: "H-1" };
 const SO_HOME_PICKS = { striker: "H-1", nonStriker: "H-2", bowler: "A-1" };
+
+/** The same, with the first innings of the super over (away's) played: home is due. */
+function superOverAfterOneInnings(): [ReturnType<typeof tiedWithSuperOver>, CricketEventSpec[]] {
+  const { cfg, events } = tieToSuperOver();
+  const ball = ballSeq();
+  return [cfg, [...events, ...Array.from({ length: 6 }, () => ball("cricket.superover.ball", { ...SO_AWAY_PICKS, bowler: "H-11", bat: 1 }))]];
+}
 
 describe("R3.5 Task C — cricket super over, scored against REAL folds", () => {
   it("C1: a tie WITHOUT a super over is genuinely terminal — post phase hides the ball tiles by phase filtering, not by a disabled flag", () => {
