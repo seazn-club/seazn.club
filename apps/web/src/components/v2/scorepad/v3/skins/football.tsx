@@ -67,6 +67,7 @@ import type { FidelityBand } from "@seazn/engine/sport";
 import { compareGameTime, type SquadState } from "@seazn/engine/core";
 import { football as footballModule, footballNextKicker, shootoutTally, type ShootoutKick } from "@seazn/engine/sports/football";
 import type { MessageKey } from "@/lib/messages";
+import { laterAsOf } from "@/lib/period-clock";
 import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import type { SportTone } from "../sport-theme";
 import { gameTimeOf, stampStillGood, type GameTimeStamp, type PadClockSpec } from "../clock";
@@ -259,8 +260,7 @@ const otherSide = (side: Side): Side => (side === "home" ? "away" : "home");
  * left over from a phase the match has since left must never read as "now".
  * The floor of an entry's stamp is another reading: `newestStamp` below.
  *
- * With `clock()` on the skin, Pause/Start/Correct publish `football.clock`
- * and seed `asOf`; the strip still prefers the fold's reading when present.
+ * With `clock()` on the skin, Pause/Start/Correct publish `football.clock` and seed `asOf`; the strip asks with the later of it and the clock.
  */
 export function readClock(state: unknown, phase: string, cfg: unknown): string | undefined {
   const asOf = asState(state).asOf;
@@ -495,9 +495,9 @@ export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
   // memorable element, unmistakably football, occupying the space the
   // permanently-dead `Clock —` field used to hold rather than adding furniture.
   //
-  // IT IS HONEST WHEN THERE IS NOTHING TO SHOW, which is the NORMAL case on a
-  // pad-only stream: `state.asOf` is set only from an event's own `at`, and no
-  // v3 tile sends one (see `readClock`), so the clock may never arrive. It is
+  // THE CLOCK RUNS: it is the match clock's own reading (`view.clockAt`, what the bar beside the board shows), or the ledger's
+  // newest time where another screen's entry is past it. With only the last entry's time the board stood still beside a running bar.
+  // IT IS HONEST WHEN THERE IS NOTHING TO SHOW: a pad that was never told the time, with no entry that has one, shows none. It is
   // OMITTED rather than lit empty, so a fresh match reads as one quiet period
   // panel — a board with nothing added yet, which is exactly what a fourth
   // official's board looks like before a stoppage. There is no placeholder, no
@@ -515,7 +515,7 @@ export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
       tone: "led",
     },
   ];
-  const clock = readClock(state, phase, view.cfg);
+  const clock = readClock(view.clockAt?.period === phase ? { asOf: laterAsOf(view.clockAt, gameTimeOf(state.asOf) ?? undefined) } : state, phase, view.cfg);
   if (clock !== undefined) {
     strip.push({ id: "clock", label: t("scorepad.skin.football.header.clock"), value: clock, tone: "led" });
   }

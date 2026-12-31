@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { addedMinutesAt, clockPeriodsOf, matchClock, matchMinute } from "../football-match-time";
 import { matchTimeCfgOf } from "../football-match-time-cfg";
-import { buildFootballClock, readClock } from "../football";
+import { buildFootballClock, buildScorebug, readClock } from "../football";
 import { buildClock } from "../period-shared";
 import type { PadHostView } from "../../types";
 import { foldFootball, footballCfg } from "../../__tests__/_football-fold";
@@ -185,6 +185,28 @@ describe("the football skin shows match time; hockey is unchanged", () => {
   it("readClock reads the fold's asOf in match time", () => {
     expect(readClock({ asOf: { period: "H2", elapsed: 1320 } }, "H2", {})).toBe("67:00");
     expect(readClock({ asOf: { period: "H2", elapsed: 2850 } }, "H2", {})).toBe("90+2:30");
+  });
+
+  it("the board shows the running clock, as the bar beside it does, and never one behind the ledger", () => {
+    const cfg = footballCfg();
+    const goalAt = (elapsed: number) => foldFootball(cfg, [["core.start"], ["football.goal", { by: "H", at: { period: "H1", elapsed } }]]);
+    const board = (state: unknown, clockAt?: PadHostView["clockAt"]) =>
+      buildScorebug({ ...viewOf(cfg, state), ...(clockAt === undefined ? {} : { clockAt }) }, (key) => key).strip.find(({ id }) => id === "clock")?.value;
+    const started = foldFootball(cfg, [["core.start"]]);
+
+    expect(board(started, { period: "H1", elapsed: 3 }), "no entry has a time yet").toBe("0:03");
+    expect(board(goalAt(1202), { period: "H1", elapsed: 1238 }), "after the last entry").toBe("20:38");
+    expect(board(goalAt(1202), { period: "H1", elapsed: 1190 }), "another screen's entry is newer than this pad's clock").toBe("20:02");
+    expect(board(goalAt(1202)), "a pad that does not know the time").toBe("20:02");
+    expect(board(started), "nor does the ledger").toBeUndefined();
+    // The render between a whistle and the pad's clock moving on: a time of the first half is no time of the second.
+    const second = foldFootball(cfg, [["core.start"], ["football.period", { phase: "HT" }]]);
+    expect(board(second, { period: "H1", elapsed: 2700 })).toBeUndefined();
+    expect(board(second, { period: "H2", elapsed: 12 })).toBe("45:12");
+    const secondHalfGoal = foldFootball(cfg, [["core.start"], ["football.period", { phase: "HT" }], ["football.goal", { by: "A", at: { period: "H2", elapsed: 60 } }]]);
+    expect(board(secondHalfGoal, { period: "H1", elapsed: 2700 }), "the ledger is in the second half already").toBe("46:00");
+    // The bar and the board say one time.
+    expect(buildFootballClock(viewOf(cfg, second))!.display!(12)).toBe("45:12");
   });
 });
 
