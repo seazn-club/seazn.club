@@ -6,6 +6,17 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-31",
+    title: "The match timeline: the score at the end of a period, no clock entries, and who a card was for",
+    lines: [
+      "New: `match_centre.discipline` in GET /public/fixtures/{id}, for field hockey and ice hockey: who each card or penalty of `summary.detail.discipline` was for, in the same order. Each is `{ sideIndex, classKey, person }`, and `person` is null when it was given to the team or to somebody the public line-ups do not name. The list is absent when there is no card or penalty.",
+      "Changed: `home` and `away` of the end-of-period line of `match_centre.timeline` (`text.key` is `timeline.period.end`) are the score of the match at that whistle. They were the goals of that period alone. The goals of each period are still in `match_centre.sets`.",
+      "Changed: starting or stopping the match clock (`football.clock`, `hockey.clock`, `icehockey.clock`) is no longer a line of `match_centre.timeline`. It was a line with the key `timeline.generic.event`.",
+      "Changed: the line of a field hockey card has the key `timeline.football.card` and the card in `colour`. It had `timeline.periodsport.suspension.start` and `class`, which ice hockey keeps.",
+      "These land in v1 in place, with no new version. Details: docs/api-v1-breaking-changes.md.",
+    ],
+  },
+  {
     date: "2026-12-27",
     title: "The minute of a football or field hockey goal is the minute being played",
     lines: [

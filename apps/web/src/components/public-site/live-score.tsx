@@ -14,7 +14,7 @@
 // call sites import `LiveScoreBody` directly; nothing imports `LiveScore`
 // any more.
 import type { Dict } from "@/lib/i18n-constants";
-import { t } from "@/lib/i18n-runtime";
+import { lookup, t } from "@/lib/i18n-runtime";
 import { ScoreSentence } from "@/components/score-sentence";
 import en from "@/dictionaries/en/public.json";
 import {
@@ -24,6 +24,7 @@ import {
   periodBreakdown,
   servingSide,
   setBreakdown,
+  type DisciplineEntry,
 } from "@/lib/public-site";
 import { levelWords, liveLabel, scoreLineOf } from "@/lib/score/levels";
 import { type LiveFixtureData } from "./live-score-data";
@@ -35,6 +36,7 @@ import {
   tiebreakScoreFromDetail,
   type DecidedOutcomeTemplates,
 } from "@/lib/scoring-vocab";
+import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
 
 export type { LiveFixtureData };
 
@@ -109,6 +111,23 @@ function statusText(dict: Dict, status: string, inPlay: boolean, decided: boolea
   if (status === "scheduled") return t(dict, "matchCentre.status.scheduled");
   const key = OTHER_STATUS_KEY[status];
   return key ? t(dict, key) : status;
+}
+
+/** A period of the summary ("H1", "OT") in words: short for the head of a column, whole for a screen reader and a hover. */
+function periodWords(dict: Dict, phase: string): { short: string; long: string } {
+  const word = (key: string): string | null => {
+    const value = lookup(dict, key);
+    return typeof value === "string" ? value : null;
+  };
+  const short = word(`term.short.${phase}`) ?? phase.replaceAll("_", " ");
+  return { short, long: word(`term.${phase}`) ?? short };
+}
+
+/** Who a card of the summary was for, off the document beside it. The two can be a push apart, so the name goes only to the
+ *  same card of the same side; null for a card of a team alone and in a document that has no list. */
+function playerOf(card: NonNullable<MatchCentreDocT["discipline"]>[number] | undefined, entry: DisciplineEntry): string | null {
+  const same = card !== undefined && card.classKey === entry.classKey && card.sideIndex === (entry.side === "home" ? 0 : 1);
+  return same ? (card.person?.name ?? null) : null;
 }
 
 export function LiveScoreBody({
@@ -233,15 +252,21 @@ export function LiveScoreBody({
   // A drawn online knockout that waits for the organiser: the row is still in play, and nothing is being played (match-centre.ts,
   // `onlineTiebreakOwed`). A held match, so `noDetail`.
   const waitsForOrganiser = data.match_centre?.header.statusLine?.key === "matchCentre.status.needs_decision";
+  // A game of points without sets or periods (carrom's boards, "another game") has none of this panel's tables, and every
+  // point of it on the Timeline: neither "recorded as a result only" nor "appear here" is true of it. A line that scores is
+  // the detail; a start and a result alone are not.
+  const onTimeline = data.match_centre?.timeline?.some((line) => line.emphasis === "score") === true;
   const emptyStateKey = hasSecondaryContent
     ? null
-    : inPlay && !waitsForOrganiser
-      ? "matchCentre.empty.inPlay"
-      : willStart
-        ? onlineInPlay
-          ? "matchCentre.empty.onlineInPlay"
-          : "matchCentre.empty.beforeStart"
-        : "matchCentre.empty.noDetail";
+    : onTimeline
+      ? "matchCentre.empty.seeTimeline"
+      : inPlay && !waitsForOrganiser
+        ? "matchCentre.empty.inPlay"
+        : willStart
+          ? onlineInPlay
+            ? "matchCentre.empty.onlineInPlay"
+            : "matchCentre.empty.beforeStart"
+          : "matchCentre.empty.noDetail";
 
   return (
     <div className="space-y-4">
@@ -250,7 +275,7 @@ export function LiveScoreBody({
           data-testid="mc-summary-empty"
           className="rounded-2xl border border-dashed border-zinc-300 px-4 py-6 text-center text-sm text-ink-muted"
         >
-          {t(activeDict, emptyStateKey)}
+          {t(activeDict, emptyStateKey, { tab: t(activeDict, "matchCentre.tab.timeline") })}
         </p>
       ) : null}
       {suppressScorebug ? null : (
@@ -394,14 +419,20 @@ export function LiveScoreBody({
               <thead>
                 <tr>
                   <th className="w-full" />
-                  {periods.map((p) => (
-                    <th
-                      key={p.phase}
-                      className="min-w-14 px-3 pb-2 text-center text-xs font-medium uppercase tracking-wide text-zinc-400"
-                    >
-                      {p.phase}
-                    </th>
-                  ))}
+                  {periods.map((p) => {
+                    const { short, long } = periodWords(activeDict, p.phase);
+                    return (
+                      <th
+                        key={p.phase}
+                        scope="col"
+                        title={long}
+                        aria-label={long}
+                        className="min-w-14 px-3 pb-2 text-center text-xs font-medium uppercase tracking-wide text-zinc-400"
+                      >
+                        {short}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
@@ -462,7 +493,7 @@ export function LiveScoreBody({
                   {disciplineLabel(entry.classKey, (key) => t(activeDict, key))}
                 </span>
                 <span className="text-zinc-500">
-                  — {entrantNames[sideIds[entry.side === "home" ? 0 : 1]!] ?? "—"}
+                  — {[playerOf(data.match_centre?.discipline?.[i], entry), entrantNames[sideIds[entry.side === "home" ? 0 : 1]!] ?? "—"].filter((name) => name !== null).join(" · ")}
                 </span>
               </li>
             ))}

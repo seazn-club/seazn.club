@@ -77,6 +77,10 @@ export const TIMELINE_OVERRIDE_KEYS: readonly string[] = [
   // A pairing card with one of its two facts, as the phone pad records them.
   "timeline.boardgame.pairing.board",
   "timeline.boardgame.pairing.white",
+  // An extra game of an online knockout: it has a time control of its own, and is not called rapid or blitz.
+  "timeline.boardgame.tiebreak.online",
+  // One coin left on a carrom board.
+  "timeline.carrom.board.summary.one",
   "timeline.core.lineup.unknownSide",
   // Task 16: a football goal's penalty / own-goal flag picks the sentence. It
   // used to be an English "(pen)" / "(og)" glued onto `detail`, which no
@@ -89,8 +93,12 @@ export const TIMELINE_OVERRIDE_KEYS: readonly string[] = [
   "timeline.generic.result.score",
   "timeline.generic.result.draw",
   "timeline.generic.result.plain",
-  // Volleyball: a substitution that names nobody.
+  // Hockey and ice hockey: a set piece with how it ended.
+  "timeline.periodsport.setPiece.result",
+  // Volleyball, badminton and table tennis: a substitution that names nobody.
   "timeline.setbased.sub.team",
+  // Tennis: an interruption that is nobody's, such as rain.
+  "timeline.tennis.interruption.noSide",
   // W2a (X-ST-1): a settle's method is part of its sentence ("by lot", "on
   // higher seed", "by organiser's decision"); `timeline.core.settle` is the
   // table entry and the method-free fallback.
@@ -132,6 +140,15 @@ export const TIMELINE_EXPUNGE_KEY = "timeline.core.abandon.expunge";
  *  disqualified side — worded with no "withdrew". */
 export const TIMELINE_WALKOVER_PLAIN_KEY = "timeline.core.forfeit.walkoverPlain";
 export const TIMELINE_EXPUNGE_PLAIN_KEY = "timeline.core.abandon.expungePlain";
+
+/**
+ * Recorded types that are no row of their own. Every other type has a sentence in the table below, and one that has
+ * neither reads "Match event", which tells a visitor nothing.
+ *
+ * The clock types are the pad's own stopwatch, started and stopped: the time they move is on every other row. A tennis
+ * point is told by the row of its game (`TIMELINE_GAME_HELD_KEY`).
+ */
+export const TIMELINE_SILENT_TYPES: ReadonlySet<string> = new Set(["football.clock", "hockey.clock", "icehockey.clock", "tennis.point"]);
 
 /** The template table: recorded event type -> dictionary key. */
 export const TIMELINE_KEY_FOR: Readonly<Record<string, string>> = {
@@ -202,7 +219,8 @@ export const TIMELINE_KEY_FOR: Readonly<Record<string, string>> = {
   "hockey.set_piece": `${PERIODSPORT}setPiece`,
   "hockey.shootout.attempt": `${PERIODSPORT}shootout.attempt`,
   "hockey.shot": `${PERIODSPORT}shot`,
-  "hockey.suspension.start": `${PERIODSPORT}suspension.start`,
+  // Field hockey shows a card, and names it by its colour as football does.
+  "hockey.suspension.start": `${FOOTBALL}card`,
   "hockey.suspension.end": `${PERIODSPORT}suspension.end`,
   "icehockey.goal": `${PERIODSPORT}goal`,
   "icehockey.period.advance": `${PERIODSPORT}advance`,
@@ -218,6 +236,7 @@ export const TIMELINE_KEY_FOR: Readonly<Record<string, string>> = {
 
   "boardgame.pairing": "timeline.boardgame.pairing",
   "boardgame.result": "timeline.boardgame.result",
+  "boardgame.tiebreak": "timeline.boardgame.tiebreak",
 
   "generic.score": "timeline.generic.score",
   "generic.result": "timeline.generic.result",

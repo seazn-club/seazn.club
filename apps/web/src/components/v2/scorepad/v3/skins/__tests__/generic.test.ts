@@ -232,6 +232,19 @@ describe("buildScorebug — the halves", () => {
     expect(spec.halves[1].who.map((w) => w.name)).toEqual(["Ama Boateng"]);
   });
 
+  it("names the entrant, however many players it has: never the list of its players", () => {
+    const names = { home: "Northgate Netball", away: "Riverside Netball" };
+    for (const lineups of [SOLO, PAIRED]) {
+      const spec = buildScorebug({ ...view({ lineups }), entrantNames: names }, t);
+      expect(spec.halves.map((h) => h.who.map((w) => w.name))).toEqual([[names.home], [names.away]]);
+    }
+  });
+
+  it("an entrant with no name: its one player by name, and the side word for a side of two", () => {
+    const spec = buildScorebug({ ...view({ lineups: PAIRED }), entrantNames: { home: " ", away: "" } }, t);
+    expect(spec.halves.map((h) => h.who.map((w) => w.name))).toEqual([["scorepad.attribution.home"], ["Ama Boateng"]]);
+  });
+
   it("falls back to the side label rather than rendering an empty who line", () => {
     const spec = buildScorebug(degenerateView({ squads: initSquads({ home: { entrantId: "H", slots: [] }, away: { entrantId: "A", slots: [] } }) }), t);
     expect(spec.halves.map((h) => h.who.map((w) => w.name))).toEqual([

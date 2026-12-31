@@ -272,6 +272,10 @@ const REST = [
   // this gate reddened on them in PR #1487's CI (listed=99 vs 97).
   "src/server/public-site/__tests__/ladder-surfaces-w7b-ladder.test.ts",
   "src/server/public-site/__tests__/public-ladder-loader-w7b-ladder.test.ts",
+  // Pad display faults: the public match page's Summary panel and its timeline's words, read from the engine's own records. Neither
+  // begins with "c", so both belong here; this gate reddened on them in PR #1516's CI (listed=101 vs 99).
+  "src/server/public-site/__tests__/match-centre-panel.test.tsx",
+  "src/server/public-site/__tests__/timeline-words.test.tsx",
 ];
 const EXCLUDE_C = "**/public-site/__tests__/c*";
 

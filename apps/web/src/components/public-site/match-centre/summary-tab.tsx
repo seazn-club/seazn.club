@@ -7,6 +7,7 @@
 // `LiveScoreBody`, unchanged.
 import type { Dict as PublicDict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
+import { inningsNames } from "@/lib/cricket-super-over";
 import type { CricketViewT, MatchCentreDocT } from "@/server/public-site/match-centre-schema";
 import type { LiveFixtureData } from "../live-score-data";
 import { LiveScoreBody } from "../live-score";
@@ -49,6 +50,15 @@ function entrantNamesFromDoc(doc: MatchCentreDocT): Record<string, string> {
   return { [home.entrantId]: home.name, [away.entrantId]: away.name };
 }
 
+/** An innings as the headings of this tab name it. The two halves of a super over share its name, so each also says
+ *  whose it is; an innings of the match is told apart by its number. */
+function inningsLabels(innings: readonly InningsT[], dict: PublicDict): string[] {
+  return inningsNames(innings).map((name, i) => {
+    const text = t(dict, name.key, name.params);
+    return innings[i]!.isSuperOver ? `${text} · ${innings[i]!.side.short}` : text;
+  });
+}
+
 export function SummaryTab({ doc, dict, data, subscribed }: SummaryTabProps) {
   const cricket = doc.cricket;
   // Review fix round 2 (IMPORTANT 5) — pre-play cricket (no live block, no
@@ -83,6 +93,7 @@ export function SummaryTab({ doc, dict, data, subscribed }: SummaryTabProps) {
       />
     );
   }
+  const labels = inningsLabels(cricket.innings, dict);
   return (
     <div className="space-y-4">
       {cricket.live ? <LiveBlock live={cricket.live} dict={dict} /> : null}
@@ -95,11 +106,15 @@ export function SummaryTab({ doc, dict, data, subscribed }: SummaryTabProps) {
           {t(dict, cricket.toss.key, localiseParams(dict, cricket.toss.params))}
         </p>
       ) : null}
-      <TopPerformers performers={cricket.topPerformers} dict={dict} />
-      {cricket.innings.map((innings) => (
+      <TopPerformers
+        performers={cricket.topPerformers}
+        labelOf={(number) => labels[cricket.innings.findIndex((i) => i.number === number)] ?? t(dict, "matchCentre.innings", { number })}
+        dict={dict}
+      />
+      {cricket.innings.map((innings, i) => (
         <div key={innings.number} className="space-y-4">
-          <FallOfWicketsRail innings={innings} dict={dict} />
-          <PartnershipsBars innings={innings} dict={dict} />
+          <FallOfWicketsRail innings={innings} label={labels[i]!} dict={dict} />
+          <PartnershipsBars innings={innings} label={labels[i]!} dict={dict} />
         </div>
       ))}
     </div>
@@ -213,7 +228,7 @@ function LiveBlock({ live, dict }: { live: LiveBlockT; dict: PublicDict }) {
   );
 }
 
-function TopPerformers({ performers, dict }: { performers: TopPerformerT[]; dict: PublicDict }) {
+function TopPerformers({ performers, labelOf, dict }: { performers: TopPerformerT[]; labelOf: (innings: number) => string; dict: PublicDict }) {
   if (performers.length === 0) return null;
   // Four cards (batter, bowler, batter, bowler — one pair per innings) used
   // to render with nothing telling the two pairs apart beyond the small side
@@ -242,7 +257,7 @@ function TopPerformers({ performers, dict }: { performers: TopPerformerT[]; dict
       {groups.map((group) => (
         <div key={group.number}>
           <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-ink-muted">
-            {t(dict, "matchCentre.innings", { number: group.number })}
+            {labelOf(group.number)}
           </p>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {group.items.map((p, i) => (
@@ -304,20 +319,19 @@ function PerformerCard({ p, dict }: { p: TopPerformerT; dict: PublicDict }) {
   );
 }
 
-function FallOfWicketsRail({ innings, dict }: { innings: InningsT; dict: PublicDict }) {
+function FallOfWicketsRail({ innings, label, dict }: { innings: InningsT; label: string; dict: PublicDict }) {
   if (innings.fallOfWickets.length === 0) return null;
   return (
     <div>
       {/* R11 fix round, C2 — a two-innings match rendered two identical
           "FALL OF WICKETS" headings with nothing telling them apart. The
-          `{innings}` param reuses the SAME "Innings {number}" text the
-          Scorecard accordion's own sub-line already renders
-          (`scorecard-tab.tsx`'s `matchCentre.innings`, "Innings 1") — one
-          resolved string nested inside the section heading, not a second
-          label invented for this tab. */}
+          `{innings}` param takes the name the Scorecard accordion's own
+          sub-line gives that innings (`inningsNames`) — one resolved string
+          nested inside the section heading, not a second label invented for
+          this tab. */}
       <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-ink-muted">
         {t(dict, "matchCentre.fallOfWicketsFor", {
-          innings: t(dict, "matchCentre.innings", { number: innings.number }),
+          innings: label,
         })}
       </p>
       <div
@@ -331,7 +345,7 @@ function FallOfWicketsRail({ innings, dict }: { innings: InningsT; dict: PublicD
         // visible heading (just above) was fixed to remove, not carried
         // through to this element's own name. Same key/params as the heading.
         aria-label={t(dict, "matchCentre.fallOfWicketsFor", {
-          innings: t(dict, "matchCentre.innings", { number: innings.number }),
+          innings: label,
         })}
         className="flex gap-2 overflow-x-auto max-md:-mx-4 max-md:px-4"
       >
@@ -359,16 +373,15 @@ function FallOfWicketsRail({ innings, dict }: { innings: InningsT; dict: PublicD
   );
 }
 
-function PartnershipsBars({ innings, dict }: { innings: InningsT; dict: PublicDict }) {
+function PartnershipsBars({ innings, label, dict }: { innings: InningsT; label: string; dict: PublicDict }) {
   if (innings.partnerships.length === 0) return null;
   return (
     <div data-testid={`mc-partnerships-${innings.number}`}>
       {/* R11 fix round, C2 — same fix as the fall-of-wickets heading above:
-          the innings label is nested via `{innings}`, reusing the
-          `matchCentre.innings` key/params verbatim. */}
+          the innings' name is nested via `{innings}`. */}
       <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-ink-muted">
         {t(dict, "matchCentre.partnershipsFor", {
-          innings: t(dict, "matchCentre.innings", { number: innings.number }),
+          innings: label,
         })}
       </p>
       <div className="space-y-2">

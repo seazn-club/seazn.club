@@ -7,6 +7,25 @@ This file starts at the first breaking change the v1 contract has taken. It
 is not a full changelog: additive fields do not appear here, because a reader
 that ignores an unknown field is unaffected by one.
 
+## 2026-12-31 — the match timeline: the score at the end of a period, and no clock entries
+
+All of it is `match_centre.timeline` of `GET /api/v1/public/fixtures/{id}`, for football, field hockey and ice hockey.
+
+| Line | Before | Now |
+|---|---|---|
+| The end of a period (`text.key` is `timeline.period.end`): `home` and `away` in `text.params` | the goals of that period alone: 0 and 0 for a second quarter without a goal | the score of the match at that whistle: 1 and 1, when the first quarter ended 1–1 |
+| The match clock started or stopped (`football.clock`, `hockey.clock`, `icehockey.clock`) | a line with the key `timeline.generic.event` | no line |
+| A field hockey card | the key `timeline.periodsport.suspension.start`, the card in `class` | the key `timeline.football.card`, the card in `colour`. An ice hockey penalty is unchanged |
+
+**What a consumer sees.** `home` and `away` keep their names and types, so a client that adds up these lines to get the score now counts
+goals twice: take the newest of them instead (the lines come newest first). The goals of each period are still in
+`match_centre.sets`. A client that counts the lines finds fewer of them in a match whose clock was used. A stored match reads the new
+way at once.
+
+The additive field of this change, `match_centre.discipline`, is on the developer changelog page (2026-12-31).
+
+Pinning tests: `apps/web/src/server/public-site/__tests__/timeline.test.ts` and `timeline-words.test.tsx` in the same folder.
+
 ## 2026-12-27 — the minute of a football or field hockey entry is the minute being played
 
 | Field | Before | Now |

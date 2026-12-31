@@ -252,13 +252,13 @@ export function nameOf(view: PadHostView, personId: string, t: TFn): string {
   return view.personNames[personId] ?? t("eventCopy.unknownPerson");
 }
 
-/** What this side is called on the board — the PERSON where a lineup names
- *  one (D-6: person names, never entrant display names, for individual
- *  entrants; `PadHostView` carries no entrant names at all), the side label
- *  otherwise. */
-function whoNames(view: PadHostView, side: Side, t: TFn): string[] {
-  const players = onFieldPlayers(view.squads, side);
-  return players.length > 0 ? players.map((member) => nameOf(view, member.personId, t)) : [t(SIDE_LABEL[side])];
+/** What this side is called on the board: the entrant, as on the phone pad and in every line below the board. An entrant
+ *  with no name is its one player, or the side word. Never the list of its players: seven names are no name of a team. */
+function whoName(view: PadHostView, side: Side, t: TFn): string {
+  const entrant = view.entrantNames[side]?.trim();
+  if (entrant) return entrant;
+  const [only, ...others] = onFieldPlayers(view.squads, side);
+  return only !== undefined && others.length === 0 ? nameOf(view, only.personId, t) : t(SIDE_LABEL[side]);
 }
 
 // ---------------------------------------------------------------------------
@@ -309,7 +309,7 @@ export const RESULT_HINT_KEY = "pad.generic.scorebug.result.hint";
 
 function buildHalf(view: PadHostView, state: GenericStateShape, side: Side, t: TFn): ScorebugHalf {
   const players = onFieldPlayers(view.squads, side);
-  const who: WhoLine[] = whoNames(view, side, t).map((name) => ({ name }));
+  const who: WhoLine[] = [{ name: whoName(view, side, t) }];
   const tapType = tapTypeOf(view);
   // "post" is the only unscoreable phase — see POST_PHASES. `withinBand` is
   // the second gate and they are genuinely independent: a live band-0 score

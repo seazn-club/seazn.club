@@ -678,6 +678,55 @@ describe("SummaryTab — cricket", () => {
   });
 });
 
+// single-sport: only cricket has innings and super overs.
+describe("SummaryTab — super overs go by their name, not as innings 3 to 6", () => {
+  const [first, second] = groupedPerformersDoc.cricket!.innings;
+  const played = [first!, second!, first!, second!, first!, second!].map((innings, i) => ({
+    ...innings,
+    number: i + 1,
+    isSuperOver: i > 1,
+    fallOfWickets: [{ wicket: 1, runs: 4, over: "0.3", batter: strikerMasked }],
+    partnerships: [{ batters: [strikerMasked, nonStriker] as [typeof strikerMasked, typeof nonStriker], runs: 4, balls: 3, wicket: 1 }],
+  }));
+  const docWith = (count: number): MatchCentreDocT => ({
+    ...groupedPerformersDoc,
+    cricket: {
+      ...groupedPerformersDoc.cricket!,
+      innings: played.slice(0, count),
+      topPerformers: played.slice(0, count).map(({ number, side }) => ({ ...groupedPerformersDoc.cricket!.topPerformers[0]!, side, innings: number })),
+    },
+  });
+  const LOCALES = { en: dict, es: esDict, fr: frDict, nl: nlDict };
+
+  it("two super overs: numbered, with whose innings it is, over the performers, the wickets, the partnerships and the wickets' accessible name, in all four languages", () => {
+    const doc = docWith(6);
+    let checked = 0;
+    for (const [locale, d] of Object.entries(LOCALES)) {
+      const html = renderToStaticMarkup(<SummaryTab doc={doc} dict={d} data={liveFixtureFor(doc)} />);
+      for (const { number, side, isSuperOver } of played) {
+        const name = isSuperOver
+          ? `${t(d, "matchCentre.superOverN", { n: number < 5 ? 1 : 2 })} · ${side.short}`
+          : t(d, "matchCentre.innings", { number });
+        expect(html, `${locale} performers`).toContain(`>${name}</p>`);
+        expect(html, `${locale} partnerships`).toContain(`>${t(d, "matchCentre.partnershipsFor", { innings: name })}</p>`);
+        const wickets = t(d, "matchCentre.fallOfWicketsFor", { innings: name });
+        expect(html, `${locale} wickets`).toContain(`>${wickets}</p>`);
+        expect(html, `${locale} wickets, spoken`).toContain(`aria-label="${wickets}"`);
+        checked++;
+      }
+      for (const number of [3, 4, 5, 6]) expect(html, locale).not.toContain(t(d, "matchCentre.innings", { number }));
+    }
+    expect(checked).toBe(24);
+  });
+
+  it("one super over has no number", () => {
+    const doc = docWith(4);
+    const html = renderToStaticMarkup(<SummaryTab doc={doc} dict={dict} data={liveFixtureFor(doc)} />);
+    for (const side of ["HOM", "AWY"]) expect(html).toContain(`>${en["matchCentre.superOver"]} · ${side}</p>`);
+    expect(html).not.toContain(`${en["matchCentre.superOver"]} 1`);
+  });
+});
+
 describe("SummaryTab — the toss line (Task 14, contract notes 8b review gap)", () => {
   const tossDoc: MatchCentreDocT = {
     ...cricketDoc,

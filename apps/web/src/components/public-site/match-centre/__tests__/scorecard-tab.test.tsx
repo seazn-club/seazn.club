@@ -414,9 +414,24 @@ describe("ScorecardTab", () => {
     expect(html).toContain("Mumbai Kings");
     expect(html).toContain("156/6");
     expect(html).toContain("(20.0)");
-    expect(html).toContain(en["matchCentre.superOver"]);
+    // Its name alone: a super over is no third innings.
+    expect(html).toContain(`>${en["matchCentre.superOver"]}</span>`);
+    expect(html).not.toContain("Innings 3");
     // The positive pair: an innings list with no super over does not say it.
     expect(render(DECIDED)).not.toContain(en["matchCentre.superOver"]);
+    // A repeated one is numbered, as on the Summary tab.
+    const twice = render(doc({ innings: [richInnings, coarseInnings, ...[3, 4, 5].map((number) => ({ ...superOverInnings, number }))] }));
+    expect(["Super over 1", "Super over 2"].map((name) => twice.split(`>${name}</span>`).length - 1)).toEqual([2, 1]);
+  });
+
+  it("how a batter was out is shown whole: it wraps, where a name is cut to one line", () => {
+    const html = render(RICH_ONLY);
+    const lines = [...html.matchAll(/<span class="(dis [^"]*)">/g)].map((m) => m[1]!);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line).toContain("break-words");
+      expect(line).not.toContain("truncate");
+    }
   });
 
   it("batting rows carry mc-bat-<inningsPosition>.<personId>, and the dismissal Msg is RESOLVED, both params interpolated", () => {

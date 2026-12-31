@@ -88,6 +88,7 @@ import {
   TIMELINE_NEUTRAL_KEY,
   TIMELINE_PERIOD_END_KEY,
   TIMELINE_SET_WON_KEY,
+  TIMELINE_SILENT_TYPES,
 } from "@/lib/timeline-keys";
 import { forfeitCopyKind, isExpungeAbandon } from "@/lib/forfeit-copy-kind";
 import { minuteOf, periodPlanOf, type GameAt } from "@/server/overlay/clock-sport";
@@ -142,6 +143,7 @@ export {
   TIMELINE_OVERRIDE_KEYS,
   TIMELINE_PERIOD_END_KEY,
   TIMELINE_SET_WON_KEY,
+  TIMELINE_SILENT_TYPES,
 } from "@/lib/timeline-keys";
 
 // --------------------------------------------------------------- primitives
@@ -171,6 +173,15 @@ function sideIndexOf(payload: Payload, sides: readonly [SideT, SideT]): 0 | 1 | 
     if (value === sides[1].entrantId) return 1;
   }
   return null;
+}
+
+/** Whose row an event is. A chess Armageddon game names who had Black and how it ended, never a winner: White wins it
+ *  only by winning, and a draw is Black's (BG-KO-2). */
+function rowSideOf(event: EventEnvelope, payload: Payload, sides: readonly [SideT, SideT]): 0 | 1 | null {
+  if (event.type !== "boardgame.tiebreak" || payload.rung !== "armageddon") return sideIndexOf(payload, sides);
+  const black = sideIndexOf({ side: payload.black }, sides);
+  if (black === null || payload.result !== "white") return black;
+  return black === 0 ? 1 : 0;
 }
 
 /** Sport notation, never prose: "23'" from a deprecated `minute`, else the
@@ -289,6 +300,12 @@ const detailOf = (...parts: string[]): string =>
 const sideNameOf = (ctx: ParamCtx): string =>
   ctx.sideIndex === null ? "" : ctx.sides[ctx.sideIndex].name;
 
+/** The player, for the end of a row. Between two people the side IS the player, and the row has said the name already. */
+const whoOf = (ctx: ParamCtx, field: string): string => {
+  const name = nameOf(ctx, field);
+  return name === sideNameOf(ctx) ? "" : name;
+};
+
 /** Language-neutral glyphs for the booleans a sentence cannot carry. */
 const scoredGlyph = (value: unknown): string => (value === true ? "✓" : "✗");
 
@@ -336,13 +353,13 @@ const PARAMS_FOR: Record<string, (ctx: ParamCtx) => Params> = {
     const assist = nameOf(c, "assist");
     return {
       side: sideNameOf(c),
-      detail: detailOf(nameOf(c, "scorer"), assist === "" ? "" : `(${assist})`),
+      detail: detailOf(whoOf(c, "scorer"), assist === "" ? "" : `(${assist})`),
     };
   },
   "football.card": (c) => ({
     side: sideNameOf(c),
     colour: S(c.payload.color),
-    detail: nameOf(c, "person"),
+    detail: whoOf(c, "person"),
   }),
   "football.sub": (c) => ({
     side: sideNameOf(c),
@@ -353,26 +370,26 @@ const PARAMS_FOR: Record<string, (ctx: ParamCtx) => Params> = {
   "football.shootout.kick": (c) => ({
     side: sideNameOf(c),
     result: scoredGlyph(c.payload.scored),
-    detail: nameOf(c, "person"),
+    detail: whoOf(c, "person"),
   }),
   "football.penalty": (c) => ({
     side: sideNameOf(c),
     outcome: S(c.payload.outcome),
-    detail: nameOf(c, "taker"),
+    detail: whoOf(c, "taker"),
   }),
-  "football.sinbin.start": (c) => ({ side: sideNameOf(c), detail: nameOf(c, "person") }),
-  "football.sinbin.end": (c) => ({ side: sideNameOf(c), detail: nameOf(c, "person") }),
+  "football.sinbin.start": (c) => ({ side: sideNameOf(c), detail: whoOf(c, "person") }),
+  "football.sinbin.end": (c) => ({ side: sideNameOf(c), detail: whoOf(c, "person") }),
   "football.shot": (c) => ({
     side: sideNameOf(c),
     outcome: S(c.payload.outcome),
-    detail: nameOf(c, "taker"),
+    detail: whoOf(c, "taker"),
   }),
 
   "tennis.point": (c) => {
     const kind = S(asPayload(c.payload.meta).kind);
     return {
       side: sideNameOf(c),
-      detail: detailOf(nameOf(c, "scorer"), kind === "" ? "" : `(${kind})`),
+      detail: detailOf(whoOf(c, "scorer"), kind === "" ? "" : `(${kind})`),
     };
   },
   "tennis.game.award": (c) => ({ side: sideNameOf(c), detail: S(c.payload.reason) }),
@@ -380,12 +397,12 @@ const PARAMS_FOR: Record<string, (ctx: ParamCtx) => Params> = {
   "tennis.sanction": (c) => ({
     side: sideNameOf(c),
     level: S(c.payload.level),
-    detail: nameOf(c, "person"),
+    detail: whoOf(c, "person"),
   }),
   "tennis.interruption": (c) => ({
     side: sideNameOf(c),
     kind: S(c.payload.kind),
-    detail: nameOf(c, "person"),
+    detail: whoOf(c, "person"),
   }),
   // S2-7 (TN-TS-1): who the toss gave the first service game.
   "tennis.toss": (c) => ({ side: sideNameOf(c) }),
@@ -414,6 +431,7 @@ const PARAMS_FOR: Record<string, (ctx: ParamCtx) => Params> = {
     if (c.sideIndex !== null) params.side = sideNameOf(c);
     return params;
   },
+  "boardgame.tiebreak": (c) => ({ side: sideNameOf(c), kind: S(c.payload.rung), detail: S(c.payload.score) }),
   // `side` only when it RESOLVED. An unrecognised entrant id would otherwise
   // supply the empty string and render "Line-up change — " with a dangling
   // dash; omitted, the renderer at least shows the unfilled placeholder, which
@@ -428,7 +446,7 @@ const PARAMS_FOR: Record<string, (ctx: ParamCtx) => Params> = {
   "generic.score": (c) => ({
     side: sideNameOf(c),
     points: typeof c.payload.points === "number" ? Math.abs(c.payload.points) : "",
-    detail: nameOf(c, "person"),
+    detail: whoOf(c, "person"),
   }),
   "generic.result": (c) => ({ side: sideNameOf(c), home: N(c.payload.p1Score), away: N(c.payload.p2Score) }),
 };
@@ -441,7 +459,7 @@ const setSummary = (c: ParamCtx): Params => ({ home: N(c.payload.home), away: N(
 const sanction = (c: ParamCtx): Params => ({
   side: sideNameOf(c),
   level: S(c.payload.level),
-  detail: nameOf(c, "person"),
+  detail: whoOf(c, "person"),
 });
 const sub = (c: ParamCtx): Params => ({
   side: sideNameOf(c),
@@ -466,33 +484,34 @@ for (const [sport, summaryType] of [
 for (const sport of ["hockey", "icehockey"] as const) {
   PARAMS_FOR[`${sport}.goal`] = (c) => ({
     side: sideNameOf(c),
-    detail: detailOf(nameOf(c, "person"), personListOf(c, "assists")),
+    detail: detailOf(whoOf(c, "person"), personListOf(c, "assists")),
   });
   PARAMS_FOR[`${sport}.period.advance`] = (c) => ({ phase: S(c.payload.to) });
   PARAMS_FOR[`${sport}.set_piece`] = (c) => ({
     side: sideNameOf(c),
     kind: S(c.payload.kind),
-    detail: nameOf(c, "person"),
+    ...(typeof c.payload.outcome === "string" ? { outcome: c.payload.outcome } : {}),
+    detail: whoOf(c, "person"),
   });
   PARAMS_FOR[`${sport}.shootout.attempt`] = (c) => ({
     side: sideNameOf(c),
     result: scoredGlyph(c.payload.scored),
-    detail: nameOf(c, "person"),
+    detail: whoOf(c, "person"),
   });
   PARAMS_FOR[`${sport}.shot`] = (c) => ({
     side: sideNameOf(c),
     outcome: S(c.payload.outcome),
-    detail: nameOf(c, "person"),
+    detail: whoOf(c, "person"),
   });
   PARAMS_FOR[`${sport}.suspension.start`] = (c) => ({
     side: sideNameOf(c),
-    class: S(c.payload.class),
-    detail: nameOf(c, "person"),
+    [sport === "hockey" ? "colour" : "class"]: S(c.payload.class),
+    detail: whoOf(c, "person"),
   });
   PARAMS_FOR[`${sport}.suspension.end`] = (c) => ({
     side: sideNameOf(c),
     class: S(c.payload.class),
-    detail: nameOf(c, "person"),
+    detail: whoOf(c, "person"),
   });
 }
 
@@ -516,6 +535,21 @@ const lineupOverride = (_payload: Payload, sideIndex: 0 | 1 | null): string | nu
 const periodGoalOverride = (payload: Payload): string | null =>
   payload.kind === "og" ? "timeline.football.ownGoal" : null;
 
+/** A set piece says how it ended, once that is known. */
+const setPieceOverride = (payload: Payload): string | null =>
+  typeof payload.outcome === "string" ? "timeline.periodsport.setPiece.result" : null;
+
+/** The whistle that ends the last period starts nothing: "Full-time", as football says it. What it led to (overtime, a
+ *  shoot-out) is the fold's to say, and `buildTimeline` puts it on the row. */
+const advanceOverride = (payload: Payload): string | null => (payload.to === "FT" ? PHASE_ALONE_KEY : null);
+
+/** A substitution of a team without a team sheet is a count. The sentence with two players had two empty places there. */
+const setSubOverride = (payload: Payload): string | null =>
+  typeof payload.on === "string" && typeof payload.off === "string" ? null : "timeline.setbased.sub.team";
+
+/** The sentence that is a phase's name and nothing else. */
+const PHASE_ALONE_KEY = TIMELINE_KEY_FOR["football.period"]!;
+
 const KEY_OVERRIDE: Readonly<
   Record<string, (payload: Payload, sideIndex: 0 | 1 | null, statuses: SideStatuses, online: OnlineFacts) => string | null>
 > = {
@@ -525,8 +559,17 @@ const KEY_OVERRIDE: Readonly<
   // the decisive template anyway, printing "Result (resign) — " with nothing
   // where the winner should be. Reading the resolved index means "we could not
   // name a winner" and "there is no winner" take the same, safe branch.
-  "boardgame.result": (_payload, sideIndex) =>
-    sideIndex === null ? "timeline.boardgame.draw" : null,
+  // How it was won is optional in the ledger, and brackets with nothing in them say nothing. A double forfeit is no draw.
+  "boardgame.result": (payload, sideIndex) => {
+    if (payload.method === "double_forfeit") return TIMELINE_FORFEIT_KEY.double_walkover;
+    const how = typeof payload.method === "string";
+    if (sideIndex === null) return how ? "timeline.boardgame.draw" : "timeline.generic.result.draw";
+    return how ? null : TIMELINE_KEY_FOR["generic.result"]!;
+  },
+  "boardgame.tiebreak": (_payload, _sideIndex, _statuses, online) =>
+    online.onlineKnockout === true ? "timeline.boardgame.tiebreak.online" : null,
+  "carrom.board.summary": (payload) => (payload.opponentCoinsLeft === 1 ? "timeline.carrom.board.summary.one" : null),
+  "tennis.interruption": (_payload, sideIndex) => (sideIndex === null ? "timeline.tennis.interruption.noSide" : null),
   // A pairing card says who has White, the board number, or both. The phone pad's Swap colours and More send one each.
   "boardgame.pairing": (payload, sideIndex) => {
     const board = typeof payload.board === "number";
@@ -544,6 +587,10 @@ const KEY_OVERRIDE: Readonly<
         : null,
   "hockey.goal": periodGoalOverride,
   "icehockey.goal": periodGoalOverride,
+  "hockey.set_piece": setPieceOverride,
+  "icehockey.set_piece": setPieceOverride,
+  "hockey.period.advance": advanceOverride,
+  "icehockey.period.advance": advanceOverride,
   // Another game. Points may come off again, and most of its results name no winner: two numbers, a draw, or nothing at all when the points of the match
   // decided it. The sentence with a winner ended in an empty place there.
   "generic.score": (payload) => (typeof payload.points === "number" && payload.points < 0 ? "timeline.generic.score.off" : null),
@@ -552,8 +599,9 @@ const KEY_OVERRIDE: Readonly<
     : typeof payload.p1Score === "number" && typeof payload.p2Score === "number" ? "timeline.generic.result.score"
     : payload.isDraw !== undefined ? "timeline.generic.result.draw"
     : "timeline.generic.result.plain",
-  // A substitution of a team without a team sheet is a count. The sentence with two players had two empty places there.
-  "volleyball.sub": (payload) => (typeof payload.on === "string" && typeof payload.off === "string" ? null : "timeline.setbased.sub.team"),
+  "volleyball.sub": setSubOverride,
+  "badminton.sub": setSubOverride,
+  "tabletennis.sub": setSubOverride,
   // Same shape for the lineup family: with no side to name, the template that
   // names one would render "Line-up change — " with a dangling dash. Five
   // types, one override, because they share one sentence.
@@ -604,7 +652,7 @@ function recordedLine(
   minuteAt: MinuteAt = NO_MINUTE,
 ): TimelineLineT {
   const payload = asPayload(event.payload);
-  const sideIndex = sideIndexOf(payload, sides);
+  const sideIndex = rowSideOf(event, payload, sides);
   const key =
     KEY_OVERRIDE[event.type]?.(payload, sideIndex, statuses, online) ??
     TIMELINE_KEY_FOR[event.type] ??
@@ -620,6 +668,16 @@ function recordedLine(
     text,
     emphasis: emphasisOf(event.type),
   };
+}
+
+const ADVANCES = new Set(["hockey.period.advance", "icehockey.period.advance"]);
+
+/** What the whistle that ended regulation led to, read off the match as it then stands: overtime starts, or the shoot-out;
+ *  a match that is over keeps "Full-time". */
+function afterLastPeriod(text: MsgT, phase: string | null): MsgT {
+  if (phase === "SHOOTOUT") return { ...text, params: { phase } };
+  if (phase === null || !/^OT\d*$/.test(phase)) return text;
+  return { key: TIMELINE_KEY_FOR["hockey.period.advance"]!, params: { phase } };
 }
 
 const setsOf = (summary: ScoreSummary, sportKey: string): SetScore[] =>
@@ -737,12 +795,14 @@ function derivedLines(
   // A period is CLOSED by the arrival of the next one: the period kernel and
   // football both push `{ phase, home: 0, away: 0 }` when a phase opens and
   // update only the last entry while it runs, so growth means the previous
-  // entry is now final. (Its scores are read from AFTER, which is where they
-  // were last written.)
+  // entry is now final. The row says how the MATCH stands then: that period's
+  // goals alone read as a wrong score ("End of 2nd quarter — 0–0" at 1–1). The
+  // Periods tab has each period's own.
   const periodsBefore = before === null ? [] : periodsOf(before);
   const periodsAfter = periodsOf(after);
   if (periodsBefore.length > 0 && periodsAfter.length > periodsBefore.length) {
-    const closed = periodsAfter[periodsBefore.length - 1];
+    const played = periodsAfter.slice(0, periodsBefore.length);
+    const closed = played.at(-1);
     if (closed) {
       out.push({
         seq: event.seq,
@@ -752,7 +812,7 @@ function derivedLines(
         sideIndex: null,
         text: {
           key: TIMELINE_PERIOD_END_KEY,
-          params: { phase: closed.phase, home: closed.home, away: closed.away },
+          params: { phase: closed.phase, home: played.reduce((sum, p) => sum + p.home, 0), away: played.reduce((sum, p) => sum + p.away, 0) },
         },
         emphasis: "strong",
       });
@@ -803,8 +863,8 @@ export function buildTimeline(args: TimelineArgs): TimelineResult {
   // output by POSITION IN `active`, so dropping entries here would slide every
   // derived line onto the wrong event. The nulls are skipped at assembly.
   //
-  // A tennis POINT is not rendered. It is the only recorded type suppressed
-  // anywhere, and it earns it: 132 point rows and 6.5 phone screens on a short
+  // A type of `TIMELINE_SILENT_TYPES` is not rendered: the pad's clock, started
+  // and stopped, and a tennis POINT, which earns it: 132 point rows and 6.5 phone screens on a short
   // seeded match, each row reading "Point — <name>", with the game and set
   // structure a spectator actually navigates by nowhere on the page. The game
   // rungs `gameLine` derives carry the same ledger at the level the design
@@ -817,7 +877,7 @@ export function buildTimeline(args: TimelineArgs): TimelineResult {
   // aggregate to — a design question, recorded rather than guessed at.
   const minuteAt = minuteReader(sportKey, module, cfg);
   const recorded = active.map((event) =>
-    sportKey === "tennis" && event.type === "tennis.point"
+    TIMELINE_SILENT_TYPES.has(event.type)
       ? null
       : recordedLine(event, sides, personOf, sideStatuses, args, minuteAt),
   );
@@ -878,6 +938,8 @@ export function buildTimeline(args: TimelineArgs): TimelineResult {
       const summary = summarise();
       const extra = derivedLines(previous, summary, event, sportKey, sides);
       if (extra.length > 0) derivedAfter.set(i, extra);
+      const row = recorded[i];
+      if (row != null && row.text.key === PHASE_ALONE_KEY && ADVANCES.has(event.type)) row.text = afterLastPeriod(row.text, matchPhase(summary));
       previous = summary;
     }
     failedAt = null;

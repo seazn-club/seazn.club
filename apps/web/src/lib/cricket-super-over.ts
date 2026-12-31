@@ -38,3 +38,18 @@ export function lastSuperOver(list: readonly SuperOverInnings[]): LastSuperOver 
 export function inningsScore(innings: Pick<SuperOverInnings, "runs" | "wickets">): string {
   return `${innings.runs}/${innings.wickets}`;
 }
+
+/** What an innings is called: a dictionary key and its params. */
+export type InningsName = { readonly key: string; readonly params?: Record<string, number> };
+
+/** The name of every innings of a match, in play order. One of the match goes by its number. A super over is its own
+ *  thing, never "Innings 3", and is numbered, two innings to each, only when it was played more than once. */
+export function inningsNames(innings: readonly { readonly number: number; readonly isSuperOver: boolean }[]): InningsName[] {
+  const count = Math.ceil(innings.filter((i) => i.isSuperOver).length / 2);
+  let seen = 0;
+  return innings.map((i): InningsName => {
+    if (!i.isSuperOver) return { key: "matchCentre.innings", params: { number: i.number } };
+    seen += 1;
+    return count > 1 ? { key: "matchCentre.superOverN", params: { n: Math.ceil(seen / 2) } } : { key: "matchCentre.superOver" };
+  });
+}

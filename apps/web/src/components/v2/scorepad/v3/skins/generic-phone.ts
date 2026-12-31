@@ -118,6 +118,12 @@ function recordSheet(title: string, payload: Record<string, unknown>): GuidedShe
 // How it ended, and the last-tap line
 // ---------------------------------------------------------------------------
 
+/** The side that won, by a score or by a walkover. Null: nobody did. */
+function winnerOf(view: PadHostView): Side | null {
+  const { outcome } = view.state as GenericState;
+  return outcome?.kind === "win" || outcome?.kind === "award" ? sideOfEntrant(asState(view.state), outcome.winner) : null;
+}
+
 function resultLine(view: PadHostView, t: TFn): string | null {
   const state = asState(view.state);
   const { outcome, score } = view.state as GenericState;
@@ -214,12 +220,14 @@ function pointsBoard(view: PadHostView, live: boolean, t: TFn): Pick<PhoneBoardS
 function whoWonBoard(view: PadHostView, live: boolean, t: TFn): Pick<PhoneBoardSpec, "board" | "rows" | "sheets"> {
   const state = asState(view.state);
   const score = scoreOf(state);
+  // Once the match is over these are no answers any more, so each says only what is true: who won, or no more than the name.
+  const [winner, drawn] = [winnerOf(view), (view.state as GenericState).outcome?.kind === "draw"];
   const answers = [
     ...SIDES.map((side) => {
       const team = teamOf(view, side, t);
-      return { id: `won-${side}`, text: t("schedule.outcome.won", { name: team }), asks: t("pad.generic.phone.recordWon", { team }), payload: { winnerId: entrantOf(state, side) }, quiet: {} };
+      return { id: `won-${side}`, text: live || side === winner ? t("schedule.outcome.won", { name: team }) : team, asks: t("pad.generic.phone.recordWon", { team }), payload: { winnerId: entrantOf(state, side) }, quiet: {} };
     }),
-    ...(allowsDraws(cfgOf(view), view.stageKind) ? [{ id: "draw", text: t("pad.generic.tile.draw"), asks: t("pad.generic.phone.recordDraw"), payload: { isDraw: true }, quiet: { quiet: true } as const }] : []),
+    ...((live ? allowsDraws(cfgOf(view), view.stageKind) : drawn) ? [{ id: "draw", text: t("pad.generic.tile.draw"), asks: t("pad.generic.phone.recordDraw"), payload: { isDraw: true }, quiet: { quiet: true } as const }] : []),
   ].map((answer) => ({ ...answer, sheet: `phone-${answer.id}:${score}`, taken: live && endsWith(view, answer.payload) !== null }));
   const line =
     state.running === undefined ? buildContext(view, t)
