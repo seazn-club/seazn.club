@@ -1088,3 +1088,87 @@ describe("LiveScoreBody — B3: a set sport's large type is its levels", () => {
     expect(big).not.toContain("data-ls-score-");
   });
 });
+
+// The Summary tab's own panels say the engine's names for a period and a card in words, and who a card was for.
+describe("LiveScoreBody — periods and cards in words", () => {
+  const LOCALES = { en, es, fr, nl } as unknown as Record<string, Record<string, string>>;
+  const sides = { home: "Riverside HC", away: "Oakdale HC" };
+  const render = (sportKey: string, detail: unknown, dict: unknown, discipline?: unknown): string =>
+    renderToStaticMarkup(
+      <LiveScoreBody
+        data={
+          {
+            status: "decided",
+            outcome: null,
+            summary: { headline: "2 – 1", perSide: [{ entrantId: "home", line: "2" }, { entrantId: "away", line: "1" }], detail },
+            ...(discipline === undefined ? {} : { match_centre: { header: { status: "decided" }, timeline: [], discipline } }),
+          } as never
+        }
+        entrantNames={sides}
+        sportKey={sportKey}
+        decidedTemplates={{ tie: "", plain: "", shootoutPlain: "", byMethod: {} }}
+        dict={dict as Dict}
+        suppressScorebug
+      />,
+    );
+
+  it("goals by period: every period has its short words over the column and its full name for a screen reader, in all four languages", () => {
+    let checked = 0;
+    for (const [sport, phases] of [
+      ["football", ["H1", "H2", "ET_H1", "ET_H2"]],
+      ["hockey", ["Q1", "Q2", "Q3", "Q4", "OT"]],
+      ["icehockey", ["P1", "P2", "P3", "OT1", "OT2"]],
+    ] as const) {
+      for (const [locale, d] of Object.entries(LOCALES)) {
+        const html = render(sport, { periods: phases.map((phase) => ({ phase, home: 1, away: 0 })) }, d);
+        const heads = [...html.matchAll(/<th scope="col"([^>]*)>([^<]*)<\/th>/g)].map((m) => ({ name: /aria-label="([^"]*)"/.exec(m[1]!)?.[1], shown: m[2] }));
+        expect(heads, `${locale} ${sport}`).toEqual(phases.map((phase) => ({ name: d[`term.${phase}`], shown: d[`term.short.${phase}`] })));
+        checked += heads.length;
+      }
+    }
+    expect(checked).toBe(14 * 4);
+    // A period the dictionary has no word for still reads as one.
+    expect(render("hockey", { periods: [{ phase: "OT_9", home: 0, away: 0 }] }, en)).toContain(">OT 9</th>");
+  });
+
+  it("a card names the player and the team; one of a team alone, and one of an older document, name the team", () => {
+    const cards = [{ side: "home", person: "raw-id-1", classKey: "green" }, { side: "away", classKey: "yellow" }];
+    const rows = (discipline?: unknown): string[] =>
+      [...render("hockey", { discipline: cards }, en, discipline).matchAll(/<li[^>]*>(.*?)<\/li>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, "").replaceAll("&#x27;", "'"));
+    const named = [
+      { sideIndex: 0, classKey: "green", person: { personId: "p1", name: "K. Jansen", masked: false } },
+      { sideIndex: 1, classKey: "yellow", person: null },
+    ];
+    expect(rows(named)).toEqual([`${en["overlay.card.green"]}— K. Jansen · Riverside HC`, `${en["overlay.card.yellow"]}— Oakdale HC`]);
+    // Never the raw id of the ledger.
+    expect(rows()).toEqual([`${en["overlay.card.green"]}— Riverside HC`, `${en["overlay.card.yellow"]}— Oakdale HC`]);
+    // A score that has moved on from its document: the name stays with the card it belongs to.
+    expect(rows([named[1], named[0]])).toEqual(rows());
+  });
+
+  it("nothing for this panel, but points on the Timeline: it sends the reader there, over or in play; with none it says result only", () => {
+    const sentence = (status: string, timeline: unknown): string =>
+      /data-testid="mc-summary-empty"[^>]*>([^<]*)</.exec(
+        renderToStaticMarkup(
+          <LiveScoreBody
+            data={{ status, summary: null, outcome: null, match_centre: { header: { status: status === "in_play" ? "in_play" : "decided" }, timeline } } as never}
+            entrantNames={sides}
+            sportKey="generic"
+            decidedTemplates={{ tie: "", plain: "", shootoutPlain: "", byMethod: {} }}
+            dict={en as Dict}
+            suppressScorebug
+          />,
+        ),
+      )?.[1] ?? "";
+    const line = (emphasis: string) => ({ seq: 1, at: null, marker: null, sideIndex: null, text: { key: "timeline.generic.score" }, emphasis });
+    const there = en["matchCentre.empty.seeTimeline"].replace("{tab}", en["matchCentre.tab.timeline"]);
+    expect(sentence("decided", [line("strong"), line("score")])).toBe(there);
+    expect(sentence("finalized", [line("score")])).toBe(there);
+    expect(sentence("in_play", [line("score")])).toBe(there);
+    // Its start and its result alone are no detail.
+    expect(sentence("decided", [line("strong"), line("strong")])).toBe(en["matchCentre.empty.noDetail"]);
+    expect(sentence("decided", [])).toBe(en["matchCentre.empty.noDetail"]);
+    expect(sentence("decided", null)).toBe(en["matchCentre.empty.noDetail"]);
+    expect(sentence("in_play", [line("strong")])).toBe(en["matchCentre.empty.inPlay"]);
+  });
+});

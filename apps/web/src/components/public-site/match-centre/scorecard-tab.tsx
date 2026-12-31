@@ -69,9 +69,9 @@
 //    `{side} — batting` alone made two of those entries identical the moment
 //    a super over let one side bat twice — the accessible-name twin of the
 //    id collision above, and the one this note originally missed. Both
-//    templates therefore take `{position}`, not `{number}`: the DISPLAYED
-//    number stays `innings.number` ("Innings 1" again, as a scorecard prints
-//    it) and only the machine-facing name is scoped.
+//    templates therefore take `{position}`, not `{number}`: what is SHOWN is
+//    the innings' name (`inningsNames`: "Innings 1", "Super over") and only
+//    the machine-facing name is scoped.
 //
 // 6. THE NAME CELL IS A `<th scope="row">`, NOT A `<td>`. Without it a screen
 //    reader reading "62" out of the R column has no row header and cannot say
@@ -93,6 +93,7 @@ import type { ReactNode } from "react";
 import { EntityLogo } from "@/components/ui/entity-logo";
 import type { Dict as PublicDict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
+import { inningsNames, type InningsName } from "@/lib/cricket-super-over";
 import type {
   CricketViewT,
   MatchCentreDocT,
@@ -349,8 +350,10 @@ function BattingTable({
               <th scope="row" className="px-1 py-1 md:py-2 text-left font-normal">
                 <span className={NAME_CELL}>{row.person.name}</span>
                 {/* The dismissal is a Msg, resolved here in the viewer's own
-                    locale — the document never carries pre-rendered copy. */}
-                <span className={`dis text-[11px] text-ink-muted ${NAME_CELL}`}>
+                    locale — the document never carries pre-rendered copy. It
+                    WRAPS: cut to one line at 320 it read "c Cal King-Harwo…",
+                    without the bowler. */}
+                <span className="dis block break-words text-[11px] text-ink-muted">
                   {dismissalText(dict, row.dismissal)}
                 </span>
               </th>
@@ -458,6 +461,7 @@ function Innings({
   open,
   dict,
   position,
+  name,
 }: {
   innings: CricketInningsViewT;
   /** The side BOWLING in this innings — the other one. See the call site. */
@@ -465,12 +469,11 @@ function Innings({
   open: boolean;
   dict: PublicDict;
   /** 1-BASED ARRAY POSITION, which is what every id here is scoped by — see
-   *  note 5. `innings.number` is the DISPLAYED number and stays that. */
+   *  note 5. What a reader sees is `name`. */
   position: number;
+  /** "Innings 1", or "Super over" for one (`inningsNames`). */
+  name: InningsName;
 }): ReactNode {
-  // The two are deliberately separate. `n` is what a reader sees ("Innings 1"
-  // again, for a super over); `position` is what the document is keyed by.
-  const n = innings.number;
   const fow = innings.fallOfWickets
     .map((f) => `${f.wicket}-${f.runs} (${f.batter.name}, ${f.over})`)
     .join(" · ");
@@ -513,8 +516,7 @@ function Innings({
           <span className="min-w-0">
             <span className="block truncate font-semibold">{innings.side.name}</span>
             <span className="block text-[11px] text-ink-muted">
-              {t(dict, "matchCentre.innings", { number: n })}
-              {innings.isSuperOver ? ` · ${t(dict, "matchCentre.superOver")}` : ""}
+              {t(dict, name.key, name.params)}
             </span>
           </span>
         </span>
@@ -621,6 +623,7 @@ function Innings({
 
 export function ScorecardTab({ doc, dict }: ScorecardTabProps): ReactNode {
   const innings = doc.cricket?.innings ?? [];
+  const labels = inningsNames(innings);
   return (
     // The tabpanel role, id and label live on `MatchCentre`'s wrapper around
     // whichever panel is active — declaring them here too would nest two
@@ -638,6 +641,7 @@ export function ScorecardTab({ doc, dict }: ScorecardTabProps): ReactNode {
           // across two sibling `<details>`.
           key={`mc-innings-${index + 1}`}
           position={index + 1}
+          name={labels[index]!}
           innings={entry}
           // The side that is NOT batting is the one bowling. Matched on
           // `entrantId` rather than by index, because `innings[].side` is a

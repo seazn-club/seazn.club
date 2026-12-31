@@ -191,6 +191,12 @@ export const MatchCentreDoc = z.object({
   courtName: z.string().nullable().optional(),
   tabs: z.array(MatchCentreTabId).min(1),
   cricket: CricketView.nullable(), timeline: z.array(TimelineLine).nullable(), sets: SetsView.nullable(), info: InfoView,
+  // Hockey and ice hockey: who each card or penalty of `summary.detail.discipline` was for, row for row. The summary has
+  // the ledger's person id; the name is resolved here with everybody's consent, like every other name of the document.
+  // `person` is null for one given to the team, or to somebody the line-ups do not name. Absent when there is none.
+  discipline: z
+    .array(z.object({ sideIndex: z.union([z.literal(0), z.literal(1)]), classKey: z.string(), person: Person.nullable() }))
+    .optional(),
   // Did the timeline's DERIVED pass run to completion? `buildTimeline` replays
   // the module to find closed sets and period ends, and a ledger the module
   // refuses part-way stops that replay — the recorded lines all still render,

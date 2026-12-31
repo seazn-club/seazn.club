@@ -96,7 +96,7 @@ import {
 } from "@/lib/scoring-vocab";
 // The SAME readers `live-score.tsx` uses for the pair the match centre had
 // dropped — one authority per fact, never a second parse of the same jsonb.
-import { matchPhase, matchStrength } from "@/lib/public-site";
+import { disciplineList, matchPhase, matchStrength } from "@/lib/public-site";
 import { courtSubLines, scoreLevels } from "@/lib/score/levels";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { forfeitLedgerOf, forfeitSentence, forfeitTag, type ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
@@ -1521,6 +1521,11 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
     input.onlineTiebreakOwed === true,
   );
   const info = buildInfoView(fixture, card, sides, formatLabel, stage, hrefs, venueTz, locale, band);
+  const discipline = (disciplineList(fixture.summary) ?? []).map(({ side, classKey, person }) => ({
+    sideIndex: side === "home" ? (0 as const) : (1 as const),
+    classKey,
+    person: person !== undefined && Object.values(lineups).some((list) => list.some((p) => p.personId === person)) ? personOf(person) : null,
+  }));
 
   return {
     fixtureId: fixture.id,
@@ -1539,6 +1544,7 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
     timeline: timelineLines,
     sets: setsView,
     info,
+    ...(discipline.length === 0 ? {} : { discipline }),
     derivedComplete,
   };
 }
