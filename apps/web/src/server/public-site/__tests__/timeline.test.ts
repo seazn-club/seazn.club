@@ -78,6 +78,7 @@ import {
   foldMatchWithStoppage,
   isLevelOutcome,
   outcomeOf,
+  resolveVoids,
   type EventEnvelope,
   type LineupPair,
   type ScoreSummary,
@@ -100,6 +101,7 @@ import {
   TIMELINE_OVERRIDE_KEYS,
   TIMELINE_PERIOD_END_KEY,
   TIMELINE_SET_WON_KEY,
+  TIMELINE_SILENT_TYPES,
   buildSets,
   buildTimeline,
   type TimelineArgs,
@@ -394,6 +396,79 @@ describe("buildTimeline", () => {
   });
 
 
+  // The score beside "End of 2nd quarter" is the match's. That quarter's own goals read as a wrong score (0–0 at 1–1).
+  it("a period-end line says how the match stands, in every period sport and every ledger on record", () => {
+    let checked = 0;
+    let differs = 0;
+    const sports = new Set<string>();
+    for (const corpus of CORPORA) {
+      const mod = moduleFor(corpus.key);
+      for (const stream of corpus.streams) {
+        const cfg = mod.configSchema.parse(corpus.configs[stream.config]);
+        const lineups = stream.lineups ?? defaultLineupPair(resolvePositions(mod, cfg));
+        const events = resolveVoids(envelopesOf(stream));
+        for (const line of linesOf(args({ sportKey: corpus.key, events, cfg, lineups })).filter((l) => l.text.key === TIMELINE_PERIOD_END_KEY)) {
+          // The engine's own running score at that whistle, not a sum made here.
+          const ledger = events.filter((e) => e.seq <= line.seq);
+          const { goals, periods } = foldMatchWithStoppage(mod as never, cfg as never, lineups, ledger).state as {
+            goals: { home: number; away: number };
+            periods: { phase: string; home: number; away: number }[];
+          };
+          const { phase, home, away } = line.text.params!;
+          expect({ home, away }, `${corpus.key} ${String(phase)}`).toEqual({ home: goals.home, away: goals.away });
+          checked++;
+          sports.add(corpus.key);
+          const own = periods.find((p) => p.phase === phase)!;
+          if (own.home !== home || own.away !== away) differs++;
+        }
+      }
+    }
+    expect([...sports].sort()).toEqual(["football", "hockey", "icehockey"]);
+    expect(checked).toBeGreaterThan(50);
+    expect(differs, "ledgers where the period's own goals would be another score").toBeGreaterThan(5);
+  });
+
+  // The last whistle of regulation starts nothing by itself. What follows it is the engine's to say.
+  it.each(["hockey", "icehockey"] as const)("%s: the whistle that ends regulation reads as what it led to", (sportKey) => {
+    const mod = moduleFor(sportKey);
+    const base = defaultCfgFor(sportKey) as Record<string, unknown>;
+    const overtime = { kind: "sudden_death", minutes: 5 };
+    const said = (over: Record<string, unknown>, goals: EventEnvelope[] = []): { text: string; phase: string } => {
+      const cfg = mod.configSchema.parse({ ...base, ...over });
+      const count = (cfg as { periods: { count: number } }).periods.count;
+      const names = mod.playPhases!(cfg as never).filter((phase) => phase !== "pre").slice(0, count);
+      const events = [env(0, "core.start", {}), ...goals, ...names.map((_, n) => env(10 + n, `${sportKey}.period.advance`, { to: names[n + 1] ?? "FT" }))];
+      const lineups = defaultLineupPair(resolvePositions(mod, cfg));
+      const { phase } = foldMatchWithStoppage(mod as never, cfg as never, lineups, events, { strictFromSeq: 0 }).state as { phase: string };
+      const row = linesOf(args({ sportKey, events, cfg, lineups })).find((l) => l.seq === 9 + count && l.text.key !== TIMELINE_PERIOD_END_KEY)!;
+      return { text: t(DICTS.en as Dict, row.text.key, localiseParams(DICTS.en as Dict, row.text.params)), phase };
+    };
+    expect(said({ overtime, shootout: null })).toEqual({ text: "Period starts — Overtime", phase: "OT" });
+    expect(said({ overtime: { kind: "periods", count: 2, minutes: 5 }, shootout: null })).toEqual({ text: "Period starts — Overtime 1", phase: "OT1" });
+    expect(said({ overtime: null, shootout: { attempts: 5 } })).toEqual({ text: "Shoot-out", phase: "SHOOTOUT" });
+    // Decided in regulation, and level with nothing after it.
+    expect(said({ overtime, shootout: null }, [env(1, `${sportKey}.goal`, { by: "H", kind: "fg" })])).toEqual({ text: "Full-time", phase: "done" });
+    expect(said({ overtime: null, shootout: null })).toEqual({ text: "Full-time", phase: "done" });
+  });
+
+  // single-sport: only board games have these entries.
+  it("chess: a tie-break names who won it, Armageddon by its own rule, and a result without a method has no empty brackets", () => {
+    const say = (type: string, payload: unknown): string => {
+      const [row] = linesOf(args({ sportKey: "boardgame", events: [env(0, type, payload)] }));
+      return t(DICTS.en as Dict, row!.text.key, localiseParams(DICTS.en as Dict, row!.text.params)).trim();
+    };
+    expect(say("boardgame.tiebreak", { rung: "rapid", winner: "A", score: "1½–½" })).toBe("Tie-break (rapid) — Avenue Athletic 1½–½");
+    // BG-KO-2: the entry has who had Black. White wins it only by winning; a draw is Black's.
+    for (const [result, winner] of [["white", "Avenue Athletic"], ["black", "Harbour Rovers"], ["draw", "Harbour Rovers"]]) {
+      expect(say("boardgame.tiebreak", { rung: "armageddon", black: "H", result }), result).toBe(`Tie-break (Armageddon) — ${winner}`);
+    }
+    expect(say("boardgame.result", { winner: "H" })).toBe("Result — Harbour Rovers");
+    expect(say("boardgame.result", { winner: null })).toBe("Result — draw");
+    expect(say("boardgame.result", { winner: null, method: "stalemate" })).toBe("Draw (stalemate)");
+    // A double forfeit has no winner either, and is no draw.
+    expect(say("boardgame.result", { winner: null, method: "double_forfeit" })).toBe("Double walkover — neither side turned up");
+  });
+
   /**
    * The recorded period row reads as the PHASE, not as the event's own name.
    * It shipped as "Period marker — Half-time": the ledger's vocabulary, on a
@@ -469,14 +544,13 @@ describe("buildTimeline", () => {
           personOf,
         });
         const { lines } = result;
-        // Every event owes at least one line — EXCEPT a tennis point, which is
-        // deliberately not rendered (see `buildTimeline`): its game rungs are
-        // derived instead, so a 40-point stream is 8 lines rather than 40+.
-        // Subtracted rather than skipped, so the floor still holds tennis to
-        // everything else it records.
+        // Every event owes at least one line — EXCEPT the types that are no row
+        // of their own (`TIMELINE_SILENT_TYPES`): the pad's clock, and a tennis
+        // point, whose game rungs are derived instead, so a 40-point stream is
+        // 8 lines rather than 40+. Subtracted rather than skipped, so the floor
+        // still holds a sport to everything else it records.
         const surviving = eventsThatSurviveVoids(stream);
-        const suppressed =
-          key === "tennis" ? surviving.filter((e) => e.type === "tennis.point").length : 0;
+        const suppressed = surviving.filter((e) => TIMELINE_SILENT_TYPES.has(e.type)).length;
         expect(lines.length, key).toBeGreaterThanOrEqual(surviving.length - suppressed);
         for (const line of lines) {
           expect(TimelineLine.safeParse(line).success).toBe(true);
@@ -947,8 +1021,18 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
 
   it("every type a ledger can carry — corpus-recorded AND kernel-registered — has a template key in all four locales", () => {
     const missing: string[] = [];
-    for (const type of ALL_TYPES) {
-      const key = TIMELINE_KEY_FOR[type] ?? TIMELINE_NEUTRAL_KEY;
+    // `core.void` never reaches a line (`resolveVoids`), cricket has a commentary in place of this tab, and the silent
+    // types are no row on purpose. Any other type without a sentence would read "Match event", which is what four of
+    // them did.
+    const owed = ALL_TYPES.filter((type) => type !== "core.void" && !type.startsWith("cricket.") && !TIMELINE_SILENT_TYPES.has(type));
+    expect(owed.length).toBeGreaterThan(60);
+    for (const type of TIMELINE_SILENT_TYPES) expect(RECORDED_TYPES, "a silent type is a recorded one").toContain(type);
+    for (const type of owed) {
+      const key = TIMELINE_KEY_FOR[type];
+      if (key === undefined) {
+        missing.push(`${type} has no sentence`);
+        continue;
+      }
       for (const locale of LOCALES) {
         if (typeof DICTS[locale][key] !== "string") missing.push(`${locale}:${type} -> ${key}`);
       }
@@ -1141,6 +1225,19 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
     // A walkover over a player who was not ready for the extra game in time.
     const notReady = linesOf(args({ sportKey: "boardgame", onlineKnockout: true, notReady: true, events: [env(0, "core.forfeit", { by: "A", reason: "walkover" })] }));
     expect(notReady.map((l) => l.text.key)).toEqual(["timeline.core.forfeit.notReady"]);
+    // An online knockout's extra game, carrom's last coin, a set piece with its outcome, a break in tennis that is nobody's.
+    const others4 = [
+      ...linesOf(args({ sportKey: "boardgame", onlineKnockout: true, events: [env(0, "boardgame.tiebreak", { rung: "blitz", winner: "H" })] })),
+      ...linesOf(args({ sportKey: "carrom", events: [env(0, "carrom.board.summary", { winner: "H", opponentCoinsLeft: 1 })] })),
+      ...linesOf(args({ sportKey: "hockey", events: [env(0, "hockey.set_piece", { by: "H", kind: "pc", outcome: "scored" })] })),
+      ...linesOf(args({ sportKey: "tennis", events: [env(0, "tennis.interruption", { kind: "other" })] })),
+    ];
+    expect(others4.map((l) => l.text.key)).toEqual([
+      "timeline.boardgame.tiebreak.online",
+      "timeline.carrom.board.summary.one",
+      "timeline.periodsport.setPiece.result",
+      "timeline.tennis.interruption.noSide",
+    ]);
     // Another game: a point off, and the three results that name no winner.
     const generics = [["generic.score", { by: "H", points: -1 }], ["generic.result", {}], ["generic.result", { p1Score: 2, p2Score: 1 }], ["generic.result", { isDraw: true }]] as const;
     const others = generics.flatMap(([type, payload]) => linesOf(args({ sportKey: "generic", events: [env(0, type, payload)] })));
@@ -1148,14 +1245,14 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
     // Volleyball: a substitution with its two players, and one of a team without a team sheet.
     const [named, nobody] = [{ by: "H", off: "x", on: "y" }, { by: "H" }].map((payload) => linesOf(args({ sportKey: "volleyball", events: [env(0, "volleyball.sub", payload)] })));
     expect([...named!, ...nobody!].map((l) => l.text.key)).toEqual(["timeline.setbased.sub", "timeline.setbased.sub.team"]);
-    for (const line of [...online, ...notReady, ...others, ...nobody!]) {
+    for (const line of [...online, ...notReady, ...others, ...others4, ...nobody!]) {
       emitted.add(line.text.key);
       if (TIMELINE_OVERRIDE_KEYS.includes(line.text.key)) overridden++;
     }
     // The gate says what it saw: both no-side branches, both halves of a pairing card, both goal flags, every
-    // settle method, every forfeit kind, both plain (disqualified) lines, the two of an online knockout, another game's four and the nameless substitution fired — each override key
+    // settle method, every forfeit kind, both plain (disqualified) lines, the two of an online knockout, another game's four, the four single ones above and the nameless substitution fired — each override key
     // exactly once.
-    expect(overridden).toBe(6 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 2 + generics.length + 1);
+    expect(overridden).toBe(6 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 2 + generics.length + 1 + others4.length);
     expect(overridden).toBe(TIMELINE_OVERRIDE_KEYS.length);
     const overrides = [...emitted].filter((k) => !Object.values(TIMELINE_KEY_FOR).includes(k));
     expect(overrides.sort()).toEqual([...TIMELINE_OVERRIDE_KEYS].sort());

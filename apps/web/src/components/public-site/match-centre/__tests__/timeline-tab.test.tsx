@@ -90,24 +90,30 @@ describe("localiseParams", () => {
     // The BRANCH THAT TRANSLATES. `yellow` is an engine enum member that Task 7
     // puts in a param verbatim; without this it reaches a Dutch reader as
     // "yellow kaart".
-    expect(localiseParams(dict, { colour: "yellow" })).toEqual({ colour: en["term.yellow"] });
+    expect(localiseParams(dict, { colour: "yellow" })).toEqual({ colour: en["term.colour.yellow"] });
     expect(localiseParams(dict, { kind: "double_fault" })).toEqual({
       kind: en["term.double_fault"],
     });
     // …in every locale, not only English.
-    expect(localiseParams(LOCALES.fr, { colour: "yellow" })).toEqual({ colour: fr["term.yellow"] });
-    expect(localiseParams(LOCALES.nl, { colour: "red" })).toEqual({ colour: nl["term.red"] });
+    expect(localiseParams(LOCALES.fr, { colour: "yellow" })).toEqual({ colour: fr["term.colour.yellow"] });
+    expect(localiseParams(LOCALES.nl, { colour: "red" })).toEqual({ colour: nl["term.colour.red"] });
     expect(localiseParams(LOCALES.es, { kind: "ue" })).toEqual({ kind: es["term.ue"] });
   });
 
-  it("passes an unknown token through UNCHANGED", () => {
+  it("the word for the param wins over the word for the bare token", () => {
+    // A card's colour starts its sentence and agrees with "card"; a card that is over stands in brackets.
+    expect(en["term.colour.yellow"]).not.toBe(en["term.yellow"]);
+    expect(localiseParams(dict, { colour: "yellow" })?.colour).toBe(en["term.colour.yellow"]);
+    expect(localiseParams(dict, { class: "yellow" })?.class).toBe(en["term.yellow"]);
+  });
+
+  it("free text passes through UNCHANGED, and an engine word the dictionary lacks reads as words", () => {
     // The OTHER branch, and the one that matters most: side names, person
     // names and free text must never be mangled by a term lookup.
     expect(localiseParams(dict, { side: "Mumbai Kings" })).toEqual({ side: "Mumbai Kings" });
     expect(localiseParams(dict, { detail: "R. Sharma" })).toEqual({ detail: "R. Sharma" });
-    expect(localiseParams(dict, { outcome: "some_future_token" })).toEqual({
-      outcome: "some_future_token",
-    });
+    expect(localiseParams(dict, { detail: "snake_case_nickname" })).toEqual({ detail: "snake_case_nickname" });
+    expect(localiseParams(dict, { outcome: "some_future_token" })).toEqual({ outcome: "some future token" });
     // Numbers are left alone (a `term.1` lookup would be nonsense).
     expect(localiseParams(dict, { set: 1, home: 6 })).toEqual({ set: 1, home: 6 });
     // Absent params stay absent rather than becoming `{}`.
@@ -124,7 +130,10 @@ describe("localiseParams", () => {
     expect(localiseParams(dict, { detail: "OT" })).toEqual({ detail: "OT" });
     expect(localiseParams(dict, { side: "HT" })).toEqual({ side: "HT" });
     // …and every name the builder DOES fill from an enum is covered.
-    expect(localiseParams(dict, { colour: "yellow" })?.colour).toBe(en["term.yellow"]);
+    expect(localiseParams(dict, { colour: "yellow" })?.colour).toBe(en["term.colour.yellow"]);
+    expect(localiseParams(dict, { outcome: "saved" })?.outcome).toBe(en["term.outcome.saved"]);
+    expect(localiseParams(dict, { level: "point_penalty" })?.level).toBe(en["term.level.point_penalty"]);
+    expect(localiseParams(dict, { class: "bench_minor" })?.class).toBe(en["term.class.bench_minor"]);
     expect(localiseParams(dict, { kind: "ace" })?.kind).toBe(en["term.ace"]);
     expect(localiseParams(dict, { to: "P2" })?.to).toBe(en["term.P2"]);
     expect(localiseParams(dict, { key: "motm" })?.key).toBe(en["term.motm"]);
@@ -235,20 +244,32 @@ describe("TimelineTab", () => {
   });
 
   it("a token param is localised IN THE RENDERED LINE, witnessed where the term differs from the token", () => {
-    // Asserted in FRENCH deliberately. `term.yellow` is the string "yellow" in
-    // English, so an English assertion is satisfied by the UNLOCALISED token
-    // too and cannot witness a dropped lookup — the mutation sweep found
+    // Asserted in FRENCH deliberately. An English word can be the token itself
+    // ("saved"), so an English assertion can be satisfied by the UNLOCALISED
+    // token too and cannot witness a dropped lookup — the mutation sweep found
     // exactly that. In French the right answer ("jaune") and the wrong one
     // ("yellow") are different strings.
     const html = renderToStaticMarkup(
       <TimelineTab doc={FULL} dict={LOCALES.fr} data={data} />,
     );
-    expect(fr["term.yellow"]).not.toBe("yellow"); // the differential holds
-    expect(html).toContain(fr["term.yellow"]);
+    expect(fr["term.colour.yellow"]).not.toBe("yellow"); // the differential holds
+    expect(html).toContain(fr["term.colour.yellow"]);
     expect(html).not.toContain("yellow");
     // …and a real name in the same params is still untouched.
     expect(html).toContain("Rajasthan Rajvansh");
     expect(html).toContain("S. Samson");
+  });
+
+  it("the marker column says a period in the Periods tab's short words, and leaves a minute, a set and an unknown period readable", () => {
+    const shown = (marker: string, d: Dict = dict): string => {
+      const doc = makeDoc({ timeline: [line(1, "timeline.core.start", { marker })] });
+      return text(/data-testid="mc-marker-1"[^>]*>([^<]*)</.exec(renderToStaticMarkup(<TimelineTab doc={doc} dict={d} data={data} />))![1]!);
+    };
+    expect(shown("ET_H1 1:05")).toBe(`${en["term.short.ET_H1"]} 1:05`);
+    expect(shown("H1 45:00", LOCALES.nl)).toBe(`${nl["term.short.H1"]} 45:00`);
+    expect(shown("45+3'")).toBe("45+3'");
+    expect(shown("S2")).toBe("S2");
+    expect(shown("OT_9 1:05")).toBe("OT 9 1:05");
   });
 
   it("the marker column carries the sport notation as given", () => {
