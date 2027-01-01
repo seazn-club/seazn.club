@@ -6,6 +6,16 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2027-01-01",
+    title: "The public match summary holds no player ids",
+    lines: [
+      "Changed: `summary.detail` in GET /public/fixtures/{id} and in each match of GET /public/orgs/{orgSlug}/competitions/{slug}/divisions/{divisionSlug}/schedule no longer carries a player's id. A player's id goes out only where the player is named, by the division's name rules, as GET /public/fixtures/{id}/overlay already did.",
+      "Removed from `summary.detail`: in field hockey and ice hockey, `person` and `servedBy` of `suspensions` and `discipline`, `person` and `assists` of `goalLog`, `person` and `goalkeeper` of `shots`, and `escalate`; in badminton, table tennis, volleyball and tennis, `person` of `sanctions`; in tennis, `persons` and the `person` of `interruptions`; in carrom, `breakerPerson` and `queenPerson` of each board and the `person` of `penalties`; in chess, `players` and `winnerPerson`. Football, cricket and the generic sport had none.",
+      "To name the player a hockey card was for, read `match_centre.discipline`, in the same order as `summary.detail.discipline`. The lines of `match_centre.timeline` name their players, by the same rules.",
+      "These land in v1 in place, with no new version. Details: docs/api-v1-breaking-changes.md.",
+    ],
+  },
+  {
     date: "2026-12-31",
     title: "The match timeline: the score at the end of a period, no clock entries, and who a card was for",
     lines: [
