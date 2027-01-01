@@ -50,6 +50,7 @@ import { routes } from "@/lib/routes";
 import { inStageThenPoolOrder } from "@/lib/pool-order";
 import { isStoredVoidLine } from "@/lib/bye-line";
 import { knownSummary, type ReportedMatch } from "@/lib/ladder/reported-score";
+import { stripSummaryPersonIds } from "@/server/overlay/summary-persons";
 import { reportedSpanSql } from "@/server/usecases/ladder/reported-span";
 
 /**
@@ -782,7 +783,14 @@ export async function readPublicCompetitionShell(
     join public_divisions_v d on d.id = f.division_id
     where d.competition_id = ${competition.id} and ${publicListStatusSql(sql, "f")} = 'in_play' and not f.live_stale
     order by f.scheduled_at nulls last, f.id limit 12`;
-  return { org, competition, divisions, liveNow: liveNow.map(normalizeFixture) };
+  // No player's id leaves in a summary (2027-01-01). The list mixes sports, so each match is read by its own division's.
+  const sportOf = new Map(divisions.map((d) => [d.id, d.sport_key]));
+  return {
+    org,
+    competition,
+    divisions,
+    liveNow: liveNow.map((f) => ({ ...normalizeFixture(f), summary: stripSummaryPersonIds(sportOf.get(f.division_id) ?? null, f.summary) })),
+  };
 }
 
 export async function getPublicCompetition(
@@ -793,7 +801,8 @@ export async function getPublicCompetition(
   // create, or a move back to public, is served by the very next read.
   const shell = await cachedIfFound(
     () => readPublicCompetitionShell(orgSlug, compSlug),
-    ["pub-comp", orgSlug, compSlug],
+    // v2 (privacy fix, 2027-01-01): a live match's `summary` holds no person id. An unversioned entry would serve them on.
+    ["pub-comp-v2", orgSlug, compSlug],
     { tags: [orgTag(orgSlug)], revalidate: REVALIDATE_FAST },
   );
   if (!shell) return null;
@@ -1134,7 +1143,9 @@ export async function readPublicDivisionDetail(
           where v.division_id = ${division.id}
             and (v.status <> 'cancelled' or st.kind is distinct from 'ladder')
           order by v.round_no, v.seq_in_round, st.seq, v.id`
-      ).map(normalizeFixture),
+      )
+        // No player's id leaves in the summary, a masked one's least of all (2027-01-01).
+        .map((f) => ({ ...normalizeFixture(f), summary: stripSummaryPersonIds(division.sport_key, f.summary) })),
     );
   const readStandingsAndTz = async () => {
     const standings = (
@@ -1198,7 +1209,7 @@ export async function getPublicDivision(
   // W5 follow-ups B5: stored compressed (`cache-entry.ts`) - at the caps the raw document is over Next's 2 MB item limit and was
   // never stored. The entry inflates to the parsed JSON of the document, which is what a HIT always handed back.
   const detail = inflateEntry(await unstable_cache(
-    async () => compressEntry(await readPublicDivisionDetail(division, read), "pub-div-v5"),
+    async () => compressEntry(await readPublicDivisionDetail(division, read), "pub-div-v6"),
     // v2 (privacy hotfix, 2026-09-16): a member the division's name policy
     // masks now carries no `person_id` and no `photo` (maskPublicEntrantNames).
     // v3 (V414): every stage carries the qualification columns; a v2 entry
@@ -1210,7 +1221,8 @@ export async function getPublicDivision(
     // written before the deploy reads as "no feed" — the old highest-seq rule — until REVALIDATE_FAST expires it.
     // v5 (W2d Task 9): every stage carries `table_rules`; a v4 entry would read as "rules unreadable" and drop every
     // qualification status and tie-break caption until it expired.
-    ["pub-div-v5", division.id],
+    // v6 (privacy fix, 2027-01-01): a fixture's `summary` holds no person id. A v5 entry would serve a masked player's on.
+    ["pub-div-v6", division.id],
     {
       tags: [divisionTag(division.id), competitionTag(division.competition_id)],
       revalidate: REVALIDATE_FAST,
@@ -1407,7 +1419,9 @@ export async function getPublicFixture(
         slotLabelLookup: (key: MessageKey, vars?: Record<string, string | number>) => msgFor(locale, key, vars),
       });
       return {
-        fixture,
+        // AFTER the match centre, which reads the cards' players out of the stored summary and names them by the division's policy. The raw
+        // ids stop here: the page hands this row to the browser, a masked player's real id with it (2027-01-01).
+        fixture: { ...fixture, summary: stripSummaryPersonIds(division.sport_key, fixture.summary) },
         entrantNames: Object.fromEntries(names.map((n) => [n.id, n.display_name])),
         entrantKinds: Object.fromEntries(names.map((n) => [n.id, n.kind])),
         realtime: rt?.realtime === true,
@@ -1484,7 +1498,9 @@ export async function getPublicFixture(
     //
     // v12 (online knockout extra games, 2026-12-23): `externalPlay` gained `gameNo` and `tiebreak`, and `watch` its `gameNo` (all REQUIRED).
     // A `-v11` entry has none: its match would read as one whose board is of no game, so the first poll could not be compared with it.
-    ["pub-fixture-v12", fixtureId],
+    //
+    // v13 (privacy fix, 2027-01-01): `fixture.summary` holds no person id. A `-v12` entry would serve a masked player's on.
+    ["pub-fixture-v13", fixtureId],
     { tags: [divisionTag(division.id)], revalidate: REVALIDATE_FAST },
   );
   if (!detail) return null;

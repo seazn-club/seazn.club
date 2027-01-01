@@ -300,7 +300,7 @@ const MISSING_THEN_PRESENT: Array<{
     },
   },
   {
-    site: "getPublicFixture (pub-fixture-v12): a fixture asked for under ANOTHER division's URL, then under its own",
+    site: "getPublicFixture (pub-fixture-v13): a fixture asked for under ANOTHER division's URL, then under its own",
     run: async (kind, w) => {
       const missing = await render(kind, () => getPublicFixture(w.orgSlug, w.compSlug, w.otherDivSlug, w.fixtureId));
       const served = (await render(kind, () => getPublicFixture(w.orgSlug, w.compSlug, w.divSlug, w.fixtureId)))?.fixture.id ?? null;
@@ -485,12 +485,12 @@ const SRC = new URL("../../../", import.meta.url).pathname; // apps/web/src/
 
 const CACHE_SITES: Record<string, { via: "cachedIfFound" | "unstable_cache"; file: string; why: string }> = {
   "pub-org-v2": { via: "cachedIfFound", file: "server/public-site/data.ts", why: "an org slug may not exist" },
-  "pub-comp": { via: "cachedIfFound", file: "server/public-site/data.ts", why: "a competition slug may not exist or be private" },
-  "pub-fixture-v12": { via: "cachedIfFound", file: "server/public-site/data.ts", why: "a fixture id may not exist in this division" },
+  "pub-comp-v2": { via: "cachedIfFound", file: "server/public-site/data.ts", why: "a competition slug may not exist or be private" },
+  "pub-fixture-v13": { via: "cachedIfFound", file: "server/public-site/data.ts", why: "a fixture id may not exist in this division" },
   "pub-hub-v6": { via: "cachedIfFound", file: "server/public-site/competition-hub.ts", why: "the hub refuses when its shell does" },
   "pub-ladder-v1": { via: "cachedIfFound", file: "server/public-site/ladder.ts", why: "the ladder of an archived division or a private competition is not shown" },
   "<keyParts>": { via: "unstable_cache", file: "server/public-site/cache-found.ts", why: "the guard itself: throws instead of storing a miss" },
-  "pub-div-v5": { via: "unstable_cache", file: "server/public-site/data.ts", why: "the detail of a division already found; never null" },
+  "pub-div-v6": { via: "unstable_cache", file: "server/public-site/data.ts", why: "the detail of a division already found; never null" },
   "pub-player-gate-tag": { via: "unstable_cache", file: "server/public-site/data.ts", why: "stores `true` — holds tags, never an answer" },
   "pub-player-v17": { via: "unstable_cache", file: "server/public-site/data.ts", why: "behind publicPlayerGate, read uncached; never null" },
   "pub-player-figures-v2": {

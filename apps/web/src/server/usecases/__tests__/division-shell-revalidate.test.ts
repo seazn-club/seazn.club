@@ -256,7 +256,7 @@ describe.skipIf(!HAS_DB)("a division write that changes the competition shell ex
 
   /** The shell's stored data entry, by the key parts its `unstable_cache` call declares. */
   const shellEntry = () => {
-    const entry = probe.entries.get(JSON.stringify([["pub-comp", orgSlug, compSlug], []]));
+    const entry = probe.entries.get(JSON.stringify([["pub-comp-v2", orgSlug, compSlug], []]));
     expect(entry, "premise: the competition shell is cached").toBeDefined();
     return entry!;
   };
@@ -482,7 +482,7 @@ describe.skipIf(!HAS_DB)("deleteCompetition expires the org tag in its own reque
     });
     await createDivision(auth, comp.id, { name: "Open", sport_key: "generic", variant_key: "score", config: GENERIC_CONFIG });
     expect(await getPublicCompetition(orgSlug, comp.slug), "premise: the shell is public and cached").not.toBeNull();
-    const entry = probe.entries.get(JSON.stringify([["pub-comp", orgSlug, comp.slug], []]))!;
+    const entry = probe.entries.get(JSON.stringify([["pub-comp-v2", orgSlug, comp.slug], []]))!;
     expect(entry, "premise: the shell entry").toBeDefined();
 
     const { calls } = await inRequest(() => deleteCompetition(auth, comp.id));
@@ -498,7 +498,7 @@ describe.skipIf(!HAS_DB)("deleteCompetition expires the org tag in its own reque
 
 /** The shell's stored data entry for one competition URL, by its declared key parts. */
 const shellEntryOf = (orgSlug: string, compSlug: string) =>
-  probe.entries.get(JSON.stringify([["pub-comp", orgSlug, compSlug], []]));
+  probe.entries.get(JSON.stringify([["pub-comp-v2", orgSlug, compSlug], []]));
 
 const orgSlugOf = async (auth: AuthCtx) =>
   (await sql<{ slug: string }[]>`select slug from organizations where id = ${auth.orgId}`)[0]!.slug;

@@ -13,8 +13,9 @@
 // Adding a document? Add its builder here AND to the list below:
 // `__tests__/division-doc-cache-keys.test.ts` fails on a `pub:v1:div:` key
 // spelled anywhere else in `src`, and on a builder the list leaves out.
+/** `-v2` (privacy fix, 2027-01-01): a fixture's `summary` holds no person id. */
 export function publicDivisionScheduleCacheKey(divisionId: string): string {
-  return `pub:v1:div:${divisionId}:schedule`;
+  return `pub:v1:div:${divisionId}:schedule-v2`;
 }
 
 /** `-v3` (W5 T22, 2026-11-18): every row carries `name`, `status` and `pool` (a withdrawn entrant's row names her, a pooled table

@@ -77,6 +77,7 @@ import {
 import { routes } from "@/lib/routes";
 import { isoDateTime } from "@/lib/public-site";
 import { knownSummary } from "@/lib/ladder/reported-score";
+import { stripSummaryPersonIds } from "@/server/overlay/summary-persons";
 import { reportedSpanSql } from "./ladder/reported-span";
 import { clientIp, limiterSubject } from "@/lib/client-ip";
 
@@ -226,9 +227,9 @@ async function findDivision(
   orgSlug: string,
   compSlug: string,
   divSlug: string,
-): Promise<{ id: string; competition_id: string }> {
-  const [row] = await sql<{ id: string; competition_id: string }[]>`
-    select d.id, d.competition_id
+): Promise<{ id: string; competition_id: string; sport_key: string }> {
+  const [row] = await sql<{ id: string; competition_id: string; sport_key: string }[]>`
+    select d.id, d.competition_id, d.sport_key
     from public_divisions_v d
     join public_competitions_v c on c.id = d.competition_id
     join organizations o on o.id = c.org_id
@@ -581,6 +582,8 @@ export async function publicSchedule(
     // W6 Task 14c fix round 1 (I1): a stored void line is no match - the list leaves it out, as the public schedule page does.
     const fixtures = (await withCourtVenueNames(withoutVoidLines(rawFixtures))).map((f) => ({
       ...f,
+      // No player's id leaves in the summary, a masked one's least of all (2027-01-01).
+      summary: stripSummaryPersonIds(division.sport_key, f.summary),
       // W4 (V499; review m-8): a joint-winners final reads `decided` with a null outcome - this says why.
       joint_winners_at: f.joint_winners_at == null ? null : isoDateTime(f.joint_winners_at),
     }));
@@ -917,6 +920,8 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
     // must already be resolved on `fixture` before this call: the Info
     // tab's venue row reads them straight off the fixture object.
     const match_centre = await loadMatchCentre(sql, { ...fixture, ext_key, reported_span }, ctx);
-    return { ...fixture, match_centre };
+    // AFTER the document, which reads the cards' players out of the stored summary and names them by the division's policy. The raw ids stop
+    // here: the summary is the engine's own, and names a masked player by their real one (2027-01-01).
+    return { ...fixture, summary: stripSummaryPersonIds(ctx.division.sportKey, fixture.summary), match_centre };
   });
 }

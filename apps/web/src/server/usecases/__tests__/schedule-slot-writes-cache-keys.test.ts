@@ -221,12 +221,12 @@ const HAS_DB = !!process.env.DATABASE_URL;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const hubKey = (competitionId: string) => `pub:v1:hub:${competitionId}`;
-const fixtureKey = (fixtureId: string) => `pub:v1:fixture:v4:${fixtureId}`;
+const fixtureKey = (fixtureId: string) => `pub:v1:fixture:v5:${fixtureId}`;
 /** The division's own public documents (schedule, standings, entrants), DEL'd
  *  by name in the same DEL since review r2-m4 replaced the keyspace SCAN.
  *  Spelled out, so a drift in the production spelling reds. */
 const divisionKeys = (divisionId: string) => [
-  `pub:v1:div:${divisionId}:schedule`,
+  `pub:v1:div:${divisionId}:schedule-v2`,
   `pub:v1:div:${divisionId}:standings-v3`,
   `pub:v1:div:${divisionId}:entrants-v2`,
 ];

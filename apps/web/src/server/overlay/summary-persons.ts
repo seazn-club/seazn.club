@@ -1,11 +1,17 @@
-// R38 — no raw person id on the overlay wire (per-sport overlay groups 1-2 G2, spec §11.3).
+// R38 — no raw person id in a summary that leaves the server (per-sport overlay groups 1-2 G2, spec §11.3).
+//
+// Written for the overlay wire; since 2027-01-01 EVERY public answer that carries a stored summary goes through it: the public fixture
+// and schedule API (usecases/public.ts), the match, division and competition pages (public-site/data.ts) and the embeds
+// (embed-data.ts). They had sent the summary whole, a name-masked player's real id in it. `public-summary-person-ids-db.test.ts`
+// reads each of them for every sport; a new public reader of `summary` owes the strip and a row there. A reader that builds the match
+// document strips AFTER it: the document takes the cards' people from the stored summary and names them by the division's policy.
 //
 // A stored person id is a stable cross-division identifier for exactly the people who withheld their name (the defect
 // `makePersonOf` documents at `match-centre.ts`), and the overlay has no use for one: every name it draws is resolved
 // through consent (`overlayPersonOf`). But `summary.detail` is the ENGINE's own, passed through whole, and the period
 // kernel ships person ids in FIVE of its fields, tennis in three, the set-based kernels in one. This module is the ONE
-// stripper, applied where the projector copies the row's summary onto the wire, so both doors, every cache read and a
-// fold fallback go through it (the key comes from the loader, never from the cache — P27).
+// stripper. On the overlay it is applied where the projector copies the row's summary onto the wire, so both doors, every cache
+// read and a fold fallback go through it (the key comes from the loader, never from the cache — P27).
 //
 // A keyed table, one row per sport of the registry (`builtinModules`, 11 at engine 11.2.0). Every row is `paths`: group 3 replaced the
 // chess row (H2) and the carrom row (H3) that groups 1-2 left owed, and added no second function, so a sport with no row still fails
@@ -128,7 +134,7 @@ export function stripSummaryPersonIds<S extends object | null>(
   // `Object.hasOwn`: a prototype key (`constructor`, `__proto__`) is no sport's row — a plain index would hand back a function.
   const row = sportKey === null || !Object.hasOwn(SUMMARY_PERSON_PATHS, sportKey) ? undefined : SUMMARY_PERSON_PATHS[sportKey];
   if (row === undefined) {
-    log.warn({ sportKey }, "overlay: no R38 person-id row for this sport, dropping summary.detail from the wire");
+    log.warn({ sportKey }, "summary-persons: no R38 person-id row for this sport, dropping summary.detail from the public answer");
     return without(summary as Record<string, unknown>, "detail") as S;
   }
   if (row.paths.length === 0) return summary;

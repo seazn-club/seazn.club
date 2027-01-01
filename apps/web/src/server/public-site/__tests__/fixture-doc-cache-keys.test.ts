@@ -40,6 +40,8 @@
 //     `Side` gained `masked` (R37); a `-v10` / `v3` entry has none, which the public overlay door would read as unmasked.
 //     → Next `["pub-fixture-v12", id]` (online knockout extra games, 2026-12-23): `externalPlay` gained `gameNo` and `tiebreak`,
 //     and `watch` its `gameNo`; a `-v11` entry has none. The Redis document carries no `externalPlay`, so its name stays.
+//     → Redis `pub:v1:fixture:v5:{id}`, Next `["pub-fixture-v13", id]` (privacy fix, 2027-01-01): `summary` holds no person id;
+//     a `-v12` / `v4` entry would serve a masked player's real one for a whole window.
 //
 // The Redis READER's key is pinned here as a literal — the same literal the
 // invalidator suites (`hub-cache-invalidation`, `score-revalidate-in-request`,
@@ -67,7 +69,7 @@ vi.mock("next/cache", async (importOriginal) => ({
   unstable_cache: (_fn: unknown, keyParts: string[]) => {
     probe.keyParts.push(keyParts);
     return async () => {
-      if (keyParts[0] === "pub-comp") {
+      if (keyParts[0] === "pub-comp-v2") {
         return {
           org: { id: "org-1", slug: "org" },
           competition: { id: "comp-1", slug: "comp" },
@@ -90,17 +92,17 @@ beforeEach(() => {
   probe.keyParts.length = 0;
 });
 
-describe("the public fixture document's cache names (v3/v4, W2b T13 M-1)", () => {
-  it("publicFixture reads Redis under pub:v1:fixture:v4:{id}, never a pre-W2b name", async () => {
+describe("the public fixture document's cache names", () => {
+  it("publicFixture reads Redis under pub:v1:fixture:v5:{id}, never a pre-W2b name", async () => {
     await expect(publicFixture(FIXTURE_ID)).resolves.toEqual({ cached: true });
-    expect(probe.gets).toEqual([`pub:v1:fixture:v4:${FIXTURE_ID}`]);
+    expect(probe.gets).toEqual([`pub:v1:fixture:v5:${FIXTURE_ID}`]);
     for (const old of [`pub:v1:fixture:${FIXTURE_ID}`, `pub:v1:fixture:v2:${FIXTURE_ID}`]) expect(probe.gets).not.toContain(old);
   });
 
-  it("getPublicFixture caches the page's document under [pub-fixture-v12, id]", async () => {
+  it("getPublicFixture caches the page's document under [pub-fixture-v13, id]", async () => {
     const out = await getPublicFixture("org", "comp", "div", FIXTURE_ID);
     expect(out?.fixture).toEqual({ id: FIXTURE_ID });
     const fixtureEntries = probe.keyParts.filter((parts) => parts[0]?.startsWith("pub-fixture"));
-    expect(fixtureEntries).toEqual([["pub-fixture-v12", FIXTURE_ID]]);
+    expect(fixtureEntries).toEqual([["pub-fixture-v13", FIXTURE_ID]]);
   });
 });
