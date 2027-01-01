@@ -29,9 +29,9 @@ describe("M3 a public cache entry near Next's item limit logs its size", () => {
   });
 
   it("the empty case and an ordinary entry: a small document logs nothing", () => {
-    compressEntry({}, "pub-div-v5");
+    compressEntry({}, "pub-div-v6");
     const ordinary = { fixtures: Array.from({ length: 2_000 }, (_, i) => ({ id: `f${i}`, round_no: 1 + (i % 9) })) };
-    const entry = compressEntry(ordinary, "pub-div-v5");
+    const entry = compressEntry(ordinary, "pub-div-v6");
     expect(JSON.stringify(entry).length, "premise: well under 1.5 MiB").toBeLessThan(WARN_AT);
     expect(logMock.warn).not.toHaveBeenCalled();
   });

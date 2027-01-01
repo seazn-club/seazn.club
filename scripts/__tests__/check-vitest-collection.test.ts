@@ -276,6 +276,8 @@ const REST = [
   // begins with "c", so both belong here; this gate reddened on them in PR #1516's CI (listed=101 vs 99).
   "src/server/public-site/__tests__/match-centre-panel.test.tsx",
   "src/server/public-site/__tests__/timeline-words.test.tsx",
+  // Privacy fix (2027-01-01): no public answer carries a player's id out of the match summary (DB suite). Begins with "p", so it belongs here.
+  "src/server/public-site/__tests__/public-summary-person-ids-db.test.ts",
 ];
 const EXCLUDE_C = "**/public-site/__tests__/c*";
 

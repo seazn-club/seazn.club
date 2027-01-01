@@ -13,6 +13,7 @@ import { hasFeature } from "@/lib/entitlements";
 import { resolveSponsors, type ResolvedSponsor } from "@/server/usecases/sponsors";
 import { resolveAutoSwissRounds } from "@/server/usecases/swiss-auto-rounds";
 import { maskPublicEntrantNames, withCourtVenueNames } from "@/server/public-site/data";
+import { stripSummaryPersonIds } from "@/server/overlay/summary-persons";
 import type {
   PublicCompetition,
   PublicDivision,
@@ -155,7 +156,8 @@ export async function embedDivisionData(divisionId: string): Promise<EmbedResolu
         -- a ladder's cancelled challenges are on no public list (readPublicDivisionDetail)
         and (v.status <> 'cancelled' or st.kind is distinct from 'ladder')
       order by v.round_no, v.seq_in_round, st.seq, v.id`
-      .then((rows) => rows.map(iso))
+      // No player's id leaves in the summary, a masked one's least of all (2027-01-01).
+      .then((rows) => rows.map((f) => ({ ...iso(f), summary: stripSummaryPersonIds(division.sport_key, f.summary) })))
       // P9 cutover (finding #1): venue_name/court_name — public_fixtures_v
       // has not been extended with venue_id/court_id, so these are derived
       // the same way public-site/data.ts's own division/fixture reads

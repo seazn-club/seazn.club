@@ -21,8 +21,12 @@
 // read as "unmasked" for the whole TTL and re-initial a masked "Arun K." to "A. K." on every card. Its Next sibling
 // moved with it, `pub-fixture-v10` → `pub-fixture-v11` (`data.ts`).
 //
+// `v5` (privacy fix, 2027-01-01): `summary` holds no person id. A v4 entry would serve a masked player's real one for its whole TTL.
+// Its Next siblings moved with it: `pub-fixture-v13`, `pub-div-v6` and `pub-comp-v2` (`data.ts`), and the schedule's Redis key
+// (`division-doc-cache-keys.ts`).
+//
 // The `pub:v1:fixture:` prefix is kept on purpose: it is the family every
 // "literal key, never through a SCAN" guard filters on.
 export function publicFixtureCacheKey(fixtureId: string): string {
-  return `pub:v1:fixture:v4:${fixtureId}`;
+  return `pub:v1:fixture:v5:${fixtureId}`;
 }

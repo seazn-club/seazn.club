@@ -7,6 +7,31 @@ This file starts at the first breaking change the v1 contract has taken. It
 is not a full changelog: additive fields do not appear here, because a reader
 that ignores an unknown field is unaffected by one.
 
+## 2027-01-01 — the public match summary holds no player ids
+
+`summary.detail` of `GET /api/v1/public/fixtures/{id}`, and of each match of
+`GET /api/v1/public/orgs/{orgSlug}/competitions/{slug}/divisions/{divisionSlug}/schedule`.
+
+| Sport | Removed from `summary.detail` |
+|---|---|
+| Field hockey, ice hockey | `person` and `servedBy` of `suspensions[]` and `discipline[]`; `person` and `assists` of `goalLog[]`; `person` and `goalkeeper` of `shots[]`; `escalate` |
+| Badminton, table tennis, volleyball | `person` of `sanctions[]` |
+| Tennis | `persons`; `person` of `sanctions[]` and `interruptions[]` |
+| Carrom | `breakerPerson` and `queenPerson` of `games[].boards[]`; `person` of `penalties[]` |
+| Chess | `players`, `winnerPerson` |
+| Football, cricket, generic | nothing: their summary had no player id |
+
+**What a consumer sees.** The keys above are absent. Every list keeps its entries and their order, and every other key is unchanged.
+Entrant ids stay. A person id is the same in every division of a club, so it goes out only where the player is named by the division's
+name rules: `GET /api/v1/public/fixtures/{id}/overlay` already worked this way.
+
+**What replaces it.** `match_centre.discipline` of `GET /api/v1/public/fixtures/{id}` says who each hockey card or penalty was for, in the
+order of `summary.detail.discipline`; a player whose name is not public has a stand-in id there, which means nothing outside that one
+answer. The lines of `match_centre.timeline` name their players by the same rules. `GET /api/v1/fixtures/{id}/state`, which is not
+public, is unchanged.
+
+Pinning test: `apps/web/src/server/public-site/__tests__/public-summary-person-ids-db.test.ts`.
+
 ## 2026-12-31 — the match timeline: the score at the end of a period, and no clock entries
 
 All of it is `match_centre.timeline` of `GET /api/v1/public/fixtures/{id}`, for football, field hockey and ice hockey.

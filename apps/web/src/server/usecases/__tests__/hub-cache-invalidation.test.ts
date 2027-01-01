@@ -22,7 +22,7 @@
 // R10 H4 — on the SCORING path the LITERAL keys (`pub:v1:fixture:{id}`,
 // `pub:v1:hub:{competitionId}`, …) go out in one direct DEL (`cacheDel`), and
 // the realtime pushes wait on that DEL. The division's documents
-// (`pub:v1:div:{id}:schedule|standings|entrants-v2`) ride the same DEL by name:
+// (`pub:v1:div:{id}:schedule-v2|standings|entrants-v2`) ride the same DEL by name:
 // they used to be a `pub:v1:div:{id}:*` SCAN over the whole keyspace on every
 // score write, billed per page (review r2-m4 follow-up). A score write sends
 // no SCAN at all. "No glob through DEL" keeps the key sets supersets (R-E).
@@ -143,12 +143,12 @@ const ORG = "org-1";
 const FIXTURE = "fx-1";
 const DIVISION = "div-1";
 const COMPETITION = "comp-1";
-const FIXTURE_KEY = `pub:v1:fixture:v4:${FIXTURE}`;
+const FIXTURE_KEY = `pub:v1:fixture:v5:${FIXTURE}`;
 const HUB_KEY = `pub:v1:hub:${COMPETITION}`;
 /** The division's documents a schedule or score write DELs by name (review
  *  r2-m4), spelled out so a drift in the production spelling reds. */
 const DIVISION_KEYS = [
-  `pub:v1:div:${DIVISION}:schedule`,
+  `pub:v1:div:${DIVISION}:schedule-v2`,
   `pub:v1:div:${DIVISION}:standings-v3`,
   `pub:v1:div:${DIVISION}:entrants-v2`,
 ];
@@ -668,7 +668,7 @@ describe("afterScheduleWrite — the push waits for the DEL, never longer than t
 // `fixture:{id}` push after that DEL, through the same bounded once-only
 // helper, so an open match centre refetches now instead of at its 60s poll.
 describe("afterScheduleWrite — the documents of the fixtures the write changed (R10d n2)", () => {
-  const keyOf = (id: string) => `pub:v1:fixture:v4:${id}`;
+  const keyOf = (id: string) => `pub:v1:fixture:v5:${id}`;
   const ids = (n: number) => Array.from({ length: n }, (_, i) => `fx-moved-${i}`);
 
   it("the per-fixture push cap is the ruling's: 50", () => {
