@@ -140,8 +140,6 @@ function fixtureCtx(overrides: Partial<FixtureCtx>): FixtureCtx {
     status: "decided",
     home_entrant_id: randomUUID(),
     away_entrant_id: randomUUID(),
-    home_name: "Home",
-    away_name: "Away",
     scheduled_at: null,
     venue: null,
     venue_tz: null,
