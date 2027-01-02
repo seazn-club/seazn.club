@@ -1,5 +1,6 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, fixturePath, seedRosteredFixture, TAG, type RosteredFixture } from "./helpers";
+import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 
 // ScoringPad v3, wave R5/C3 — volleyball's own conversion coverage, the LAST
 // of the three racquet sports (badminton R5/C1, table tennis R5/C2 before
@@ -374,6 +375,7 @@ test("volleyball v3 beach pair: the server is a named PERSON once anchored, no r
   // the dock instead of committing complete — R5-2's whole reason for
   // existing, and true on EVERY volleyball side, never only a doubles case.
   const awayHalf = half(page, "away");
+  await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS); // the first rally was this side's too: any closer and the two are one double press
   await awayHalf.click();
   const dock = v3Dock(page);
   await expect(dock, "a pair's rally must ask who scored it").toBeVisible({ timeout: 20_000 });
