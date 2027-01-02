@@ -69,6 +69,7 @@ import {
   type ResultOutcome,
   type UpcomingFixture,
 } from "@/server/news/enrichment";
+import { publicEntrantNames, publicPersonNames, type PublicEntrantName } from "@/server/news/public-names";
 
 type Tx = postgres.TransactionSql;
 const superuser = sql as unknown as Tx;
@@ -430,8 +431,6 @@ export interface FixtureCtx {
   status: string;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
-  home_name: string | null;
-  away_name: string | null;
   scheduled_at: Date | null;
   /** P9 cutover: DERIVED from `venues.name` via `fixtures.venue_id` — the
    *  frozen `fixtures.venue` text column is never written since pass 3a. */
@@ -479,7 +478,6 @@ export async function draftPostsForDecidedFixture(
            st.kind as stage_kind, f.round_no, f.status, f.outcome,
            ${activeAbandonReasonSql(tx, "f")} as abandon_reason,
            f.home_entrant_id, f.away_entrant_id,
-           h.display_name as home_name, a.display_name as away_name,
            f.scheduled_at, ven.name as venue, coalesce(vorg.timezone, 'UTC') as venue_tz,
            d.name as division_name, c.name as competition_name,
            d.sport_key, d.module_version, d.auto_posts, o.default_locale
@@ -489,8 +487,6 @@ export async function draftPostsForDecidedFixture(
     join organizations o on o.id = f.org_id
     join stages st on st.id = f.stage_id
     left join organizations vorg on vorg.id = d.org_id
-    left join entrants h on h.id = f.home_entrant_id
-    left join entrants a on a.id = f.away_entrant_id
     left join venues ven on ven.id = f.venue_id
     where f.id = ${fixtureId}`;
   // Cheap probe: opt-in division only, and Pro news.auto live (a community org
@@ -570,13 +566,13 @@ async function draftResult(tx: Tx, fx: FixtureCtx & CreditedCtx, locale: Locale)
   const enrichment = await assembleResultEnrichment(tx, fx, scorers);
   const enriched = Object.keys(enrichment).length > 0;
   // B5 fix wave G3 (m3, RB5-W1 "marked on every surface"): a side who has left the field is named with her table chip's word.
-  const named = await leaverNamer(tx, locale, [fx.home_entrant_id, fx.away_entrant_id]);
+  const named = await sideNamer(tx, locale, [fx.home_entrant_id, fx.away_entrant_id]);
 
   const { title, bodyMd } = resultDraft({
     locale,
     // Unreachable: this only runs on an fx whose status just became DECIDED via appendEvent, which throws WRONG_PHASE on a null entrant (append-event.ts) — a decided fx never has a TBD side.
-    homeName: fx.home_name === null ? "TBD" : named(fx.home_entrant_id, fx.home_name),
-    awayName: fx.away_name === null ? "TBD" : named(fx.away_entrant_id, fx.away_name),
+    homeName: named(fx.home_entrant_id) ?? "TBD",
+    awayName: named(fx.away_entrant_id) ?? "TBD",
     homeScore: sideLine(state?.summary, fx.home_entrant_id),
     awayScore: sideLine(state?.summary, fx.away_entrant_id),
     competitionName: fx.competition_name,
@@ -615,31 +611,25 @@ async function maybeDraftRecap(tx: Tx, fx: FixtureCtx, locale: Locale): Promise<
 
   const resultRows = await tx<
     ({
-      home_name: string | null;
-      away_name: string | null;
-      home_status: string | null;
-      away_status: string | null;
       home_id: string | null;
       away_id: string | null;
       summary: unknown;
     } & CreditedCtx)[]
   >`
-    select h.display_name as home_name, a.display_name as away_name, h.status as home_status, a.status as away_status,
-           f.home_entrant_id as home_id, f.away_entrant_id as away_id, m.summary,
+    select f.home_entrant_id as home_id, f.away_entrant_id as away_id, m.summary,
            f.outcome, ${activeAbandonReasonSql(tx, "f")} as abandon_reason
     from fixtures f
-    left join entrants h on h.id = f.home_entrant_id
-    left join entrants a on a.id = f.away_entrant_id
     left join match_states m on m.fixture_id = f.id
     where f.division_id = ${fx.division_id} and f.stage_id = ${fx.stage_id} and f.round_no = ${roundNo}
       and f.status in ${tx([...DECIDED])}
     order by f.fixture_no nulls last, f.id`;
   // RB5-W1: a leaver in a result line carries the hub chip's word in the org's language (B5 fix wave G3, m3)
   const wordFor = await leaverWords(locale);
+  const named = await sideNamer(tx, locale, resultRows.flatMap((r) => [r.home_id, r.away_id]));
   const results = resultRows.map((r) => ({
     // Unreachable: every row here is a DECIDED/FINALIZED/FORFEITED TABLE_KINDS (league/group/swiss) fixture, and those never get a null entrant — round-robin/swiss generation and addFixture always seat both sides, and appendEvent refuses to decide a fixture with one still null.
-    homeName: r.home_name === null ? "TBD" : leaverMarked(wordFor, r.home_name, r.home_status),
-    awayName: r.away_name === null ? "TBD" : leaverMarked(wordFor, r.away_name, r.away_status),
+    homeName: named(r.home_id) ?? "TBD",
+    awayName: named(r.away_id) ?? "TBD",
     homeScore: sideLine(r.summary, r.home_id),
     awayScore: sideLine(r.summary, r.away_id),
     // Loop R M-11: a credited line says which; a double walkover's tag stands in its 0–0's place.
@@ -854,12 +844,7 @@ async function extractScorers(
       .filter((r) => (r.stats[metric.key] ?? 0) > 0)
       .sort((a, b) => (b.stats[metric.key] ?? 0) - (a.stats[metric.key] ?? 0));
     if (rows.length === 0) return [];
-    const names = new Map(
-      (
-        await tx<{ id: string; full_name: string }[]>`
-          select id, full_name from persons where id = any(${rows.map((r) => r.personId)})`
-      ).map((p) => [p.id, p.full_name]),
-    );
+    const names = await publicPersonNames(tx, fx.division_id, rows.map((r) => r.personId));
     return rows
       .filter((r) => names.has(r.personId))
       .map((r) => ({ name: names.get(r.personId)!, count: r.stats[metric.key] ?? 0, personId: r.personId }));
@@ -992,13 +977,12 @@ export async function assembleResultEnrichment(
           select outcome from fixtures where id = ${fx.fixture_id}`;
         const outcome = row?.outcome as { kind?: string; winner?: string } | null;
         if (outcome && (outcome.kind === "win" || outcome.kind === "award") && outcome.winner) {
-          const [entrant] = await sp<{ display_name: string; status: string }[]>`
-            select display_name, status from entrants where id = ${outcome.winner}`;
+          const entrant = (await publicEntrantNames(sp, [outcome.winner])).get(outcome.winner);
           const recent = await entrantRecentOutcomes(sp, fx.division_id, fx.stage_id, outcome.winner, 10);
           const streak = computeStreak(recent);
           if (streak && entrant) {
             // B5 fix wave G3 (m3, RB5-W1): a winner who has since left is named with her table chip's word.
-            const entrantName = leaverMarked(await leaverWords(toLocale(fx.default_locale)), entrant.display_name, entrant.status);
+            const entrantName = leaverMarked(await leaverWords(toLocale(fx.default_locale)), entrant);
             out.streak = { entrantName, kind: streak.kind, length: streak.length };
           }
         }
@@ -1040,10 +1024,9 @@ export async function assembleRecapEnrichment(
         if (metric) {
           const top = [...rows].sort((a, b) => (b.stats[metric.key] ?? 0) - (a.stats[metric.key] ?? 0))[0];
           if (top && (top.stats[metric.key] ?? 0) > 0) {
-            const [person] = await sp<{ full_name: string }[]>`
-              select full_name from persons where id = ${top.personId}`;
-            if (person) {
-              out.leaders = [{ metric: metric.label, personName: person.full_name, value: top.stats[metric.key] ?? 0 }];
+            const personName = (await publicPersonNames(sp, fx.division_id, [top.personId])).get(top.personId);
+            if (personName !== undefined) {
+              out.leaders = [{ metric: metric.label, personName, value: top.stats[metric.key] ?? 0 }];
             }
           }
         }
@@ -1079,11 +1062,10 @@ export async function assembleRecapEnrichment(
       if (snap) {
         const climber = biggestClimber(snap.rows, snap.previous_rows);
         if (climber) {
-          const [entrant] = await sp<{ display_name: string; status: string }[]>`
-            select display_name, status from entrants where id = ${climber.entrantId}`;
+          const entrant = (await publicEntrantNames(sp, [climber.entrantId])).get(climber.entrantId);
           // B5 fix wave G3 (m3): marked like every other line naming a leaver. After n1 a leaver no longer climbs (her place is set by
           // her departure, not by a result: `biggestClimber`), so this is the format kept in step, not a line expected to print.
-          const entrantName = entrant ? leaverMarked(await leaverWords(toLocale(fx.default_locale)), entrant.display_name, entrant.status) : null;
+          const entrantName = entrant ? leaverMarked(await leaverWords(toLocale(fx.default_locale)), entrant) : null;
           if (entrantName !== null) out.standingsMoves = [{ entrantName, from: climber.from, to: climber.to }];
         }
       }
@@ -1125,15 +1107,14 @@ async function winnerMovement(
         return null;
       }
       const rows = await topStandings(sp, fx.stage_id, Number.MAX_SAFE_INTEGER, fx.pool_id);
-      const [row] = await sp<{ display_name: string; status: string }[]>`
-        select display_name, status from entrants where id = ${outcome.winner}`;
+      const row = (await publicEntrantNames(sp, [outcome.winner])).get(outcome.winner);
       const idx = rows.findIndex((r) => r.entrantId === outcome.winner);
       if (idx < 0 || !row) return null;
       // B5 fix wave G3 (controller ruling n1): "moves up" is a move a RESULT made. A winner who has since left the field stands where
       // her departure put her (RB5-W1: ranked last), so no movement line is said for her - a marked "X (Withdrawn) moves up to 4th"
       // would still tell the reader something false.
       if (departedOf(row.status) !== undefined) return null;
-      return { team: row.display_name, position: rows[idx]!.position };
+      return { team: row.name, position: rows[idx]!.position };
     });
   } catch {
     return null;
@@ -1168,18 +1149,19 @@ async function leaverWords(locale: Locale): Promise<(status: DepartedStatus) => 
 
 /** B5 fix wave G3 (m3, RB5-W1 "marked on every surface"): a name a post prints, "Ann (Withdrawn)" for a leaver - the standings rows'
  *  own format (`markedName`) and her table chip's word (`leaverWords`); a competing entrant's name is bare. */
-function leaverMarked(wordFor: (status: DepartedStatus) => string, name: string, status: string | null | undefined): string {
+function leaverMarked(wordFor: (status: DepartedStatus) => string, { name, status }: PublicEntrantName): string {
   const departed = departedOf(status);
   return markedName(departed === undefined ? { name } : { name, departed: wordFor(departed) });
 }
 
-/** `leaverMarked` for the sides of one fixture: their statuses read once. */
-async function leaverNamer(tx: Tx, locale: Locale, ids: readonly (string | null)[]): Promise<(id: string | null, name: string) => string> {
-  const present = ids.filter((id): id is string => id !== null);
-  const rows = present.length === 0 ? [] : await tx<{ id: string; status: string }[]>`select id, status from entrants where id = any(${present})`;
-  const statusOf = new Map(rows.map((r) => [r.id, r.status]));
+/** The name a score line prints for a side: as the public pages show it, then `leaverMarked`. Null for an empty seat. */
+async function sideNamer(tx: Tx, locale: Locale, ids: readonly (string | null)[]): Promise<(id: string | null) => string | null> {
+  const names = await publicEntrantNames(tx, ids);
   const wordFor = await leaverWords(locale);
-  return (id, name) => leaverMarked(wordFor, name, id === null ? undefined : statusOf.get(id));
+  return (id) => {
+    const side = id === null ? undefined : names.get(id);
+    return side === undefined ? null : leaverMarked(wordFor, side);
+  };
 }
 
 /** The unit a stage's stored points print in — the public table's own (`tableLayoutFor` over the one loader's rules). */
@@ -1213,18 +1195,13 @@ async function topOfTable(
     (a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER),
   );
   const wanted = sorted.slice(0, top);
-  const named = new Map(
-    (
-      await tx<{ id: string; display_name: string; status: string }[]>`
-        select id, display_name, status from entrants where id = any(${wanted.map((r) => r.entrantId)})`
-    ).map((e) => [e.id, e]),
-  );
+  const named = await publicEntrantNames(tx, wanted.map((r) => r.entrantId));
   return wanted.map((r, i) => {
     const status = departedOf(named.get(r.entrantId)?.status);
     return {
       entrantId: r.entrantId,
       position: r.rank ?? i + 1,
-      name: named.get(r.entrantId)?.display_name ?? "—",
+      name: named.get(r.entrantId)?.name ?? "—",
       played: r.played,
       points: pointsText(r.points, unit),
       ...(status ? { status } : {}),
@@ -1436,19 +1413,13 @@ export async function assembleDigestStandings(
           );
           const top3 = sorted.slice(0, 3);
           if (top3.length === 0) continue;
-          const named = new Map(
-            (
-              await sp<{ id: string; display_name: string; status: string }[]>`
-                select id, display_name, status from entrants where id = any(${top3.map((r) => r.entrantId)})`
-            ).map((e) => [e.id, e]),
-          );
+          const named = await publicEntrantNames(sp, top3.map((r) => r.entrantId));
           let climberOut: DigestStandingsSection["climber"];
           const climber = biggestClimber(snap.rows, snap.previous_rows);
           if (climber) {
-            const [entrant] = await sp<{ display_name: string; status: string }[]>`
-              select display_name, status from entrants where id = ${climber.entrantId}`;
+            const entrant = (await publicEntrantNames(sp, [climber.entrantId])).get(climber.entrantId);
             // B5 fix wave G3 (m3): marked as the top 3 is (and, after n1, unreachable for a leaver - see the recap's climber).
-            if (entrant) climberOut = { entrantName: leaverMarked(wordFor, entrant.display_name, entrant.status), from: climber.from, to: climber.to };
+            if (entrant) climberOut = { entrantName: leaverMarked(wordFor, entrant), from: climber.from, to: climber.to };
           }
           out.push({
             divisionName: stage.division_name,
@@ -1456,7 +1427,7 @@ export async function assembleDigestStandings(
             top3: top3.map((r, i) => {
               const row = {
                 position: r.rank ?? i + 1,
-                name: named.get(r.entrantId)?.display_name ?? "—",
+                name: named.get(r.entrantId)?.name ?? "—",
                 points: pointsText(r.points, unit),
               };
               const status = departedOf(named.get(r.entrantId)?.status);
@@ -1548,13 +1519,12 @@ export async function assembleDigestLeaders(
         if (!h) return;
         const top = [...h.rows].sort((a, b) => (b.stats[h.metric.key] ?? 0) - (a.stats[h.metric.key] ?? 0))[0];
         if (!top || (top.stats[h.metric.key] ?? 0) <= 0) return;
-        const [person] = await sp<{ full_name: string }[]>`
-          select full_name from persons where id = ${top.personId}`;
-        if (!person) return;
+        const personName = (await publicPersonNames(sp, div.division_id, [top.personId])).get(top.personId);
+        if (personName === undefined) return;
         out.push({
           divisionName: div.division_name,
           metricLabel: h.metric.label,
-          personName: person.full_name,
+          personName,
           value: top.stats[h.metric.key] ?? 0,
         });
       });
@@ -1588,8 +1558,8 @@ export async function assembleDigestClaimed(
       await tx.savepoint(async (sp) => {
         const h = headlines.get(div.division_id);
         if (!h) return;
-        const claimed = await sp<{ person_id: string; full_name: string }[]>`
-          select distinct p.id as person_id, p.full_name
+        const claimed = await sp<{ person_id: string }[]>`
+          select distinct p.id as person_id
           from entrant_members em
           join persons p on p.id = em.person_id and p.user_id is not null and p.merged_into is null
           join fixtures f on f.division_id = ${div.division_id}
@@ -1598,12 +1568,14 @@ export async function assembleDigestClaimed(
           where f.status in ${sp(DECIDED_STATUSES as unknown as string[])}
             and m.updated_at >= ${window.start}::timestamptz and m.updated_at < ${window.end}::timestamptz`;
         if (claimed.length === 0) return;
+        const names = await publicPersonNames(sp, div.division_id, claimed.map((cp) => cp.person_id));
         const statsByPerson = new Map(h.rows.map((r) => [r.personId, r.stats[h.metric.key] ?? 0]));
         for (const cp of claimed) {
           const value = statsByPerson.get(cp.person_id) ?? 0;
-          if (value <= 0) continue;
+          const personName = names.get(cp.person_id);
+          if (value <= 0 || personName === undefined) continue;
           if (!best || value > best.value) {
-            best = { value, personName: cp.full_name, statLine: `${value} ${h.metric.label.toLowerCase()}` };
+            best = { value, personName, statLine: `${value} ${h.metric.label.toLowerCase()}` };
           }
         }
       });
@@ -1655,8 +1627,6 @@ export async function assembleDigestUpcoming(
       const rows = await sp<
         {
           id: string;
-          home_name: string | null;
-          away_name: string | null;
           home_slot_label: SlotLabel | null;
           away_slot_label: SlotLabel | null;
           scheduled_at: Date;
@@ -1670,23 +1640,22 @@ export async function assembleDigestUpcoming(
           away_entrant_id: string | null;
         }[]
       >`
-        select f.id, h.display_name as home_name, a.display_name as away_name,
-               f.home_slot_label, f.away_slot_label, f.scheduled_at,
+        select f.id, f.home_slot_label, f.away_slot_label, f.scheduled_at,
                c.name as competition_name, d.name as division_name,
                f.ext_key, f.status, f.outcome, f.home_entrant_id, f.away_entrant_id
         from fixtures f
         join divisions d on d.id = f.division_id
         join competitions c on c.id = d.competition_id
-        left join entrants h on h.id = f.home_entrant_id
-        left join entrants a on a.id = f.away_entrant_id
         where f.org_id = ${orgId} and f.status = 'scheduled'
           ${competitionIds === null ? sp`` : sp`and c.id = any(${[...competitionIds]})`}
           and f.scheduled_at >= ${nowIso}::timestamptz and f.scheduled_at < ${endIso}::timestamptz
         order by f.scheduled_at`;
+      const named = await publicEntrantNames(sp, rows.flatMap((r) => [r.home_entrant_id, r.away_entrant_id]));
+      const nameOf = (id: string | null) => (id === null ? undefined : named.get(id)?.name);
       const fixtures: UpcomingFixture[] = rows.map((r) => ({
         id: r.id,
-        homeName: r.home_name ?? resolveSlotLabel(r.home_slot_label, lookup, "schedule.tbd"),
-        awayName: r.away_name ?? resolveSlotLabel(r.away_slot_label, lookup, "schedule.tbd"),
+        homeName: nameOf(r.home_entrant_id) ?? resolveSlotLabel(r.home_slot_label, lookup, "schedule.tbd"),
+        awayName: nameOf(r.away_entrant_id) ?? resolveSlotLabel(r.away_slot_label, lookup, "schedule.tbd"),
         scheduledAt: r.scheduled_at.toISOString(),
         competitionName: r.competition_name,
         divisionName: r.division_name,
