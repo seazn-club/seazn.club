@@ -1,5 +1,6 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, fixturePath, seedRosteredFixture, TAG, type RosteredFixture } from "./helpers";
+import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 
 // ScoringPad v3, wave R5/C2 — table tennis's own conversion coverage,
 // D-13's first-ever browser drive (`scoring.spec.ts`'s two v2 tests and
@@ -291,6 +292,7 @@ test("table tennis v3 doubles: the server is a named PERSON (ITTF 2.13.4), and t
   // the dock instead of committing complete — R5-2's whole reason for
   // existing.
   const awayHalf = half(page, "away");
+  await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS); // the first rally was this side's too: any closer and the two are one double press
   await awayHalf.click();
   const dock = v3Dock(page);
   await expect(dock, "a pair's rally must ask who scored it").toBeVisible({ timeout: 20_000 });
